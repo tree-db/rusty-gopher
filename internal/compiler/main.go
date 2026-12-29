@@ -65,6 +65,7 @@ type Package struct {
 	runtimeErrorRoots     map[*ast.FuncDecl]*externalRuntimeErrorPlan
 	externalUnitSizeofImports map[*ast.ImportSpec]bool
 	externalUnitSizeofAliases map[*ast.TypeSpec]bool
+	externalUnitCallables     *externalUnitCallablePlan
 }
 type Compiler struct {
 	selectedLibrary *Package
@@ -1926,6 +1927,7 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		if tests == unitExamplesMode {
 			c.planExternalRuntimeErrors(external)
 			c.planExternalUnitSizeof(external, originalLayoutUses)
+			c.planExternalUnitCallables(external)
 		}
 	}
 	if external != nil || rootSelectionMode(tests) || tests == closedSharedValueUnitLoadMode || externalBenchmarks && primary != nil && primary.Name == "main" && len(primary.GoFiles) == 0 {
@@ -4139,6 +4141,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 					return e.emitFormatReporter(n, p)
 				}
 			}
+			if code := e.unitCallableCall(n); code != "" {
+				return code
+			}
 			if v, ok := info.ObjectOf(id).(*types.Var); ok && e.closures[v] != nil {
 				sig := v.Type().(*types.Signature)
 				if sig.Params().Len() != len(n.Args) || n.Ellipsis.IsValid() {
@@ -4151,6 +4156,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						if !e.testHandle(a) {
 							e.reject(a, "test helper requires the current testing.T handle")
 						}
+						continue
+					}
+					if code := e.unitCallableArgument(n, i); code != "" {
+						args = append(args, code)
 						continue
 					}
 					args = append(args, e.eval(a, p.Type()))

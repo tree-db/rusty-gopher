@@ -1,0 +1,148 @@
+package compiler
+
+import (
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const unitCallableTestSource = `package pilot_test
+import "testing"
+func static(x, y, c uint) (uint, uint) { return x + y + c, 0 }
+func TestPilot(t *testing.T) {
+	verify := func(f func(uint, uint, uint) (z, cout uint), x, y, c uint) {
+		got, high := f(x, y, c)
+		if got != 3 || high != 0 {
+			t.Errorf("got %d %d", got, high)
+		}
+	}
+	verify(static, 1, 2, 0)
+}
+`
+
+func checkedUnitCallableTest(t *testing.T, fs *token.FileSet, path, src string) (*ast.File, *types.Info, *types.Package) {
+	t.Helper()
+	file, err := parser.ParseFile(fs, path, src, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{
+		Types: map[ast.Expr]types.TypeAndValue{},
+		Defs:  map[*ast.Ident]types.Object{},
+		Uses:  map[*ast.Ident]types.Object{},
+	}
+	cfg := types.Config{Importer: importer.Default(), Sizes: types.SizesFor("gc", "amd64")}
+	p, err := cfg.Check(file.Name.Name, fs, []*ast.File{file}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return file, info, p
+}
+
+func TestExternalUnitCallableProof(t *testing.T) {
+	const invoke = "verify(static, 1, 2, 0)"
+	const result = "got, high := f(x, y, c)"
+	const wrapper = "func(x, y, c uint) (z, cout uint) { return static(y, x, c) }"
+	for _, tc := range []struct {
+		name string
+		edit func(string) string
+		want int
+	}{
+		{"typed target", func(s string) string { return s }, 1},
+		{"direct wrapper", func(s string) string { return strings.Replace(s, invoke, "verify("+wrapper+", 1, 2, 0)", 1) }, 1},
+		{"async helper", func(s string) string { return strings.Replace(s, invoke, "go "+invoke, 1) }, 0},
+		{"deferred helper", func(s string) string { return strings.Replace(s, invoke, "defer "+invoke, 1) }, 0},
+		{"nil callback", func(s string) string { return strings.Replace(s, invoke, "verify(nil, 1, 2, 0)", 1) }, 0},
+		{"mixed targets", func(s string) string { return strings.Replace(s, invoke, invoke+"; verify(nil, 3, 0, 0)", 1) }, 0},
+		{"unproved binding", func(s string) string { return strings.Replace(s, invoke, "pick := static; verify(pick, 1, 2, 0)", 1) }, 0},
+		{"capturing wrapper", func(s string) string {
+			return strings.Replace(s, invoke, "outside := uint(2); verify("+strings.Replace(wrapper, "y, x, c)", "outside, x, c)", 1)+", 1, 2, 0)", 1)
+		}, 0},
+		{"helper escapes", func(s string) string {
+			return strings.Replace(s, invoke, "escape := verify; escape(static, 1, 2, 0)", 1)
+		}, 0},
+		{"formal reassigned", func(s string) string { return strings.Replace(s, result, result+"; f = static", 1) }, 0},
+		{"second indirect call", func(s string) string { return strings.Replace(s, result, result+"; _, _ = f(x, y, c)", 1) }, 0},
+		{"signed shape", func(s string) string { return strings.ReplaceAll(s, "uint", "int") }, 0},
+		{"tuple shape", func(s string) string {
+			return strings.Replace(s, result, "var got, high uint; got, high = f(x, y, c)", 1)
+		}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fs := token.NewFileSet()
+			file, info, pkg := checkedUnitCallableTest(t, fs, "pilot_test.go", tc.edit(unitCallableTestSource))
+			target := pkg.Scope().Lookup("static").(*types.Func)
+			root := file.Decls[len(file.Decls)-1].(*ast.FuncDecl)
+			for _, found := range []bool{true, false} {
+				plan := &externalUnitCallablePlan{
+					formals: map[*types.Var]*ast.FuncLit{}, calls: map[*ast.CallExpr]*types.Var{},
+					arguments: map[*ast.CallExpr]externalUnitCallableArgument{},
+				}
+				plan.addRoot(info, root, map[*types.Func]bool{target: found})
+				want := 0
+				if found {
+					want = tc.want
+				}
+				if len(plan.formals) != want || len(plan.calls) != want || len(plan.arguments) != want {
+					t.Fatalf("authenticated target = %v, plan sizes = %d/%d/%d, want %d", found,
+						len(plan.formals), len(plan.calls), len(plan.arguments), want)
+				}
+			}
+		})
+	}
+}
+
+func TestExternalUnitCallablePublicationSource(t *testing.T) {
+	root := t.TempDir()
+	testPath := filepath.Join(root, "pilot_test.go")
+	prodPath := filepath.Join(root, "pilot.go")
+	const prodSource = "package pilot\nfunc Other(x, y, c uint) (uint, uint) { return x + y + c, 0 }\n"
+	for path, src := range map[string]string{testPath: unitCallableTestSource, prodPath: prodSource} {
+		if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fs := token.NewFileSet()
+	prodFile, prodInfo, prodType := checkedUnitCallableTest(t, fs, prodPath, prodSource)
+	testFile, testInfo, testType := checkedUnitCallableTest(t, fs, testPath, unitCallableTestSource)
+	prod := &Package{Type: prodType, Info: prodInfo, Files: []*ast.File{prodFile}}
+	tests := &Package{Type: testType, Info: testInfo, Files: []*ast.File{testFile}, externalOwner: prod}
+	c := &Compiler{
+		root: root, fs: fs,
+		stockArithmetic:          &stockArithmeticPlan{pkg: prod, packageSource: map[string][]byte{prodPath: []byte(prodSource)}},
+		externalUnitSizeofInputs: map[string][]byte{testPath: []byte(unitCallableTestSource)},
+	}
+	c.planExternalUnitCallables(tests)
+	if tests.externalUnitCallables == nil {
+		t.Fatal("checked source did not produce a publication plan")
+	}
+	for _, path := range []string{prodPath, testPath} {
+		original, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stale := strings.Replace(string(original), " + c, 0", " - c, 0", 1)
+		if stale == string(original) {
+			t.Fatalf("no mutation in %s", path)
+		}
+		if err := os.WriteFile(path, []byte(stale), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out := filepath.Join(root, "generated")
+		if err := c.publish(out, "none"); err == nil || !strings.Contains(err.Error(), filepath.Base(path)) {
+			t.Fatalf("stale checked callable source %s was not diagnosed: %v", path, err)
+		}
+		if _, err := os.Stat(out); !os.IsNotExist(err) {
+			t.Fatalf("output from stale source %s: %v", path, err)
+		}
+		if err := os.WriteFile(path, original, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

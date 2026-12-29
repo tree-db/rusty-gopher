@@ -155,12 +155,37 @@ checks atomic refusal for out-of-scope alias uses, pointer operations,
 mixed builtins, unselected roots, nonconstant layouts and the wrong
 target.
 
-The full original selection now stops at
-`math/bits/bits_test.go:716:10` before emitting Rust. The local
-`TestAddSubUint` helper receives a function value with two return
-values, which still refuses as `non-scalar or named type: func(x uint,
-y uint, c uint) (z uint, cout uint)`. With `--tests include`, explicit
-benchmark replay for `BenchmarkLeadingZeros` remains the first
+Layout support moved the first refusal to the function parameter of the
+local `TestAddSubUint` helper at `math/bits/bits_test.go:716:10`.
+
+## External arithmetic tests can call checked local function parameters
+
+A synchronous local test helper can take a function with three inputs
+and two results of one built-in unsigned type (`uint`, `uint32`, or
+`uint64`). The checked source must show one immediate call through
+the parameter as the helper's first tuple assignment. Each argument
+at a helper call must be an authenticated direct function or a
+noncapturing literal that forwards its typed parameters to one such
+function. The helper may capture its root's testing handle, including
+for ordinary error reporting. The compiler rejects other captures,
+escaping or mutated bindings, asynchronous helper calls, and
+unproved function arguments. It rechecks both participating sources
+before publishing.
+
+    python3 -IB scripts/verify/verify-external-unit-callable.py "$compiler"
+
+The verifier runs four independent roots against the stock production
+in native Go and Go-free debug and release Rust. It compares carry,
+borrow, swapped inputs, and the visible order of argument evaluation
+and the one indirect invocation. An incorrect expected carry fails
+through the ordinary test reporter in all three runs.
+
+The full original selection now stops in `TestAdd64OverflowPanic`
+at `math/bits/bits_test.go:851:4` with
+`defer/recover requires one leading typed string-error recovery into a named result`.
+This defer checks for a panic inside a separate local helper. The
+stock translation exits 2 before emitting Rust. With `--tests include`,
+explicit benchmark replay for `BenchmarkLeadingZeros` remains the first
 refusal. The 28 separately verified examples and five reviewed fixed
 cohort suites retain their existing evidence. The 62-root mixed Rust
 parity gate stays open.

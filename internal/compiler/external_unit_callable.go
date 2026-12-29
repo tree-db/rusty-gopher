@@ -1,0 +1,346 @@
+package compiler
+
+import (
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"strings"
+)
+
+type externalUnitCallablePlan struct {
+	formals   map[*types.Var]*ast.FuncLit
+	calls     map[*ast.CallExpr]*types.Var
+	arguments map[*ast.CallExpr]externalUnitCallableArgument
+}
+
+type externalUnitCallableHelper struct {
+	binding *types.Var
+	literal *ast.FuncLit
+	param   *types.Var
+	ordinal int
+	call    *ast.CallExpr
+}
+
+type externalUnitCallableArgument struct {
+	ordinal int
+	target  *types.Func
+	wrapper *ast.FuncLit
+	inputs  []int
+}
+
+func externalUnitCallableSignature(t types.Type) *types.Signature {
+	sig, ok := t.(*types.Signature)
+	if !ok || sig.Recv() != nil || sig.TypeParams().Len() != 0 || sig.Variadic() ||
+		sig.Params().Len() != 3 || sig.Results().Len() != 2 {
+		return nil
+	}
+	word := sig.Params().At(0).Type()
+	if word != types.Typ[types.Uint] && word != types.Typ[types.Uint32] && word != types.Typ[types.Uint64] {
+		return nil
+	}
+	for _, tuple := range []*types.Tuple{sig.Params(), sig.Results()} {
+		for i := 0; i < tuple.Len(); i++ {
+			if !types.Identical(tuple.At(i).Type(), word) {
+				return nil
+			}
+		}
+	}
+	return sig
+}
+
+func (c *Compiler) planExternalUnitCallables(p *Package) {
+	if len(c.externalUnitSizeofInputs) == 0 || c.stockArithmetic == nil || p == nil ||
+		p.externalOwner != c.stockArithmetic.pkg {
+		return
+	}
+	// Parsing and publication share the frozen external files already
+	// captured for this stock heap selection.
+	targets := map[*types.Func]bool{}
+	for _, inputs := range []struct {
+		owner *Package
+		files map[string][]byte
+	}{{p, c.externalUnitSizeofInputs}, {p.externalOwner, c.stockArithmetic.packageSource}} {
+		for _, file := range inputs.owner.Files {
+			if inputs.files[c.fs.File(file.Pos()).Name()] == nil {
+				continue
+			}
+			for _, decl := range file.Decls {
+				f, ok := decl.(*ast.FuncDecl)
+				if !ok || f.Body == nil || f.Recv != nil {
+					continue
+				}
+				fn, _ := inputs.owner.Info.Defs[f.Name].(*types.Func)
+				if fn != nil && fn.Pkg() == inputs.owner.Type && fn.Parent() == inputs.owner.Type.Scope() &&
+					externalUnitCallableSignature(fn.Type()) != nil {
+					targets[fn] = true
+				}
+			}
+		}
+	}
+	if len(targets) == 0 {
+		return
+	}
+	plan := &externalUnitCallablePlan{
+		formals: map[*types.Var]*ast.FuncLit{}, calls: map[*ast.CallExpr]*types.Var{},
+		arguments: map[*ast.CallExpr]externalUnitCallableArgument{},
+	}
+	for _, file := range p.Files {
+		if c.externalUnitSizeofInputs[c.fs.File(file.Pos()).Name()] == nil {
+			continue
+		}
+		for _, root := range c.testFileRoots(p, file) {
+			if root.Kind == "unit" && goTestSyntax(root.decl, "T") {
+				plan.addRoot(p.Info, root.decl, targets)
+			}
+		}
+	}
+	if len(plan.formals) == 0 {
+		return
+	}
+	// Recheck the frozen production target sources with the external
+	// test sources before publishing. The ordinary strict-input mode
+	// has different coverage and would also require the internal tests.
+	for path, raw := range c.stockArithmetic.packageSource {
+		c.externalUnitSizeofInputs[path] = raw
+	}
+	p.externalUnitCallables = plan
+}
+
+func (p *externalUnitCallablePlan) addRoot(info *types.Info, root *ast.FuncDecl, targets map[*types.Func]bool) {
+	if root.Body == nil {
+		return
+	}
+	fn, ok := info.Defs[root.Name].(*types.Func)
+	if !ok {
+		return
+	}
+	params := fn.Type().(*types.Signature).Params()
+	if params.Len() != 1 || !standardTestT(params.At(0).Type()) {
+		return
+	}
+	handle := params.At(0)
+	directCalls := map[*ast.Ident]*ast.CallExpr{}
+	var helpers []*externalUnitCallableHelper
+	ast.Inspect(root.Body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit, *ast.GoStmt, *ast.DeferStmt:
+			return false
+		case *ast.AssignStmt:
+			if helper := proveExternalUnitCallableHelper(info, n, handle); helper != nil {
+				helpers = append(helpers, helper)
+			}
+		case *ast.CallExpr:
+			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
+				if v, ok := info.Uses[id].(*types.Var); ok {
+					if _, ok := v.Type().(*types.Signature); ok {
+						directCalls[id] = n
+					}
+				}
+			}
+		}
+		return true
+	})
+	for _, helper := range helpers {
+		sig := helper.param.Type().(*types.Signature)
+		arity := helper.binding.Type().(*types.Signature).Params().Len()
+		args := map[*ast.CallExpr]externalUnitCallableArgument{}
+		for id, obj := range info.Uses {
+			if obj != helper.binding {
+				continue
+			}
+			use := directCalls[id]
+			if use == nil || use.Ellipsis.IsValid() || len(use.Args) != arity {
+				args = nil
+				break
+			}
+			arg, ok := proveExternalUnitCallableArgument(info, use.Args[helper.ordinal], sig, targets)
+			if !ok {
+				args = nil
+				break
+			}
+			arg.ordinal = helper.ordinal
+			args[use] = arg
+		}
+		if len(args) == 0 {
+			continue
+		}
+		p.formals[helper.param] = helper.literal
+		p.calls[helper.call] = helper.param
+		for call, arg := range args {
+			p.arguments[call] = arg
+		}
+	}
+}
+
+func proveExternalUnitCallableHelper(info *types.Info, bind *ast.AssignStmt, handle *types.Var) *externalUnitCallableHelper {
+	if bind.Tok != token.DEFINE || len(bind.Lhs) != 1 || len(bind.Rhs) != 1 {
+		return nil
+	}
+	id, _ := bind.Lhs[0].(*ast.Ident)
+	helper, _ := info.Defs[id].(*types.Var)
+	lit, _ := ast.Unparen(bind.Rhs[0]).(*ast.FuncLit)
+	if helper == nil || id.Name == "_" || lit == nil || len(lit.Body.List) == 0 {
+		return nil
+	}
+	sig, _ := info.TypeOf(lit).(*types.Signature)
+	if sig == nil || sig.Variadic() || sig.Results().Len() != 0 || !types.Identical(helper.Type(), sig) {
+		return nil
+	}
+	var param *types.Var
+	var ordinal int
+	for i := 0; i < sig.Params().Len(); i++ {
+		v := sig.Params().At(i)
+		if externalUnitCallableSignature(v.Type()) != nil {
+			if param != nil {
+				return nil
+			}
+			param, ordinal = v, i
+		} else if v.Type() != types.Typ[types.String] && v.Type() != types.Typ[types.Uint] &&
+			v.Type() != types.Typ[types.Uint32] && v.Type() != types.Typ[types.Uint64] {
+			return nil
+		}
+	}
+	if param == nil {
+		return nil
+	}
+	// The first statement consumes both checked result slots. This gives
+	// exactly one synchronous indirect call per helper invocation.
+	a, ok := lit.Body.List[0].(*ast.AssignStmt)
+	if !ok || a.Tok != token.DEFINE || len(a.Lhs) != 2 || len(a.Rhs) != 1 {
+		return nil
+	}
+	call, ok := ast.Unparen(a.Rhs[0]).(*ast.CallExpr)
+	if !ok || len(call.Args) != 3 || call.Ellipsis.IsValid() {
+		return nil
+	}
+	formal, ok := ast.Unparen(call.Fun).(*ast.Ident)
+	if !ok || info.Uses[formal] != param {
+		return nil
+	}
+	results, _ := info.TypeOf(call).(*types.Tuple)
+	if results == nil || !types.Identical(results, param.Type().(*types.Signature).Results()) {
+		return nil
+	}
+	for id, obj := range info.Uses {
+		if obj == param && id != formal {
+			return nil
+		}
+	}
+	safe, capturesHandle := true, false
+	ast.Inspect(lit.Body, func(n ast.Node) bool {
+		if !safe {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.FuncLit, *ast.GoStmt, *ast.DeferStmt:
+			safe = false
+		case *ast.Ident:
+			v, _ := info.Uses[n].(*types.Var)
+			if v == handle {
+				capturesHandle = true
+			} else if v != nil && !v.IsField() && (v.Pos() < lit.Pos() || v.Pos() >= lit.End()) {
+				safe = false
+			}
+		}
+		return safe
+	})
+	if !safe || !capturesHandle {
+		return nil
+	}
+	return &externalUnitCallableHelper{helper, lit, param, ordinal, call}
+}
+
+func proveExternalUnitCallableArgument(info *types.Info, arg ast.Expr, want *types.Signature, targets map[*types.Func]bool) (
+	externalUnitCallableArgument, bool,
+) {
+	var out externalUnitCallableArgument
+	if !types.Identical(info.TypeOf(arg), want) {
+		return out, false
+	}
+	if lit, ok := ast.Unparen(arg).(*ast.FuncLit); ok {
+		// A direct forwarding literal has no captures. Prove each
+		// forwarded argument by object identity, including permutations.
+		if len(lit.Body.List) != 1 {
+			return out, false
+		}
+		ret, ok := lit.Body.List[0].(*ast.ReturnStmt)
+		if !ok || len(ret.Results) != 1 {
+			return out, false
+		}
+		call, ok := ast.Unparen(ret.Results[0]).(*ast.CallExpr)
+		if !ok || call.Ellipsis.IsValid() || len(call.Args) != want.Params().Len() {
+			return out, false
+		}
+		params := info.TypeOf(lit).(*types.Signature).Params()
+		for _, x := range call.Args {
+			id, _ := ast.Unparen(x).(*ast.Ident)
+			index := 0
+			for index < params.Len() && info.Uses[id] != params.At(index) {
+				index++
+			}
+			if index == params.Len() {
+				return out, false
+			}
+			out.inputs = append(out.inputs, index)
+		}
+		out.wrapper, arg = lit, call.Fun
+	}
+	switch x := ast.Unparen(arg).(type) {
+	case *ast.Ident:
+		out.target, _ = info.Uses[x].(*types.Func)
+	case *ast.SelectorExpr:
+		id, _ := ast.Unparen(x.X).(*ast.Ident)
+		binding, _ := info.Uses[id].(*types.PkgName)
+		fn, _ := info.Uses[x.Sel].(*types.Func)
+		if binding != nil && fn != nil && binding.Imported() == fn.Pkg() && info.Selections[x] == nil {
+			out.target = fn
+		}
+	}
+	return out, targets[out.target] && types.Identical(out.target.Type(), want)
+}
+
+func (e Emitter) unitCallableParameter(lit *ast.FuncLit, v *types.Var) string {
+	p := e.p.externalUnitCallables
+	if !e.test || e.example || p == nil || p.formals[v] != lit {
+		return ""
+	}
+	word := e.valueType(v.Type().(*types.Signature).Params().At(0).Type(), lit)
+	return fmt.Sprintf("fn(%s, %s, %s) -> (%s, %s)", word, word, word, word, word)
+}
+
+func (e Emitter) unitCallableArgument(call *ast.CallExpr, i int) string {
+	p := e.p.externalUnitCallables
+	if !e.test || e.example || p == nil {
+		return ""
+	}
+	arg, ok := p.arguments[call]
+	if !ok || arg.ordinal != i {
+		return ""
+	}
+	e.checkSiblingTrapOrder(call.Args, "test helper arguments mix calls with potentially trapping operands")
+	item := e.object(arg.target, arg.target.Name())
+	if arg.wrapper == nil {
+		return item
+	}
+	inputs := make([]string, len(arg.inputs))
+	for i, index := range arg.inputs {
+		inputs[i] = fmt.Sprintf("_g_callable_%d", index)
+	}
+	return "|_g_callable_0, _g_callable_1, _g_callable_2| " + item + "(" + strings.Join(inputs, ", ") + ")"
+}
+
+func (e Emitter) unitCallableCall(call *ast.CallExpr) string {
+	p := e.p.externalUnitCallables
+	if !e.test || e.example || p == nil || p.calls[call] == nil {
+		return ""
+	}
+	v := p.calls[call]
+	sig := v.Type().(*types.Signature)
+	e.checkSiblingTrapOrder(call.Args, "test callback arguments mix calls with potentially trapping operands")
+	args := make([]string, len(call.Args))
+	for i, x := range call.Args {
+		args[i] = e.eval(x, sig.Params().At(i).Type())
+	}
+	return e.object(v, v.Name()) + "(" + strings.Join(args, ", ") + ")"
+}
