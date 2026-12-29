@@ -154,5 +154,22 @@ func TestTypedIRSeededRandDemandDirectAndCopiedIdentity(t *testing.T){
  if !seededRandRuntimeNeeded(&typedIRInterfacePlanner{program:p,standardUses:map[*types.Package]map[*types.Package]bool{checked:{o.pkg:true}}}){
   t.Fatal("actual direct prepared owner demand disappeared")
  }
+ // The complete actual direct owner must not allow addressing or
+ // reading/writing its private record through the evaluated pointer.
+ // These small physical rows test dispatch, not whole-program lowering.
+ p.Types=append(p.Types,IRType{ID:4,Go:o.rand})
+ e.fn=&IRFunction{
+  Values:[]IRValue{{},{ID:1,Type:1}},
+  Places:[]IRPlace{{},{ID:1,Kind:IRPlaceSymbol,Type:1},{ID:2,Kind:IRPlaceDeref,Type:4,Base:1}},
+ }
+ for _,op:=range []IROp{IRLoad,IRStore,IRAddress}{
+  code,handled,err:=e.seededRandInstruction(IRInstr{Op:op,Places:[]IRPlaceID{2}})
+  if !handled||code!=""||err==nil||err.Error()!="typed seeded rand: opaque Rand private storage cannot be directly addressed or accessed"{
+   t.Fatal("authenticated Rand dereference acquired private storage authority",op,handled,err)
+  }
+ }
+ if code,handled,err:=e.seededRandInstruction(IRInstr{Op:IRLoad,Places:[]IRPlaceID{1}});handled||err!=nil||code!=""{
+  t.Fatal("plain authenticated Rand pointer slot was treated as private storage",handled,err)
+ }
  typedIRNumericProductionParityExactSourceFirst(t,"example.test/actual-seeded-rand-demand",func(*testing.T)string{return typedIRSeededRandDirectDemandSource},"","true true\ntrue\n")
 }
