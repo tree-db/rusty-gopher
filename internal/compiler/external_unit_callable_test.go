@@ -97,7 +97,8 @@ func TestExternalUnitCallableProof(t *testing.T) {
 					formals: map[*types.Var]*ast.FuncLit{}, calls: map[*ast.CallExpr]*types.Var{},
 					arguments: map[*ast.CallExpr]externalUnitCallableArgument{},
 				}
-				plan.addRoot(info, root, map[*types.Func]bool{target: found}, indexExternalUnitCallableUses(info))
+				plan.addRoot(info, root, map[*types.Func]bool{target: found}, indexExternalUnitCallableUses(info),
+					func(*ast.FuncLit, map[*ast.CallExpr]externalUnitCallableArgument) bool { return true })
 				want := 0
 				if found {
 					want = tc.want
@@ -165,7 +166,8 @@ func (word) pair(x, y uint) (uint, uint) { return y, x }
 				arguments: map[*ast.CallExpr]externalUnitCallableArgument{},
 			}
 			target := pkg.Scope().Lookup("pair").(*types.Func)
-			plan.addRoot(info, root, map[*types.Func]bool{target: true}, indexExternalUnitCallableUses(info))
+			plan.addRoot(info, root, map[*types.Func]bool{target: true}, indexExternalUnitCallableUses(info),
+				func(*ast.FuncLit, map[*ast.CallExpr]externalUnitCallableArgument) bool { return true })
 			if !tc.want {
 				if len(plan.formals)+len(plan.calls)+len(plan.arguments) != 0 {
 					t.Fatal("unsupported helper gained callable authority")
@@ -228,16 +230,16 @@ func TestExternalUnitCallablePublicationSource(t *testing.T) {
 	tests := &Package{Type: testType, Info: testInfo, Files: []*ast.File{testFile}, externalOwner: prod}
 	c := &Compiler{
 		root: root, fs: fs,
-		stockArithmetic:          &stockArithmeticPlan{pkg: prod, packageSource: map[string][]byte{prodPath: []byte(prodSource)}},
-		externalUnitSizeofInputs: map[string][]byte{testPath: []byte(testSource)},
+		stockArithmetic: &stockArithmeticPlan{pkg: prod, packageSource: map[string][]byte{prodPath: []byte(prodSource)}},
+		heapProfileName: heapMode, externalUnitCandidates: map[string][]byte{testPath: []byte(testSource)},
 	}
 	unused := filepath.Join(root, "unused_test.go")
-	c.externalUnitSizeofInputs[unused] = []byte("package pilot_test")
+	c.externalUnitCandidates[unused] = []byte("package pilot_test")
 	c.planExternalUnitProofs(tests, c.externalUnitSizeofUses(tests))
 	if tests.externalUnitCallables == nil || len(tests.externalUnitCallables.formals) != 2 {
 		t.Fatal("both checked arities must attach to the publication plan")
 	}
-	if _, retained := c.externalUnitSizeofInputs[unused]; retained {
+	if _, retained := c.externalUnitInputs[unused]; retained {
 		t.Fatal("unrelated external test retained for callable publication")
 	}
 	for _, path := range []string{prodPath, testPath} {
@@ -262,5 +264,71 @@ func TestExternalUnitCallablePublicationSource(t *testing.T) {
 		if err := os.WriteFile(path, original, 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestExternalUnitCallableDeclarationPublication(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, phase string
+	}{
+		{"target before staging", "target_alias_test.go", "before-stage"},
+		{"target before rename", "target_alias_test.go", "before-rename"},
+		{"helper before staging", "helper_alias_test.go", "before-stage"},
+		{"helper before rename", "helper_alias_test.go", "before-rename"},
+		{"wrapper before rename", "wrapper_alias_test.go", "before-rename"},
+		{"transitive before rename", "word_test.go", "before-rename"},
+		{"unchanged with uncaptured unrelated", "word_test.go", "unchanged"},
+		{"uncaptured helper alias", "helper_alias_test.go", "required-uncaptured"},
+		{"uncaptured target alias", "target_alias_test.go", "required-uncaptured"},
+		{"uncaptured wrapper alias", "wrapper_alias_test.go", "required-uncaptured"},
+		{"uncaptured transitive alias", "word_test.go", "required-uncaptured"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			sources, captured := map[string]string{}, map[string][]byte{}
+			for name, source := range map[string]string{
+				"pilot_test.go": `package pilot_test
+import "testing"
+func TestPilot(t *testing.T) {
+	verify := func(f func(uint64, HelperWord, uint64) (HelperWord, uint64), x, y, c uint64) {
+		got, high := f(x, y, c)
+		if got != 3 || high != 0 { t.Errorf("got %d %d", got, high) }
+	}
+	verify(func(x uint64, y WrapperWord, c uint64) (uint64, WrapperWord) { return static(x, y, c) }, 1, 2, 0)
+}
+`,
+				"target_test.go":        "package pilot_test\nfunc static(x, y, c uint64) (TargetWord, uint64) { return x + y + c + spare(), 0 }\n",
+				"helper_alias_test.go":  "package pilot_test\ntype HelperWord = Word\n",
+				"target_alias_test.go":  "package pilot_test\ntype TargetWord = Word\n",
+				"wrapper_alias_test.go": "package pilot_test\ntype WrapperWord = Word\n",
+				"word_test.go":          "package pilot_test\ntype Word = uint64\n",
+				"spare_test.go":         "package pilot_test\nfunc spare() uint64 { return 0 }\n",
+			} {
+				path := filepath.Join(root, name)
+				sources[path] = source
+				if (tc.phase == "required-uncaptured" && name == tc.path) || (tc.phase == "unchanged" && name == "spare_test.go") {
+					continue
+				}
+				captured[path] = []byte(source)
+			}
+			fs := token.NewFileSet()
+			p := checkedExternalUnitProofPackage(t, fs, sources)
+			owner := &Package{Type: types.NewPackage("pilot", "pilot")}
+			p.externalOwner = owner
+			c := &Compiler{root: root, fs: fs, stockArithmetic: &stockArithmeticPlan{pkg: owner}, heapProfileName: heapMode, externalUnitCandidates: captured}
+			c.planExternalUnitProofs(p, c.externalUnitSizeofUses(p))
+			if tc.phase == "required-uncaptured" {
+				if p.externalUnitCallables != nil {
+					t.Fatal("admitted a callable without its signature declaration sources")
+				}
+				return
+			}
+			if p.externalUnitCallables == nil || c.externalUnitInputs[filepath.Join(root, "spare_test.go")] != nil {
+				t.Fatal("expected callable proof without the target's explicitly typed body dependencies")
+			}
+			path := filepath.Join(root, tc.path)
+			cut := strings.LastIndex(sources[path], "=")
+			checkExternalUnitProofPublication(t, c, path, sources[path][:cut]+"= uint32\n", tc.phase)
+		})
 	}
 }

@@ -21,6 +21,9 @@ func (c *Compiler) planExternalRuntimeErrors(p *Package) {
 		return
 	}
 	for _, file := range p.Files {
+		if c.externalUnitCandidates[c.fs.File(file.Pos()).Name()] == nil {
+			continue
+		}
 		for _, spec := range file.Imports {
 			path, _ := strconv.Unquote(spec.Path.Value)
 			if path != "runtime" {
@@ -65,6 +68,13 @@ func (c *Compiler) planExternalRuntimeImport(p *Package, file *ast.File, spec *a
 			return
 		}
 	}
+	inputs := map[string][]byte{}
+	for f := range plans {
+		if !c.externalObserverSources(p, f, inputs) {
+			return
+		}
+	}
+	c.retainExternalUnitInputs(inputs)
 	if p.runtimeErrorImports == nil {
 		p.runtimeErrorImports = map[*ast.ImportSpec]bool{}
 		p.runtimeErrorRoots = map[*ast.FuncDecl]*externalRuntimeErrorPlan{}
