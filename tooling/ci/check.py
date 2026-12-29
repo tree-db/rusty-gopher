@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -157,6 +158,7 @@ def parity(cli):
         recursive_list_capsule(cli, env, native, tools/"cargo", w, outer=True)
         initialized_library_cli_smoke(cli, env, native, tools/"cargo", w)
         initialized_library_cli_smoke(cli, env, native, tools/"cargo", w, owned=True)
+        run(sys.executable, "-IB", ROOT/"scripts/verify/verify-typed-library-tests.py", cli, env=env)
         guide_work = w / "public-guide-work"
         guide_work.mkdir()
         guide_alias = w / "public-guide-work-link"
