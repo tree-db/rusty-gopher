@@ -152,8 +152,10 @@ func typedIRArchiveRootCutBytesEqualSourceFor(l *typedIRLoader,rows map[string]t
 func typedIRArchiveRootCutBytesEqualPhysical(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,info *types.Info,
     src *typedIRArchiveRootCutBytesEqualSource,block IRBlockID,index int,op IRInstr,
     points map[IRValueID]typedIRArchiveRootCutProducer,fields map[IRPlaceID]typedIRArchiveRootCutField,canonicalSymbol IRSymbolID,canonicalInstance IRInstanceID,
-    budget *typedIRArchiveFocusBudget)(typedIRArchiveRootCutBytesEqualRow,error){
+    budget *typedIRArchiveFocusBudget,structuredProfile ...bool)(typedIRArchiveRootCutBytesEqualRow,error){
     fail:=func(why string)(typedIRArchiveRootCutBytesEqualRow,error){return typedIRArchiveRootCutBytesEqualRow{},fmt.Errorf("unproved physical canonical bytes.Equal: %s",why)}
+    structured:=len(structuredProfile)==1&&structuredProfile[0]
+    if len(structuredProfile)>1{return fail("exact isolated structured stock profile")}
     if p==nil||b==nil||b.Program!=p||b.Graph==nil||f==nil||info==nil||src==nil||src.fn==nil||src.call==nil||budget==nil||
         block==0||int(block)>=len(f.Blocks)||index<0||index>=len(f.Blocks[block].Instrs)||canonicalSymbol==0||int(canonicalSymbol)>=len(p.Symbols)||
         canonicalInstance==0||p.Function(canonicalSymbol)!=nil{return fail("actual bounded canonical call")}
@@ -284,10 +286,13 @@ func typedIRArchiveRootCutBytesEqualPhysical(p *IRProgram,b *typedIRInstanceBind
             }
             proof,e=typedIRNewRootBooleanProof(p,b,f,info,points,leaf)
             if e!=nil{return fail("bounded ordinary compound boolean frame")}
-            guard,e:=proof.nonterminalGuard(src.guard,src.next)
+            var guard typedIRRootBooleanGuardRow
+            if structured{
+                guard,_,e=proof.conditionGuard(src.guard)
+            }else{guard,e=proof.nonterminalGuard(src.guard,src.next)}
             if e!=nil{return fail(e.Error())}
             if len(guard.Logical)<2||!proof.seen[result]{return fail("complete exact compound stock condition receipt")}
-            row.ResultUse="compound_nonterminal_guard";row.CompoundGuard=&guard
+            row.ResultUse="compound_nonterminal_guard";if structured{row.ResultUse="compound_structured_guard"};row.CompoundGuard=&guard
             if e=budget.spendReceipt(len(guard.Logical)*9,"compound_nonterminal_guard");e!=nil{return typedIRArchiveRootCutBytesEqualRow{},e}
             return row,nil
         }

@@ -78,6 +78,7 @@ type typedIRFocusedRootCutFragmentReceipt struct{
     Iteration *typedIRFocusedRootCutIterationReceipt `json:"checked_iteration,omitempty"`
     CountedTuple *typedIRFocusedRootCutCountedTupleReceipt `json:"checked_counted_tuple,omitempty"`
     CompoundBoolean *typedIRFocusedRootCutCompoundBooleanReceipt `json:"checked_compound_boolean,omitempty"`
+    Structured *typedIRRootStructuredReceipt `json:"checked_structured_counted_tuple,omitempty"`
     MetadataABI *typedIRFocusedRootCutMetadataABI `json:"readonly_metadata_abi,omitempty"`
     MetadataRuntimeSources []typedIRFocusedRootObservationRuntimeSource `json:"metadata_runtime_sources,omitempty"`
     CallerRuntimeSources []typedIRFocusedRootObservationRuntimeSource `json:"caller_runtime_sources,omitempty"`
@@ -111,6 +112,7 @@ type typedIRFocusedRootCutFragment struct{
     iteration *typedIRFocusedRootCutIterationProof
     countedTuple *typedIRFocusedRootCutCountedTupleProof
     compoundBoolean *typedIRFocusedRootCutCompoundBooleanProof
+    structured *typedIRFocusedRootCutStructuredProof
     metadata *typedIRFocusedRootCutMetadataABI
     scalarReadSites map[typedIRFocusedRootCutSite]typedIRFocusedRootCutScalarABI
 }
@@ -119,10 +121,10 @@ func (r *typedIRFocusedRootCutFragment) matches(e irRustEmitter)bool{
     return r!=nil&&r.p!=nil&&r.f!=nil&&r.p==e.p&&r.f==e.fn&&r.p.Entry==0&&len(r.p.InitPackages)==0&&
         len(r.p.Functions)==1&&r.p.Functions[0]==r.f&&r.f.Body!=nil&&!r.f.InitOwner
 }
-func (r *typedIRFocusedRootCutFragment) realErrorCarrier()bool{return r!=nil&&(r.callerState!=nil||r.iteration!=nil||r.countedTuple!=nil)}
+func (r *typedIRFocusedRootCutFragment) realErrorCarrier()bool{return r!=nil&&(r.callerState!=nil||r.iteration!=nil||r.countedTuple!=nil||r.structured!=nil)}
 func (r *typedIRFocusedRootCutFragment) expectedRendered()int{
     callbacks:=0;if r.iteration!=nil{callbacks=len(r.iteration.callbacks)}
-    stock:=0;if r.compoundBoolean!=nil{stock=1}
+    stock:=0;if r.compoundBoolean!=nil||r.structured!=nil{stock=1}
     return len(r.cutCalls)+len(r.methodRefs)+len(r.panicSites)+len(r.errorNilSites)+len(r.errorReadSites)+len(r.scalarReadSites)+callbacks+stock
 }
 func (r *typedIRFocusedRootCutFragment) errorType(e irRustEmitter,id IRTypeID)bool{
@@ -138,13 +140,15 @@ func (r *typedIRFocusedRootCutFragment) instruction(e irRustEmitter,i IRInstr)(s
     scalar,isScalar:=r.scalarReadSites[site]
     isStock:=false
     if r.compoundBoolean!=nil{row:=r.compoundBoolean.receipt.Stock;isStock=site.block==row.Block&&site.index==row.Instruction}
+    if r.structured!=nil{row:=r.structured.stock;isStock=site.block==row.Block&&site.index==row.Instruction}
     var callback typedIRArchiveRootCutCallbackRow;isCallback:=false
     if r.iteration!=nil{callback,isCallback=r.iteration.callbacks[site]}
     if !isCall&&!isMethod&&!panicEdge&&!isErrorNil&&!isErrorRead&&!isScalar&&!isCallback&&!isStock{return "",false,nil}
     if r.rendered[site]||!reflect.DeepEqual(i,r.original[site]){return "",true,fmt.Errorf("different actual sealed private root-cut instruction")}
     r.rendered[site]=true
     if isStock{
-        row:=r.compoundBoolean.receipt.Stock;src:=r.compoundBoolean.source
+        var row typedIRArchiveRootCutBytesEqualRow;var src *typedIRArchiveRootCutBytesEqualSource
+        if r.compoundBoolean!=nil{row=r.compoundBoolean.receipt.Stock;src=r.compoundBoolean.source}else if r.structured!=nil{row=r.structured.stock;src=r.structured.source}
         if src==nil||src.fn==nil||i.Symbol!=row.Symbol||i.Instance!=row.Instance||!reflect.DeepEqual(i.Inputs,row.Inputs)||len(i.Results)!=1||i.Results[0]!=row.Result{return "",true,fmt.Errorf("different exact canonical compound stock site")}
         q:=&typedIRBytesProvider{program:e.p,stock:src.fn.Pkg()};op,err:=q.checkCall(e.fn,i)
         if err!=nil||op.name!="Equal"||!op.equal{return "",true,fmt.Errorf("different exact canonical Equal rendering ABI")}
@@ -527,12 +531,14 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     f *IRFunction,plan *typedIRArchiveFocusRootCutPlan,local *typedIRArchiveRootCutIRReport,budget *typedIRArchiveFocusBudget,selectedRows ...map[string]typedIRSelectedListPackage)(*typedIRFocusedRootCutFragmentReceipt,error){
     fail:=func(reason string)(*typedIRFocusedRootCutFragmentReceipt,error){return nil,fmt.Errorf("unproved private root-cut Rust fragment: %s",reason)}
     iterationMode:=typedIRFocusedRootCutIterationCandidate(plan,local)
-    tupleMode:=typedIRFocusedRootCutCountedTupleCandidate(plan,local)
+    structuredMode:=typedIRFocusedRootCutStructuredCandidate(plan,local)
+    tupleMode:=!structuredMode&&typedIRFocusedRootCutCountedTupleCandidate(plan,local)
     compoundMode:=typedIRFocusedRootCutCompoundBooleanCandidate(plan,local)
-    if !iterationMode&&!tupleMode&&(plan!=nil&&len(plan.loops)!=0||local!=nil&&len(local.Loops)!=0){return fail("checked root loop control is private local IR only")}
+    if !structuredMode&&(plan!=nil&&plan.structured||local!=nil&&local.Structured!=nil){return fail("checked structured counted tuple is private local IR only")}
+    if !iterationMode&&!tupleMode&&!structuredMode&&(plan!=nil&&len(plan.loops)!=0||local!=nil&&len(local.Loops)!=0){return fail("checked root loop control is private local IR only")}
     if !iterationMode&&(plan!=nil&&len(plan.callbacks)!=0||local!=nil&&len(local.CallbackCalls)!=0){return fail("checked caller-owned callbacks are private local IR only")}
-    if !compoundMode&&(plan!=nil&&len(plan.bytesEqual)!=0||local!=nil&&len(local.BytesEqualCalls)!=0){return fail("checked canonical bytes.Equal calls are private local IR only")}
-    if !iterationMode&&!tupleMode&&(plan!=nil&&len(plan.sameOwnerErrorReads)!=0||local!=nil&&len(local.SameOwnerErrorReads)!=0){return fail("checked same-owner error reads are private local IR only")}
+    if !compoundMode&&!structuredMode&&(plan!=nil&&len(plan.bytesEqual)!=0||local!=nil&&len(local.BytesEqualCalls)!=0){return fail("checked canonical bytes.Equal calls are private local IR only")}
+    if !iterationMode&&!tupleMode&&!structuredMode&&(plan!=nil&&len(plan.sameOwnerErrorReads)!=0||local!=nil&&len(local.SameOwnerErrorReads)!=0){return fail("checked same-owner error reads are private local IR only")}
     metadataMode:=plan!=nil&&local!=nil&&plan.metadata!=nil&&local.Metadata!=nil
     if !metadataMode&&(plan!=nil&&plan.metadata!=nil||local!=nil&&local.Metadata!=nil){return fail("different exact readonly metadata source and physical receipt")}
     callerMode:=plan!=nil&&local!=nil&&f!=nil&&len(plan.scalarReads)>0&&len(local.ScalarReads)>0&&typedIRArchiveRootCutSliceArgumentCount(plan)>0&&local.SliceArgumentViews>0&&len(f.Results)>0
@@ -554,6 +560,13 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     var iteration *typedIRFocusedRootCutIterationProof
     var countedTuple *typedIRFocusedRootCutCountedTupleProof
     var compoundBoolean *typedIRFocusedRootCutCompoundBooleanProof
+    var structured *typedIRFocusedRootCutStructuredProof
+    if structuredMode{
+        if callerMode||metadataMode||iterationMode||tupleMode||compoundMode{return fail("different mixed private structured counted tuple authority")}
+        var e error
+        structured,e=typedIRFocusedRootCutStructuredRejoin(l,selectedRows,entries,physical,p,b,f,plan,local,budget)
+        if e!=nil{return nil,e}
+    }
     if compoundMode{
         if callerMode||metadataMode||iterationMode||tupleMode{return fail("different mixed private compound boolean authority")}
         var e error
@@ -585,7 +598,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
         namedErrorResult,e=typedIRFocusedRootCutNamedErrorReturnProof(p,f,plan,local,budget,callerState.Error);if e!=nil{return nil,e}
     }
     extended:=len(plan.readIndexes)!=0||len(plan.errorReads)!=0||len(f.Results)!=0
-    if extended&&!callerMode&&!metadataMode&&!iterationMode&&!tupleMode&&!compoundMode{
+    if extended&&!callerMode&&!metadataMode&&!iterationMode&&!tupleMode&&!compoundMode&&!structuredMode{
         // Exact source/ordinary physical IR is freshly independently
         // rejoined under the same bounded budget before any emission.
         if len(plan.readIndexes)==0||len(plan.errorReads)==0||len(f.Results)==0{return fail("additional checked root reads are private structural IR only; emission requires independent admission")}
@@ -610,7 +623,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     r:=&typedIRFocusedRootCutFragment{p:p,f:f,cutCalls:map[typedIRFocusedRootCutSite]typedIRFocusedRootCutBinding{},
         methodRefs:map[typedIRFocusedRootCutSite]typedIRFocusedRootCutBinding{},original:map[typedIRFocusedRootCutSite]IRInstr{},
         panicSites:map[typedIRFocusedRootCutSite]bool{},errorNilSites:map[typedIRFocusedRootCutSite]bool{},errorReadSites:map[typedIRFocusedRootCutSite]typedIRFocusedRootCutErrorReadABI{},errors:map[IRTypeID]bool{},
-        rendered:map[typedIRFocusedRootCutSite]bool{},callerState:callerState,iteration:iteration,countedTuple:countedTuple,compoundBoolean:compoundBoolean,scalarReadSites:map[typedIRFocusedRootCutSite]typedIRFocusedRootCutScalarABI{}}
+        rendered:map[typedIRFocusedRootCutSite]bool{},callerState:callerState,iteration:iteration,countedTuple:countedTuple,compoundBoolean:compoundBoolean,structured:structured,scalarReadSites:map[typedIRFocusedRootCutSite]typedIRFocusedRootCutScalarABI{}}
     e:=irRustEmitter{p:p,fn:f,focusedRootCutFragment:r}
     typ:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(p.Types){return nil};return p.Types[id].Go}
     val:=func(id IRValueID)IRTypeID{if id==0||int(id)>=len(f.Values){return 0};return f.Values[id].Type}
@@ -659,8 +672,10 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
         if i.FieldPath!=nil&&len(i.FieldPath)==0{x.FieldPath=[]int{}}
         return x
     }
-    if compoundBoolean!=nil{
-        row:=compoundBoolean.receipt.Stock;site:=typedIRFocusedRootCutSite{row.Block,row.Instruction}
+    if compoundBoolean!=nil||structured!=nil{
+        var row typedIRArchiveRootCutBytesEqualRow
+        if compoundBoolean!=nil{row=compoundBoolean.receipt.Stock}else{row=structured.stock}
+        site:=typedIRFocusedRootCutSite{row.Block,row.Instruction}
         if site.block==0||int(site.block)>=len(f.Blocks)||site.index<0||site.index>=len(f.Blocks[site.block].Instrs){return fail("actual compound stock coordinates")}
         op:=f.Blocks[site.block].Instrs[site.index]
         if op.Op!=IRCall||op.Symbol!=row.Symbol||op.Instance!=row.Instance||!reflect.DeepEqual(op.Inputs,row.Inputs)||len(op.Results)!=1||op.Results[0]!=row.Result{return fail("exact canonical compound stock instruction")}
@@ -727,8 +742,9 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
         distinct[row.Symbol]=cut
     }
     stockCount:=0
-    if compoundBoolean!=nil{
-        src:=compoundBoolean.source
+    if compoundBoolean!=nil||structured!=nil{
+        var src *typedIRArchiveRootCutBytesEqualSource
+        if compoundBoolean!=nil{src=compoundBoolean.source}else{src=structured.source}
         if src==nil||src.fn==nil{return fail("exact canonical stock target roster")}
         target,found:=plan.targets[src.fn];if !found||target!=nil{return fail("exact canonical opaque stock target")}
         stockCount=1
@@ -736,7 +752,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     if len(distinct)+metadataCount+stockCount!=len(plan.targets)||len(r.cutCalls)!=len(local.Calls)+metadataCount{return fail("complete actual unexpanded cut ABI roster")}
     distinctReads:=map[IRSymbolID]typedIRFocusedRootCutErrorReadABI{}
     readRows:=local.ErrorReads
-    sameOwnerRead:=iteration!=nil||countedTuple!=nil
+    sameOwnerRead:=iteration!=nil||countedTuple!=nil||structured!=nil
     if sameOwnerRead{readRows=local.SameOwnerErrorReads}
     if namedErrorResult!=nil&&!callerMode||sameOwnerRead{
         for _,row:=range readRows{
@@ -785,7 +801,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     // boundary. No general error identity, boxing, method dispatch,
     // nonnil formatting, or source error implementation is supplied.
     for _,block:=range f.Blocks[1:]{
-        for _,v:=range block.Term.Inputs{if r.errors[val(v)]&&(iteration==nil||iteration.returns[block.ID]!=v)&&(countedTuple==nil||countedTuple.returns[block.ID]!=v){return fail("canonical error escaped the private frame")}}
+        for _,v:=range block.Term.Inputs{if r.errors[val(v)]&&(iteration==nil||iteration.returns[block.ID]!=v)&&(countedTuple==nil||countedTuple.returns[block.ID]!=v)&&(structured==nil||structured.returns[block.ID]!=v){return fail("canonical error escaped the private frame")}}
         // Named error returns have no Term.Inputs. Their complete actual
         // nil/read result slot flow is separately authenticated above.
         for j,i:=range block.Instrs{
@@ -798,7 +814,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
                 r.panicSites[site]=true;r.original[site]=copyOpExact(i)
             }
             for _,v:=range i.Inputs{if r.errors[val(v)]{
-                if countedTuple!=nil{return fail("unproved counted tuple error input")}
+                if countedTuple!=nil||structured!=nil{return fail("unproved counted tuple error input")}
                 if iteration!=nil&&iteration.consumes[site]!=v{return fail("unproved exact iteration error input")}
                 switch i.Op{
                 case IRStore:
@@ -809,6 +825,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
                 }
             }}
             for _,v:=range i.Results{if r.errors[val(v)]{
+                if structured!=nil{if structured.produces[site]!=v{return fail("unproved exact structured error producer")};continue}
                 if countedTuple!=nil{if countedTuple.produces[site]!=v{return fail("unproved exact counted tuple error producer")};continue}
                 if iteration!=nil{if iteration.produces[site]!=v{return fail("unproved exact iteration error producer")};continue}
                 switch i.Op{
@@ -883,6 +900,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     if iteration!=nil{current,e:=typedIRFocusedRootCutIterationRejoin(l,entries,physical,p,b,f,plan,local,budget);if e!=nil{return nil,e};if !reflect.DeepEqual(current,iteration){return fail("different rejoined iteration source and IR after rendering")}}
     if countedTuple!=nil{current,e:=typedIRFocusedRootCutCountedTupleRejoin(l,entries,physical,p,b,f,plan,local,budget);if e!=nil{return nil,e};if !reflect.DeepEqual(current,countedTuple){return fail("different rejoined counted tuple source and IR after rendering")}}
     if compoundBoolean!=nil{current,e:=typedIRFocusedRootCutCompoundBooleanRejoin(l,selectedRows,entries,p,b,f,plan,local,budget);if e!=nil{return nil,e};if !reflect.DeepEqual(current,compoundBoolean){return fail("different exact rejoined compound boolean source/IR after rendering")}}
+    if structured!=nil{current,e:=typedIRFocusedRootCutStructuredRejoin(l,selectedRows,entries,physical,p,b,f,plan,local,budget);if e!=nil{return nil,e};if !reflect.DeepEqual(current,structured){return fail("different exact rejoined structured source/IR after rendering")}}
     // Explicitly bind only the ordinary runtime modules actually
     // referenced by generated body, projected types and trait.
     combined,err:=typedIRRustCodeOnly(raw+typesRust+trait.String());if err!=nil{return fail("different lexical private root source")}
@@ -924,6 +942,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     if iteration!=nil{rendered.Iteration=&iteration.receipt}
     if countedTuple!=nil{rendered.CountedTuple=&countedTuple.receipt}
     if compoundBoolean!=nil{rendered.CompoundBoolean=&compoundBoolean.receipt}
+    if structured!=nil{rendered.Structured=&structured.receipt}
     rendered.MetadataABI=r.metadata;rendered.MetadataRuntimeSources=metadataRuntime
     return rendered,nil
 }
@@ -964,6 +983,10 @@ func typedIRFocusedRootCutRenderChecked(e irRustEmitter,f *IRFunction,named *typ
     }
     if r.compoundBoolean!=nil{
         if named!=nil||r.callerState!=nil||r.metadata!=nil||r.iteration!=nil||r.countedTuple!=nil||len(f.Results)!=1{return fail()}
+        if err:=typedIRFocusedRootCutRenderedWholeDispatch(raw,digest,e,f);err!=nil{return nil,err}
+    }
+    if r.structured!=nil{
+        if named!=nil||r.callerState!=nil||r.metadata!=nil||r.iteration!=nil||r.countedTuple!=nil||r.compoundBoolean!=nil||len(f.Results)!=3{return fail()}
         if err:=typedIRFocusedRootCutRenderedWholeDispatch(raw,digest,e,f);err!=nil{return nil,err}
     }
     return &typedIRFocusedRootCutFragmentReceipt{Rust:raw,RustSHA256:digest,NamedErrorResult:named},nil

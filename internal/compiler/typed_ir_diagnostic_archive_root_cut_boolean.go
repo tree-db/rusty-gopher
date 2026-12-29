@@ -132,6 +132,25 @@ func(q *typedIRRootBooleanProof)expression(raw ast.Expr,id IRValueID,wantUses,de
         c,ok:=q.expression(x.Y,op.Inputs[1],1,depth+1)
         if !ok||a.last.block!=pt.block||c.first.block!=pt.block||c.last.block!=pt.block||a.last.index+1!=c.first.index||c.last.index+1!=pt.index{return fail()}
         return typedIRRootBooleanExtent{a.first,typedIRRootBooleanPoint{pt.block,pt.index}},true
+    case *ast.SliceExpr:
+        if x.Slice3||x.Max!=nil||!types.Identical(want,types.NewSlice(types.Typ[types.Uint8]))||!types.Identical(q.info.TypeOf(x.X),want)||
+            op.Op!=IRSliceView||op.Token!=token.ILLEGAL||op.Constant!=nil||len(op.Places)!=0||len(op.Inputs)==0{return fail()}
+        mask:=uint8(0);n:=1
+        bounds:=[]ast.Expr{}
+        if x.Low!=nil{mask|=1;n++;bounds=append(bounds,x.Low)}
+        if x.High!=nil{mask|=2;n++;bounds=append(bounds,x.High)}
+        plain:=op;plain.BoundMask=0
+        if !typedIRRootBooleanPlain(plain)||op.BoundMask!=mask||len(op.Inputs)!=n{return fail()}
+        base,ok:=q.expression(x.X,op.Inputs[0],1,depth+1);if !ok||base.last.block!=pt.block{return fail()}
+        end:=base.last
+        for j,bound:=range bounds{
+            if !typedIRArchiveRootCutInteger(q.info.TypeOf(bound)){return fail()}
+            x,ok:=q.expression(bound,op.Inputs[j+1],1,depth+1)
+            if !ok||x.first.block!=pt.block||x.last.block!=pt.block||x.first.index!=end.index+1{return fail()}
+            end=x.last
+        }
+        if end.index+1!=pt.index{return fail()}
+        return typedIRRootBooleanExtent{base.first,typedIRRootBooleanPoint{pt.block,pt.index}},true
     case *ast.CallExpr:
         if x.Ellipsis.IsValid(){return fail()}
         if fun,ok:=ast.Unparen(x.Fun).(*ast.Ident);ok&&q.info.Uses[fun]==types.Universe.Lookup("len"){
@@ -151,7 +170,7 @@ func(q *typedIRRootBooleanProof)expression(raw ast.Expr,id IRValueID,wantUses,de
         // Explicitly preauthenticated opaque/direct leaf supplied by the
         // caller. This expression proof does not authenticate its body,
         // supply a provider, or admit arbitrary direct calls.
-        if q.leaf!=nil&&typedIRRootBooleanBool(want){a,ok:=q.leaf(x,id);if ok&&a.last==(typedIRRootBooleanPoint{pt.block,pt.index}){return a,true}}
+        if q.leaf!=nil&&typedIRRootBooleanScalar(want){a,ok:=q.leaf(x,id);if ok&&a.last==(typedIRRootBooleanPoint{pt.block,pt.index}){return a,true}}
     }
     return fail()
 }
@@ -273,24 +292,37 @@ func(q *typedIRRootBooleanProof)precheckedLeafInputs(id IRValueID)(typedIRRootBo
 // with a shared continuation. The independent root source/cut proof
 // still owns each operation in the arm; this proves its CFG placement
 // and the complete source-relative arm closure, not arbitrary effects.
-func(q *typedIRRootBooleanProof)nonterminalGuard(guard *ast.IfStmt,next ast.Stmt)(typedIRRootBooleanGuardRow,error){
-    fail:=func(why string)(typedIRRootBooleanGuardRow,error){return typedIRRootBooleanGuardRow{},fmt.Errorf("unproved checked nonterminal boolean guard: %s",why)}
-    if guard==nil||guard.Init!=nil||guard.Else!=nil||guard.Body==nil||len(guard.Body.List)==0||next==nil{return fail("bounded actual source guard")}
+// Exact guard predicate/edge proof reusable by any independently
+// checked enclosing statement region. It returns no arm/continuation
+// authority until that region verifies both actual source arms.
+func(q *typedIRRootBooleanProof)conditionGuard(guard *ast.IfStmt)(typedIRRootBooleanGuardRow,typedIRRootBooleanExtent,error){
+    fail:=func(why string)(typedIRRootBooleanGuardRow,typedIRRootBooleanExtent,error){return typedIRRootBooleanGuardRow{},typedIRRootBooleanExtent{},fmt.Errorf("unproved checked boolean guard: %s",why)}
+    if guard==nil||guard.Init!=nil||guard.Else!=nil||guard.Body==nil||len(guard.Body.List)==0{return fail("bounded actual source guard")}
     span:=q.p.SpanNode(guard);var from IRBlockID
     for _,block:=range q.f.Blocks[1:]{if block.Term.Kind==IRBranch&&block.Term.Span==span{if from!=0{return fail("unique source guard branch")};from=block.ID}}
     if !q.block(from){return fail("exact actual source branch")}
     frame:=q.f.Blocks[from];term:=frame.Term
     if term.UseResultSlots||len(term.Inputs)!=1||len(term.Targets)!=2||term.Targets[0]==term.Targets[1]{return fail("exact checked condition and branch")}
     cond:=term.Inputs[0]
+    before:=map[typedIRRootBooleanPoint]bool{};for pt:=range q.marked{before[pt]=true}
+    logicalStart:=len(q.logical)
     ext,ok:=q.expression(guard.Cond,cond,1,0)
     if !ok||ext.last.block!=from||ext.last.index!=len(frame.Instrs)-1{return fail("exact recursively sampled condition and effect order")}
     conditionSpan:=q.p.SpanNode(guard.Cond)
     inside:=func(x,y IRSpan)bool{return x.File!=0&&x.File==y.File&&x.Start>=y.Start&&x.End<=y.End&&x.End>x.Start}
     for _,block:=range q.f.Blocks[1:]{for i,op:=range block.Instrs{
-        if inside(op.Span,conditionSpan)!=q.marked[typedIRRootBooleanPoint{block.ID,i}]{return fail("complete exact physical condition operation census")}
+        pt:=typedIRRootBooleanPoint{block.ID,i}
+        if inside(op.Span,conditionSpan)!=(q.marked[pt]&&!before[pt]){return fail("complete exact physical condition operation census")}
     }}
     yes,no:=term.Targets[0],term.Targets[1]
     if !q.block(yes)||!q.block(no)||!q.exactPred(yes,from)||!q.exactPred(no,from){return fail("exact true and false entry predecessors")}
+    return typedIRRootBooleanGuardRow{Span:typedIRArchiveLocalIRSpan{Known:true,Start:span.Start,End:span.End},Branch:from,True:yes,False:no,Condition:cond,Logical:append([]typedIRRootBooleanLogicalRow{},q.logical[logicalStart:]...)},ext,nil
+}
+func(q *typedIRRootBooleanProof)nonterminalGuard(guard *ast.IfStmt,next ast.Stmt)(typedIRRootBooleanGuardRow,error){
+    fail:=func(why string)(typedIRRootBooleanGuardRow,error){return typedIRRootBooleanGuardRow{},fmt.Errorf("unproved checked nonterminal boolean guard: %s",why)}
+    if next==nil{return fail("bounded actual source guard continuation")}
+    result,_,err:=q.conditionGuard(guard);if err!=nil{return typedIRRootBooleanGuardRow{},err}
+    span:=q.p.SpanNode(guard);from,yes,no:=result.Branch,result.True,result.False
     y,n:=q.f.Blocks[yes],q.f.Blocks[no]
     if len(y.Instrs)==0||len(n.Instrs)!=0||y.Term.Kind!=IRJump||len(y.Term.Targets)!=1||n.Term.Kind!=IRJump||len(n.Term.Targets)!=1{return fail("straight-line nonterminal true arm and empty false arm")}
     join:=y.Term.Targets[0]
@@ -308,5 +340,5 @@ func(q *typedIRRootBooleanProof)nonterminalGuard(guard *ast.IfStmt,next ast.Stmt
     if at!=len(y.Instrs){return fail("complete exact true arm operation census")}
     target:=q.f.Blocks[join];first:=target.Term.Span;if len(target.Instrs)!=0{first=target.Instrs[0].Span}
     if !within(first,q.p.SpanNode(next)){return fail("exact next lexical source continuation")}
-    return typedIRRootBooleanGuardRow{Span:typedIRArchiveLocalIRSpan{Known:true,Start:span.Start,End:span.End},Branch:from,True:yes,False:no,Join:join,Condition:cond,Logical:append([]typedIRRootBooleanLogicalRow{},q.logical...)},nil
+    result.Join=join;return result,nil
 }

@@ -47,6 +47,7 @@ type typedIRArchiveFocusRootCutPlan struct{
     bytesEqual map[*ast.CallExpr]*typedIRArchiveRootCutBytesEqualSource // exact canonical stock call source/IR only
     callbacks map[*ast.CallExpr]*typedIRArchiveRootCutCallbackSource // exact caller-owned function formal, local IR only
     loops map[ast.Stmt]*typedIRArchiveRootCutLoopSource // checked loop-control source/IR only
+    structured bool // independently checked bounded structured counted tuple root
 }
 
 // Bound the actual represented checked Go type graph before the
@@ -183,7 +184,10 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
     }
     if seenCallbacks!=len(callbackSpans){return fail("incomplete exact caller callback source site census")}
     if seenBytes!=len(bytesSpans){return fail("incomplete exact canonical bytes.Equal source site census")}
-    loops,e:=typedIRArchiveRootCutLoopSources(root.decl,root.owner.Info)
+    if len(plan.bytesEqual)==1&&typedIRFocusedRootCutCountedTupleSignature(sig){
+        if e:=typedIRRootStructuredSource(root.decl,root.owner.Info,sig);e!=nil{return fail(e.Error())};plan.structured=true
+    }
+    loops,e:=typedIRArchiveRootCutLoopSources(root.decl,root.owner.Info,plan.structured)
     if e!=nil{return fail("unproved root source control or callback: "+e.Error())}
     if len(loops)!=0{
         tails:=map[ast.Stmt]bool{}
@@ -662,6 +666,7 @@ type typedIRArchiveRootCutIRReport struct{
     Metadata *typedIRArchiveRootMetadataReceipt `json:"readonly_metadata,omitempty"`
     CallbackCalls []typedIRArchiveRootCutCallbackRow `json:"caller_callback_calls,omitempty"`
     Loops []typedIRArchiveRootCutLoopRow `json:"checked_root_loops,omitempty"`
+    Structured *typedIRRootStructuredReceipt `json:"checked_structured_counted_tuple,omitempty"`
     ScalarReads []typedIRRootCutImportedScalarReceipt `json:"scalar_global_reads,omitempty"`
     SliceArgumentViews int `json:"slice_argument_views,omitempty"`
     Entry IRBlockID `json:"entry,omitempty"`
@@ -850,7 +855,7 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
         }
         if stock:=s.bytesEqual[row.call];stock!=nil{
             if usedCalls[row.call]{return fail("duplicate actual canonical bytes.Equal call")}
-            proof,e:=typedIRArchiveRootCutBytesEqualPhysical(p,b,f,s.root.owner.Info,stock,block.ID,i,op,points,verifiedFields,cutSymbols[stock.fn],cutIDs[stock.fn],budget)
+            proof,e:=typedIRArchiveRootCutBytesEqualPhysical(p,b,f,s.root.owner.Info,stock,block.ID,i,op,points,verifiedFields,cutSymbols[stock.fn],cutIDs[stock.fn],budget,s.structured)
             if e!=nil{return fail(e.Error())}
             out.BytesEqualCalls=append(out.BytesEqualCalls,proof);usedCalls[row.call]=true;continue
         }
@@ -1073,6 +1078,7 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
             out.Returns=append(out.Returns,typedIRArchiveLocalIRReturn{Block:block.ID,Inputs:append([]IRValueID{},block.Term.Inputs...),UseResultSlots:block.Term.UseResultSlots,Span:span})
         }
     }
+    if s.structured{receipt,e:=typedIRRootStructuredPhysical(p,b,f,s,out,budget);if e!=nil{return fail(e.Error())};out.Structured=receipt}
     return out,nil
 }
 
