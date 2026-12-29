@@ -380,6 +380,39 @@ func TestProbe(t *testing.T) {
             require(rust_roots(rust.stdout) == expected, rust.stdout)
 
 
+def verify_range_argument(replay):
+    source = replay.scratch / "range-argument-source"
+    source.mkdir()
+    (source / "go.mod").write_text("module example.test/rangebytes\n\ngo 1.26.3\n")
+    (source / "probe.go").write_text("""package rangebytes
+//go:noinline
+func peek(b []byte) byte {
+    b[0]++
+    return b[:2][1]
+}
+""")
+    (source / "probe_test.go").write_text("""package rangebytes
+import "testing"
+func TestView(t *testing.T) {
+    for _, raw := range []string{"a", "x"} {
+        if peek([]byte(raw)) != 0 || raw[0] == 'b' || raw[0] == 'y' {
+            t.Fatal("unexpected view")
+        }
+    }
+}
+""")
+    expected = Counter(["TestView"])
+    native = replay.run("range-argument-go", [replay.go, "test", "-p", "1", "-count=1", "-v",
+                                             HEAP_FLAGS, "."], source, replay.native)
+    require(native_roots(native.stdout) == expected, native.stdout)
+    output = replay.translate("range-argument", source)
+    verify_capacity_sites(capacity_report(replay, "range-argument", output), source,
+                          [("probe_test.go", 5, 17, "nonescaping-temp32-or-heap")])
+    for profile in NATIVE_STOCK_PROFILES:
+        rust = replay.rust_tests("range-argument", output, profile)
+        require(rust_roots(rust.stdout) == expected, rust.stdout)
+
+
 def verify_byte_capacity(replay):
     source = ROOT / "oracle/allocs-capacity"
     expected = Counter(["TestDynamicCopies", "TestDynamicCopyBoundaries"])
@@ -524,6 +557,7 @@ def main():
         verify_refusals(replay)
         verify_panic(replay)
         verify_isolated_extent(replay)
+        verify_range_argument(replay)
         verify_byte_capacity(replay)
     print("PASS: selected UTF-8 allocation and capacity, ordinary controls and atomic refusals")
 
