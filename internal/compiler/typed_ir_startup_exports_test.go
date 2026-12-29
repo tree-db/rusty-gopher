@@ -162,6 +162,21 @@ func TestTypedIRStartupExportIdentity(t *testing.T) {
 	if rows, err := typedIRMatchStartupExports(selected, encode(main, a), tests); err != nil || len(rows) != 2 || rows[1].Export != a.Export {
 		t.Fatalf("disk cache replay: %v", err)
 	}
+	old := main
+	old.GoFiles = []string{write("package main\n")}
+	old.CompiledGoFiles = old.GoFiles
+	relocated := main
+	relocated.CompiledGoFiles = relocated.GoFiles
+	if _, err := typedIRMatchStartupExports(encode(a, old), encode(a, relocated), tests); err != nil {
+		t.Fatalf("relocated compiled test launcher: %v", err)
+	}
+	for _, compiled := range [][]string{nil, {write("package other\n")}, {write("package main\n")}, {main.GoFiles[0], main.GoFiles[0]}} {
+		changed := main
+		changed.CompiledGoFiles = compiled
+		if _, err := typedIRMatchStartupExports(encode(a, old), encode(a, changed), tests); err == nil {
+			t.Fatalf("accepted compiled launcher drift %v", compiled)
+		}
+	}
 	for _, change := range []string{"build", "source", "imports", "launcher", "duplicate", "missing", "absent export", "identity"} {
 		x, y := a, main
 		switch change {

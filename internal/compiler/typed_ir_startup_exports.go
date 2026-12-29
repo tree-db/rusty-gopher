@@ -85,6 +85,13 @@ func typedIRSameTestLauncher(a, b typedIRStartupExport) bool {
 	if a.Name != "main" || b.Name != "main" || len(a.GoFiles) != 1 || len(b.GoFiles) != 1 {
 		return false
 	}
+	// If -compiled includes the synthetic launcher, the only relocatable
+	// entry is the exact generated file we compare below on each side.
+	if len(a.CompiledGoFiles) != 0 || len(b.CompiledGoFiles) != 0 {
+		if !reflect.DeepEqual(a.CompiledGoFiles, a.GoFiles) || !reflect.DeepEqual(b.CompiledGoFiles, b.GoFiles) {
+			return false
+		}
+	}
 	read := func(name string) []byte {
 		if !filepath.IsAbs(name) || filepath.Clean(name) != name {
 			return nil
@@ -140,7 +147,7 @@ func typedIRMatchStartupExports(selected, fresh []byte, tests *typedIRTestSelect
 				if !typedIRSameTestLauncher(before, row) {
 					return nil, fmt.Errorf("different generated test launcher: %s", id)
 				}
-				before.GoFiles, before.BuildID = row.GoFiles, row.BuildID
+				before.GoFiles, before.CompiledGoFiles, before.BuildID = row.GoFiles, row.CompiledGoFiles, row.BuildID
 			}
 			if !reflect.DeepEqual(before, row) {
 				return nil, fmt.Errorf("different selected startup export: %s", id)
