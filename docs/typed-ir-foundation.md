@@ -312,6 +312,15 @@ backend transformation, not an admission rule.
 
 ## Original Go Test package route
 
+For an ordinary local package, combine `--tests unit --rust-layout readable`
+with `--backend typed-ir --package . --postprocess none`. This uses both
+readable naming plans in the original test binary. The checked internal
+and external package identities, private calls and root receipts stay
+the same. The test runner owns `src/go_test_main.rs`. The partial layouts,
+manual, archive, diagnostic, source-map and append profiles remain separate.
+For a native, debug and release comparison, add `--tests unit --rust-layout
+readable` to `scripts/verify/verify-typed-ir.py` with a fresh evidence path.
+
 ```sh
 go2rust translate --backend typed-ir --source ./my-module --package . \
   --tests unit --out ./new-rust-tests --postprocess none

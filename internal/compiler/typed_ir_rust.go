@@ -970,18 +970,20 @@ func emitTypedIRInitializedLibrary(p *IRProgram,interfaces *typedIRInterfacePlan
 
 func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterfacePlanner,diagnostics *typedIRDiagnosticTxn,library *typedIRInitializedLibraryPlan,maps ...*typedIRRustSourceMapCapture)error{
 	if p==nil||p.Compiler==nil{return fmt.Errorf("missing typed IR source")}
-	if p.Compiler.typedIRReadableLocals && (diagnostics!=nil||library!=nil||len(maps)!=0||p.Entry==0||len(p.TestRoots)!=0||p.archiveSource!=nil||
+	readableEntry := p.Entry != 0 && len(p.TestRoots) == 0 ||
+		p.Compiler.typedIRReadableLocals && p.Compiler.typedIRReadableModules && p.hasReadableTestRoots()
+	if p.Compiler.typedIRReadableLocals && (diagnostics!=nil||library!=nil||len(maps)!=0||!readableEntry||p.archiveSource!=nil||
 		p.manualPlan!=nil||p.manualOrdinaryResources!=nil||p.ownedV7!=nil||p.externalPlan!=nil||p.dependencyCapsuleInput!=nil||
 		p.selectedSourceDispositions!=nil||p.privateBoundedValueAppend!=nil||p.privateBoundedValueAppendPhases!=nil||p.boundedSpreadAppend!=nil||p.Compiler.heapClasses!=""){
-		return fmt.Errorf("readable-locals cannot own a manual, archived, library, test, append or diagnostic emission")
+		return fmt.Errorf("readable-locals requires an ordinary command or combined original unit graph")
 	}
 	if p.readableModulePlan!=nil{return fmt.Errorf("unexpected active readable module emission")}
 	var readableModules *typedIRReadableModuleEmission
 	if p.Compiler.typedIRReadableModules{
-		if diagnostics!=nil||library!=nil||len(maps)!=0||p.Entry==0||len(p.TestRoots)!=0||p.archiveSource!=nil||
+		if diagnostics!=nil||library!=nil||len(maps)!=0||!readableEntry||p.archiveSource!=nil||
 			p.manualPlan!=nil||p.manualOrdinaryResources!=nil||p.ownedV7!=nil||p.externalPlan!=nil||p.dependencyCapsuleInput!=nil||
 			p.selectedSourceDispositions!=nil||p.privateBoundedValueAppend!=nil||p.privateBoundedValueAppendPhases!=nil||p.boundedSpreadAppend!=nil||p.Compiler.heapClasses!=""{
-			return fmt.Errorf("readable-modules cannot own a manual, archived, library, test, append or diagnostic emission")
+			return fmt.Errorf("readable-modules requires an ordinary command or combined original unit graph")
 		}
 		if interfaces==nil||interfaces.familyBindings==nil{return fmt.Errorf("missing actual bound readable module instance graph")}
 		var err error

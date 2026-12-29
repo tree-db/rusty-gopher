@@ -503,6 +503,7 @@ def main():
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--package", default=".")
     parser.add_argument("--tests", choices=["omit", "unit"], default="omit")
+    parser.add_argument("--rust-layout", choices=["readable"])
     parser.add_argument("--append-profile", choices=["go1.26.3-linux-amd64-v1-heap"])
     parser.add_argument("--evidence", type=Path, required=True)
     args = parser.parse_args()
@@ -588,6 +589,7 @@ def main():
     successful("translate", [binary, "translate", "--backend", "typed-ir",
                              "--source", source, "--package", args.package,
                              "--tests", args.tests, "--postprocess", "none",
+                             *(["--rust-layout", args.rust_layout] if args.rust_layout else []),
                              "--out", generated,
                              *(["--append-profile", args.append_profile] if args.append_profile else [])], source, env, proof)
     if args.append_profile:

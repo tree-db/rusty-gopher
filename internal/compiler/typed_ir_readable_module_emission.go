@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -15,6 +16,11 @@ type typedIRReadableModuleEmission struct {
 	bindings *typedIRInstanceBindings
 	plan *typedIRReadableModulePlan
 	owned map[string][]byte
+	testRoots []IRTestRoot
+}
+
+func (p *IRProgram) hasReadableTestRoots() bool {
+	return p.Entry == 0 && len(p.TestRoots) != 0 && p.TestingPackage != nil && p.TestingType != nil
 }
 
 func newTypedIRReadableModuleEmission(p *IRProgram,bindings *typedIRInstanceBindings)(*typedIRReadableModuleEmission,error){
@@ -27,7 +33,19 @@ func newTypedIRReadableModuleEmission(p *IRProgram,bindings *typedIRInstanceBind
 	// any compiled reference has already been emitted.
 	plan,err:=planTypedIRReadableModules(p,bindings,nil,nil)
 	if err!=nil{return nil,err}
-	return &typedIRReadableModuleEmission{program:p,bindings:bindings,plan:plan,owned:make(map[string][]byte)},nil
+	if len(p.TestRoots) != 0 {
+		if !p.hasReadableTestRoots() || !p.Compiler.typedIRReadableLocals {
+			return nil, fmt.Errorf("missing combined readable test graph")
+		}
+		for _, root := range p.TestRoots {
+			symbol, err := root.concreteSymbol(p, bindings)
+			if err != nil || symbol != root.Symbol {
+				return nil, fmt.Errorf("different readable original test binding: %s", root.Name)
+			}
+		}
+	}
+	return &typedIRReadableModuleEmission{program:p,bindings:bindings,plan:plan,owned:make(map[string][]byte),
+		testRoots:slices.Clone(p.TestRoots)},nil
 }
 
 func(m *typedIRReadableModuleEmission) put(out map[string][]byte,path string,raw []byte)error{
@@ -199,9 +217,16 @@ func readableModuleRootRoster(root string)(map[string]readableModuleRootDeclarat
 }
 
 func(m *typedIRReadableModuleEmission) finish(rootPath,root string,out map[string][]byte)error{
-	if m==nil||m.program==nil||m.program.readableModulePlan!=m.plan||
-		rootPath!="src/main.rs"||string(out[rootPath])!=root{
-		return fmt.Errorf("different actual readable module command root")
+	if m == nil || m.program == nil || m.program.readableModulePlan != m.plan ||
+		!slices.Equal(m.testRoots, m.program.TestRoots) || root == "" || string(out[rootPath]) != root {
+		return fmt.Errorf("different actual readable module root")
+	}
+	if len(m.testRoots) != 0 {
+		if rootPath != "src/go_test_main.rs" || !m.program.hasReadableTestRoots() {
+			return fmt.Errorf("different readable original test root")
+		}
+	} else if rootPath != "src/main.rs" || m.program.Entry == 0 {
+		return fmt.Errorf("different readable command root")
 	}
 	expected:=make(map[string]bool)
 	for _,name:=range m.plan.packages{
