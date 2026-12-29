@@ -180,13 +180,19 @@ func typedIRComplexNamedResultReturn(p *IRProgram,f *IRFunction,t IRTerminator)b
 // concurrent transport, dynamic invocation or assertion-panic authority
 // follows from this narrow actual inventory rejoin.
 func typedIRComplexOrdinaryInterfaceSite(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,i IRInstr,directFmt ...bool)bool{
+    return typedIRComplexOrdinaryInterfaceSiteWithStock(p,q,f,i,nil,directFmt...)
+}
+func typedIRComplexOrdinaryInterfaceSiteWithStock(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,i IRInstr,stock *typedIRComplexStockInterfaceReceipt,directFmt ...bool)bool{
     if len(directFmt)>1{return false}
     formatBox:=len(directFmt)==1&&directFmt[0]
     if formatBox&&i.Op!=IRBox{return false}
     if p==nil||q==nil||q.program!=p||q.inventoryPending||q.familyBindings==nil||q.familyBindings.Program!=p||
         f==nil||p.Function(f.Symbol)!=f||len(i.Inputs)!=1||len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||
         i.Type==0||int(i.Type)>=len(p.Types)||p.Types[i.Type].ID!=i.Type{return false}
-    for _,needed:=range q.demanded{if needed&&!formatBox{return false}}
+    if stock!=nil&&(formatBox||stock.program!=p||stock.owner!=q||!typedIRComplexStockEmptyInterfaceSite(p,f,i)){return false}
+    for key,needed:=range q.demanded{
+        if needed&&!formatBox&&(stock==nil||!stock.demands[key]){return false}
+    }
     source,err:=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil||source==nil{return false}
     target:=p.Types[i.Type].Go;if target==nil{return false}
     scalar:=func(t types.Type)bool{
@@ -360,11 +366,12 @@ func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRShared
     if !typedIRComplexOrdinaryStockImports(p,interfaces,threaded){return false,bad()}
     var fmtBoxes typedIRComplexFmtBoxes
     if !threaded{fmtBoxes=typedIRComplexDirectFmtBoxes(p,interfaces)}
-    // The additional stock-import composition does not inherit the
-    // import-free scalar interface boxing/assertion profile. Only the
-    // separately authenticated direct fmt input boxes may coexist.
+    // An ordinary non-format empty-interface complex scalar may
+    // coexist with stock calls only under the separate closed native
+    // use proof. Existing direct format and import-free paths remain.
     stockComposed:=false
     for j,pkg:=range p.Packages{if j!=0&&len(pkg.Source.Type.Imports())!=0{stockComposed=true}}
+    var stockInterfaceCrossing *typedIRComplexStockInterfaceReceipt
     typ:=func(id IRTypeID)types.Type{
         if id==0||int(id)>=len(p.Types){return nil}
         return p.Types[id].Go
@@ -562,8 +569,15 @@ func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRShared
                 switch i.Op{
                 case IRBox,IRTypeAssert:
                     formatBox:=i.Op==IRBox&&len(i.Results)==1&&fmtBoxes[f][i.Results[0]]
-                    if stockComposed&&!formatBox{return false,bad()}
-                    if threaded||shared!=nil||!typedIRComplexOrdinaryInterfaceSite(p,interfaces,f,i,formatBox){return false,bad()}
+                    if threaded||shared!=nil{return false,bad()}
+                    if stockComposed&&!formatBox{
+                        if !typedIRComplexStockEmptyInterfaceSite(p,f,i){return false,bad()}
+                        if stockInterfaceCrossing==nil{
+                            stockInterfaceCrossing=typedIRComplexStockInterfaceCrossings(p,interfaces,fmtBoxes)
+                            if stockInterfaceCrossing==nil{return false,bad()}
+                        }
+                        if !typedIRComplexOrdinaryInterfaceSiteWithStock(p,interfaces,f,i,stockInterfaceCrossing){return false,bad()}
+                    }else if !typedIRComplexOrdinaryInterfaceSite(p,interfaces,f,i,formatBox){return false,bad()}
                 case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract,
                     IRSliceView,IRLen,IRCap,IRMake,IRNew,IRComposite,IRCopy,IRClear,IRIsNil:
                 case IRGo:
