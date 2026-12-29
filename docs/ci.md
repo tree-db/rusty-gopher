@@ -45,3 +45,20 @@ The first step builds the public root CLI, vets first-party packages and runs or
 - Opt-in manual performance: compare the current compiler and the frozen #158 compiler (the same PGX baseline used in the published suite) against original native Go for the same PGX append workloads on the same hosted machine, using six interleaved rounds. Upload raw CSV, medians, checksums, commit IDs and toolchain metadata. VM performance is noisy: **no timing threshold or Go parity gate**.
 
 The workflow uploads reports with a 14-day retention. See [Go module layout](https://go.dev/doc/modules/layout), [Actions security](https://docs.github.com/en/actions/reference/security/secure-use), [caching](https://docs.github.com/en/actions/concepts/workflows-and-actions/dependency-caching), and [concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
+
+## Staged library parity
+
+Run the standalone check from a checkout on Linux AMD64 with Python 3.12+, Go 1.26.3 and Rust/Cargo 1.93.1. Pass the freshly built public CLI and a new report directory. The optional `--compiler-ref` records the full commit SHA supplied by the caller who built the CLI.
+
+```sh
+python3 -IB tooling/ci/test_library_parity.py
+python3 -IB tooling/ci/library_parity.py --compiler "$tmp/go2rust" --out "$tmp/library-parity"
+```
+
+The runner checks the staged source hashes and copies them into the report directory. It runs the original Go tests and translates each library through the default backend with `--tests include` and through `--backend typed-ir --tests unit`. Both paths use `--postprocess none`. Rust builds use locked, offline Cargo in debug and release, with a Go-free tool path for both the build and the separately invoked test executable. This check covers the ordinary profiles. Any explicit heap-profile measurements belong in separate rows with their own Go oracle flags.
+
+The four staged libraries contain 17 original test roots. Legacy results must link the mapped original test files and match the named libtest outcomes. Typed results must also bind a fresh `GO2RUST_TEST_RECEIPT` from each profile to the original package, file and declaration and match the native root and child events. The independent `test_variants` typed control must pass two original roots, including the external-package root and its child. Its counts are reported separately.
+
+`report.json` records the compiler digest, reviewed source inventories, commands, exits, root outcomes and per-profile built, executed and full-suite counts. A finished process can be counted as executed even if its tests failed. Look beside each product for raw stdout and stderr. A typed compiler refusal keeps a `refused` product status, zero profile totals and a separate normalized reason, stage and source path when supplied by the compiler. Exit zero from the runner means the whole matrix matches the reviewed baseline, which currently includes four typed compiler refusals. Missing evidence, unexpected refusals and lost or newly achieved suites produce a nonzero runner exit.
+
+For a baseline refresh, run the changed compiler into a fresh directory and review the new report and raw logs against the pinned originals. Update `tooling/ci/library_parity_baseline.json` in the same change, record the tested compiler source commit in `reviewed_compiler_source`, and rerun the check. Replace a refusal with `null` after both Rust profiles have passed the unchanged Go roots, and retain that requirement on later runs. For a reviewed change in refusal, record the observed normalized diagnostic and its evidence. Update source pins and the root inventory only with a deliberate reviewed change to the staged originals.
