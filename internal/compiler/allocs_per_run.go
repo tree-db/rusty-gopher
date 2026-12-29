@@ -28,12 +28,15 @@ type allocationTests struct {
 	calls  map[*ast.CallExpr]*allocationTestCall
 	serial bool
 	sink   *allocationSinkPlan
+	worker *allocationWorkerPlan
 }
 
 func (c *Compiler) planAllocationTests(packages []*Package, listed map[string]GoPackage) {
 	plan := &allocationTests{calls: make(map[*ast.CallExpr]*allocationTestCall)}
 	var sinkUses []allocationSinkUse
 	var pinned, inspected bool
+	var workerPinned, workerInspected bool
+	var worker *allocationWorkerPlan
 	for _, p := range packages {
 		if p == nil {
 			continue
@@ -41,6 +44,11 @@ func (c *Compiler) planAllocationTests(packages []*Package, listed map[string]Go
 		for _, f := range p.Files {
 			if file := c.fs.File(f.Pos()); file == nil || !strings.HasSuffix(file.Name(), "_test.go") {
 				continue
+			}
+			spec, binding := runtimeWorkerImport(f, p)
+			if binding != nil && !workerInspected {
+				workerPinned = pinnedAllocationWorkerSDK(c, listed["runtime"])
+				workerInspected = true
 			}
 			for _, r := range c.testFileRoots(p, f) {
 				if r.Kind != "unit" || r.decl.Body == nil {
@@ -63,7 +71,7 @@ func (c *Compiler) planAllocationTests(packages []*Package, listed map[string]Go
 							})
 						inspected = true
 					}
-					found := c.planAllocationTestCall(p, call, pinned)
+					found := c.planAllocationTestCall(p, call, pinned, binding != nil && workerPinned)
 					plan.calls[call] = found
 					plan.serial = plan.serial || found.refusal == ""
 					if len(found.stores) != 0 {
@@ -72,9 +80,24 @@ func (c *Compiler) planAllocationTests(packages []*Package, listed map[string]Go
 					return true
 				})
 			}
+			if binding != nil && workerPinned {
+				if worker == nil {
+					worker = &allocationWorkerPlan{
+						imports:   make(map[*ast.ImportSpec]bool),
+						queries:   make(map[*ast.CallExpr]bool),
+						observers: make(map[*ast.FuncDecl]*allocationWorkerObserver),
+					}
+				}
+				worker.planFile(c, p, f, spec, binding, plan.calls)
+			}
 		}
 	}
-	if len(plan.calls) != 0 {
+	if worker != nil && len(worker.imports) != 0 {
+		worker.checkSerialGraph(c, packages)
+		plan.worker = worker
+		plan.serial = true
+	}
+	if len(plan.calls) != 0 || plan.worker != nil {
 		plan.sink = c.planAllocationSink(sinkUses)
 		c.allocationTests = plan
 	}
@@ -110,7 +133,7 @@ func allocationFunction(p *Package, expr ast.Expr) *types.Func {
 	return fn
 }
 
-func (c *Compiler) planAllocationTestCall(p *Package, call *ast.CallExpr, pinned bool) *allocationTestCall {
+func (c *Compiler) planAllocationTestCall(p *Package, call *ast.CallExpr, pinned, worker bool) *allocationTestCall {
 	refuse := func(reason string) *allocationTestCall { return &allocationTestCall{refusal: reason} }
 	if !pinned || c.pkgs["testing"] != nil {
 		return refuse("testing.AllocsPerRun requires the pinned ordinary go1.26.3 heap test profile")
@@ -134,6 +157,9 @@ func (c *Compiler) planAllocationTestCall(p *Package, call *ast.CallExpr, pinned
 		captures: make(map[*types.Var]ast.Node),
 	}
 	proof := allocationCallbackProof{pkg: p, plan: plan}
+	if worker {
+		proof.worker = c
+	}
 	if !proof.block(callback.Body) {
 		return refuse("testing.AllocsPerRun callback allocation behavior is not certified")
 	}
@@ -186,8 +212,9 @@ func (c *Compiler) borrowedAllocationRuneCount(p *Package, callback *ast.FuncLit
 // be sampled only at a checked noinline source function returning &param.
 // The ordinary pointer carrier allocates once there in both Rust profiles.
 type allocationCallbackProof struct {
-	pkg  *Package
-	plan *allocationTestCall
+	pkg    *Package
+	plan   *allocationTestCall
+	worker *Compiler
 }
 
 func allocationScalar(t types.Type) bool {
@@ -295,6 +322,9 @@ func (q allocationCallbackProof) expr(expr ast.Expr) bool {
 		if len(x.Args) != 1 || x.Ellipsis.IsValid() || !q.expr(x.Args[0]) {
 			return false
 		}
+		if q.worker != nil && checkedAllocationWorker(q.worker, q.pkg, x) {
+			return allocationWorkerZero(q.pkg, x)
+		}
 		if allocationBuiltin(q.pkg, x, "int64") {
 			return true
 		}
@@ -382,7 +412,11 @@ func (e Emitter) emitAllocsPerRun(n *ast.CallExpr) string {
 		child.allocationSites = plan.sites
 		body = child.seq(plan.callback.Body.List, nil)
 	}
-	return "crate::go_allocs_per_run::observe(" + runs + ", || {\n" + body + "})"
+	observe := "observe"
+	if e.c.workerAllocationTests() != nil {
+		observe = "observe_workers"
+	}
+	return "crate::go_allocs_per_run::" + observe + "(" + runs + ", || {\n" + body + "})"
 }
 
 func (c *Compiler) serialAllocationTestRoots() bool {

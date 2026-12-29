@@ -143,3 +143,55 @@ pub(crate) fn observe(runs: i64, mut callback: impl FnMut()) -> f64 {
     observation.average = Some(average);
     average as f64
 }
+
+// Serial processor settings.
+//
+// The admitted Go graph has no concurrent Go worker work. The actual
+// launch setting is process-wide and only accessible under the same
+// serial test guard that excludes other Go roots from the callback.
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::OnceLock;
+
+static WORKER_LIMIT: OnceLock<AtomicI32> = OnceLock::new();
+
+pub(crate) fn enter_worker_root() -> SerialRoot {
+    let root = enter_root();
+    WORKER_LIMIT.get_or_init(|| {
+        let initial = std::env::var("GOMAXPROCS")
+            .ok()
+            .and_then(|value| value.parse::<i32>().ok())
+            .filter(|value| *value > 0)
+            .expect("serial Go test requires an explicit positive GOMAXPROCS");
+        AtomicI32::new(initial)
+    });
+    root
+}
+
+pub(crate) fn worker_limit() -> i64 {
+    assert!(
+        ACTIVE_ROOT.with(Cell::get),
+        "processor query requires a serial Go test root"
+    );
+    i64::from(WORKER_LIMIT.get().unwrap().load(Ordering::Relaxed))
+}
+
+struct WorkerScope {
+    previous: i32,
+}
+
+impl Drop for WorkerScope {
+    fn drop(&mut self) {
+        WORKER_LIMIT.get().unwrap().store(self.previous, Ordering::Relaxed);
+    }
+}
+
+pub(crate) fn observe_workers(runs: i64, callback: impl FnMut()) -> f64 {
+    assert!(
+        ACTIVE_ROOT.with(Cell::get),
+        "processor scope requires a serial Go test root"
+    );
+    let _worker_scope = WorkerScope {
+        previous: WORKER_LIMIT.get().unwrap().swap(1, Ordering::Relaxed),
+    };
+    observe(runs, callback)
+}

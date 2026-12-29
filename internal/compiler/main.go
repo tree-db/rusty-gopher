@@ -2135,6 +2135,7 @@ type Emitter struct {
 	lexicalIntegerTypes map[*types.Named]bool
 	recordArrayReads map[*ast.IndexExpr]*types.Var
 	closures         map[*types.Var]*ast.FuncLit
+	allocationObserver *allocationWorkerObserver
 	allocationSites  map[*ast.CallExpr]*types.Func
 	closedLocalCallableSlots *closedLocalCallableSlots
 	liveStoredClosureInputs map[*types.Var][]*types.Var
@@ -3036,6 +3037,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 	case *ast.ParenExpr:
 		return "(" + e.eval(n.X, want) + ")"
 	case *ast.TypeAssertExpr:
+		if p := e.allocationObserver; p != nil && p.assert == n {
+			return "crate::go_string::Str::new(&_g_panic_string.bytes)"
+		}
 		if code := e.ordinaryVMCallPacketAccess(n); code != "" {
 			return code
 		}
@@ -3760,6 +3764,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if p := e.c.workerAllocationTests(); p != nil && p.queries[n] {
+			return "crate::go_allocs_per_run::worker_limit()"
+		}
 		if code := e.emitAllocsPerRun(n); code != "" {
 			return code
 		}
@@ -3826,6 +3833,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if code := e.emitBorrowedRuneCount(n); code != "" {
 			return code
+		}
+		if p := e.allocationObserver; p != nil && p.panics[n] {
+			return "crate::go_typed_panic::panic_builtin_str(" + e.eval(n.Args[0], nil) + ")"
 		}
 		if p := e.c.plainStringRecover; p != nil && p.panics[n] {
 			return "crate::go_typed_panic::panic_builtin_str(" + e.eval(n.Args[0], nil) + ")"
@@ -5812,6 +5822,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return e.ownedBufferSeedDecl(seed)
 		}
 	}
+	if p := e.allocationObserver; p != nil && s == p.entry {
+		return ""
+	}
 	if p := e.c.plainStringRecover; p != nil && s == p.entry {
 		return ""
 	}
@@ -6891,8 +6904,12 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 			}
 		}
 	}
+	e.allocationObserver = nil
+	if p := e.c.workerAllocationTests(); isTest && p != nil {
+		e.allocationObserver = p.observers[f]
+	}
 	liveReceiverDefer := e.liveReceiverDeferPlan(f)
-	if namedResultDefer == nil && e.namedErrorDefer == nil && liveReceiverDefer == nil && e.exampleStreamClosePlan == nil && (e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
+	if namedResultDefer == nil && e.namedErrorDefer == nil && liveReceiverDefer == nil && e.exampleStreamClosePlan == nil && e.allocationObserver == nil && (e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
 		e.staticDefers = e.planStaticDefers(f, sig)
 		if !e.staticDefers {
 			e.typedRecover = e.planTypedRecover(f, sig)
@@ -6907,7 +6924,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.planEndianPrefixProof(f.Body)
 	e.planEndianProof(f.Body)
 	e.recursiveLocal = e.planRecursiveLocal(f)
-	if e.c.wallStockFlow != nil && e.typedRecover == nil && !e.staticDefers && namedResultDefer == nil && e.namedErrorDefer == nil &&
+	if e.c.wallStockFlow != nil && e.typedRecover == nil && !e.staticDefers && namedResultDefer == nil && e.namedErrorDefer == nil && e.allocationObserver == nil &&
 		(e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
 		e.localSwitchRestart = planLocalSwitchRestart(e.p.Info, f)
 		e.forwardLocalLabels = planForwardLocalLabels(e.p.Info, f)
@@ -7156,6 +7173,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	}
 	if p := e.c.plainStringRecover; p != nil && p.main == f {
 		code = e.plainStringRecoverBody(code, p)
+	} else if p := e.allocationObserver; p != nil {
+		e.markTypedPanic()
+		code = plainStringCatchBody(code, "{\n"+e.seq(p.body.List, nil)+"}")
 	} else if e.typedRecover != nil {
 		code = e.typedRecoverBody(code)
 	} else if e.staticDefers {
@@ -7217,7 +7237,11 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		code = "crate::__rg_init_closed_package();\n" + code
 	}
 	if isHarness && e.c.serialAllocationTestRoots() {
-		code = "let _rg_serial_root = crate::go_allocs_per_run::enter_root();\n" + code
+		enter := "enter_root"
+		if e.c.workerAllocationTests() != nil {
+			enter = "enter_worker_root"
+		}
+		code = "let _rg_serial_root = crate::go_allocs_per_run::" + enter + "();\n" + code
 	}
 	body := prefix + emittedName + "(" + strings.Join(args, ", ") + ")" + result + " {\n" + code + "}\n"
 	if receiverType != "" {
@@ -7931,6 +7955,9 @@ func (c *Compiler) emit() {
 							if c.stockArithmetic.aliasImport(f, im) {
 								continue
 							}
+							if p := c.workerAllocationTests(); p != nil && p.imports[im] {
+								continue
+							}
 							v := strings.Trim(im.Path.Value, "\"")
 							if c.rustLayout != nil { v = c.readableImportPath(im) } else if c.officialRundir && p.ImportMap[v] != "" { v = p.ImportMap[v] }
 							// No Rust import statement is needed, but this
@@ -8446,7 +8473,7 @@ func (c *Compiler) emit() {
 		}
 		top.WriteString("pub mod go_typed_panic;\n")
 		runtime := typedPanicRuntime
-		if c.plainStringRecover != nil || c.recursiveIntExample != nil && c.recursiveIntExample.outer != nil || c.closedSharedValueUnit != nil && c.closedSharedValueUnit.panicsText {
+		if c.plainStringRecover != nil || c.workerAllocationTests() != nil && len(c.workerAllocationTests().observers) != 0 || c.recursiveIntExample != nil && c.recursiveIntExample.outer != nil || c.closedSharedValueUnit != nil && c.closedSharedValueUnit.panicsText {
 			runtime += plainStringRecoverRuntime
 		}
 		if c.typedPanicTests {
@@ -8561,7 +8588,7 @@ func (c *Compiler) emit() {
 	}
 	if c.serialAllocationTestRoots() {
 		top.WriteString("#[cfg(test)] mod go_allocs_per_run;\n")
-		c.files["src/go_allocs_per_run.rs"] = allocsPerRunRuntime
+		c.files["src/go_allocs_per_run.rs"] = c.allocationTestRuntime()
 	}
 	if c.usesSubtests {
 		top.WriteString("#[cfg(test)] mod go_subtest;\n")

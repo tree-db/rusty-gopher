@@ -223,38 +223,11 @@ func (e Emitter) plainRecoverPrintln(call *ast.CallExpr) bool {
 }
 
 func (e Emitter) directPlainStringRecover(root *ast.FuncDecl) *plainStringRecoverPlan {
-	if root == nil || len(root.Body.List) == 0 {
+	entry, body, bound := e.directPlainStringRecoverProbe(root)
+	if body == nil || len(body.List) != 1 {
 		return nil
 	}
-	d, ok := root.Body.List[0].(*ast.DeferStmt)
-	if !ok || len(d.Call.Args) != 0 || d.Call.Ellipsis.IsValid() {
-		return nil
-	}
-	lit, ok := ast.Unparen(d.Call.Fun).(*ast.FuncLit)
-	if !ok || len(lit.Type.Params.List) != 0 ||
-		lit.Type.Results != nil && len(lit.Type.Results.List) != 0 || len(lit.Body.List) != 1 {
-		return nil
-	}
-	probe, ok := lit.Body.List[0].(*ast.IfStmt)
-	if !ok || probe.Else != nil || len(probe.Body.List) != 1 {
-		return nil
-	}
-	init, ok := probe.Init.(*ast.AssignStmt)
-	if !ok || init.Tok != token.DEFINE || len(init.Lhs) != 1 || len(init.Rhs) != 1 {
-		return nil
-	}
-	bind, ok := init.Lhs[0].(*ast.Ident)
-	call, _ := ast.Unparen(init.Rhs[0]).(*ast.CallExpr)
-	if !ok || bind.Name == "_" || !e.recoverBuiltin(call, "recover", 0) {
-		return nil
-	}
-	bound := e.p.Info.Defs[bind]
-	test, ok := ast.Unparen(probe.Cond).(*ast.BinaryExpr)
-	if !ok || test.Op != token.NEQ || !(e.recoverRef(test.X, bound) && e.nilLiteral(test.Y) ||
-		e.recoverRef(test.Y, bound) && e.nilLiteral(test.X)) {
-		return nil
-	}
-	s, ok := probe.Body.List[0].(*ast.ExprStmt)
+	s, ok := body.List[0].(*ast.ExprStmt)
 	if !ok {
 		return nil
 	}
@@ -271,7 +244,42 @@ func (e Emitter) directPlainStringRecover(root *ast.FuncDecl) *plainStringRecove
 			return nil
 		}
 	}
-	return &plainStringRecoverPlan{entry: d, main: root, args: show.Args, bound: bound, panics: make(map[*ast.CallExpr]bool)}
+	return &plainStringRecoverPlan{entry: entry, main: root, args: show.Args, bound: bound, panics: make(map[*ast.CallExpr]bool)}
+}
+
+func (e Emitter) directPlainStringRecoverProbe(root *ast.FuncDecl) (*ast.DeferStmt, *ast.BlockStmt, types.Object) {
+	if root == nil || root.Body == nil || len(root.Body.List) == 0 {
+		return nil, nil, nil
+	}
+	d, ok := root.Body.List[0].(*ast.DeferStmt)
+	if !ok || len(d.Call.Args) != 0 || d.Call.Ellipsis.IsValid() {
+		return nil, nil, nil
+	}
+	lit, ok := ast.Unparen(d.Call.Fun).(*ast.FuncLit)
+	if !ok || len(lit.Type.Params.List) != 0 ||
+		lit.Type.Results != nil && len(lit.Type.Results.List) != 0 || len(lit.Body.List) != 1 {
+		return nil, nil, nil
+	}
+	probe, ok := lit.Body.List[0].(*ast.IfStmt)
+	if !ok || probe.Else != nil {
+		return nil, nil, nil
+	}
+	init, ok := probe.Init.(*ast.AssignStmt)
+	if !ok || init.Tok != token.DEFINE || len(init.Lhs) != 1 || len(init.Rhs) != 1 {
+		return nil, nil, nil
+	}
+	bind, ok := init.Lhs[0].(*ast.Ident)
+	call, _ := ast.Unparen(init.Rhs[0]).(*ast.CallExpr)
+	if !ok || bind.Name == "_" || !e.recoverBuiltin(call, "recover", 0) {
+		return nil, nil, nil
+	}
+	bound := e.p.Info.Defs[bind]
+	test, ok := ast.Unparen(probe.Cond).(*ast.BinaryExpr)
+	if !ok || test.Op != token.NEQ || !(e.recoverRef(test.X, bound) && e.nilLiteral(test.Y) ||
+		e.recoverRef(test.Y, bound) && e.nilLiteral(test.X)) {
+		return nil, nil, nil
+	}
+	return d, probe.Body, bound
 }
 
 func (e Emitter) plainStringRecoverBody(code string, plan *plainStringRecoverPlan) string {
@@ -283,10 +291,14 @@ func (e Emitter) plainStringRecoverBody(code string, plan *plainStringRecoverPla
 			args = append(args, e.eval(a, nil))
 		}
 	}
+	return plainStringCatchBody(code, "crate::go_string::line(&["+strings.Join(args, ", ")+"])")
+}
+
+func plainStringCatchBody(code, observer string) string {
 	return "let _g_caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {\n" + code +
 		"}));\nif let Err(_g_payload) = _g_caught {\n" +
 		"match _g_payload.downcast::<crate::go_typed_panic::BuiltinStringPanic>() {\n" +
-		"Ok(_g_panic_string) => crate::go_string::line(&[" + strings.Join(args, ", ") + "]),\n" +
+		"Ok(_g_panic_string) => " + observer + ",\n" +
 		"Err(_g_original_payload) => std::panic::resume_unwind(_g_original_payload),\n" +
 		"}\n}\n"
 }

@@ -104,14 +104,15 @@ class Replay:
             (out / "go2rust-test-selection.json").read_bytes())
         return out
 
-    def rust_tests(self, label, source, profile, root=None, expected=0):
+    def rust_tests(self, label, source, profile, root=None, expected=0, env=None):
         command = [self.cargo, "test", "--locked", "--offline", "--lib"]
         if profile == "release":
             command += ["--release"]
         if root:
             command += [root]
         command += ["--", "--nocapture", "--test-threads=4"]
-        return self.run(f"{label}-{profile}", command, source, self.rust, expected)
+        return self.run(f"{label}-{profile}", command, source,
+                        self.rust if env is None else env, expected)
 
 
 def native_roots(stdout):
@@ -490,6 +491,229 @@ def observed_panic(observation):
                 for row, count in observation.items()))
 
 
+def worker_settings(replay, label, source, package, workers, expected=0):
+    return replay.run(
+        f"{label}-native", [replay.go, "test", "-p", "1", "-count=1", "-v",
+                            "-gcflags=all=-d=variablemakethreshold=0", package],
+        source, dict(replay.native, GOMAXPROCS=str(workers)), expected)
+
+
+def worker_variant(replay, label, test, *, imports='"runtime"; "testing"'):
+    source = variant(replay, label, test)
+    path = source / "control_test.go"
+    path.write_text(path.read_text().replace('import "testing"', f"import ({imports})", 1))
+    return source
+
+
+def verify_workers(replay):
+    source = ROOT / "oracle/allocs-worker"
+    query = Counter(["TestWorkerSetting"])
+    callbacks = Counter(["TestWorkerNormal", "TestWorkerPanic"])
+    query_out = replay.translate("worker-query", source)
+    callback_out = replay.translate("worker-callbacks", source, "./callbacks")
+    for out, roots in ((query_out, query), (callback_out, callbacks)):
+        selected = json.loads((out / "go2rust-test-selection.json").read_text())
+        require(Counter(row["name"] for row in selected["roots"] if row["selected"]) == roots,
+                selected)
+    native = worker_settings(replay, "worker-query", source, ".", 3)
+    require(native_roots(native.stdout) == query and "worker setting=3" in native.stdout, native)
+    for profile in NATIVE_STOCK_PROFILES:
+        rust = replay.rust_tests("worker-query", query_out, profile,
+                                 env=dict(replay.rust, GOMAXPROCS="3"))
+        require(rust_roots(rust.stdout) == query and "worker setting=3" in rust.stderr, rust)
+
+    for workers in (3, 2):
+        observations = (
+            f"normal workers={workers}/1/{workers} calls=5 average=0",
+            f"panic before={workers}",
+            f"panic payload=worker literal restored={workers} subsequent={workers}",
+        )
+        native = worker_settings(replay, f"worker-callbacks-{workers}", source,
+                                 "./callbacks", workers)
+        require(native_roots(native.stdout) == callbacks and
+                all(text in native.stdout for text in observations), native)
+        for profile in NATIVE_STOCK_PROFILES:
+            rust = replay.rust_tests(f"worker-callbacks-{workers}", callback_out, profile,
+                                     env=dict(replay.rust, GOMAXPROCS=str(workers)))
+            require(rust_roots(rust.stdout) == callbacks and
+                    all(text in rust.stderr for text in observations), rust)
+            receipt = records(rust.stderr)
+            require(receipt.pop((True, 4, 4, 0, 0, 0), 0) == 1, receipt)
+            require(len(receipt) == 1 and any(
+                row[:4] == (True, 2, 1, 0) and row[-1] is None and count == 1
+                for row, count in receipt.items()), rust)
+
+    bad_settings = {"missing": None, "zero": "0", "negative": "-1", "text": "two",
+                    "spaces": " 3", "overflow": "2147483648"}
+    for label, value in bad_settings.items():
+        env = dict(replay.rust)
+        if value is None:
+            env.pop("GOMAXPROCS", None)
+        else:
+            env["GOMAXPROCS"] = value
+        for profile in NATIVE_STOCK_PROFILES:
+            rust = replay.rust_tests(f"worker-launch-{label}", query_out, profile, expected=101,
+                                     env=env)
+            require("requires an explicit positive GOMAXPROCS" in rust.stderr and
+                    "worker setting=" not in rust.stderr and not rust_roots(rust.stdout), rust)
+
+    verify_worker_refusals(replay)
+    verify_worker_mutants(replay, callback_out)
+
+
+def verify_worker_refusals(replay):
+    alias = worker_variant(replay, "worker-alias-import", """
+func TestWorkerAlias(t *testing.T) {
+    before := SDK.GOMAXPROCS(0)
+    after := SDK.GOMAXPROCS(0)
+    if before != 2 || after != before { t.Errorf("workers=%d/%d", before, after) }
+    t.Logf("workers=%d/%d", before, after)
+}
+""", imports='SDK "runtime"; "testing"')
+    native = worker_settings(replay, "worker-alias-import", alias, ".", 2)
+    require(native_roots(native.stdout) == Counter(["TestWorkerAlias"]) and "workers=2/2" in native.stdout,
+            native)
+    out = replay.translate("worker-alias-import", alias)
+    for profile in NATIVE_STOCK_PROFILES:
+        rust = replay.rust_tests("worker-alias-import", out, profile,
+                                 env=dict(replay.rust, GOMAXPROCS="2"))
+        require(rust_roots(rust.stdout) == Counter(["TestWorkerAlias"]) and "workers=2/2" in rust.stderr,
+                rust)
+
+    actual = "func TestQuery(t *testing.T) { t.Logf(\"workers=%d\", runtime.GOMAXPROCS(0)) }"
+    negatives = {
+        "worker-set": (
+            actual + "\nfunc TestSet(t *testing.T) { runtime.GOMAXPROCS(2) }",
+            "runtime.GOMAXPROCS requires a constant zero argument in the serial test model",
+        ),
+        "worker-dynamic": (
+            actual + "\nfunc TestDynamic(t *testing.T) { n := 0; runtime.GOMAXPROCS(n) }",
+            "runtime.GOMAXPROCS requires a constant zero argument in the serial test model",
+        ),
+        "worker-other-runtime": (
+            actual + "\nfunc TestOther(t *testing.T) { _ = runtime.NumCPU() }",
+            "runtime import requires direct selected serial GOMAXPROCS(0) queries",
+        ),
+        "worker-escape": (
+            actual + "\nfunc TestEscape(t *testing.T) { q := runtime.GOMAXPROCS; _ = q(0) }",
+            "runtime import requires direct selected serial GOMAXPROCS(0) queries",
+        ),
+        "worker-unrelated-parallel": (
+            actual + "\nfunc TestParallel(t *testing.T) { t.Parallel(); testing.AllocsPerRun(1, func(){}) }",
+            "runtime.GOMAXPROCS serial tests cannot run parallel test work",
+        ),
+        "worker-unrelated-go": (
+            actual + "\nfunc testChild() {}\nfunc TestUnrelated(t *testing.T) { go testChild() }",
+            "runtime.GOMAXPROCS serial tests cannot run parallel test work",
+        ),
+    }
+    for label, (body, detail) in negatives.items():
+        case = worker_variant(replay, label, body)
+        refusal = replay.translate(label, case, expected=2)
+        require(refusal["detail"] == detail and refusal["path"] == "control_test.go" and
+                refusal["line"] > 0 and refusal["column"] > 0, (label, refusal))
+        if label == "worker-unrelated-parallel":
+            native = worker_settings(replay, label, case, ".", 3, expected=1)
+            require("testing: AllocsPerRun called during parallel test" in native.stdout, native)
+
+    unpinned = replay.translate("worker-unpinned", alias, expected=2, profile=None)
+    require(unpinned["detail"] == "unsupported import runtime", unpinned)
+
+    # This package has the same local spelling and signature as the SDK
+    # import. The port must execute its own method without reading the launch
+    # setting or using the serial worker adapter.
+    shadow = worker_variant(replay, "worker-shadow-import", """
+func TestShadow(t *testing.T) {
+    got := runtime.GOMAXPROCS(0)
+    if got != 71 { t.Errorf("shadow=%d", got) }
+    t.Logf("shadow=%d", got)
+}
+""", imports='"example.test/allocationcontrol/runtime"; "testing"')
+    (shadow / "runtime").mkdir()
+    (shadow / "runtime/runtime.go").write_text("package runtime\nfunc GOMAXPROCS(n int) int { return n + 71 }\n")
+    native = worker_settings(replay, "worker-shadow-import", shadow, ".", 3)
+    require("shadow=71" in native.stdout, native)
+    out = replay.translate("worker-shadow-import", shadow)
+    for profile in NATIVE_STOCK_PROFILES:
+        rust = replay.rust_tests("worker-shadow-import", out, profile,
+                                 env=dict(replay.rust, GOMAXPROCS="2"))
+        require(rust_roots(rust.stdout) == Counter(["TestShadow"]) and "shadow=71" in rust.stderr, rust)
+
+    case = worker_variant(replay, "worker-indirect-recover", actual + """
+func TestIndirect(t *testing.T) {
+    defer func() {
+        func() {
+            if got := recover(); got != nil { t.Logf("panic=%v", got) }
+        }()
+    }()
+    testing.AllocsPerRun(1, func(){ panic("indirect must escape") })
+}
+""")
+    native = worker_settings(replay, "worker-indirect-recover", case, ".", 3, expected=1)
+    require("panic: indirect must escape" in native.stdout and "panic=indirect" not in native.stdout,
+            native)
+    refusal = replay.translate("worker-indirect-recover", case, expected=2)
+    require(any(text in refusal["detail"] for text in ("recover", "defer")), refusal)
+
+    observer = """
+    defer func() {
+        if got := recover(); got != nil {
+            payload := got.(string)
+            workers := runtime.GOMAXPROCS(0)
+            t.Logf("panic=%s workers=%d", payload, workers)
+        }
+    }()
+"""
+    for label, callback, after in (
+        ("outside", "", 'panic("outside callback")'),
+        ("named", 'panic(ownString("named payload"))', ""),
+    ):
+        case = worker_variant(replay, f"worker-{label}-panic", """
+type ownString string
+func TestObserver(t *testing.T) {
+""" + observer + f"""
+    t.Logf("workers=%d", runtime.GOMAXPROCS(0))
+    testing.AllocsPerRun(1, func(){{ {callback} }})
+    {after}
+}}
+""")
+        refusal = replay.translate(f"worker-{label}-panic", case, expected=2)
+        require(refusal["detail"] == "runtime import requires direct selected serial GOMAXPROCS(0) queries",
+                refusal)
+
+
+def verify_worker_mutants(replay, original):
+    mutants = replay.scratch / "worker-mutants"
+    mutants.mkdir()
+    unrestored = mutants / "unrestored"
+    shutil.copytree(original, unrestored, ignore=shutil.ignore_patterns("target"))
+    runtime = unrestored / "src/go_allocs_per_run.rs"
+    text = runtime.read_text()
+    restoration = "WORKER_LIMIT.get().unwrap().store(self.previous, Ordering::Relaxed);"
+    require(text.count(restoration) == 1, "worker restoration mutation site changed")
+    runtime.write_text(text.replace(restoration, "let _ = self.previous;"))
+
+    foreign = mutants / "foreign"
+    shutil.copytree(original, foreign, ignore=shutil.ignore_patterns("target"))
+    runtime = foreign / "src/go_typed_panic.rs"
+    text = runtime.read_text()
+    unwind = "std::panic::resume_unwind(Box::new(BuiltinStringPanic { bytes: value.bytes().to_vec() }))"
+    require(text.count(unwind) == 1, "worker foreign panic mutation site changed")
+    runtime.write_text(text.replace(unwind, 'panic!("foreign worker unwind")'))
+    for profile in NATIVE_STOCK_PROFILES:
+        env = dict(replay.rust, GOMAXPROCS="3")
+        rust = replay.rust_tests("worker-unrestored-normal", unrestored, profile, "TestWorkerNormal",
+                                 env=env, expected=101)
+        require("normal workers=3/1/1" in rust.stderr, rust)
+        rust = replay.rust_tests("worker-unrestored-panic", unrestored, profile, "TestWorkerPanic",
+                                 env=env)
+        require("panic payload=worker literal restored=1 subsequent=1" in rust.stderr, rust)
+        rust = replay.rust_tests("worker-foreign", foreign, profile, "TestWorkerPanic",
+                                 env=env, expected=101)
+        require("foreign worker unwind" in rust.stderr and "panic payload=" not in rust.stderr and
+                not rust_roots(rust.stdout), rust)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiler", type=Path)
@@ -504,7 +728,8 @@ def main():
         verify_cell_refusals(replay)
         verify_refusals(replay)
         verify_panic(replay)
-    print("PASS: original UTF-8 allocation root, serial allocation cells and atomic refusals")
+        verify_workers(replay)
+    print("PASS: original UTF-8 allocation root, serial allocation cells, worker restoration and atomic refusals")
 
 
 if __name__ == "__main__":
