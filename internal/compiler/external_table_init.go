@@ -472,7 +472,7 @@ func (c *Compiler) proveExternalInitUses(p *Package, table *types.Var, plan *ext
 					if s, ok := n.(*ast.SelectorExpr); ok {
 						if ix := externalFixedTableScalarRead(p, table, s); ix != nil && externalFixedFieldValue(s, ancestors) {
 							addRead(ix.X)
-							plan.fixed.reads[s] = ix
+							plan.fixed.reads[ix] = s
 						}
 					}
 					ancestors = append(ancestors, n)

@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 	"math/bits"
 	"strings"
@@ -104,6 +105,7 @@ func TestExternalFixedTableInit(t *testing.T) {
 func TestExternalFixedTableReadOrder(t *testing.T) {
 	const source = externalFixedTableSource + `
 var observed int
+const rowZero = 0
 func mark() int { observed++; return observed }
 func markValue(value int) int { return value + mark() }
 func sum(a, b int) int { return a + b }
@@ -115,6 +117,10 @@ func sum(a, b int) int { return a + b }
 		{"call after read", "return readings[i].leading + mark()", true},
 		{"call before read", "return mark() + readings[i].leading", true},
 		{"sibling arguments", "return sum(readings[i].leading, mark())", true},
+		{"call after constant read", "return readings[0].leading + mark()", false},
+		{"call before constant read", "return mark() + readings[0].leading", false},
+		{"constant in sibling arguments", "return sum((readings[(rowZero)]).leading, mark())", false},
+		{"unrelated trap in sibling arguments", "return sum(readings[0].leading + 1/i, mark())", true},
 		{"read alone", "return readings[i].leading + 1", false},
 		{"sequenced statements", "value := readings[i].leading; return value + mark()", false},
 		{"call owns the read", "return markValue(readings[i].leading)", false},
@@ -144,7 +150,7 @@ func sum(a, b int) int { return a + b }
 				}
 			}
 			var read *ast.IndexExpr
-			for _, index := range fixed.reads {
+			for index := range fixed.reads {
 				if probe.Pos() <= index.Pos() && index.End() <= probe.End() {
 					read = index
 				}
@@ -152,12 +158,19 @@ func sum(a, b int) int { return a + b }
 			if read == nil {
 				t.Fatal("probe does not read the proved fixed table")
 			}
+			var trap ast.Node = read
+			ast.Inspect(probe.Body, func(n ast.Node) bool {
+				if div, ok := n.(*ast.BinaryExpr); ok && div.Op == token.QUO {
+					trap = div
+				}
+				return true
+			})
 			defer func() {
 				got := recover()
 				if !tt.refuse && got == nil {
 					return
 				}
-				at := c.fs.Position(read.Pos())
+				at := c.fs.Position(trap.Pos())
 				want := Reject{"unsupported", at.Filename, at.Line, at.Column, "fixed record table graph mixes calls with potentially trapping operands"}
 				if !tt.refuse || got != want {
 					t.Fatalf("sibling trap check: got %#v, want refusal=%v at %v", got, tt.refuse, at)

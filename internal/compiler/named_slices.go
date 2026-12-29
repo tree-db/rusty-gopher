@@ -203,10 +203,9 @@ func (e Emitter) orderCallKind(c *ast.CallExpr) (lexical, effect bool) {
 // an in-bounds constant index cannot trap of itself. The caller must still
 // inspect the owner expression for any dereference, call, or other trap.
 func (e Emitter) constantValueArrayIndex(x *ast.IndexExpr) bool {
-	// Only the new counted/converted-rune modes use this relaxation.
-	// Each also rechecks dynamic byte capacity; widening legacy graphs
-	// with no such capacity guard could expose unrelated wrong results.
-	if len(e.c.countedIntSliceReads) == 0 && len(e.c.localRuneSlices) == 0 {
+	// Keep existing counted and converted-rune admission. A fixed table
+	// proves only its own checked field reads, even in a graph that uses it.
+	if len(e.c.countedIntSliceReads) == 0 && len(e.c.localRuneSlices) == 0 && !e.admittedExternalFixedTableIndex(x) {
 		return false
 	}
 	t := e.actualType(e.p.Info.TypeOf(x.X))
