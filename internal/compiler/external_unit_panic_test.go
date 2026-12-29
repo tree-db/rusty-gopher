@@ -121,7 +121,7 @@ func TestExternalUnitPanicPublicationSource(t *testing.T) {
 	c := &Compiler{
 		root: dir, fs: fs,
 		stockArithmetic:          &stockArithmeticPlan{pkg: prod, packageSource: map[string][]byte{prodPath: []byte(prodSource)}},
-		externalUnitSizeofInputs: map[string][]byte{testPath: []byte(externalUnitPanicTestSource)},
+		heapProfileName: heapMode, externalUnitCandidates: map[string][]byte{testPath: []byte(externalUnitPanicTestSource)},
 	}
 	c.planExternalUnitProofs(tests, c.externalUnitSizeofUses(tests))
 	plan := tests.externalUnitCallables
@@ -197,7 +197,7 @@ func TestExternalUnitPanicConstantInputs(t *testing.T) {
 					t.Fatal(err)
 				}
 				tests := &Package{Type: checked, Info: info, Files: files, externalOwner: prod}
-				c := &Compiler{root: dir, fs: fs, heapProfileName: heapMode, files: map[string][]byte{"Cargo.toml": []byte("[workspace]\n")}, stockArithmetic: &stockArithmeticPlan{pkg: prod, packageSource: map[string][]byte{prodPath: []byte(prodSource)}}, externalUnitSizeofInputs: inputs}
+				c := &Compiler{root: dir, fs: fs, heapProfileName: heapMode, files: map[string][]byte{"Cargo.toml": []byte("[workspace]\n")}, stockArithmetic: &stockArithmeticPlan{pkg: prod, packageSource: map[string][]byte{prodPath: []byte(prodSource)}}, externalUnitCandidates: inputs}
 				c.planExternalUnitProofs(tests, c.externalUnitSizeofUses(tests))
 				plan := tests.externalUnitCallables
 				if phase == "missing" {
