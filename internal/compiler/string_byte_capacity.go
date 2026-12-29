@@ -350,7 +350,7 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		planned = c.plannedFrontendFeatureFor(plannedByteCapacity, nil)
 		if planned == nil {
 			c.checkExplicitByteCapacity()
-			if !c.ordinaryTestByteCapacity {
+			if !c.ordinaryTestByteGuard {
 				return
 			}
 			// A reslice can expose capacity even if no conversion in the
@@ -424,7 +424,7 @@ func (c *Compiler) byteCapacityHidden(p *Package, conversion *ast.CallExpr, pare
 		c.byteContentsOnly(p, conversion, parents, make(map[*types.Var]bool), true) ||
 		c.byteCapacityReadOnlyConversion(p, conversion, parents) ||
 		c.byteCapacityClampedAtEntry(p, conversion, parents) ||
-		c.ordinaryTestByteCapacity && c.ordinaryIndexedByteArgument(p, conversion, parents) ||
+		c.ordinaryTestByteGuard && c.ordinaryIndexedByteArgument(p, conversion, parents) ||
 		c.namedUnitHiddenByteCapacity(p, conversion, parents) ||
 		c.byteCapacityDecoderViews(p, conversion, parents, decoderViews)
 }

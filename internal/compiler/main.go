@@ -786,6 +786,7 @@ type Compiler struct {
 	testByteCapFacts      map[*ast.CallExpr]testByteCapMode
 	parsedByteCapInputs   map[string][]byte
 
+	ordinaryTestByteGuard    bool // Check for exposed capacity even without native facts.
 	ordinaryTestByteCapacity bool
 
 	parsedOriginalInputs  map[string][]byte
@@ -1520,9 +1521,10 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	if c.markerSource != nil {
 		c.parsedOriginalInputs = map[string][]byte{}
 	}
-	c.ordinaryTestByteCapacity = !pinTestByteInputs && tests == unitExamplesMode &&
-		appendProfile == heapMode && selector != "" && entry == nil && len(omittedExamples) == 0 &&
+	c.ordinaryTestByteGuard = !pinTestByteInputs && tests == unitExamplesMode &&
+		appendProfile == heapMode && selector != "" && entry == nil &&
 		(!stockStdlib || len(stockDependencies) == 0 && stockTestByteCapacitySources[strings.TrimPrefix(selector, "./")] != nil)
+	c.ordinaryTestByteCapacity = c.ordinaryTestByteGuard && len(omittedExamples) == 0
 	if pinTestByteInputs || c.ordinaryTestByteCapacity {
 		c.parsedByteCapInputs = map[string][]byte{}
 		for _, name := range []string{"go.mod", "go.sum"} {
