@@ -37,6 +37,7 @@ type typedIRRecoverPlan struct{
  errorProjections map[*IRFunction]*typedIRRecoverErrorProjection
  errorProjectionSites map[typedIRRecoverSite]*typedIRRecoverErrorProjection
  formals *typedIRRecoverFormalPlan
+ constantReceivers map[*IRFunction]*typedIRRecoverConstantReceiver
  interfaceFrames map[*IRFunction]*typedIRRecoverInterfaceFrame
  interfaceTrapSites map[typedIRRecoverSite]*typedIRRecoverInterfaceTrap
  recoverCalls,panicCalls,defers,nilCalls,divisions,shifts map[typedIRRecoverSite]IRInstr
@@ -482,7 +483,7 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
  }
  stage="exact finite nonnil callable formal source/transfer roster"
  formals,formalOK:=prepareTypedIRRecoverFormal(p,q);if !formalOK||formals!=nil&&(combined!=nil||sliceIndexes!=nil||dataMakes!=nil||len(indexSites)!=0){return nil}
- s:=&typedIRRecoverPlan{program:p,formals:formals,combinedInit:combined,sliceIndexes:sliceIndexes,literals:map[*IRFunction]typedIRRecoverLiteral{},formations:map[typedIRRecoverSite]typedIRRecoverLiteral{},registrations:map[typedIRRecoverSite]typedIRRecoverLiteral{},literalValues:map[*IRFunction]map[IRValueID]bool{},recoverCalls:map[typedIRRecoverSite]IRInstr{},panicCalls:map[typedIRRecoverSite]IRInstr{},defers:map[typedIRRecoverSite]IRInstr{},nilCalls:map[typedIRRecoverSite]IRInstr{},divisions:map[typedIRRecoverSite]IRInstr{},shifts:map[typedIRRecoverSite]IRInstr{},named:map[*IRFunction]bool{},namedRegistrations:map[typedIRRecoverSite]*IRFunction{},errorProjections:map[*IRFunction]*typedIRRecoverErrorProjection{},errorProjectionSites:map[typedIRRecoverSite]*typedIRRecoverErrorProjection{},interfaceFrames:map[*IRFunction]*typedIRRecoverInterfaceFrame{},interfaceTrapSites:map[typedIRRecoverSite]*typedIRRecoverInterfaceTrap{}}
+ s:=&typedIRRecoverPlan{program:p,formals:formals,constantReceivers:map[*IRFunction]*typedIRRecoverConstantReceiver{},combinedInit:combined,sliceIndexes:sliceIndexes,literals:map[*IRFunction]typedIRRecoverLiteral{},formations:map[typedIRRecoverSite]typedIRRecoverLiteral{},registrations:map[typedIRRecoverSite]typedIRRecoverLiteral{},literalValues:map[*IRFunction]map[IRValueID]bool{},recoverCalls:map[typedIRRecoverSite]IRInstr{},panicCalls:map[typedIRRecoverSite]IRInstr{},defers:map[typedIRRecoverSite]IRInstr{},nilCalls:map[typedIRRecoverSite]IRInstr{},divisions:map[typedIRRecoverSite]IRInstr{},shifts:map[typedIRRecoverSite]IRInstr{},named:map[*IRFunction]bool{},namedRegistrations:map[typedIRRecoverSite]*IRFunction{},errorProjections:map[*IRFunction]*typedIRRecoverErrorProjection{},errorProjectionSites:map[typedIRRecoverSite]*typedIRRecoverErrorProjection{},interfaceFrames:map[*IRFunction]*typedIRRecoverInterfaceFrame{},interfaceTrapSites:map[typedIRRecoverSite]*typedIRRecoverInterfaceTrap{}}
  frames:=map[*IRFunction]*typedIRRecoverFrame{}
  pendingErrorProjections:=map[*IRFunction]*typedIRRecoverErrorProjection{}
  typ:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil};return p.Types[id].Go}
@@ -498,6 +499,16 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
     stage,detail="actual frame shell",""
     observedFrame,observedBlock,observedIndex=0,0,-1
     if f!=nil{observedFrame=f.Symbol}
+    if f!=nil&&f.Receiver!=0{
+       // A bounded exact ordinary constant-return receiver method has
+       // no recover/void-frame authority. It participates only as a
+       // separately checked trap-free leaf of this finite graph.
+       if s.formals==nil{return nil}
+       leaf,ok:=typedIRRecoverConstantReceiverProof(p,q,f)
+       if !ok||leaf==nil||s.constantReceivers[f]!=nil{return nil}
+       s.constantReceivers[f]=leaf;frames[f]=&typedIRRecoverFrame{}
+       continue
+    }
     if f==nil||f.Symbol==0||p.Function(f.Symbol)!=f||f.Receiver!=0||len(f.Results)!=0||len(f.Captures)!=0||len(f.CapturedCells)!=0||
        f.RangeDeferOwner!=0||f.ManualAdapter!=0||f.localResource!=nil||f.Entry==0||int(f.Entry)>=len(f.Blocks)||
        (!f.InitOwner&&f.Body==nil)||(!f.InitOwner&&f.Closure==0&&(f.Decl==nil||f.Decl.Recv!=nil||f.Decl.Type==nil||f.Decl.Type.TypeParams!=nil&&f.Decl.Type.TypeParams.NumFields()!=0)){return nil}
@@ -583,7 +594,11 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
           viewBits:=false
           if sliceIndexes!=nil&&i.Op==IRSliceView{_,viewBits=sliceIndexes.views[k]}
           projectionCall:=projection!=nil&&k==projection.errorCall&&reflect.DeepEqual(i,projection.errorCallOp)
-          if len(i.SelectCases)!=0||i.SelectDefault||i.Receiver!=IRReceiverNone&&!projectionCall||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||i.Spread||i.Ellipsis||len(i.CompositeKeys)!=0||i.BoundMask!=0&&!viewBits{return nil}
+          missingConsumer:=false
+          if data!=nil&&len(data.traps)==1&&i.Op==IRCallInterface&&i.Receiver==IRReceiverInterface&&typedIRRecoverInterfaceFrameOperation(p,data,k,i){
+             for _,trap:=range data.traps{missingConsumer=trap!=nil&&trap.kind==typedIRRecoverInterfaceMissingMethod}
+          }
+          if len(i.SelectCases)!=0||i.SelectDefault||i.Receiver!=IRReceiverNone&&!projectionCall&&!missingConsumer||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||i.Spread||i.Ellipsis||len(i.CompositeKeys)!=0||i.BoundMask!=0&&!viewBits{return nil}
           for _,v:=range i.Results{if valueType(v)==nil{return nil};if _,exists:=defs[v];exists{return nil};defs[v]=k}
           for _,v:=range i.Inputs{if valueType(v)==nil{return nil};uses[v]=append(uses[v],k)}
           if i.Callee!=0{if valueType(i.Callee)==nil{return nil};uses[i.Callee]=append(uses[i.Callee],k)}
@@ -768,7 +783,35 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
  stage="whole named callback source/registration contexts"
  if !typedIRRecoverNamedContexts(p,q,s,frames,pendingErrorProjections){return nil}
  stage="closed named runtime-error owner/projection grants"
- if !typedIRRecoverGrantErrorProjections(p,s,frames,pendingErrorProjections){return nil}
+ // The existing named error-projection grant must not be weakened.
+ // The distinct known missing-method marker has no projection at all:
+ // it is observed only through an independently proved direct literal
+ // recovery on the finite nonnil callable owner. Every old interface
+ // trap kind still travels through its original named projection gate.
+ missingLiteralOnly:=func()bool{
+    if s.formals==nil||len(pendingErrorProjections)!=0||len(s.named)!=0||len(s.namedRegistrations)!=0||
+       len(s.errorProjections)!=0||len(s.interfaceFrames)==0||len(s.interfaceTrapSites)!=len(s.interfaceFrames){return false}
+    for target,data:=range s.interfaceFrames{
+       if data==nil||data.owner!=target||frames[target]==nil||len(data.traps)!=1{return false}
+       for site,trap:=range data.traps{
+          if site.owner!=target||trap==nil||trap.kind!=typedIRRecoverInterfaceMissingMethod||trap.missing==nil||s.interfaceTrapSites[site]!=trap{return false}
+       }
+       selected:=false
+       for owner,targets:=range s.formals.targets{for _,actual:=range targets{
+          if actual!=target{continue}
+          selected=true
+          frame:=frames[owner]
+          if frame==nil||frame.defers!=1||len(frame.callbacks)!=0||len(frame.literals)!=1{return false}
+          literal:=frame.literals[0]
+          bound,ok:=s.literals[literal]
+          if !ok||bound.target!=literal||bound.registration.owner!=owner||
+             s.registrations[bound.registration]!=bound||frames[literal]==nil||len(frames[literal].recoverSites)!=1{return false}
+       }}
+       if !selected{return false}
+    }
+    return true
+ }()
+ if !missingLiteralOnly&&!typedIRRecoverGrantErrorProjections(p,s,frames,pendingErrorProjections){return nil}
  // All closure shells belong to one exact nonescaping literal formation;
  // all ordinary directly deferred/formed nil-capable targets are verified
  // trap-free and have no recover access or their own defer queue.
@@ -886,8 +929,28 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
     }
  }
  stage="closed nonnil callable formal profile"
+ if s.formals==nil{for _,trap:=range s.interfaceTrapSites{if trap.kind==typedIRRecoverInterfaceMissingMethod{return nil}}}
  if s.formals!=nil{
-    if len(s.nilCalls)!=0||len(s.divisions)!=0||len(s.shifts)!=0||len(s.interfaceFrames)!=0||len(s.errorProjections)!=0||len(s.interfaceTrapSites)!=0{return nil}
+    if len(s.nilCalls)!=0||len(s.divisions)!=0||len(s.shifts)!=0||len(s.errorProjections)!=0{return nil}
+    // Only the distinct known missing-method marker in an actual
+    // selected nonnil formal target composes with this callable profile.
+    // All earlier interface assertion/equality/map trap classes stay out.
+    for owner,data:=range s.interfaceFrames{
+       if data==nil||len(data.traps)!=1{return nil}
+       selected:=false
+       for _,targets:=range s.formals.targets{for _,target:=range targets{if target==owner{selected=true}}}
+       if !selected{return nil}
+       for site,trap:=range data.traps{
+          if trap==nil||trap.kind!=typedIRRecoverInterfaceMissingMethod||trap.missing==nil||s.interfaceTrapSites[site]!=trap{return nil}
+          method:=false
+          for _,leaf:=range s.constantReceivers{if leaf.origin==trap.missing.concreteMethod{method=true}}
+          // The wrong-signature concrete method does not need a body
+          // when its method key is not actually demanded. A materialized
+          // ordinary method remains separately sealed; no new demand.
+          if q.demanded[trap.missing.sourceKey]&&!method{return nil}
+       }
+    }
+    if len(s.interfaceTrapSites)!=len(s.interfaceFrames)||len(s.constantReceivers)!=0&&len(s.interfaceFrames)==0{return nil}
     for _,a:=range frames{if len(a.nilSites)!=0||len(a.callNilSites)!=0{return nil}}
     if !s.formals.current(p,q){return nil}
  }
@@ -904,6 +967,7 @@ func(e irRustEmitter) recoverInstruction(i IRInstr)(string,bool,error){
  bad:=func()(string,bool,error){return "",true,fmt.Errorf("different prepared bounded recover instruction")}
  if s.program!=e.p||e.fn==nil||e.p.Function(e.fn.Symbol)!=e.fn{return bad()}
  k:=s.site(e)
+ if leaf:=s.constantReceivers[e.fn];leaf!=nil&&!leaf.current(e.p,e.interfaces){return bad()}
  if s.combinedInit!=nil&&!s.combinedInit.matches(e.p,e.interfaces){return bad()}
  if s.formals.site(k)&&!s.formals.current(e.p,e.interfaces){return bad()}
  // Exact nonnil formal formations/transfers/calls retain ordinary

@@ -19,6 +19,7 @@ const (
  typedIRRecoverInterfaceAssertion typedIRRecoverInterfaceTrapKind=iota+1
  typedIRRecoverInterfaceEquality
  typedIRRecoverInterfaceMapKey
+ typedIRRecoverInterfaceMissingMethod
 )
 type typedIRRecoverInterfaceTrap struct{
  site typedIRRecoverSite
@@ -26,6 +27,7 @@ type typedIRRecoverInterfaceTrap struct{
  kind typedIRRecoverInterfaceTrapKind
  dynamic, asserted types.Type
  dynamicName, assertedName string
+ missing *typedIRRecoverMissingMethod
 }
 type typedIRRecoverInterfaceFrame struct{
  owner *IRFunction
@@ -101,6 +103,7 @@ func typedIRRecoverInterfaceDataFrame(p *IRProgram,q *typedIRInterfacePlanner,f 
  boxes:=0
  for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{if i.Op==IRBox{boxes++}}}
  if boxes==0{return nil,true}
+ if boxes==1{if known,ok:=typedIRRecoverKnownMissingMethodFrame(p,q,f);ok&&known!=nil{return known,true}}
  // Start with complete straight-line ordinary source frames; never
  // infer a finite dynamic type across a branch/reentry. All unrelated
  // operations continue through the original recovery planner below.
@@ -516,7 +519,7 @@ func typedIRRecoverInterfaceTrapCurrentObserved(p *IRProgram,q *typedIRInterface
  if !ok||current==nil{return false}
  proof:=current.traps[k]
  if proof==nil||proof.site!=k||proof.kind!=old.kind||!reflect.DeepEqual(proof.instruction,old.instruction)||
-    !types.Identical(proof.dynamic,old.dynamic)||proof.dynamicName!=old.dynamicName||proof.assertedName!=old.assertedName{return false}
+    !types.Identical(proof.dynamic,old.dynamic)||proof.dynamicName!=old.dynamicName||proof.assertedName!=old.assertedName||!reflect.DeepEqual(proof.missing,old.missing){return false}
  if old.asserted==nil{return proof.asserted==nil}
  return proof.asserted!=nil&&types.Identical(proof.asserted,old.asserted)
 }

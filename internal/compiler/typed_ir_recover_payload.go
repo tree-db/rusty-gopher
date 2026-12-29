@@ -77,6 +77,27 @@ func(e irRustEmitter) recoverInterfaceTrapInstruction(k typedIRRecoverSite,i IRI
         }
         return strconv.Quote(name),true
     }
+    if proof.kind==typedIRRecoverInterfaceMissingMethod{
+        missing:=proof.missing
+        if missing==nil||i.Op!=IRTypeAssert||len(i.Inputs)!=1||len(i.Results)!=1||len(i.Places)!=0||
+            !types.Identical(proof.dynamic,missing.concrete)||!types.Identical(proof.asserted,missing.target)||
+            proof.dynamicName!=missing.concreteName||proof.assertedName!=missing.targetName{return fail()}
+        typ:=func(v IRValueID)types.Type{
+            if v==0||int(v)>=len(e.fn.Values)||e.fn.Values[v].ID!=v{return nil}
+            id:=e.fn.Values[v].Type;if id==0||int(id)>=len(e.p.Types){return nil};return e.p.Types[id].Go
+        }
+        if !types.Identical(typ(i.Inputs[0]),missing.source)||!types.Identical(typ(i.Results[0]),missing.target){return fail()}
+        actual,ok:=typedIRRecoverKnownMissingMethod(e.p,e.interfaces,e.p.SourcePackage(e.fn.Package),missing.concrete,missing.source,missing.target)
+        if !ok||!reflect.DeepEqual(missing,&actual){return fail()}
+        // The first rule is exact checked package-qualified named types
+        // and one exported method. Restrict literal spelling to ASCII.
+        for _,name:=range []string{missing.concreteName,missing.targetName,missing.missing}{
+            if name==""||len(name)>128{return fail()}
+            for _,ch:=range name{if !(ch>='a'&&ch<='z'||ch>='A'&&ch<='Z'||ch>='0'&&ch<='9'||ch=='_'||ch=='.'||ch=='*'){return fail()}}
+        }
+        expression:="crate::go_recover::recover_missing_interface_method("+strconv.Quote(missing.concreteName)+", "+strconv.Quote(missing.targetName)+", "+strconv.Quote(missing.missing)+")"
+        return e.value(i.Results[0])+" = "+expression+";\n",nil
+    }
     dynamic,ok:=checkedName(proof.dynamic,proof.dynamicName);if !ok{return fail()}
     any:=types.Universe.Lookup("any");if any==nil{return fail()}
     typ:=func(v IRValueID)types.Type{
