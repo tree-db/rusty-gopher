@@ -1,0 +1,101 @@
+{
+  "schema": "rg-retained-original-node-compose-public-provenance/v1",
+  "historical": {
+    "head": "3d2d38ba06e41aa9db380d571809d9d3d1b1c1d0",
+    "tree": "01fde3666bca953065e54e458d93167ea62ad934",
+    "run": 52407486455,
+    "job": 162111006951,
+    "completed_utc": "2026-12-28T23:23:33Z",
+    "conclusion": "success",
+    "original_go_commit": "2981ed978647a4c197912596e2581eec663cd9fd",
+    "compiler_source_commit": "2265468a19857da8d3d7af60a6e24d5607c85a43",
+    "compiler_source_tree": "8a3f4014e1179c9a92f3319440da1938e81f31e2",
+    "compiler_build_from_exact_source": true,
+    "compiler_source_authenticated": true,
+    "compiler_observed_binary_sha256": "c3908dafef0aeb3b33119b729c2bbe86b54809bac116a6e4a3e60e6209143230",
+    "source_status": "complete",
+    "checked_source": {
+      "packages": 19,
+      "declarations": 1932
+    },
+    "local_status": "local_ir_observed",
+    "physical": {
+      "blocks": 19,
+      "operations": 122,
+      "cases": 9,
+      "cuts": 9,
+      "reads": 4
+    },
+    "fragment_status": "fragment_rendered",
+    "synthetic_only": true,
+    "compose_rows": 46,
+    "compose_legal_rows": 25,
+    "compose_catch_only_rows": 21,
+    "new_be_spare_cap_catch_only_rows": 3,
+    "native_rows": 49,
+    "native_matches_independent_oracle": true,
+    "rust_modes": [
+      "debug",
+      "release"
+    ],
+    "rust_rows_each": 49,
+    "rust_linked_sources_each": 7,
+    "rust_per_observation_cut_trace_verified": true,
+    "database_opened": false,
+    "prior_be_rows_replayed": 0,
+    "prior_be_source_replayed": false,
+    "historical_workload_replayed": false,
+    "panic_identity_authority": false,
+    "private_raw_exported": false,
+    "private_work_removed": true
+  },
+  "artifact": {
+    "id": 18094959669,
+    "name": "original-node-compose-executable",
+    "zip_bytes": 14518,
+    "zip_sha256": "5735991b0587d44800c8764a9a3201f8f748c49cf21391e9ae4b7cc6f930deac",
+    "public_result_bytes": 3572,
+    "public_result_sha256": "f3656f273feb8fa9503656fbfbf0bb4de7cfc13283d970ee4bf9f1edc525c247",
+    "created_utc": "2026-12-28T23:23:28Z",
+    "expires_utc": "2027-01-11T23:23:28Z",
+    "retention": "finite historical artifact; durable public source members are separately pinned, not a new ZIP equality claim"
+  },
+  "public_sources": {
+    "root.rs": {
+      "bytes": 9306,
+      "sha256": "03930c607006e6f6379f9a4a7d8f650b62716268a757434dfe94fbb9a117cf80"
+    },
+    "go_root_observation_abi.rs": {
+      "bytes": 326,
+      "sha256": "57bbf6a6a78b91cb0d90a83af76995a13afb885874b4ad93a86977e8db7850a2"
+    },
+    "be16.rs": {
+      "bytes": 1715,
+      "sha256": "7f50485d208cb8203e4d6868f95ddd89206394f35f84ba189669f01b7be2752f"
+    },
+    "be32.rs": {
+      "bytes": 3017,
+      "sha256": "36e151a5e7f52a05afccdc455dba27a9d49485588e86a48a55eaabad569d4adb"
+    },
+    "be64.rs": {
+      "bytes": 5621,
+      "sha256": "c8612c049db62fb912dcdf3d731406c489cdd797de21ad4455e72b7d0cfc52af"
+    },
+    "go_memory.rs": {
+      "bytes": 29410,
+      "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+    }
+  },
+  "normal": {
+    "run": 52407486611,
+    "shard_a_job": 162111008762,
+    "roots_passed": 1274,
+    "roots_skipped": 0,
+    "observed_utc": "2026-12-28T23:31:08.7737771Z",
+    "conclusion": "success",
+    "checks_total": 17,
+    "checks_success": 5,
+    "checks_skipped": 12
+  },
+  "scope": "Retained public generated sources and observed historical synthetic parity only. No raw pages, private transcripts, diagnostic fingerprints or new execution are retained or claimed."
+}
