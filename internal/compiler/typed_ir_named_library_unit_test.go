@@ -10,6 +10,53 @@ import (
 	"testing"
 )
 
+func TestTypedIRNamedLibraryUnitModuleLink(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join(root, "nested")
+	if err := os.Mkdir(nested, 0700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(root, "boundary")
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const content = "module example.org/first\n"
+	write(target, content)
+	if err := os.Symlink("../boundary", filepath.Join(nested, "go.mod")); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := newTypedIRNamedLibraryReceipt(root, nested, nested)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := receipt.recordPackage("example.org/first", nested, nested); err != nil {
+		t.Fatal(err)
+	}
+	check := func(changed bool) {
+		t.Helper()
+		err := receipt.checkLive(root, "./nested")
+		if (!changed && err != nil) || (changed && (err == nil || !strings.Contains(err.Error(), "module boundary"))) {
+			t.Fatalf("module boundary changed=%v, got %v", changed, err)
+		}
+	}
+	check(false)
+	write(target, "module example.org/other\n")
+	check(true)
+	write(target, content)
+	check(false)
+	write(target+".next", content)
+	if err := os.Rename(target+".next", target); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+}
+
 func TestTypedIRNamedLibraryUnitStartup(t *testing.T) {
 	typedIRMathPureTestProfile(t)
 	dir := t.TempDir()

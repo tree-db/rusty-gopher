@@ -98,7 +98,7 @@ func loadOrdinaryLibrarySources(src, selector string, modules *typedIRMaintenanc
 	if err != nil {
 		return nil, err
 	}
-	p, err := loadTypedIR(root, selector, "omit")
+	p, err := loadTypedIRForNamedLibrary(root, selector, "omit")
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +119,11 @@ func sameLibraryToolchain(first, second *IRProgram) bool {
 // selection (including build constraints and external test variants) and
 // compare the complete ordered package and file identities before rename.
 func recheckLibrarySelection(p *IRProgram, selector, mode string) error {
-	fresh, err := loadTypedIR(p.Compiler.root, selector, mode)
+	load := loadTypedIR
+	if p.namedLibraryReceipt != nil {
+		load = loadTypedIRForNamedLibrary
+	}
+	fresh, err := load(p.Compiler.root, selector, mode)
 	if err != nil {
 		return err
 	}
@@ -128,6 +132,11 @@ func recheckLibrarySelection(p *IRProgram, selector, mode string) error {
 	}
 	if !slices.Equal(p.InitPackages, fresh.InitPackages) {
 		return fmt.Errorf("changed initialized library %s startup order", mode)
+	}
+	if initial := p.namedLibraryReceipt; initial != nil {
+		if err := initial.compareSelection(fresh.namedLibraryReceipt, mode); err != nil {
+			return err
+		}
 	}
 	if len(fresh.Packages) != len(p.Packages) || len(fresh.Files) != len(p.Files) {
 		return fmt.Errorf("changed initialized library %s source selection", mode)
@@ -266,6 +275,15 @@ func (plan *typedIRInitializedLibraryPlan) checkLibrarySources(modules *typedIRM
 	if err != nil {
 		return err
 	}
+	graphs := []*IRProgram{p}
+	if unit != nil {
+		graphs = append(graphs, unit)
+	}
+	for _, graph := range graphs {
+		if err := graph.namedLibraryReceipt.checkLive(p.Compiler.root, selector); err != nil {
+			return err
+		}
+	}
 	if err := recheckLibrarySelection(p, selector, "omit"); err != nil {
 		return err
 	}
@@ -289,6 +307,11 @@ func (plan *typedIRInitializedLibraryPlan) checkLibrarySources(modules *typedIRM
 	}
 	if !maps.Equal(before, after) {
 		return fmt.Errorf("changed initialized library source candidates during package selection")
+	}
+	for _, graph := range graphs {
+		if err := graph.namedLibraryReceipt.checkLive(p.Compiler.root, selector); err != nil {
+			return err
+		}
 	}
 	return nil
 }

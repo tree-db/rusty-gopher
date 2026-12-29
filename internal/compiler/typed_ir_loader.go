@@ -313,15 +313,19 @@ func loadTypedIROwnedArchiveAuthor(src,selector string)(*IRProgram,error){
 	return loadTypedIRWithOwnedArchiveIntent(src,selector,"omit","","","",false,nil,"","",true,nil,true)
 }
 func loadTypedIRWithOwnedArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string,allowArchives bool,owned *typedIROwnedV7Input,author bool,archiveDiagnostics ...*typedIRDiagnosticTxn)(*IRProgram,error){
-    return loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,owned,author,nil,archiveDiagnostics...)
+    return loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,owned,author,nil,false,archiveDiagnostics...)
 }
 
 // Only selected receiverless scalar initialized-library diagnostics use the
 // optional ordinary source receipt. Existing loaders make no such request.
 func loadTypedIRForLibraryDiagnostic(src,selector string,profile *typedIRInitializedLibraryDiagnosticProfile)(*IRProgram,error){
-    return loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,"omit","","","",false,nil,"","",false,nil,false,profile)
+    return loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,"omit","","","",false,nil,"","",false,nil,false,profile,false)
 }
-func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string,allowArchives bool,owned *typedIROwnedV7Input,author bool,libraryDiagnostic *typedIRInitializedLibraryDiagnosticProfile,archiveDiagnostics ...*typedIRDiagnosticTxn)(*IRProgram,error){
+func loadTypedIRForNamedLibrary(src, selector, tests string) (*IRProgram, error) {
+	return loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src, selector, tests, "", "", "", false, nil, "", "", false, nil, false, nil, true)
+}
+
+func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string,allowArchives bool,owned *typedIROwnedV7Input,author bool,libraryDiagnostic *typedIRInitializedLibraryDiagnosticProfile,namedLibrary bool,archiveDiagnostics ...*typedIRDiagnosticTxn)(*IRProgram,error){
     if libraryDiagnostic!=nil{
         *libraryDiagnostic=typedIRInitializedLibraryDiagnosticProfile{}
         if tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||localV3Pending||
@@ -390,8 +394,16 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 		"./"+filepath.ToSlash(filepath.Clean(selector))!=selector){
 		return nil,fmt.Errorf("typed-ir requires one clean module-relative package directory")
 	}
-	dir,err:=filepath.EvalSymlinks(filepath.Join(root,selector))
+	selectorPath := filepath.Join(root, selector)
+	dir,err:=filepath.EvalSymlinks(selectorPath)
 	if err!=nil||!in(root,dir){return nil,fmt.Errorf("selected package directory is outside the module")}
+	var libraryReceipt *typedIRNamedLibraryReceipt
+	if namedLibrary {
+		libraryReceipt, err = newTypedIRNamedLibraryReceipt(root, selectorPath, dir)
+		if err != nil {
+			return nil, err
+		}
+	}
 	envArgs:=[]string{"env","-json","GOOS","GOARCH","GOFLAGS","GOVERSION","GOROOT","GOPROXY","GONOPROXY","GOSUMDB","GOVCS","GOAMD64","GOEXPERIMENT"}
 	fixedExternalProfile:=externalPlan!=nil||capsulePlan!=nil
 	fixedSourceProfile:=fixedExternalProfile||maintenanceProfile||selectedSourceProfile||ordinaryProfile||owned!=nil||ownedArchive
@@ -626,6 +638,11 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 		if e!=nil||filepath.Clean(moduleDir)!=root{return nil,fmt.Errorf("typed-ir source dependency has a different main module root: %s",key)}
 		packageDir,e:=filepath.EvalSymlinks(metadata.Dir)
 		if e!=nil||!in(root,packageDir){return nil,fmt.Errorf("typed-ir source package directory outside selected root: %s",key)}
+		if libraryReceipt != nil {
+			if err := libraryReceipt.recordPackage(key, metadata.Dir, packageDir); err != nil {
+				return nil, err
+			}
+		}
 		metadata.Dir=packageDir
 		p:=&Package{GoPackage:metadata}
 		for _,name:=range metadata.GoFiles{
@@ -736,6 +753,7 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 		if p.Entry==0||selectedSourceModules==nil{return nil,fmt.Errorf("explicit selected source dispositions require the actual ordinary command")}
 		p.selectedSourceModules=selectedSourceModules
 	}
+	p.namedLibraryReceipt = libraryReceipt
 	p.IntBits=intBits
 	p.GoSizes=l.sizes
 	p.StockPaths=stockPaths
@@ -971,7 +989,13 @@ func runTypedIRProduct(unit **IRProgram, src, selector, out, mode, appendProfile
     if resourceErr!=nil{fail("typed-ir-source",resourceErr.Error())}
 	allowArchives:=!readableLocals&&!readableModules&&(owned==nil||owned.archiveSourceIntent())&&mode=="none"&&tests=="omit"&&appendProfile==""&&sourceManifest==""&&(ordinaryManifest==""||resourceArchive)&&
 		externalManifest==""&&capsuleManifest==""&&nativeManifest==""&&len(manualOptions)<=1
-	program,err:=loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,owned,diagnosticTxn)
+	var program *IRProgram
+	var err error
+	if unit != nil {
+		program, err = loadTypedIRForNamedLibrary(src, selector, tests)
+	} else {
+		program, err = loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,owned,diagnosticTxn)
+	}
 	if err!=nil{fail("typed-ir-source",err.Error())}
 	if readableLocals||readableModules {
 		if program.Entry==0||program.archiveSource!=nil {fail("typed-ir-"+readableLayout,readableLayout+" requires an actual ordinary command")}
