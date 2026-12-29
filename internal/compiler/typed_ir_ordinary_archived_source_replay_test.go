@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -442,6 +443,7 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			}
 		}
 		var selectedRoots *typedIRArchivedRuntimeRoots
+		selectedPins := maps.Clone(typedIRArchivedRuntimeRootPins)
 		if strings.HasPrefix(name,"independent-")||strings.HasPrefix(name,"action-"){
 			// Retain the complete real native Go-list dependency graph
 			// and the deterministic lexical-ready order. This is source
@@ -467,12 +469,48 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			}
 			selectedRoots,err=typedIRArchivedRuntimeRootPlan(rows,edges,"example.test/command")
 			if err!=nil{t.Fatal(err)}
+			write(name+"-selected-lexical-order.txt",[]byte(strings.Join(selectedRoots.EffectiveOrder,"\n")+"\n"))
+			// Keep the original native selection comparable with retained
+			// evidence. In the independent iter cases also inspect the
+			// actual exports from this fixture, before invoking the CLI.
+			wantAction:=name=="independent-explicit-stock-action"||strings.HasPrefix(name,"action-")
+			if wantAction {
+				raw, diagnostic := run(name+"-native-exports", app, native, 0, goTool,
+					"list", "-mod=readonly", "-deps", "-compiled", "-export", "-json", ".")
+				exports, err := typedIRArchiveSelectedRows(raw)
+				if err != nil || len(diagnostic) != 0 || len(exports) != len(selected) {
+					t.Fatalf("different native task graph: %v %s", err, diagnostic)
+				}
+				for i, listed := range exports {
+					original := selected[i]
+					original.Export = listed.Export
+					if !reflect.DeepEqual(original, listed) {
+						t.Fatalf("export selection changed for %s", listed.ImportPath)
+					}
+					rows[listed.ImportPath] = listed
+				}
+				env, diagnostic := run(name+"-native-task-env", app, native, 0, goTool, "env", "-json", "GOROOT", "GOCACHE")
+				var profile typedIRGoEnvironment
+				if len(diagnostic) != 0 || json.Unmarshal(env, &profile) != nil {
+					t.Fatalf("invalid native task profile: %s", diagnostic)
+				}
+				probe := exec.Command(goTool, "version")
+				probe.Dir, probe.Env = app, native
+				tasks, err := typedIRExecutableInitTasks(rows, edges, "example.test/command", func(id string) string { return id }, profile, probe)
+				if err != nil {
+					t.Fatal(err)
+				}
+				selectedRoots, err = typedIRArchivedRuntimeRootPlanWithPriorities(rows, edges, "example.test/command", tasks)
+				if err != nil {
+					t.Fatal(err)
+				}
+				maps.Copy(selectedPins, typedIRExecutableInitPins)
+			}
 			order:=selectedRoots.EffectiveOrder
 			prefix:=row.variation.donorPrefix
 			if prefix==""{prefix="example.test"}
 			base,middle:=slices.Index(order,prefix+"/base"),slices.Index(order,prefix+"/middle")
 			main,rootPos:=slices.Index(order,"example.test/command"),slices.Index(order,"runtime")
-			wantAction:=name=="independent-explicit-stock-action"||strings.HasPrefix(name,"action-")
 			if rootPos<0||base<=rootPos||middle<=base||main<=middle{t.Fatalf("different actual effective runtime-first source order: %v",order)}
 			if slices.Contains(order,"iter")!=wantAction{t.Fatalf("fixture does not isolate actual selected stock action: %v",order)}
 			if name=="action-before-independent-source"{
@@ -482,7 +520,7 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			}else if i:=slices.Index(order,"math/bits");i<0||i>=rootPos||!slices.Contains(selectedRoots.ImplicitOnly,"runtime"){
 				t.Fatalf("fixture lacks actual implicit runtime bootstrap: %v",order)
 			}
-			write(name+"-selected-lexical-order.txt",[]byte(strings.Join(order,"\n")+"\n"))
+			write(name+"-selected-effective-order.txt",[]byte(strings.Join(order,"\n")+"\n"))
 		}
 		if strings.HasPrefix(name,"sidecars-"){
 			// Authenticate the actual native selected metadata, not a
@@ -755,7 +793,7 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			}
 			if json.Unmarshal(rootRaw,&receipt)!=nil||receipt.Schema!=typedIRArchivedRuntimeRootSchema||
 				!reflect.DeepEqual(&receipt.typedIRArchivedRuntimeRoots,selectedRoots)||
-				!reflect.DeepEqual(receipt.SDKSourceSHA256,typedIRArchivedRuntimeRootPins){
+				!reflect.DeepEqual(receipt.SDKSourceSHA256,selectedPins){
 				t.Fatalf("different actual emitted executable-runtime-root receipt: %s",rootRaw)
 			}
 			if strings.HasPrefix(name,"action-"){

@@ -589,10 +589,12 @@ func (s *typedIROrdinaryArchivedSource) appendReceipt(p *IRProgram) error {
 	if err!=nil{return err}
 	if s.graph==nil||s.graph.runtimeRoots==nil{return fmt.Errorf("missing actual archived executable runtime-root receipt")}
 	sdkPins := typedIRArchivedRuntimeRootPins
-	if s.unit != nil {
+	if s.unit != nil || s.graph.commandTasks != nil {
 		sdkPins = maps.Clone(sdkPins)
-		sdkPins[typedIRArchivedUnitDriver] = typedIRArchivedUnitDriverSHA
 		maps.Copy(sdkPins, typedIRExecutableInitPins)
+	}
+	if s.unit != nil {
+		sdkPins[typedIRArchivedUnitDriver] = typedIRArchivedUnitDriverSHA
 	}
 	roots,err:=json.MarshalIndent(struct{
 		Schema string
