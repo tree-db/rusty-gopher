@@ -46,6 +46,12 @@ The first step builds the public root CLI, vets first-party packages and runs or
 
 The workflow uploads reports with a 14-day retention. See [Go module layout](https://go.dev/doc/modules/layout), [Actions security](https://docs.github.com/en/actions/reference/security/secure-use), [caching](https://docs.github.com/en/actions/concepts/workflows-and-actions/dependency-caching), and [concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
 
+## Core A job allowance
+
+Ordinary Core A jobs have a 32-minute limit. The existing selected runs have a 40-minute limit. Successful comparison jobs on main and #2330 took 19m 50s and 19m 20s. On two runners, #2327 and #2326 reached the previous 25-minute limit after spending 17m 12s and 17m 31s on first-party Go build, vet and tests. The corresponding passing Go steps took 13m 24s and 12m 48s. The interrupted cascade ran for 9 seconds before the job expired, compared with 6–7 seconds on passing runners. The other cancellation occurred before the cascade started. [Main Core A](https://github.com/tree-db/rusty-gopher/actions/runs/52428452690/job/162184153280), [#2330 Core A](https://github.com/tree-db/rusty-gopher/actions/runs/52429909304/job/162186492939), [#2327 Core A](https://github.com/tree-db/rusty-gopher/actions/runs/52428885025/job/162183292523), [#2326 Core A](https://github.com/tree-db/rusty-gopher/actions/runs/52429343989/job/162184668833)
+
+The observed durations for the unfinished steps put those jobs at about 25½ minutes if their remaining steps had completed. The new limit allows another six minutes of variation and raises the maximum runner time for slow ordinary Core A jobs by seven minutes. Each replay keeps its own existing deadline. The required check still needs three successful shards with matching checked-out source and compiler identities.
+
 ## Staged library parity
 
 Run the standalone check from a checkout on Linux AMD64 with Python 3.12+, Go 1.26.3 and Rust/Cargo 1.93.1. Pass the freshly built public CLI and a new report directory. The optional `--compiler-ref` records the full commit SHA supplied by the caller who built the CLI.
