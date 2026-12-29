@@ -210,12 +210,17 @@ def verify_tree(path, expected, kind, inventory=source_inventory):
 def check_generated(directory, result):
     for name in result["input_copies"]:
         verify_tree(directory / name, result["generated_files"], "generated-mutated", generated_inventory)
-    if result.get("backend") == "typed-ir":
-        for mode, stage in result["profiles"].items():
-            if stage["full_suite"]:
-                raw = typed_receipt_bytes(directory / f"{mode}-original-tests.json", "stale-receipt")
-                require(hashlib.sha256(raw).hexdigest() == stage.get("receipt_sha256"),
-                        "stale-receipt", f"typed execution receipt changed for {mode}")
+    for mode, stage in result.get("profiles", {}).items():
+        # The execution checkpoint runs before full_suite can be awarded.
+        if "sources_sha256" in stage or stage["full_suite"]:
+            with retained_file(directory / f"{mode}-sources.d", "stale-depfile") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            require(digest == stage.get("sources_sha256"), "stale-depfile",
+                    f"retained rustc dependencies changed for {mode}")
+        if result["backend"] == "typed-ir" and stage["full_suite"]:
+            raw = typed_receipt_bytes(directory / f"{mode}-original-tests.json", "stale-receipt")
+            require(hashlib.sha256(raw).hexdigest() == stage.get("receipt_sha256"),
+                    "stale-receipt", f"typed execution receipt changed for {mode}")
 
 
 def capture(child, outputs, deadline):
@@ -252,7 +257,7 @@ def run(argv, cwd, env, logs, label, steps):
     overflow = status = None
     stdout, stderr = bytearray(), bytearray()
     try:
-        with (logs / f"{label}.stdout").open("wb") as out, (logs / f"{label}.stderr").open("wb") as err:
+        with (logs / f"{label}.stdout").open("xb") as out, (logs / f"{label}.stderr").open("xb") as err:
             try:
                 child = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -483,7 +488,8 @@ def collect_typed(receipt, declared, native_events, stage):
         # snapshot of exactly the bytes used for the retained digest.
         with tempfile.TemporaryDirectory(dir=receipt.parent.resolve(strict=True)) as tmp:
             snapshot = Path(tmp) / "receipt.json"
-            snapshot.write_bytes(raw)
+            with snapshot.open("xb") as stream:
+                stream.write(raw)
             observed = TYPED["rust_test_events"](snapshot, declared)
     except (ValueError, RuntimeError) as exc:
         raise Failure("invalid-receipt", str(exc)) from exc
@@ -540,19 +546,13 @@ def verify_test_links(crate, mapped, linked, harness):
 
 def record_dependencies(executable, crate, mapped, harness, evidence):
     dep = executable.with_suffix(".d")
-    require(dep.parent.resolve(strict=True) == dep.parent and stat.S_ISREG(dep.lstat().st_mode),
-            "invalid-depfile", "expected a physical rustc dependency file")
-    # Check the opened descriptor as well. A replaced FIFO must not block
-    # evidence collection outside the Cargo deadline.
-    fd = os.open(dep, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as stream:
-        info = os.fstat(fd)
-        require(stat.S_ISREG(info.st_mode) and os.path.samestat(info, dep.lstat()),
-                "invalid-depfile", "rustc dependency file changed before reading")
+    with retained_file(dep, "invalid-depfile") as stream:
         raw = stream.read()
     linked = TYPED["direct_rustc_test_sources"](raw, dep, executable, crate)
     verify_test_links(crate, mapped, linked, harness)
-    evidence.write_bytes(raw)
+    with evidence.open("xb") as stream:
+        stream.write(raw)
+    return hashlib.sha256(raw).hexdigest()
 
 
 def check_default_profiles(manifest, backend="legacy"):
@@ -696,7 +696,8 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
             check_cargo_config(crate, rust_env)
             check_generated(directory, result)
             executable = test_executable(raw, crate, target, mode, package_id, harness)
-            record_dependencies(executable, crate, mapped, harness, directory / f"{mode}-sources.d")
+            stage["sources_sha256"] = record_dependencies(
+                executable, crate, mapped, harness, directory / f"{mode}-sources.d")
             stage.update(built=True, executable_sha256=executable_sha(executable), stage="run")
             receipt = directory / f"{mode}-original-tests.json"
             require(not receipt.exists() and not receipt.is_symlink(), "stale-receipt",
@@ -813,6 +814,7 @@ def native_tools(out, env, steps, go, identities):
     successful([go, "telemetry", "off"], out, env, out, "go-telemetry", steps)
     version = successful([go, "version"], out, env, out, "go-version", steps).decode().strip()
     require(version == "go version go1.26.3 linux/amd64", "wrong-toolchain", f"version mismatch: {version}")
+    versions = {"go": version}
     rust = Path(successful(["rustc", "--print", "sysroot"], out, env, out,
                            "rust-sysroot", steps).decode().strip())
     tools, home = out / "rust-tools", out / "rust-home"
@@ -835,8 +837,9 @@ def native_tools(out, env, steps, go, identities):
             version = successful([rust_env[name.upper()], "--version"], out, rust_env, out,
                                  f"{name}-version", steps).decode().strip()
         require(version.startswith(f"{name} 1.93.1 "), "wrong-toolchain", f"version mismatch: {version}")
+        versions[name] = version
     verify_tools(identities)
-    return rust_env
+    return rust_env, versions
 
 
 def fail_row(row, exc):
@@ -980,7 +983,7 @@ def main():
         pinned = {"compiler": tool_identity(cli), "go": tool_identity(go)}
         report.update(executed_compiler=str(cli), compiler_sha256=pinned["compiler"]["sha256"],
                       go_executable=go, go_sha256=pinned["go"]["sha256"], tool_identities=pinned)
-        rust_env = native_tools(out, env, steps, go, pinned)
+        rust_env, report["toolchains"] = native_tools(out, env, steps, go, pinned)
         tools = RunTools(pinned)
         # Direct probes and nested invocations by the translator use one SDK.
         bind_go_path(env, go)
@@ -990,8 +993,6 @@ def main():
                                       "go-env", steps))
         report["go_environment"] = effective
         check_go_profile(effective, env, go)
-        report["toolchains"] = {tool: (out / f"{tool}-version.stdout").read_text().strip()
-                                for tool in ("go", "cargo", "rustc")}
         report["toolchains"]["python"] = platform.python_version()
         for name, entry in baseline["rows"].items():
             tools.verify()
@@ -1024,9 +1025,15 @@ def main():
                                         for item in row["products"].values())
                                     for row in rows.values()))
     report["seconds"] = round(time.monotonic() - started, 3)
-    pending = out / "report.json.pending"
-    pending.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
-    pending.rename(out / "report.json")
+    fd, name = tempfile.mkstemp(dir=out, prefix=".report-", suffix=".tmp")
+    pending = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(report, stream, indent=2, sort_keys=True)
+            stream.write("\n")
+        pending.replace(out / "report.json")
+    finally:
+        pending.unlink(missing_ok=True)
     for name, row in rows.items():
         for backend, item in row["products"].items():
             match = "matches baseline" if item["baseline_match"] else "differs from baseline"
