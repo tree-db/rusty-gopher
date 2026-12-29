@@ -6,6 +6,8 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -73,6 +75,93 @@ func TestCompute(t *testing.T) {
 			if (len(p.runtimeErrorImports) == 1 && len(p.runtimeErrorRoots) == 1) != tc.admitted {
 				t.Fatalf("admitted imports %d and roots %d; expected admission %t",
 					len(p.runtimeErrorImports), len(p.runtimeErrorRoots), tc.admitted)
+			}
+		})
+	}
+}
+
+func TestExternalRuntimeErrorPublication(t *testing.T) {
+	for _, phase := range []string{"before", "format", "unchanged"} {
+		t.Run(phase, func(t *testing.T) {
+			const source = `package sample_test
+import (
+ "runtime"
+ "testing"
+)
+func TestRecovery(t *testing.T) {
+ defer func(){
+  if x:=recover();x==nil{t.Error("no panic")}else if err,ok:=x.(runtime.Error); !ok||err.Error()!="division"{t.Error("wrong panic")}
+ }()
+ panic("division")
+}`
+			root := t.TempDir()
+			name := filepath.Join(root, "only_test.go")
+			if err := os.WriteFile(name, []byte(source), 0600); err != nil {
+				t.Fatal(err)
+			}
+			fs := token.NewFileSet()
+			file, err := parser.ParseFile(fs, name, source, parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}, Implicits: map[ast.Node]types.Object{}}
+			cfg := types.Config{Importer: importer.Default()}
+			pkg, err := cfg.Check("sample_test", fs, []*ast.File{file}, info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner := &Package{Type: types.NewPackage("sample", "sample")}
+			p := &Package{Type: pkg, Info: info, Files: []*ast.File{file}, externalOwner: owner, rebuiltRuntimeTesting: map[string]rebuiltTestExport{"runtime": {id: "fixture"}}}
+			c := &Compiler{fs: fs, root: root, stockArithmetic: &stockArithmeticPlan{pkg: owner}, files: map[string][]byte{"Cargo.toml": []byte("[workspace]\n")}}
+			c.planExternalRuntimeErrors(p)
+			if len(p.runtimeErrorRoots) != 1 {
+				t.Fatal("no checked recovery plan")
+			}
+			mode := "none"
+			switch phase {
+			case "before":
+				if err := os.WriteFile(name, []byte("package changed_test\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "format":
+				mode = "fmt"
+				const edit = `#!/bin/sh
+set -eu
+if [ "$1" = fmt ]; then
+ test -f "$4"
+ echo 'package changed_test' > "$RECOVERY_INPUT"
+else
+ test "$1" = --version
+ echo test-tool
+fi
+`
+				for _, tool := range []string{"cargo", "rustfmt"} {
+					if err := os.WriteFile(filepath.Join(root, tool), []byte(edit), 0700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				t.Setenv("PATH", root)
+				t.Setenv("RECOVERY_INPUT", name)
+			}
+			out := filepath.Join(root, "dest")
+			err = c.publish(out, mode)
+			if phase == "unchanged" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := os.Stat(filepath.Join(out, "Cargo.toml")); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if raw, e := os.ReadFile(name); e != nil || string(raw) != "package changed_test\n" {
+				t.Fatalf("missing edit: %s %v", raw, e)
+			}
+			if err == nil || !strings.Contains(err.Error(), "input changed after capture: only_test.go") {
+				t.Fatalf("stale recovery-only file reached publication: %v", err)
+			}
+			if _, err = os.Lstat(out); !os.IsNotExist(err) {
+				t.Fatalf("unexpected published tree: %v", err)
 			}
 		})
 	}
