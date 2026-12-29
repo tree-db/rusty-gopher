@@ -69,6 +69,44 @@ def sha(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+@contextmanager
+def retained_file(path, kind):
+    """Read the same regular file observed on disk, including after a child exits."""
+    def identity(entry):
+        return (entry.st_dev, entry.st_ino, entry.st_mode, entry.st_size,
+                entry.st_mtime_ns, entry.st_ctime_ns)
+
+    try:
+        before = path.lstat()
+        require(stat.S_ISREG(before.st_mode) and path.resolve(strict=True) == path,
+                kind, f"expected physical evidence file: {path}")
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as stream:
+            expected = identity(before)
+            require(identity(os.fstat(fd)) == expected, kind, f"changed while opening: {path}")
+            yield stream
+            require(identity(os.fstat(fd)) == expected == identity(path.lstat()) and
+                    path.resolve(strict=True) == path, kind, f"changed while reading: {path}")
+    except Failure:
+        raise
+    except (OSError, RuntimeError) as exc:
+        raise Failure(kind, f"cannot read evidence {path}: {exc}") from exc
+
+
+def executable_sha(path):
+    with retained_file(path, "invalid-test-executable") as stream:
+        require(os.access(path, os.X_OK), "invalid-test-executable", "test artifact is not executable")
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def typed_receipt_bytes(path, kind):
+    limit = TYPED["TEST_RECEIPT_LIMIT"]
+    with retained_file(path, kind) as stream:
+        raw = stream.read(limit + 1)
+    require(len(raw) <= limit, kind, "original Test receipt exceeds fixed proof bound")
+    return raw
+
+
 def tool_identity(path):
     path = Path(path)
     resolved = path.resolve(strict=True)
@@ -81,6 +119,8 @@ def tool_identity(path):
 
 
 def verify_tools(tools):
+    if "cargo" in tools:
+        verify_rust_path(str(Path(tools["cargo"]["path"]).parent))
     for name, saved in tools.items():
         try:
             observed = tool_identity(saved["path"])
@@ -90,6 +130,10 @@ def verify_tools(tools):
                 f"{name} executable changed during qualification")
 
 
+def verify_rust_path(path):
+    require(not shutil.which("go", path=path), "invalid-environment", "Go visible in Rust PATH")
+
+
 class RunTools:
     """Keep the first failed check even when a product records and handles it."""
 
@@ -97,14 +141,24 @@ class RunTools:
         self.identities = identities
         self.error = None
 
-    def verify(self):
+    def verify(self, env=None):
         if self.error is not None:
             raise Failure(self.error["kind"], self.error["reason"])
         try:
+            if env is not None:
+                verify_rust_path(env["PATH"])
             verify_tools(self.identities)
         except Failure as exc:
             self.error = failure(exc)
             raise
+
+    @contextmanager
+    def rust_process(self, env):
+        self.verify(env)
+        try:
+            yield
+        finally:
+            self.verify(env)
 
 
 def bind_go_path(env, go):
@@ -155,6 +209,12 @@ def verify_tree(path, expected, kind, inventory=source_inventory):
 def check_generated(directory, result):
     for name in result["input_copies"]:
         verify_tree(directory / name, result["generated_files"], "generated-mutated", generated_inventory)
+    if result.get("backend") == "typed-ir":
+        for mode, stage in result["profiles"].items():
+            if stage["full_suite"]:
+                raw = typed_receipt_bytes(directory / f"{mode}-original-tests.json", "stale-receipt")
+                require(hashlib.sha256(raw).hexdigest() == stage.get("receipt_sha256"),
+                        "stale-receipt", f"typed execution receipt changed for {mode}")
 
 
 def capture(child, outputs, deadline):
@@ -187,7 +247,7 @@ def capture(child, outputs, deadline):
 def run(argv, cwd, env, logs, label, steps):
     argv = [str(x) for x in argv]
     started = time.monotonic()
-    timed_out = False
+    timed_out = completed = False
     overflow = status = None
     stdout, stderr = bytearray(), bytearray()
     with (logs / f"{label}.stdout").open("wb") as out, (logs / f"{label}.stderr").open("wb") as err:
@@ -201,15 +261,17 @@ def run(argv, cwd, env, logs, label, steps):
         else:
             # Popen.__exit__ waits without a deadline. Kill the group even
             # if its leader exited while a descendant still holds the pipes.
-            completed = False
             try:
                 overflow = capture(child, {"stdout": (stdout, out), "stderr": (stderr, err)},
                                    started + TIMEOUT)
-                completed = overflow is None
+                # Buffered output can cross the cap after the process
+                # finished. Sample before cleanup can supply a kill status.
+                completed = overflow is None or child.poll() is not None
             except subprocess.TimeoutExpired:
                 timed_out = True
+                completed = child.poll() is not None
             finally:
-                if not completed:
+                if timed_out or not completed or overflow:
                     try:
                         os.killpg(child.pid, signal.SIGKILL)
                     except ProcessLookupError:
@@ -225,13 +287,22 @@ def run(argv, cwd, env, logs, label, steps):
                     status = child.wait(timeout=REAP_GRACE)
                 except subprocess.TimeoutExpired:
                     timed_out = True
-    step = {"argv": argv, "cwd": str(cwd), "exit": status, "timed_out": timed_out,
+    step = {"argv": argv, "cwd": str(cwd), "exit": status, "timed_out": timed_out, "completed": completed,
             "seconds": round(time.monotonic() - started, 3)}
     steps[label] = step
     if overflow:
         step["output_limit"] = overflow
         raise Failure("output-limit", f"{label} {overflow} exceeded {STREAM_BYTES} bytes")
     return step, bytes(stdout), bytes(stderr)
+
+
+def run_profile(stage, command, crate, env, directory, label, steps):
+    try:
+        return run(command, crate, env, directory, label, steps)
+    finally:
+        # Keep observed execution even when capture or a later input
+        # checkpoint fails. Only successful comparisons earn suite credit.
+        stage["executed"] = steps.get(label, {}).get("completed", False)
 
 
 def require_success(step):
@@ -394,17 +465,17 @@ def typed_roots(crate, mapped, events, native, metadata):
     return roots
 
 
-def collect_typed(receipt, declared, native_events):
-    require(receipt.is_file() and not receipt.is_symlink(), "missing-receipt",
-            "typed execution did not create a fresh physical receipt")
+def collect_typed(receipt, declared, native_events, stage):
+    raw = typed_receipt_bytes(receipt, "missing-receipt")
     try:
-        observed = TYPED["rust_test_events"](receipt, declared)
+        observed = TYPED["rust_test_events_bytes"](raw, declared)
     except (ValueError, RuntimeError) as exc:
         raise Failure("invalid-receipt", str(exc)) from exc
     require(all(status == "pass" for _, status in observed["completions"]),
             "test-not-passed", "a generated typed root or child failed or skipped")
     require(observed == native_events, "root-mismatch",
             "typed run or terminal root/child events differ from native Go")
+    stage["receipt_sha256"] = hashlib.sha256(raw).hexdigest()
     return {key(root): "pass" for root in declared}
 
 
@@ -468,12 +539,22 @@ def record_dependencies(executable, crate, mapped, harness, evidence):
     evidence.write_bytes(raw)
 
 
-def check_default_profiles(manifest):
+def check_default_profiles(manifest, backend="legacy"):
     # Cargo's artifact profile omits settings such as strip. Neither emitter
     # needs custom profiles for this comparison of ordinary Cargo defaults.
     with manifest.open("rb") as stream:
-        require("profile" not in tomllib.load(stream), "invalid-test-executable",
-                "generated manifest overrides ordinary Cargo profiles")
+        config = tomllib.load(stream)
+    require("profile" not in config, "invalid-test-executable",
+            "generated manifest overrides ordinary Cargo profiles")
+    if backend == "legacy":
+        # Cargo can mark a custom main as a test artifact too. Only the
+        # standard libtest harness is evidence for the named wrappers.
+        lib = config.get("lib", {})
+        require(isinstance(lib, dict) and lib.get("harness", True) is True and lib.get("test", True) is True,
+                "invalid-test-executable", "expected the standard library test harness")
+    else:
+        require(TYPED["original_test_harness"](manifest.parent) == manifest.parent / "src/go_test_main.rs",
+                "invalid-test-executable", "expected the sequential original Go test harness")
 
 
 def check_cargo_config(crate, env):
@@ -557,7 +638,7 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
     require(manifest.is_file() and not manifest.is_symlink(),
             "invalid-output", "missing physical generated manifest")
     result["emitted"] = True
-    check_default_profiles(manifest)
+    check_default_profiles(manifest, backend)
 
     if backend == "typed-ir":
         declarations = typed_roots(crate, mapped, events, native, metadata)
@@ -578,31 +659,29 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
         stage["stage"] = "build"
         try:
             pinned = ["--manifest-path", manifest, "--locked", "--offline"]
-            entry = crate / ("src/go_test_main.rs" if backend == "typed-ir" else "src/lib.rs")
+            harness = TYPED["original_test_harness"](crate) if backend == "typed-ir" else None
+            entry = harness or crate / "src/lib.rs"
             package_id = None
             for label, extra in (("metadata", ["--no-deps"]), ("resolution", [])):
-                tools.verify()
                 check_cargo_config(crate, rust_env)
-                with checkpoint(directory.parent, rows, result):
+                with checkpoint(directory.parent, rows, result), tools.rust_process(rust_env):
                     workspace = successful([rust_env["CARGO"], "metadata", *pinned, "--format-version", "1", *extra],
                                            crate, rust_env, directory, f"{mode}-{label}", histories)
                 observed = check_workspace(crate, decode(workspace), entry, resolved=not extra)
                 require(package_id is None or package_id == observed,
                         "cargo-workspace", "resolved package does not match the declared crate")
                 package_id = observed
-            tools.verify()
             check_cargo_config(crate, rust_env)
-            with checkpoint(directory.parent, rows, result):
+            with checkpoint(directory.parent, rows, result), tools.rust_process(rust_env):
                 raw = successful([rust_env["CARGO"], "test", "--no-run", *pinned, *flags,
                                   *cargo_target, "--message-format=json", "--target-dir", target],
                                  crate, rust_env, directory, f"{mode}-build", histories)
             tools.verify()
             check_cargo_config(crate, rust_env)
             check_generated(directory, result)
-            harness = TYPED["original_test_harness"](crate) if backend == "typed-ir" else None
             executable = test_executable(raw, crate, target, mode, package_id, harness)
             record_dependencies(executable, crate, mapped, harness, directory / f"{mode}-sources.d")
-            stage.update(built=True, executable_sha256=sha(executable), stage="run")
+            stage.update(built=True, executable_sha256=executable_sha(executable), stage="run")
             receipt = directory / f"{mode}-original-tests.json"
             require(not receipt.exists() and not receipt.is_symlink(), "stale-receipt",
                     "typed execution receipt path was already occupied")
@@ -610,12 +689,13 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
                 command, child_env = [executable], {**rust_env, "GO2RUST_TEST_RECEIPT": str(receipt)}
             else:
                 command, child_env = [executable, "--test-threads=1"], rust_env
-            with checkpoint(directory.parent, rows, result):
-                step, stdout, _ = run(command, crate, child_env, directory, f"{mode}-run", histories)
-                stage["executed"] = step["exit"] is not None and not step["timed_out"]
+            with checkpoint(directory.parent, rows, result), tools.rust_process(child_env):
+                step, stdout, _ = run_profile(stage, command, crate, child_env, directory, f"{mode}-run", histories)
             require_success(step)
+            require(executable_sha(executable) == stage["executable_sha256"],
+                    "invalid-test-executable", "executed test binary changed during the run")
             if backend == "typed-ir":
-                outcomes = collect_typed(receipt, declarations, events)
+                outcomes = collect_typed(receipt, declarations, events, stage)
             else:
                 outcomes = collect_legacy(stdout, declarations)
             require(outcomes == native, "root-mismatch", "normalized Rust and Go outcomes differ")
@@ -727,7 +807,7 @@ def native_tools(out, env, steps, go, identities):
     for name in ("cc", "gcc", "as", "ld", "ar"):
         if path := shutil.which(name, path=env["PATH"]):
             (tools / name).symlink_to(path)
-    require(not shutil.which("go", path=str(tools)), "invalid-environment", "Go visible in Rust PATH")
+    verify_rust_path(str(tools))
     rust_env = {"PATH": str(tools), "HOME": str(home), "CARGO_HOME": str(home),
                 "TMPDIR": env["TMPDIR"], "RUSTC": str(tools / "rustc"),
                 "CARGO": str(tools / "cargo"), "RUSTDOC": str(tools / "rustdoc"), "LANG": "C",
@@ -735,8 +815,9 @@ def native_tools(out, env, steps, go, identities):
     for name in ("cargo", "rustc"):
         identities[name] = tool_identity(rust_env[name.upper()])
         rust_env[name.upper()] = identities[name]["resolved"]
-        version = successful([rust_env[name.upper()], "--version"], out, rust_env, out,
-                             f"{name}-version", steps).decode().strip()
+        with RunTools(identities).rust_process(rust_env):
+            version = successful([rust_env[name.upper()], "--version"], out, rust_env, out,
+                                 f"{name}-version", steps).decode().strip()
         require(version.startswith(f"{name} 1.93.1 "), "wrong-toolchain", f"version mismatch: {version}")
     verify_tools(identities)
     return rust_env
