@@ -198,13 +198,20 @@ func (s *typedIROrdinaryArchivedSource) pins(rows []typedIRSelectedListPackage, 
 	return ret, nil
 }
 
-// A chain of source imports has a fixed projection. If two consecutive
-// source owners are independent, inspect the exported Go tasks as for the
-// unit launcher, including forwarding tasks on otherwise silent imports.
+// The only action in preparedTypedIRStock.initializationActions is
+// currently iter. Use this same set when binding the emitted actions so
+// a future provider cannot silently bypass the ordering proof.
+func typedIRArchivedStockActionOwner(path string) bool {
+	return path == "iter"
+}
+
+// A chain has a fixed projection only if it also orders every possible
+// stock action relative to each source initializer. Otherwise inspect
+// the exported Go tasks, including silent forwarding imports.
 func typedIRArchivedSourceSiblings(order []string, rows map[string]typedIRSelectedListPackage, edges map[string][]string) bool {
 	previous := ""
 	for _, id := range order {
-		if rows[id].Standard && rows[id].Goroot {
+		if rows[id].Standard && rows[id].Goroot && !typedIRArchivedStockActionOwner(id) {
 			continue
 		}
 		if previous != "" {

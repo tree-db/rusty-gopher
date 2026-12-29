@@ -22,6 +22,55 @@ func requireTypedIRUnitRust(t *testing.T) {
 	}
 }
 
+func TestTypedIRRaceDriverDependencies(t *testing.T) {
+	for _, bad := range []string{"", "local", "surplus", "missing", "reachable", "cgo from source"} {
+		t.Run("driver "+bad, func(t *testing.T) {
+			s := &typedIROrdinaryStartup{launcher: "main", rows: map[string]typedIRSelectedListPackage{}, edges: map[string][]string{
+				"main": {"local"}, "local": {"shared"}, "shared": nil, "runtime": nil, "runtime/race": {"runtime/race/internal/amd64v1"}, "runtime/race/internal/amd64v1": nil, "runtime/cgo": {"shared"},
+			}}
+			s.logical = map[string]string{"main": "main", "local": "local"}
+			for name := range s.edges {
+				r := typedIRSelectedListPackage{}
+				r.ImportPath = name
+				r.Standard = s.logical[name] == ""
+				r.Goroot = r.Standard
+				r.DepOnly = name != "main"
+				s.rows[name] = r
+			}
+			main := s.rows["main"]
+			main.Deps = []string{"local", "shared", "runtime", "runtime/cgo", "runtime/race", "runtime/race/internal/amd64v1"}
+			switch bad {
+			case "local":
+				s.edges["runtime/cgo"] = []string{"local"}
+			case "surplus":
+				s.rows["extra"] = typedIRSelectedListPackage{}
+			case "missing":
+				main.Deps = main.Deps[1:]
+			case "reachable":
+				s.edges["local"] = []string{"runtime/race"}
+			case "cgo from source":
+				s.edges["local"] = []string{"runtime/cgo"}
+				row := s.rows["runtime/cgo"]
+				row.CgoFiles = []string{"cgo.go"}
+				s.rows["runtime/cgo"] = row
+			}
+			s.rows["main"] = main
+			err := s.projectRaceDependencies()
+			if bad == "reachable" {
+				if err != nil || s.rows["runtime/race"].ImportPath == "" {
+					t.Fatal("dropped source dependency")
+				}
+			} else if bad != "" {
+				if err == nil {
+					t.Fatal("accepted unverified linker owner")
+				}
+			} else if err != nil || len(s.rows) != 4 || len(s.edges) != 4 || len(s.rows["main"].Deps) != 3 || s.rows["shared"].ImportPath == "" {
+				t.Fatalf("projected dependencies: %v", err)
+			}
+		})
+	}
+}
+
 func TestTypedIRUnitInitialization(t *testing.T) {
 	typedIRMathPureTestProfile(t)
 	original := os.Args
@@ -67,6 +116,78 @@ func TestTypedIRUnitInitialization(t *testing.T) {
 		}
 		return dir
 	}
+	t.Run("source siblings use encoded init tasks", func(t *testing.T) {
+		dir := module(t, map[string]string{
+			"go.mod":         "module example.org/source\n\ngo 1.23\n",
+			"state/state.go": "package state\nvar N int\n",
+			"a.b/first.go": `package first
+import "example.org/source/state"
+func init(){state.N=state.N*10+1}
+`,
+			"a-b/second.go": `package second
+import "example.org/source/state"
+func init(){state.N=state.N*10+2}
+`,
+			"bridge/forward.go": `package bridge
+import _ "example.org/source/a.b"
+`,
+			"z/last.go": `package last
+import ("example.org/source/state"; _ "example.org/source/bridge")
+func init(){state.N=state.N*10+3}
+`,
+			"main.go": `package main
+import ("example.org/source/state"; _ "example.org/source/a-b"; _ "example.org/source/z")
+func main(){println(state.N)}
+`,
+		})
+		native := exec.Command("go", "run", ".")
+		native.Dir = dir
+		want, err := native.CombinedOutput()
+		if err != nil || string(want) != "123\n" {
+			t.Fatalf("native: %v %s", err, want)
+		}
+		p, err := loadTypedIR(dir, ".", "omit")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.ordinaryStartup == nil || !p.ordinaryStartup.localOnly || len(p.InitPackages) != 6 {
+			t.Fatal("expected source-only task projection")
+		}
+		for _, profile := range []typedIRGoEnvironment{
+			{GOVERSION: "go1.26.0", GOCACHEPROG: "unavailable"},
+			{GOVERSION: "go1.26.3", GOFLAGS: "-race", CGO_ENABLED: "1", GOOS: "linux", GOARCH: "amd64"},
+		} {
+			p.ordinaryStartup = nil
+			if err := p.bindOrdinaryStartup(nil, nil, profile, nil); err != nil || !p.ordinaryStartup.localOnly {
+				t.Fatalf("source startup with %q: %v", profile.GOFLAGS, err)
+			}
+		}
+		if p.Packages[p.InitPackages[1]].Path != "example.org/source/a.b" || p.Packages[p.InitPackages[2]].Path != "example.org/source/a-b" {
+			t.Fatalf("unexpected source schedule %v", p.InitPackages)
+		}
+		p.StockProfile.GoRoot = t.TempDir()
+		if _, err := p.ordinaryInitOrder(); err == nil {
+			t.Fatal("accepted unavailable task-name rules")
+		}
+		out := filepath.Join(t.TempDir(), "out")
+		if status := runTypedIR(dir, ".", out, "none", "", "omit"); status != 0 {
+			t.Fatalf("command status %d", status)
+		}
+		t.Run("runtime", func(t *testing.T) {
+			requireTypedIRUnitRust(t)
+			target := t.TempDir()
+			build := exec.Command("cargo", "build", "--locked", "--offline", "--target-dir", target)
+			build.Dir = out
+			if log, err := build.CombinedOutput(); err != nil {
+				t.Fatalf("build: %v %s", err, log)
+			}
+			cmd := exec.Command(filepath.Join(target, "debug", "go2rust-output"))
+			cmd.Dir = out
+			if got, err := cmd.CombinedOutput(); err != nil || string(got) != string(want) {
+				t.Fatalf("command: %v %s", err, got)
+			}
+		})
+	})
 	t.Run("constant siblings require no executable task graph", func(t *testing.T) {
 		dir := module(t, map[string]string{
 			"go.mod":       "module example.org/constorder\n\ngo 1.23\n",

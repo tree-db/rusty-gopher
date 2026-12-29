@@ -98,7 +98,7 @@ func(s *typedIROrdinaryArchivedSource) preparedStockActionProjection(p *IRProgra
 		}
 		owner,err:=action.startupOwner(p,q)
 		if err!=nil{return nil,nil,err}
-		if owner==nil||!owner.Complete()||p.packageIDs[owner]!=0||!p.StockPaths[owner.Path()]{
+		if owner==nil||!owner.Complete()||p.packageIDs[owner]!=0||!p.StockPaths[owner.Path()]||!typedIRArchivedStockActionOwner(owner.Path()){
 			return nil,nil,fmt.Errorf("missing actual canonical archived stock action owner")
 		}
 		row:=selected[owner.Path()]

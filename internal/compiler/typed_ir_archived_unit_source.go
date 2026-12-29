@@ -52,12 +52,13 @@ func prepareTypedIRArchivedUnitSource(input []typedIRSelectedListPackage, dir st
 		unit.external != "" && selection.roots[1] != unit.external+tag {
 		return nil, nil, fmt.Errorf("different actual archived original unit variant identities")
 	}
-	// The ordinary companion of the augmented source is not linked.
-	// Every other nonstock row must be reachable from the original
-	// variants. Launcher-only stock metadata grants no lowered behavior.
-	delete(all, base.ImportPath)
-	if same == base.ImportPath {
-		all[same] = base
+	// The pinned driver imports a package with ordinary Go sources even
+	// for external-only tests, using a blank import when needed. Keep
+	// only the variant actually linked by the launcher.
+	if same != base.ImportPath {
+		delete(all, base.ImportPath)
+	} else if !slices.Contains(launcher.Imports, same) {
+		return nil, nil, fmt.Errorf("missing ordinary package in archived original test launcher: %s", same)
 	}
 	edges := make(map[string][]string, len(all))
 	for _, row := range input {
