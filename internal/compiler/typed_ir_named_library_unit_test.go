@@ -10,6 +10,31 @@ import (
 	"testing"
 )
 
+func TestTypedIRNamedLibraryCandidateTags(t *testing.T) {
+	for _, tc := range []struct {
+		flags, file string
+		want        bool
+	}{
+		{"", "helper_windows.go", false},
+		{"", "helper_linux_amd64_test.go", true},
+		{"", "helper_linux_arm64.s", false},
+		{"", "data_amd64.syso", true},
+		{"-tags=extra,windows", "helper_windows.go", true},
+		{"-tags=windows --tags=ordinary", "helper_windows.go", false},
+		{"'-tags=windows arm64'", "helper_windows_arm64_test.go", true},
+		{"-tags='windows'", "helper_windows.s", true},
+	} {
+		target, err := libraryFilenameContext(&typedIRStockProfile{GoOS: "linux", GoArch: "amd64", GoFlags: tc.flags})
+		if err != nil {
+			t.Fatal(err)
+		}
+		match, err := target.MatchFile("", tc.file)
+		if got := match || err == errLibraryHeader; got != tc.want {
+			t.Errorf("%q %s matched %t, error %v", tc.flags, tc.file, match, err)
+		}
+	}
+}
+
 func TestTypedIRNamedLibraryUnitModuleLink(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -262,7 +287,8 @@ func TestSecond(t *testing.T){if n.Read()!=testdep.State || n.Count([]byte("ab")
 			t.Fatalf("mkfifo: %v: %s", err, b)
 		}
 		link(t, "helper_windows.go", "pipe")
-		translate(t, "fifo_link", "omit", "auto", false, flag, "Read")
+		translate(t, "fifo_link", "omit", "auto", true, flag, "Read")
+		translate(t, "fifo_link_unit", "unit", "auto", true, flag, "Read")
 	})
 	translate(t, "byte", "unit", "named_bytes", true, exports[2:]...)
 	translate(t, "private", "unit", "named", false, flag, "private")
@@ -386,7 +412,7 @@ fi
 			checkLate(t, "omit", "after.s", "// newly selected Go assembly\n", nil, "source candidates")
 		})
 		t.Run("late ignored candidates", func(t *testing.T) {
-			for _, name := range []string{"after_test.go", "_after.s", ".after.go"} {
+			for _, name := range []string{"after_test.go", "_after.s", ".after.go", "after_windows.go", "after_linux_arm64.s"} {
 				t.Run(name, func(t *testing.T) {
 					checkLate(t, "omit", name, "ignored by the Go loader\n", nil, "")
 				})
@@ -498,8 +524,12 @@ func TestTypedIRNamedLibraryUnitDirectoryAlias(t *testing.T) {
 			if err := os.Symlink("old", alias); err != nil {
 				t.Fatal(err)
 			}
+			source := filepath.Join(t.TempDir(), "source")
+			if err := os.Symlink(root, source); err != nil {
+				t.Fatal(err)
+			}
 			modules := &typedIRMaintenanceModuleSnapshot{}
-			p, err := loadOrdinaryLibrarySources(root, ".", modules)
+			p, err := loadOrdinaryLibrarySources(source, ".", modules)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -525,6 +555,30 @@ func TestTypedIRNamedLibraryUnitDirectoryAlias(t *testing.T) {
 				t.Fatalf("unchanged in-module alias did not publish: %v", err)
 			}
 			assertNoLibraryStage(t, stable)
+			for _, change := range []string{"removed", "retargeted"} {
+				t.Run("source "+change, func(t *testing.T) {
+					if err := os.Remove(source); err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(func() {
+						os.Remove(source)
+						if err := os.Symlink(root, source); err != nil {
+							t.Fatal(err)
+						}
+					})
+					if change == "retargeted" {
+						if err := os.Symlink(t.TempDir(), source); err != nil {
+							t.Fatal(err)
+						}
+					}
+					dst := filepath.Join(outputs, change)
+					err := p.Compiler.publishFilesChecked(dst, "none", check)
+					if _, statErr := os.Lstat(dst); err == nil || !strings.Contains(err.Error(), "source root") || !os.IsNotExist(statErr) {
+						t.Fatalf("expected source root refusal before publication, got %v, stat %v", err, statErr)
+					}
+					assertNoLibraryStage(t, dst)
+				})
+			}
 
 			driver, err := exec.LookPath("go")
 			if err != nil {

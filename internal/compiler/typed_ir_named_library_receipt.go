@@ -9,6 +9,7 @@ import (
 )
 
 type typedIRNamedLibraryReceipt struct {
+	source         string // absolute caller spelling, before resolving symlinks
 	root, selector string
 	packages       map[string]namedLibraryPackageDirectory
 	directories    map[string]namedLibraryDirectory
@@ -32,6 +33,7 @@ type namedLibraryModuleBoundary struct {
 
 func newTypedIRNamedLibraryReceipt(root, selector, physical string) (*typedIRNamedLibraryReceipt, error) {
 	receipt := &typedIRNamedLibraryReceipt{
+		source:      root,
 		root:        root,
 		selector:    selector,
 		packages:    make(map[string]namedLibraryPackageDirectory),
@@ -208,6 +210,12 @@ func (receipt *typedIRNamedLibraryReceipt) checkLive(root, selector string) erro
 		if err := compareNamedLibraryDirectory(path, prior, current); err != nil {
 			return err
 		}
+	}
+	// The physical directory may still exist after the caller's path
+	// disappeared or started naming a different module.
+	resolved, err := filepath.EvalSymlinks(receipt.source)
+	if err != nil || resolved != root {
+		return fmt.Errorf("changed initialized library source root: %s", receipt.source)
 	}
 	return nil
 }

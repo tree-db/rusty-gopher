@@ -3,7 +3,9 @@ package compiler
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"go/build"
 	"io"
 	"maps"
 	"os"
@@ -86,11 +88,11 @@ func (plan *typedIRInitializedLibraryPlan) attachOriginalTests(unit *IRProgram) 
 // Module custody is independent of the maintenance launch policy. Use the
 // ordinary loader and its effective build flags for both library graphs.
 func loadOrdinaryLibrarySources(src, selector string, modules *typedIRMaintenanceModuleSnapshot) (*IRProgram, error) {
-	root, err := filepath.Abs(src)
+	source, err := filepath.Abs(src)
 	if err != nil {
 		return nil, err
 	}
-	root, err = filepath.EvalSymlinks(root)
+	root, err := filepath.EvalSymlinks(source)
 	if err != nil {
 		return nil, err
 	}
@@ -102,6 +104,7 @@ func loadOrdinaryLibrarySources(src, selector string, modules *typedIRMaintenanc
 	if err != nil {
 		return nil, err
 	}
+	p.namedLibraryReceipt.source = source
 	return p, typedIRRecheckMaintenanceModules(root, modules)
 }
 
@@ -160,6 +163,10 @@ func recheckLibrarySelection(p *IRProgram, selector, mode string) error {
 // with the directory inputs, including files whose build constraints
 // could change after enumeration. Ignore test files for production alone.
 func libraryCandidates(p, unit *IRProgram) (map[string]libraryCandidate, error) {
+	target, err := libraryFilenameContext(p.StockProfile)
+	if err != nil {
+		return nil, err
+	}
 	dirs := make(map[string]bool)
 	for _, graph := range []*IRProgram{p, unit} {
 		if graph != nil {
@@ -176,8 +183,14 @@ func libraryCandidates(p, unit *IRProgram) (map[string]libraryCandidate, error) 
 		}
 		for _, entry := range entries {
 			name := entry.Name()
-			if entry.IsDir() || name[0] == '_' || name[0] == '.' || !isLibrarySourceCandidate(name) ||
-				unit == nil && strings.HasSuffix(name, "_test.go") {
+			if entry.IsDir() || unit == nil && strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			match, err := target.MatchFile(dir, name)
+			if err != nil && !errors.Is(err, errLibraryHeader) {
+				return nil, err
+			}
+			if !match && err == nil {
 				continue
 			}
 			path := filepath.Join(dir, name)
@@ -195,15 +208,32 @@ func libraryCandidates(p, unit *IRProgram) (map[string]libraryCandidate, error) 
 	return files, nil
 }
 
-func isLibrarySourceCandidate(name string) bool {
-	// Go 1.26.3 go/build.matchFile and fileListForExt recognize these
-	// families. The ordinary loader still applies tags and platform rules.
-	switch filepath.Ext(name) {
-	case ".go", ".c", ".cc", ".cpp", ".cxx", ".m", ".h", ".hh", ".hpp", ".hxx",
-		".f", ".F", ".for", ".f90", ".s", ".S", ".sx", ".swig", ".swigcxx", ".syso":
-		return true
-	}
-	return false
+var errLibraryHeader = errors.New("library source header required")
+
+// Let Go filter filenames, stopping before it reads build constraints.
+// A currently excluded header can change while Go enumerates packages.
+// A matching .syso can be accepted without consulting OpenFile.
+func libraryFilenameContext(profile *typedIRStockProfile) (build.Context, error) {
+	target := build.Context{GOOS: profile.GoOS, GOARCH: profile.GoArch}
+	target.OpenFile = func(string) (io.ReadCloser, error) { return nil, errLibraryHeader }
+	_, err := typedIRVisitGoFlags(profile.GoFlags, func(word string) (bool, error) {
+		key, value, _ := strings.Cut(word, "=")
+		if key != "-tags" && key != "--tags" {
+			return false, nil
+		}
+		// As in cmd/go's tagsFlag, the last occurrence replaces prior
+		// tags. Older Go invocations can use a quoted list of words.
+		if strings.ContainsAny(value, " '") {
+			target.BuildTags = nil
+			return typedIRVisitGoFlags(value, func(tag string) (bool, error) {
+				target.BuildTags = append(target.BuildTags, tag)
+				return false, nil
+			})
+		}
+		target.BuildTags = strings.Split(value, ",")
+		return false, nil
+	})
+	return target, err
 }
 
 type libraryCandidate struct {
