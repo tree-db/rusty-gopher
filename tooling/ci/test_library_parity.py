@@ -279,9 +279,12 @@ class BuildEvidence(NegativeChecks):
             crate.mkdir()
             manifest = crate / "Cargo.toml"
             manifest.touch()
-            metadata = {"workspace_root": str(crate), "workspace_members": ["local"],
-                        "packages": [{"id": "local", "manifest_path": str(manifest)}]}
-            m["check_workspace"](crate, metadata)
+            entry = crate / "lib.rs"
+            entry.touch()
+            package = {"id": "local", "manifest_path": str(manifest), "source": None,
+                       "dependencies": [], "targets": [{"kind": ["lib"], "src_path": str(entry)}]}
+            metadata = {"workspace_root": str(crate), "workspace_members": ["local"], "packages": [package]}
+            m["check_workspace"](crate, metadata, entry)
             for change in ({"workspace_root": str(crate.parent)},
                            {"packages": [None]}, {"packages": {}},
                            {"workspace_members": [None],
@@ -289,7 +292,65 @@ class BuildEvidence(NegativeChecks):
                            {"workspace_members": ["local", "other"]},
                            {"packages": [{"id": "local", "manifest_path": str(crate.parent / "Cargo.toml")}]},
                            {"workspace_members": ["other"]}):
-                self.failure("cargo-workspace", m["check_workspace"], crate, {**metadata, **change})
+                self.failure("cargo-workspace", m["check_workspace"], crate, {**metadata, **change}, entry)
+            for change in ({"dependencies": None}, {"source": "registry+extra"},
+                           {"dependencies": [{"path": str(crate.parent), "optional": True}]},
+                           {"dependencies": [{"kind": "dev", "target": "cfg(windows)"}]},
+                           {"targets": [{"kind": ["lib"], "src_path": str(crate.parent / "lib.rs")}]},
+                           {"targets": [*package["targets"], {"kind": ["custom-build"]}]}):
+                bad = {**metadata, "packages": [{**package, **change}]}
+                self.failure("cargo-workspace", m["check_workspace"], crate, bad, entry)
+            node = {"id": "local", "dependencies": [], "deps": []}
+            graph = {"root": "local", "nodes": [node]}
+            def resolve(value):
+                return m["check_workspace"](crate, {**metadata, "resolve": value}, entry, resolved=True)
+            self.assertEqual(resolve(graph), "local")
+            for change in ({"root": "other"}, {"nodes": None}, {"nodes": [node, node]},
+                           {"nodes": [{**node, "deps": [{"pkg": "outside"}]}]},
+                           {"nodes": [{**node, "dependencies": ["outside"]}]}):
+                self.failure("cargo-workspace", resolve, {**graph, **change})
+
+    def test_generated_roster_covers_hidden_and_nonphysical_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp).resolve()
+            crate = directory / "crate"
+            hidden = crate / ".hidden"
+            hidden.mkdir(parents=True)
+            lib = hidden / "lib.rs"
+            lib.write_text("fn main() {}")
+            result = {"input_copies": ["crate"], "generated_files": m["generated_inventory"](crate)[0]}
+            m["check_generated"](directory, result)
+            lib.write_text("fn main() { panic!() }")
+            self.failure("generated-mutated", m["check_generated"], directory, result)
+            lib.write_text("fn main() {}")
+            vcs = hidden / ".git"
+            vcs.mkdir()
+            self.failure("invalid-output", m["generated_inventory"], crate)
+            self.failure("generated-mutated", m["check_generated"], directory, result)
+            vcs.rmdir()
+            vcs.touch()
+            self.failure("invalid-output", m["generated_inventory"], crate)
+            vcs.unlink()
+            (crate / "alias").symlink_to(hidden, target_is_directory=True)
+            self.failure("invalid-output", m["generated_inventory"], crate)
+
+    def test_deadline_preserves_partial_logs_with_open_descendant_pipes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            logs = Path(tmp)
+            # The finite helper leaves the process group while inheriting
+            # the pipes. No signal or polling beyond the runner is needed.
+            script = ("import os,subprocess,sys,time; "
+                      "subprocess.Popen([sys.executable,'-c','import time;time.sleep(4)'],"
+                      "start_new_session=True); "
+                      "os.write(1,b'partial'); os.write(2,b'error'); time.sleep(5)")
+            with mock.patch.dict(m["run"].__globals__, TIMEOUT=0.75, REAP_GRACE=0.2):
+                step, out, err = m["run"]([sys.executable, "-IB", "-c", script], logs, os.environ,
+                                           logs, "child", {})
+            self.failure("timeout", m["require_success"], step)
+            self.assertLess(step["seconds"], 3)
+            self.assertEqual((out, err), (b"partial", b"error"))
+            self.assertEqual((logs / "child.stdout").read_bytes(), out)
+            self.assertEqual((logs / "child.stderr").read_bytes(), err)
 
     def test_effective_profile_mismatch(self):
         with tempfile.TemporaryDirectory() as tmp:

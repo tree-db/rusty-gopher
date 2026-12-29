@@ -11,6 +11,7 @@ from runpy import run_path
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import time
 
@@ -23,6 +24,7 @@ LIBRARIES = {"go-varint": 7, "go-wordwrap": 1, "go-circbuf": 8, "strictjson": 1}
 CONTROL = "test_variants"
 PROFILES = {"debug": [], "release": ["--release"]}
 TIMEOUT = 180
+REAP_GRACE = 0.5
 # The readers include shared native and Cargo verifiers. Malformed
 # collections there can fail field, attribute or positional lookups.
 EVIDENCE_ERRORS = (OSError, ValueError, LookupError, AttributeError, TypeError, RuntimeError, OverflowError)
@@ -111,9 +113,31 @@ def source_inventory(source):
     return files, hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
 
-def verify_tree(path, expected, kind):
+def generated_inventory(crate):
+    # Generated files are copied verbatim. Never apply the upstream Go
+    # checkout's VCS exclusion to inputs consumed by Cargo or rustc.
+    require(crate.resolve(strict=True) == crate and crate.is_dir(),
+            "invalid-output", f"expected a physical crate at {crate}")
+    files = {}
+    pending = [crate]
+    while pending:
+        for path in sorted(pending.pop().iterdir()):
+            entry = path.lstat()
+            name = path.relative_to(crate).as_posix()
+            require(path.name != ".git", "invalid-output", f"unexpected generated VCS entry: {name}")
+            if stat.S_ISDIR(entry.st_mode):
+                files[name + "/"] = {"directory": True}
+                pending.append(path)
+            else:
+                require(stat.S_ISREG(entry.st_mode) and entry.st_nlink == 1,
+                        "invalid-output", f"nonphysical or shared crate input: {name}")
+                files[name] = {"sha256": sha(path), "bytes": entry.st_size}
+    return files, hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+
+
+def verify_tree(path, expected, kind, inventory=source_inventory):
     try:
-        files, _ = source_inventory(path)
+        files, _ = inventory(path)
     except (OSError, RuntimeError, ValueError) as exc:
         raise Failure(kind, f"cannot recheck {path}: {exc}") from exc
     require(files == expected, kind, f"qualification inputs changed at {path}")
@@ -121,7 +145,7 @@ def verify_tree(path, expected, kind):
 
 def check_generated(directory, result):
     for name in result["input_copies"]:
-        verify_tree(directory / name, result["generated_files"], "generated-mutated")
+        verify_tree(directory / name, result["generated_files"], "generated-mutated", generated_inventory)
 
 
 def run(argv, cwd, env, logs, label, steps):
@@ -129,18 +153,34 @@ def run(argv, cwd, env, logs, label, steps):
     started = time.monotonic()
     timed_out = False
     try:
-        with subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              start_new_session=True) as child:
+        child = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 start_new_session=True)
+        # Popen.__exit__ waits without a deadline. An escaped descendant
+        # may keep a pipe open even after the original process group exits.
+        try:
             try:
                 stdout, stderr = child.communicate(timeout=TIMEOUT)
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as deadline:
                 timed_out = True
                 try:
                     os.killpg(child.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
-                stdout, stderr = child.communicate()
+                try:
+                    stdout, stderr = child.communicate(timeout=REAP_GRACE)
+                except subprocess.TimeoutExpired as drain:
+                    stdout = drain.output or deadline.output or b""
+                    stderr = drain.stderr or deadline.stderr or b""
+        finally:
+            child.stdout.close()
+            child.stderr.close()
+            if child.poll() is None:
+                child.kill()
+                try:
+                    child.wait(timeout=REAP_GRACE)
+                except subprocess.TimeoutExpired:
+                    timed_out = True
             status = child.returncode
     except OSError as exc:
         stdout, stderr, status = b"", str(exc).encode(), None
@@ -371,7 +411,7 @@ def check_cargo_config(crate, env):
                     "cargo-config", f"unexpected Cargo configuration at {path}")
 
 
-def check_workspace(crate, metadata):
+def check_workspace(crate, metadata, entry, *, resolved=False):
     packages = metadata.get("packages")
     require(metadata.get("workspace_root") == str(crate) and isinstance(packages, list) and
             len(packages) == 1 and isinstance(packages[0], dict) and
@@ -379,7 +419,25 @@ def check_workspace(crate, metadata):
             metadata.get("workspace_members") == [packages[0]["id"]] and
             packages[0].get("manifest_path") == str(crate / "Cargo.toml"),
             "cargo-workspace", "expected the generated crate to own its single-member workspace")
-    return packages[0]["id"]
+    # All pinned test crates have one target and no dependencies. Inspect
+    # declarations too, including optional and inactive target-specific ones.
+    package = packages[0]
+    package_id = package["id"]
+    targets = package.get("targets")
+    target_kind = "lib" if entry.name == "lib.rs" else "test"
+    require(package.get("dependencies") == [] and "source" in package and package["source"] is None and
+            isinstance(targets, list) and len(targets) == 1 and isinstance(targets[0], dict) and
+            targets[0].get("kind") == [target_kind] and targets[0].get("src_path") == str(entry) and
+            entry.is_relative_to(crate) and entry.is_file() and entry.resolve(strict=True) == entry,
+            "cargo-workspace", "expected one physical generated target and no Cargo dependencies")
+    if resolved:
+        graph = metadata.get("resolve")
+        nodes = graph.get("nodes") if isinstance(graph, dict) else None
+        require(isinstance(nodes, list) and len(nodes) == 1 and isinstance(nodes[0], dict) and
+                graph.get("root") == nodes[0].get("id") == package_id and
+                nodes[0].get("dependencies") == [] and nodes[0].get("deps") == [],
+                "cargo-workspace", "unexpected or incomplete resolved Cargo graph")
+    return package_id
 
 
 def revoke_product(result):
@@ -414,7 +472,7 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
         result.update(status="refused", refusal=refusal, baseline_match=refusal == expectation)
         return
     result["stage"] = "emission"
-    result["generated_files"], result["generated_sha256"] = source_inventory(crate)
+    result["generated_files"], result["generated_sha256"] = generated_inventory(crate)
     result["input_copies"] = ["crate"]
     mapped = read_manifest(crate, files, metadata, backend)
     require((crate / "Cargo.lock").is_file() and not (crate / "Cargo.lock").is_symlink(),
@@ -435,24 +493,33 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
     for mode, flags in PROFILES.items():
         check_generated(directory, result)
         crate = directory / f"{mode}-crate"
-        shutil.copytree(directory / "crate", crate)
+        shutil.copytree(directory / "crate", crate, symlinks=True)
         result["input_copies"].append(crate.name)
         check_generated(directory, result)
         manifest = crate / "Cargo.toml"
         stage = result["profiles"][mode]
         stage["stage"] = "build"
         try:
+            pinned = ["--manifest-path", manifest, "--locked", "--offline"]
+            entry = crate / ("src/go_test_main.rs" if backend == "typed-ir" else "src/lib.rs")
+            package_id = None
+            for label, extra in (("metadata", ["--no-deps"]), ("resolution", [])):
+                tools.verify()
+                check_cargo_config(crate, rust_env)
+                workspace = successful([rust_env["CARGO"], "metadata", *pinned, "--format-version", "1", *extra],
+                                       crate, rust_env, directory, f"{mode}-{label}", histories)
+                check_generated(directory, result)
+                observed = check_workspace(crate, decode(workspace), entry, resolved=not extra)
+                require(package_id is None or package_id == observed,
+                        "cargo-workspace", "resolved package does not match the declared crate")
+                package_id = observed
             tools.verify()
             check_cargo_config(crate, rust_env)
-            pinned = ["--manifest-path", manifest, "--locked", "--offline"]
-            workspace = successful([rust_env["CARGO"], "metadata", *pinned, "--format-version", "1", "--no-deps"],
-                                   crate, rust_env, directory, f"{mode}-metadata", histories)
-            package_id = check_workspace(crate, decode(workspace))
-            check_generated(directory, result)
             raw = successful([rust_env["CARGO"], "test", "--no-run", *pinned, *flags,
                               *cargo_target, "--message-format=json", "--target-dir", target],
                              crate, rust_env, directory, f"{mode}-build", histories)
             tools.verify()
+            check_cargo_config(crate, rust_env)
             check_generated(directory, result)
             harness = TYPED["original_test_harness"](crate) if backend == "typed-ir" else None
             executable = test_executable(raw, crate, target, mode, package_id, harness)
