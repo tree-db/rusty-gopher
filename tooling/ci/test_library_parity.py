@@ -74,6 +74,17 @@ class BuildEvidence(NegativeChecks):
             write()
             self.failure("invalid-source-map", m["read_manifest"], *args)
 
+    def test_legacy_requires_standard_libtest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = Path(tmp) / "Cargo.toml"
+            for settings in ("", "[lib]", "[lib]\ntest = true\nharness = true"):
+                manifest.write_text(settings)
+                m["check_default_profiles"](manifest)
+            for settings in ("harness = false", "harness = 1", 'harness = "true"', "test = false"):
+                with self.subTest(settings=settings):
+                    manifest.write_text("[lib]\n" + settings)
+                    self.failure("invalid-test-executable", m["check_default_profiles"], manifest)
+
     def test_profile_overrides_outside_artifact_fields(self):
         with tempfile.TemporaryDirectory() as tmp:
             manifest = Path(tmp) / "Cargo.toml"
@@ -553,6 +564,34 @@ class BuildEvidence(NegativeChecks):
                     self.assertFalse(steps[name]["timed_out"])
                     self.assertEqual((logs / f"{name}.{name}").read_bytes(), b"x" * limit)
 
+    def test_profile_overflow_counts_only_already_finished_children(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            logs = Path(tmp)
+
+            def finished(child, streams, deadline):
+                # The small write fits in the pipe. Make the natural exit
+                # observable before reading it, independent of scheduling.
+                child.wait(timeout=4)
+                return m["capture"](child, streams, deadline)
+
+            for code in (0, 2, None):
+                with self.subTest(exit=code):
+                    steps = {}
+                    stage = dict(built=True, executed=False, full_suite=False)
+                    end = "time.sleep(20)" if code is None else f"os._exit({code})"
+                    cmd = [sys.executable, "-IB", "-c", "import os,time; os.write(1,b'12345'); " + end]
+                    with mock.patch.dict(m["run"].__globals__, STREAM_BYTES=4, TIMEOUT=5,
+                                         capture=finished if code is not None else m["capture"]):
+                        self.failure("output-limit", m["run_profile"], stage, cmd, logs, os.environ,
+                                     logs, "debug-run", steps)
+                    self.assertEqual(steps["debug-run"]["exit"], -9 if code is None else code)
+                    self.assertEqual((logs / "debug-run.stdout").read_bytes(), b"1234")
+                    product = dict(backend="legacy", status="failed", emitted=True,
+                                   profiles={mode: stage for mode in m["PROFILES"]})
+                    counts = m["report_counts"]([{"products": {"legacy": product}}])
+                    self.assertEqual(counts["legacy"]["profiles"]["debug"],
+                                     dict(built=1, executed=int(code is not None), full_suite=0))
+
     def test_noisy_child_preserves_failure_report(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "report"
@@ -589,6 +628,7 @@ class BuildEvidence(NegativeChecks):
                 step, out, err = m["run"]([sys.executable, "-IB", "-c", script], logs, os.environ,
                                            logs, "child", {})
             self.failure("timeout", m["require_success"], step)
+            self.assertFalse(step["completed"])
             self.assertLess(step["seconds"], 3)
             self.assertEqual((out, err), (b"partial", b"error"))
             self.assertEqual((logs / "child.stdout").read_bytes(), out)
