@@ -54,6 +54,22 @@ func main() { println(%s) }
 	}
 }
 
+func TestTypedIRRefusalLocationDiscardedResult(t *testing.T) {
+	checkTypedIRRefusalLocation(t, []refusalLocationFile{
+		{"go.mod", "module example.test/discarded\n\ngo 1.23\n"},
+		{"call.go", `package main
+import "bytes"
+func unused(){ bytes.NewReader(nil) }
+func main(){
+	bytes.NewReader(nil)
+}
+`},
+	}, "omit", Reject{
+		Code: "typed-ir-unsupported", Path: "call.go", Line: 5, Column: 2,
+		Detail: typedIRRefusalLocationBytes,
+	})
+}
+
 func TestTypedIRRefusalLocationBytesAnnotation(t *testing.T) {
 	checkTypedIRRefusalLocation(t, []refusalLocationFile{
 		{"go.mod", "module example.test/annotation\n\ngo 1.23\n"},

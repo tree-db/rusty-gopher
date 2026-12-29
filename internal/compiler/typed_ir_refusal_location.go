@@ -42,6 +42,7 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 	}
 
 	uses := make(map[IRSpan][]types.Type)
+	discarded := make(map[IRSpan][]types.Type)
 	observe := func(span IRSpan, id IRTypeID) {
 		if span.File != 0 && span.Start < span.End && blocked[id] {
 			uses[span] = append(uses[span], p.Types[id].Go)
@@ -53,6 +54,19 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 		}
 		for _, place := range fn.Places {
 			observe(place.Span, place.Type)
+		}
+		// An expression statement discards all results without allocating
+		// value IDs. Keep its lowered signature only if a result is blocked.
+		for _, block := range fn.Blocks {
+			for _, call := range block.Instrs {
+				if call.Op != IRCall || len(call.Results) != 0 || call.Type == 0 || !blocked[call.Type] {
+					continue
+				}
+				sig := p.Types[call.Type]
+				if slices.ContainsFunc(sig.Results, func(id IRTypeID) bool { return blocked[id] }) {
+					discarded[call.Span] = append(discarded[call.Span], sig.Go)
+				}
+			}
 		}
 	}
 
@@ -155,6 +169,11 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 					break
 				}
 				span := p.Span(file.ID, node)
+				if call, ok := node.(*ast.CallExpr); ok && slices.ContainsFunc(discarded[span], func(sig types.Type) bool {
+					return types.Identical(info.TypeOf(call.Fun), sig)
+				}) {
+					record(span)
+				}
 				if got := info.TypeOf(node); got != nil && slices.ContainsFunc(uses[span], func(want types.Type) bool {
 					return types.Identical(got, want)
 				}) {
