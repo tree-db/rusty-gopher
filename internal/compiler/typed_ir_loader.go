@@ -324,8 +324,8 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 		return nil,fmt.Errorf("v7 owned resources require separate ordinary checked source")
 	}
 	if len(archiveDiagnostics)>1{return nil,fmt.Errorf("different archive diagnostic transaction")}
-	if allowArchives&&(tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||localV3Pending||sourceManifest!=""){
-		return nil,fmt.Errorf("archived ordinary source requires a distinct ordinary checked command")
+	if allowArchives&&(tests!="omit"&&tests!="unit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||localV3Pending||sourceManifest!=""){
+		return nil,fmt.Errorf("archived ordinary source requires a distinct ordinary checked command or original unit suite")
 	}
 
 	maintenanceProfile:=maintenanceModules!=nil
@@ -383,6 +383,9 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 	envArgs:=[]string{"env","-json","GOOS","GOARCH","GOFLAGS","GOVERSION","GOROOT","GOPROXY","GONOPROXY","GOSUMDB","GOVCS","GOAMD64","GOEXPERIMENT"}
 	fixedExternalProfile:=externalPlan!=nil||capsulePlan!=nil
 	fixedSourceProfile:=fixedExternalProfile||maintenanceProfile||selectedSourceProfile||ordinaryProfile||owned!=nil||ownedArchive
+	if !fixedSourceProfile && !allowArchives {
+		envArgs = append(envArgs, "GOCACHE", "GOCACHEPROG")
+	}
 	if fixedSourceProfile||allowArchives{
 		envArgs=append(envArgs,"CGO_ENABLED","GOENV","GOPATH","GOMODCACHE","GOCACHE","GO111MODULE","GOFIPS140","GOCACHEPROG")
 	}
@@ -501,12 +504,16 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 	stockCompiled:=map[string][]string{}
 	var externalCompiled []string // actual selected driver CompiledGoFiles for explicit owner only
 	var capsuleRows []typedIRSelectedListPackage
+	var startupRows []typedIRSelectedListPackage
 	var list []GoPackage
 	dec:=json.NewDecoder(bytes.NewReader(raw))
 	for{
 		var listedSource typedIRSelectedListPackage
 		if err=dec.Decode(&listedSource);err==io.EOF{break}else if err!=nil{return nil,err}
 		q:=listedSource.GoPackage
+		if archive == nil && !fixedSourceProfile {
+			startupRows = append(startupRows, listedSource)
+		}
 		if capsulePlan!=nil||selectedSourceProfile{capsuleRows=append(capsuleRows,listedSource)}
 		if q.ImportPath==""||listed[q.ImportPath]{return nil,fmt.Errorf("invalid or duplicate Go package metadata")}
 		listed[q.ImportPath]=true
@@ -743,6 +750,11 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 		testing,err:=l.external.Import("testing");if err!=nil{return nil,err}
 		if _,err=prepareTypedIRTestRoots(p,selection,testing);err!=nil{return nil,err}
 	}
+	if len(startupRows) != 0 && (selection != nil || p.Entry != 0) && p.needsExecutableStartup() {
+		if err := p.bindOrdinaryStartup(startupRows, selection, environment, probe); err != nil {
+			return nil, err
+		}
+	}
 	return p,nil
 }
 
@@ -930,7 +942,7 @@ func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,t
 	if maintenance.Enabled{maintenanceModules=&typedIRMaintenanceModuleSnapshot{}}
 	resourceArchive,_,resourceErr:=typedIRManualOrdinaryArchiveIntent(src,ordinaryManifest)
     if resourceErr!=nil{fail("typed-ir-source",resourceErr.Error())}
-	allowArchives:=!readableLocals&&!readableModules&&(owned==nil||owned.archiveSourceIntent())&&mode=="none"&&tests=="omit"&&appendProfile==""&&sourceManifest==""&&(ordinaryManifest==""||resourceArchive)&&
+	allowArchives:=!readableLocals&&!readableModules&&(owned==nil||owned.archiveSourceIntent())&&mode=="none"&&(tests=="omit"||tests=="unit")&&appendProfile==""&&sourceManifest==""&&(ordinaryManifest==""||resourceArchive)&&
 		externalManifest==""&&capsuleManifest==""&&nativeManifest==""&&len(manualOptions)<=1
 	program,err:=loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,owned,diagnosticTxn)
 	if err!=nil{fail("typed-ir-source",err.Error())}

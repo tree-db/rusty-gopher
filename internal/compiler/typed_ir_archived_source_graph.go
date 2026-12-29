@@ -284,8 +284,13 @@ func checkTypedIRArchivedSourceGraphWithPolicies(root string,profile typedIRGoEn
     return checkTypedIRArchivedSourceGraphWithModuleLimit(root,profile,input,pin,resource,owned,0,reports...)
 }
 func checkTypedIRArchivedSourceGraphWithModuleLimit(root string,profile typedIRGoEnvironment,input []typedIRSelectedListPackage,
-    pin typedIRArchivedGraphPin,resource,owned bool,limit typedIRArchiveModuleLimit,reports ...*typedIRArchiveAdmissionReport)(out *typedIRArchivedGraph,failure error){
-    if resource&&owned||limit!=0&&(resource||owned){return nil,fmt.Errorf("different explicit archive source policies")}
+    pin typedIRArchivedGraphPin,resource,owned bool,limit typedIRArchiveModuleLimit,reports ...*typedIRArchiveAdmissionReport)(*typedIRArchivedGraph,error){
+	return checkTypedIRArchivedSourceGraphSelection(root, profile, input, pin, resource, owned, limit, nil, reports...)
+}
+
+func checkTypedIRArchivedSourceGraphSelection(root string, profile typedIRGoEnvironment, input []typedIRSelectedListPackage,
+	pin typedIRArchivedGraphPin, resource, owned bool, limit typedIRArchiveModuleLimit, unit *typedIRArchivedUnitSource, reports ...*typedIRArchiveAdmissionReport) (out *typedIRArchivedGraph, failure error) {
+    if resource&&owned||limit!=0&&(resource||owned)||unit!=nil&&(resource||owned||limit!=0||len(reports)!=0&&reports[0]!=nil){return nil,fmt.Errorf("different explicit archive source policies")}
 	if len(reports)>1{return nil,fmt.Errorf("different archive source admission diagnostic transaction")}
 	var admission *typedIRArchiveAdmissionReport
 	if len(reports)==1{admission=reports[0]}
@@ -321,7 +326,7 @@ func checkTypedIRArchivedSourceGraphWithModuleLimit(root string,profile typedIRG
 			source[p.ImportPath] = true
 		}
 		if !p.DepOnly {
-			if main != "" || p.Name != "main" || p.Module == nil || !p.Module.Main {
+			if main != "" || p.Module == nil || !p.Module.Main || unit == nil && p.Name != "main" || unit != nil && p.ImportPath != unit.base {
 				return nil, fmt.Errorf("expected one actual selected main command")
 			}
 			main = p.ImportPath
@@ -373,12 +378,25 @@ func checkTypedIRArchivedSourceGraphWithModuleLimit(root string,profile typedIRG
 			}
 		}
 	}
-	runtimeRoots,err:=typedIRArchivedRuntimeRootPlan(rows,direct,main)
-	if err!=nil{return nil,err}
+	var runtimeRoots *typedIRArchivedRuntimeRoots
+	var err error
+	defaultGODEBUG := rows[main].DefaultGODEBUG
+	if unit == nil {
+		runtimeRoots, err = typedIRArchivedRuntimeRootPlan(rows, direct, main)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		driver, err := externalSourceReadCache(profile.GOROOT, typedIRArchivedUnitDriver, 512<<10)
+		if err != nil || externalSHA(driver) != typedIRArchivedUnitDriverSHA {
+			return nil, fmt.Errorf("different pinned Go original unit driver")
+		}
+		runtimeRoots, defaultGODEBUG = unit.runtimeRoots, unit.defaultGODEBUG
+	}
 	if err=typedIRAuthenticateArchivedRuntimeRoots(profile,rows,runtimeRoots);err!=nil{return nil,err}
 	c := &Compiler{root: root, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}, workspaceOff: true}
 	l := &typedIRLoader{c: c, sizes: types.SizesFor("gc", "amd64"), captured: map[*ast.File][]byte{}, archivedImplicitLanguage: map[*Package]string{}}
-	result := &typedIRArchivedGraph{checker: l, main: main, capturedModules: map[string]*typedIRArchivedModuleSnapshot{}, defaultGODEBUG: rows[main].DefaultGODEBUG,runtimeRoots:runtimeRoots,moduleLimit:limit}
+	result := &typedIRArchivedGraph{checker: l, main: main, capturedModules: map[string]*typedIRArchivedModuleSnapshot{}, defaultGODEBUG: defaultGODEBUG,runtimeRoots:runtimeRoots,moduleLimit:limit}
 	if resource{
         if admission!=nil{return nil,fmt.Errorf("explicit archived resource transaction does not grant diagnostic authority")}
         result.resourceForeign,err=newTypedIRArchivedResourceForeign(c,profile)
@@ -483,7 +501,7 @@ func checkTypedIRArchivedSourceGraphWithModuleLimit(root string,profile typedIRG
 			dir, e := filepath.EvalSymlinks(row.Dir)
 			compiled, compErr := typedIRStockInventoryNames(row.Dir, row.CompiledGoFiles, true)
 			if e != nil || dir != row.Dir || !in(root, dir) || row.Module.Dir != root || typedIRArchivedForeign(row.GoPackage) ||
-				compErr != nil || !slices.Equal(row.GoFiles, compiled) || len(compiled) == 0 {
+				((compErr != nil || !slices.Equal(row.GoFiles, compiled) || len(compiled) == 0) && !unit.matchesLocalFiles(row)) {
 				return fmt.Errorf("different actual local source package inventory: %s", name)
 			}
 		}
