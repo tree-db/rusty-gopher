@@ -406,6 +406,7 @@ impl<T: Clone, const N: usize> Array<T, N> {
 
 trait SliceBacking<T: 'static> {
     fn element(&self, index: usize) -> Place<T>;
+    fn visit(&self, range: std::ops::Range<usize>, visit: &mut dyn FnMut(&T));
     fn array_window_identity(&self, offset: usize, len: usize) -> Identity;
     fn diagnostic_data_address(&self, offset: usize) -> usize;
 }
@@ -417,6 +418,10 @@ struct VecBacking<T: 'static> {
 impl<T: 'static> SliceBacking<T> for VecBacking<T> {
     fn element(&self, index: usize) -> Place<T> {
         self.slot.element(index, |v, i| &v[i], |v, i| &mut v[i])
+    }
+
+    fn visit(&self, range: std::ops::Range<usize>, visit: &mut dyn FnMut(&T)) {
+        self.slot.location.read(&mut |v| v[range.clone()].iter().for_each(&mut *visit));
     }
 
     fn array_window_identity(&self, offset: usize, len: usize) -> Identity {
@@ -442,6 +447,10 @@ struct ArrayBacking<T: 'static, const N: usize> {
 impl<T: 'static, const N: usize> SliceBacking<T> for ArrayBacking<T, N> {
     fn element(&self, index: usize) -> Place<T> {
         Array::element(&self.slot, index)
+    }
+
+    fn visit(&self, range: std::ops::Range<usize>, visit: &mut dyn FnMut(&T)) {
+        self.slot.location.read(&mut |v| v.0[range.clone()].iter().for_each(&mut *visit));
     }
 
     fn array_window_identity(&self, offset: usize, len: usize) -> Identity {
@@ -519,6 +528,17 @@ impl<T: 'static> Slice<T> {
 
     pub fn is_nil(&self) -> bool {
         self.backing.is_none()
+    }
+
+    /// Visit the sampled header's visible elements. Direct backing can
+    /// borrow its elements. Projected array locations retain their existing
+    /// snapshot semantics. The references live only for the synchronous
+    /// callback, and compiler-owned readers do not reenter Go.
+    pub(crate) fn visit(&self, mut visit: impl FnMut(&T)) {
+        if self.len != 0 {
+            self.backing.as_ref().expect("missing slice backing")
+                .visit(self.offset..self.offset + self.len, &mut visit);
+        }
     }
 
     pub fn len(&self) -> i64 {

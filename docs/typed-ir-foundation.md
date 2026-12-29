@@ -483,6 +483,28 @@ each nonempty output field. Assignment of the slice still shares its backing.
 Function values, `strings.SplitAfter`, and alternate loaders require independent
 authority.
 
+### Checked string joining
+
+Ordinary Linux amd64 commands and original unit suites in one source package
+can call the canonical Go 1.26.3 `strings.Join` directly. The compiler checks
+the selected declaration, Builder dependencies, original argument producers
+and source use census before publication. It accepts checked `[]string`
+variables, nil, supported literals and subslices, including the slice
+parameter of a local variadic function. Sampled slices retain their headers
+while evaluating the separator. Mutations through another alias are visible
+when the join reads the sampled backing.
+
+Joining treats the elements and separator as bytes. It computes the pinned
+64-bit length and overflow checks before appending any bytes, visits only
+visible elements and reserves the output once. Nil and empty slices return
+empty strings and a single element returns its bytes directly. Ordinary
+slice backing is visited without cloning input strings. Existing projected
+array locations can still take snapshots. The fatal length diagnostic
+preserves the Go message and process status. General unwind and recovery
+from Join overflow require separate qualification. Builder operations,
+stored Join function values and alternate source profiles require their own
+authority.
+
 ## Explicit local manually owned bodies (opt-in)
 
 For an ordinary local command, an explicit manifest can name selected
