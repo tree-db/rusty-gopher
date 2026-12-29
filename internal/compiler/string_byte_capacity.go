@@ -412,7 +412,8 @@ func (c *Compiler) byteCapacityHidden(p *Package, conversion *ast.CallExpr, pare
 		c.byteContentsOnly(p, conversion, parents, make(map[*types.Var]bool), true) ||
 		c.byteCapacityReadOnlyConversion(p, conversion, parents) ||
 		c.byteCapacityClampedAtEntry(p, conversion, parents) ||
-		c.namedUnitHiddenByteCapacity(p, conversion, parents)
+		c.namedUnitHiddenByteCapacity(p, conversion, parents) ||
+		c.byteCapacityDecoderViews(p, conversion, parents)
 }
 
 // Follow one value along the exact operand that consumes it. In local
