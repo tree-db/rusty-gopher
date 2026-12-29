@@ -201,3 +201,40 @@ func TestTypedIRRecoverKnownMissingMethodFatalText(t *testing.T){
   },
  })
 }
+
+// A locally valid missing-method trap is not sufficient authority for
+// the finite callable owner. The direct call keeps the trap frame
+// materialized, but only the unrelated explicit-panic function is
+// selected by catch's checked nonnil callable formal.
+func TestTypedIRRecoverKnownMissingMethodUnselectedOwner(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ source:=strings.Replace(typedIRRecoverNonemptyAssertionNeutral,
+  "func main(){catch(bad);println(\"done\")}",
+  "func other(){panic(\"other\")}\nfunc main(){catch(other);bad()}",1)
+ if source==typedIRRecoverNonemptyAssertionNeutral{t.Fatal("different exact neutral entry")}
+ p:=readableStraightActualSource(t,source)
+ q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+ if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("different ordinary checked owner control",err)}
+ bad:=readableStraightActualFunction(t,p,"bad")
+ other:=readableStraightActualFunction(t,p,"other")
+ catcher:=readableStraightActualFunction(t,p,"catch")
+ entry:=readableStraightActualFunction(t,p,"main")
+ direct:=0
+ for _,block:=range entry.Blocks[1:]{
+  for _,op:=range block.Instrs{
+   if op.Op==IRCall&&typedIRRecoverDirect(p,q,entry,op)==bad{direct++}
+  }
+ }
+ if direct!=1{t.Fatal("missing exact actual direct reachability of unselected trap",direct)}
+ data,ok:=typedIRRecoverKnownMissingMethodFrame(p,q,bad)
+ if !ok||data==nil||len(data.traps)!=1{t.Fatal("unselected owner did not retain the independent local trap receipt")}
+ for site,trap:=range data.traps{
+  if site.owner!=bad||trap==nil||trap.kind!=typedIRRecoverInterfaceMissingMethod||trap.missing==nil{
+   t.Fatal("different actual known missing-method trap")
+  }
+ }
+ formal,ok:=prepareTypedIRRecoverFormal(p,q)
+ if !ok||formal==nil||!formal.current(p,q)||len(formal.targets)!=1||len(formal.targets[catcher])!=1||
+  formal.targets[catcher][0]!=other||other==bad{t.Fatal("different actual finite callable selection")}
+ if prepareTypedIRRecover(p,q)!=nil{t.Fatal("unselected missing-method trap obtained finite recovery authority")}
+}
