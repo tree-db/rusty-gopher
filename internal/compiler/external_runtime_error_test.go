@@ -16,6 +16,39 @@ import (
 	"testing"
 )
 
+func TestExternalRuntimeErrorBoundedDigest(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "input")
+	var buf [1024]byte
+	for _, size := range []int{0, len(buf), 2<<20 + 1} {
+		body := []byte(strings.Repeat("s", size))
+		if err := os.WriteFile(path, body, 0600); err != nil {
+			t.Fatal(err)
+		}
+		st, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := rebuiltFileDigest(path, st, buf[:]); !ok || got != sha256.Sum256(body) {
+			t.Fatalf("digest differs for %d bytes", size)
+		}
+		if err := os.Truncate(path, st.Size()+1); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := rebuiltFileDigest(path, st, buf[:]); ok {
+			t.Fatal("hashed a grown file")
+		}
+		if err := os.Rename(path, path+".old"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, body, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := rebuiltFileDigest(path, st, buf[:]); ok {
+			t.Fatal("hashed a replacement with the same length")
+		}
+	}
+}
+
 func TestExternalRuntimeErrorManifestSnapshot(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "example_test.go")
 	const original = "package api_test\n"
@@ -75,6 +108,9 @@ func TestExternalRuntimeErrorOrdinaryManifestSnapshot(t *testing.T) {
 			digest, err := c.manifestSourceDigest(path, raw, ok)
 			if err != nil || digest != sha256.Sum256([]byte(original)) {
 				t.Fatal("manifest lost the bytes of the large example")
+			}
+			if mode == "plain" && c.externalUnitSelection.parsed[path].size != int64(len(original)) {
+				t.Fatal("lost ordinary sibling length")
 			}
 			if _, ok := c.externalUnitCandidates[path]; ok || len(c.externalUnitInputs) != 0 {
 				t.Fatal("gave ordinary bytes strict proof authority")

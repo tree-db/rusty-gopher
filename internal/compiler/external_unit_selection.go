@@ -15,24 +15,29 @@ type externalUnitSelection struct {
 	owner    GoPackage
 	list     *exec.Cmd
 	fallback map[string]bool
-	parsed   map[string][sha256.Size]byte
+	parsed   map[string]externalParsedDigest
+}
+
+type externalParsedDigest struct {
+	sum  [sha256.Size]byte
+	size int64
 }
 
 func newExternalUnitSelection(root string, owner GoPackage) *externalUnitSelection {
 	return &externalUnitSelection{
 		owner: owner, list: externalUnitList(filepath.Dir(root), owner.ImportPath),
-		fallback: map[string]bool{}, parsed: map[string][sha256.Size]byte{},
+		fallback: map[string]bool{}, parsed: map[string]externalParsedDigest{},
 	}
 }
 
 func (c *Compiler) manifestSourceDigest(path string, raw []byte, captured bool) ([sha256.Size]byte, error) {
 	if !captured {
 		if sel := c.externalUnitSelection; sel != nil && sel.fallback[path] {
-			sum, ok := sel.parsed[path]
+			parsed, ok := sel.parsed[path]
 			if !ok {
-				return sum, fmt.Errorf("missing parsed external test source: %s", path)
+				return parsed.sum, fmt.Errorf("missing parsed external test source: %s", path)
 			}
-			return sum, nil
+			return parsed.sum, nil
 		}
 		var err error
 		raw, err = os.ReadFile(path)
@@ -102,6 +107,7 @@ func (c *Compiler) recheckExternalUnitSelection() error {
 	// A formerly unrelated sibling can add a declaration that shadows
 	// a predeclared object. Compare every selected sibling against the
 	// parser, without enlarging the strict proof's dependency set.
+	var buf [32 << 10]byte
 	for _, name := range owner.XTestGoFiles {
 		path := filepath.Join(owner.Dir, name)
 		if _, checked := c.externalUnitInputs[path]; checked {
@@ -121,12 +127,16 @@ func (c *Compiler) recheckExternalUnitSelection() error {
 		if err != nil {
 			return err
 		}
+		size := int64(len(raw))
+		if !captured {
+			size = sel.parsed[path].size
+		}
 		st, statErr := os.Stat(path)
-		if statErr != nil || !st.Mode().IsRegular() {
+		if statErr != nil || st.Size() != size {
 			return fmt.Errorf("external unit input changed after capture: %s", name)
 		}
-		current, err := os.ReadFile(path)
-		if err != nil || sha256.Sum256(current) != expected {
+		current, ok := rebuiltFileDigest(path, st, buf[:])
+		if !ok || current != expected {
 			return fmt.Errorf("external unit input changed after capture: %s", name)
 		}
 	}

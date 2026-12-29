@@ -35,6 +35,31 @@ type rebuiltFmtEdge struct {
 const rebuiltFmtStockInputDigest = "745f09fb2849f2a2eabafa811fc9cda86de6d4b6bb7278edccadf8a4e736cea1"
 const rebuiltTestExportDigest = "40e377c07dd9c975b201cc99c6873abe75fb3b286127db8a84725d911b19c2f7"
 
+// Hash exactly the inspected regular file. Limit even a concurrently
+// growing input to one byte beyond the expected length.
+func rebuiltFileDigest(path string, st os.FileInfo, buf []byte) ([sha256.Size]byte, bool) {
+	var sum [sha256.Size]byte
+	if !st.Mode().IsRegular() || st.Size() < 0 {
+		return sum, false
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return sum, false
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(st, opened) || opened.Size() != st.Size() {
+		return sum, false
+	}
+	h := sha256.New()
+	n, err := io.CopyBuffer(h, io.LimitReader(file, st.Size()+1), buf)
+	if err != nil || n != st.Size() {
+		return sum, false
+	}
+	h.Sum(sum[:0])
+	return sum, true
+}
+
 func matchesRebuiltStockFile(path, expected string) bool {
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil || resolved != path {
@@ -44,9 +69,9 @@ func matchesRebuiltStockFile(path, expected string) bool {
 	if err != nil || !st.Mode().IsRegular() {
 		return false
 	}
-	body, err := os.ReadFile(path)
-	sum := sha256.Sum256(body)
-	return err == nil && hex.EncodeToString(sum[:]) == expected
+	var buf [32 << 10]byte
+	sum, ok := rebuiltFileDigest(path, st, buf[:])
+	return ok && hex.EncodeToString(sum[:]) == expected
 }
 
 func (c *Compiler) certifyRebuiltFmt(p *Package, x GoPackage, listed map[string]GoPackage) *rebuiltFmtEdge {
@@ -200,7 +225,7 @@ func readOrdinaryRebuiltInputs(cmd *exec.Cmd, label string) (map[string]GoPackag
 // source identity and does not supply any of the rebuilt exports.
 func fmtStockInputsDigest(src string, packages map[string]GoPackage) (string, bool) {
 	root := filepath.Dir(src)
-	files := map[string]bool{}
+	files := map[string]os.FileInfo{}
 	add := func(file string) bool {
 		local, err := filepath.Rel(root, file)
 		resolved, pathErr := filepath.EvalSymlinks(file)
@@ -208,7 +233,7 @@ func fmtStockInputsDigest(src string, packages map[string]GoPackage) (string, bo
 		if err != nil || pathErr != nil || statErr != nil || !in(root, file) || file != resolved || !st.Mode().IsRegular() {
 			return false
 		}
-		files[filepath.ToSlash(local)] = true
+		files[filepath.ToSlash(local)] = st
 		return true
 	}
 	for key, pkg := range packages {
@@ -243,12 +268,12 @@ func fmtStockInputsDigest(src string, packages map[string]GoPackage) (string, bo
 		return "", false
 	}
 	sum := sha256.New()
+	var buf [32 << 10]byte
 	for _, rel := range slices.Sorted(maps.Keys(files)) {
-		body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
-		if err != nil {
+		hash, ok := rebuiltFileDigest(filepath.Join(root, filepath.FromSlash(rel)), files[rel], buf[:])
+		if !ok {
 			return "", false
 		}
-		hash := sha256.Sum256(body)
 		sum.Write([]byte(rel))
 		sum.Write([]byte{0})
 		sum.Write(hash[:])

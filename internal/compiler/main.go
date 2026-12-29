@@ -1985,7 +1985,7 @@ func (c *Compiler) parseGoFile(path string) (*ast.File, error) {
 			if err != nil {
 				return nil, err
 			}
-			sel.parsed[path] = sha256.Sum256(raw)
+			sel.parsed[path] = externalParsedDigest{sum: sha256.Sum256(raw), size: int64(len(raw))}
 			return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 		}
 		return parser.ParseFile(c.fs, path, nil, parser.ParseComments|parser.SkipObjectResolution)
