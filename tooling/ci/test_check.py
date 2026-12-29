@@ -1,5 +1,6 @@
 """Exercise the discovery boundary and negative controls for the native test counter."""
 import copy
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -14,6 +15,36 @@ spec.loader.exec_module(ci)
 
 
 class Harness(unittest.TestCase):
+    def test_core_preserves_scorecard_and_failure_logs(self):
+        top = run_path(str(p.with_name("check_core_shard_topology.py")))
+        root = p.parents[2]
+        raw = (root / top["INSTALLED_WORKFLOW"]).read_bytes()
+        manifest = json.loads((root / top["PLAN_FILE"]).read_text())
+        verify = top["verify_installed"]
+        profile = dict(paired_custody=True, mirror_custody=True, scorecard_custody=True)
+        self.assertTrue(b'--scorecard-out "$evidence/report"' in raw)
+        verify(raw, manifest, **profile)
+        steps = top["split_installed"](raw)[1]["core_a"][1]
+        parity, archive = steps[6:8]
+        self.assertIn('check.py parity "$RUNNER_TEMP/go2rust"', parity)
+        self.assertIn('tee "$evidence/parity.log"', parity)
+        self.assertIn("if: always() && (steps.core_parity.outcome", archive)
+        for before, after in (
+            (archive, ""),
+            (archive, archive + archive),
+            (archive, archive.replace("always()", "success()")),
+            (parity, parity.replace('--scorecard-out "$evidence/report"', "")),
+            (parity, parity.replace("pipefail", "noclobber")),
+        ):
+            with self.subTest(replacement=after):
+                changed = raw.replace(before.encode(), after.encode(), 1)
+                ledger = copy.deepcopy(manifest)
+                ledger["workflow_sha256"] = hashlib.sha256(changed).hexdigest()
+                altered = top["split_installed"](changed)[1]["core_a"][1]
+                ledger["jobs_sha256"]["core_a"]["steps"] = [top["digest"](s) for s in altered]
+                with self.assertRaisesRegex(ValueError, "scorecard"):
+                    verify(changed, ledger, **profile)
+
     def test_packages(self):
         self.assertEqual(
             ci.packages(["cli.go", "internal/compiler/main.go",

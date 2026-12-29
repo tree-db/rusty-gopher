@@ -77,7 +77,7 @@ For a baseline refresh, run the changed compiler into a fresh directory and revi
 
 ## Coverage scorecards
 
-Core runs staged library parity and the stable two-crate Cargo consumer from the ordinary `check.py parity` step, after the existing default CLI replay. The combined scorecard appears in that job's Actions summary. A local run can retain the Markdown, JSON and library logs in a fresh directory.
+Core runs staged library parity and the stable two-crate Cargo consumer from the ordinary `check.py parity` step, after the existing default CLI replay. The combined scorecard appears in that job's Actions summary. Core A archives `core-parity-<run>-<attempt>-<sha>` for 14 days on success and failure. The artifact contains `parity.log` and all evidence collected under `report/`, including the library report and raw logs, consumer receipt and both scorecard formats when complete. A failed run may have only a partial log. A local run can retain the Markdown, JSON and library logs in a fresh directory.
 
 ```sh
 python3 -IB tooling/ci/check.py parity "$tmp/go2rust" --scorecard-out "$tmp/scorecard"

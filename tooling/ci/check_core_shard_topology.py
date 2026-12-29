@@ -27,6 +27,13 @@ RESULT_FIELDS = ("result", "commit", "tree", "compiler_sha256")
 TUTORIAL = ".ci-inputs/json-record-tutorial"
 PLAN_FILE = "tooling/ci/core_shard_topology.json"
 INSTALLED_WORKFLOW = ".github/workflows/ci.yml"
+# Preserve the original parity command and require its persistent evidence
+# and unconditional (success and failure) archive in adjacent Core A steps.
+PARITY_LEGACY = "d118b7c574e4061d1971abbf8b7ff976207267b266e9586135430467a98a88aa"
+SCORECARD_STEPS = (
+    "2f51d33f373c9e1b75d205dcf4f58136e34dba5b200dc9c0bb76e3ad356661ae",
+    "159ff32220bfdd1473cd0e8fbf8a8d7832f5d10424608d1961aee3ed81928b74",
+)
 # Reviewed source-custody-only change for legacy paired-row steps 146 and 147.
 # The original replay and archive remain, with six exact preparation steps before them.
 PAIRED_CUSTODY_LEGACY = (
@@ -254,7 +261,7 @@ def installed_plan(raw):
     }
 
 
-def verify_installed(candidate, m, *, paired_custody=False, mirror_custody=False):
+def verify_installed(candidate, m, *, paired_custody=False, mirror_custody=False, scorecard_custody=False):
     from collections import Counter
     req(m.get("schema") == "rusty-gopher-core-shard-topology/v1" and m.get("legacy_sha256") == BASE_SHA256
         and m.get("legacy_git_blob") == BASE_GIT_BLOB, "unreviewed installed Core manifest")
@@ -271,6 +278,13 @@ def verify_installed(candidate, m, *, paired_custody=False, mirror_custody=False
     legacy = Counter(old.values())
     legacy.update([old["2"]] * 3 + [old["4"]] * 2 + [old["81"]])  # infrastructure only
     actual = Counter(s for job in got.values() for s in job["steps"])
+    if scorecard_custody:
+        req(old["6"] == PARITY_LEGACY and legacy[PARITY_LEGACY] == 1 and actual[PARITY_LEGACY] == 0
+            and got["core_a"]["steps"][6:8] == list(SCORECARD_STEPS)
+            and all(actual[h] == 1 for h in SCORECARD_STEPS),
+            "missing, changed or duplicated Core parity scorecard and archive")
+        del legacy[PARITY_LEGACY]
+        legacy.update(SCORECARD_STEPS)
     if paired_custody:
         # The two replaced legacy hashes are fixed in the checker, never provided by a manifest.
         req(got["core_b"]["steps"][82:90] == list(PAIRED_CUSTODY_STEPS),
@@ -287,6 +301,8 @@ def verify_installed(candidate, m, *, paired_custody=False, mirror_custody=False
         # accepted from an edited manifest. All other old workload steps
         # must still appear with their exact original multiplicity.
         for job, index, n, before, after in MIRROR_CUSTODY_REPLACEMENTS:
+            if scorecard_custody and job == "core_a" and index > 6:
+                index += 1  # One archive inserted immediately after parity.
             req(got[job]["steps"][index] == after and old[n] == before
                 and legacy[before] == 1 and actual[before] == 0 and actual[after] == 1,
                 "unreviewed original pinned input mirror change, missing or duplicate step")
@@ -297,7 +313,7 @@ def verify_installed(candidate, m, *, paired_custody=False, mirror_custody=False
 
 def installed():
     verify_installed(Path(INSTALLED_WORKFLOW).read_bytes(), json.loads(Path(PLAN_FILE).read_text(encoding="utf-8")),
-                     paired_custody=True, mirror_custody=True)
+                     paired_custody=True, mirror_custody=True, scorecard_custody=True)
     print("Installed Core preserves 274 legacy workload steps, exact paired-row and ordinary pinned source custody, and exact fail-closed shard topology")
 
 
