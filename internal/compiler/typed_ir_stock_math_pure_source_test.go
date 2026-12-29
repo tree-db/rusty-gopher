@@ -178,7 +178,7 @@ func TestTypedIRMathPureNoSelectedStockIsInert(t *testing.T){
     if err!=nil||q==nil||q.program!=p||q.stock!=nil||q.receipt!=nil||len(q.owners)!=0{t.Fatal("no-Math source path was affected",err)}
 }
 
-func TestTypedIRMathPureRequiresOrdinaryCommand(t *testing.T){
+func TestTypedIRMathPureRequiresOrdinaryCommandOrCheckedUnit(t *testing.T){
     typedIRMathPureTestProfile(t)
     library,_,_:=typedIRMathPureTestProgram(t,`package library
 import "math"
@@ -214,8 +214,68 @@ func Bits(value float64)uint64{return math.Float64bits(value)}
     unit,err:=loadTypedIR(dir,".","unit")
     if err!=nil{t.Fatal(err)}
     if unit.Entry!=0||len(unit.TestRoots)!=1||unit.TestingGoVersion==""||len(unit.TestingProfile)==0{t.Fatalf("different actual loaded testing profile: entry %d, roots %d, version %q, receipt bytes %d",unit.Entry,len(unit.TestRoots),unit.TestingGoVersion,len(unit.TestingProfile))}
-    typedIRMathPureTestLower(t,unit)
+    // The source registry initially interns main as well as the
+    // original Test; the reachable physical graph only selects the
+    // Test. The actual ordinal must be rejoined after that rebuild and
+    // before any stock provider observes the Test root.
+    stale:=unit.TestRoots[0].Symbol
+    bindings,err:=prepareTypedIRReachableFunctions(unit,typedIRRoot{Func:unit.TestRoots[0].Object})
+    if err!=nil{t.Fatal(err)}
+    if err=lowerTypedIRInstances(unit,bindings);err!=nil{t.Fatal(err)}
+    id,ok:=bindings.Graph.concreteOrigin(unit.TestRoots[0].Object,nil)
+    if !ok{t.Fatal("missing actual reachable original unit instance")}
+    bound,err:=bindings.FunctionSymbol(id)
+    if err!=nil||bound==0||bound==stale||unit.TestRoots[0].Symbol!=stale{t.Fatal("different actual pre-reconstruction and concrete Test root ordinals",stale,bound,err)}
+    if _,err=prepareTypedIRMathPureProvider(unit,unit.StockProfile);err==nil||!strings.Contains(err.Error(),"testing.Short lacks an actual bound Test root"){
+        t.Fatal("unbound original unit source ordinal acquired math startup ownership",err)
+    }
+    if err=bindTypedIRTestRoots(unit,bindings);err!=nil{t.Fatal(err)}
+    if unit.TestRoots[0].Symbol!=bound{t.Fatal("different actual current concrete Test root")}
+    if err=verifyTypedIR(unit);err!=nil{t.Fatal(err)}
+    if typedIRMathPureOrdinaryCommand(unit,unit.StockProfile){t.Fatal("actual unit acquired shared command authority")}
+    q,err:=prepareTypedIRMathPureProvider(unit,unit.StockProfile)
+    if err!=nil||q==nil||q.unitReach==nil||!q.unitReach[unit.TestRoots[0].Symbol]||
+        !q.ownsStandardImport(unit.SourcePackage(unit.TestRoots[0].Package).Type,q.stock){
+        t.Fatal("actual original Test did not acquire the new math-only unit receipt",err)
+    }
+    if err=q.revalidate();err!=nil{t.Fatal("actual checked final math unit receipt",err)}
+    original:=unit.TestingProfile
+    unit.TestingProfile=append([]byte(nil),original...)
+    unit.TestingProfile[0]^=1
+    if _,err=prepareTypedIRMathPureProvider(unit,unit.StockProfile);err==nil||!strings.Contains(err.Error(),"different actual pure math testing source receipt"){
+        t.Fatal("copied damaged actual testing profile admitted",err)
+    }
+    if err=q.revalidate();err==nil{t.Fatal("stale prepared unit receipt survived changed testing profile")}
+    unit.TestingProfile=original
+    tests:=unit.TestRoots
+    unit.TestRoots=nil
     checkRefusal(unit)
+    if err=q.revalidate();err==nil{t.Fatal("stale prepared unit receipt survived lost roots")}
+    unit.TestRoots=tests
+    originalName:=unit.TestRoots[0].Name
+    unit.TestRoots[0].Name="TestUnbound"
+    if _,err=prepareTypedIRMathPureProvider(unit,unit.StockProfile);err==nil||!strings.Contains(err.Error(),"different actual pure math original Test root"){
+        t.Fatal("copied unbound Test root identity admitted",err)
+    }
+    unit.TestRoots[0].Name=originalName
+    if err=q.revalidate();err!=nil{t.Fatal("restored exact unit receipt",err)}
+
+    // Actual original unit package with a math call during initializer
+    // execution. Its mere valid Test root cannot lend post-init authority.
+    startupDir:=t.TempDir()
+    for name,text:=range map[string]string{
+        "go.mod":"module example.invalid/math-startup-unit\n\ngo 1.23\n",
+        "main.go":"package checked\nimport \"math\"\nvar value=math.Abs(-1.25)\n",
+        "main_test.go":"package checked\nimport \"testing\"\nfunc TestValue(t *testing.T){if value!=1.25{t.Error(\"value\")}}\n",
+    }{
+        if err=os.WriteFile(filepath.Join(startupDir,name),[]byte(text),0600);err!=nil{t.Fatal(err)}
+    }
+    startup,err:=loadTypedIR(startupDir,".","unit")
+    if err!=nil{t.Fatal(err)}
+    typedIRMathPureTestLower(t,startup)
+    if _,err=prepareTypedIRMathPureProvider(startup,startup.StockProfile);err==nil||!(strings.Contains(err.Error(),"pure math unit startup graph")||strings.Contains(err.Error(),"post-initialization Test reachability")){
+        t.Fatal("actual initializer math call acquired unit-only post-init ownership",err)
+    }
 }
 
 func TestTypedIRMathPureLdexpFalseWrapperRejectsOtherBranches(t *testing.T){
@@ -302,4 +362,91 @@ func Frexp(x float64)(float64,int){
             if got:=typedIRMathPureCheckedFalseWrapper(pkg,info,wrappers["Frexp"],"Frexp");got!=tc.frexp{t.Fatal("different selected Frexp source wrapper",got,tc.frexp)}
         })
     }
+}
+
+func TestTypedIRMathPureOriginalUnitStartupSpawnsRefused(t *testing.T){
+    typedIRMathPureTestProfile(t)
+    // The same math helper is directly Test-reachable. A startup helper
+    // launches that actual helper asynchronously, so synchronous reach
+    // alone must not establish post-initialization math ownership.
+    const fixture=`package checked
+import ("math"; "testing")
+func shared(){println(math.Abs(-1.25))}
+func idle(){}
+func stage(){idle()}
+func init(){stage()}
+func TestValue(t *testing.T){go idle();shared()}
+`
+    load:=func(source string)*IRProgram{
+        t.Helper()
+        dir:=t.TempDir()
+        for name,text:=range map[string]string{
+            "go.mod":"module example.invalid/math-startup-spawn-unit\n\ngo 1.23\n",
+            "unit.go":"package checked\n",
+            "unit_test.go":source,
+        }{
+            if err:=os.WriteFile(filepath.Join(dir,name),[]byte(text),0600);err!=nil{t.Fatal(err)}
+        }
+        p,err:=loadTypedIR(dir,".","unit")
+        if err!=nil{t.Fatal(err)}
+        typedIRMathPureTestLower(t,p)
+        return p
+    }
+    // The actual source control differs only in one ordinary startup
+    // helper body. Its physical IRGo launches shared, not the unrelated
+    // ordinary Test-only spawn.
+    denied:=load(strings.Replace(fixture,"func stage(){idle()}","func stage(){go shared()}",1))
+    deniedTests,deniedStartup,err:=typedIRTestingShortRoots(denied)
+    if err!=nil{t.Fatal(err)}
+    fromTests,_,err:=typedIRTestingShortReach(denied,deniedTests,false);if err!=nil{t.Fatal(err)}
+    fromStartup,unknown,err:=typedIRTestingShortReach(denied,deniedStartup,true);if err!=nil||unknown{t.Fatal("different actual synchronous startup reach",err,unknown)}
+    var shared,stage *IRFunction
+    for _,f:=range denied.Functions{
+        if f.Decl==nil{continue}
+        switch f.Decl.Name.Name{case "shared":shared=f;case "stage":stage=f}
+    }
+    if shared==nil||stage==nil||!fromTests[shared.Symbol]||!fromStartup[stage.Symbol]||fromStartup[shared.Symbol]{t.Fatal("actual asynchronous source is not the independent startup-reach boundary")}
+    actualSpawns:=0
+    for _,block:=range stage.Blocks[1:]{for _,i:=range block.Instrs{
+        if i.Op==IRGo&&i.Symbol==shared.Symbol&&i.Instance==shared.Instance{actualSpawns++}
+    }}
+    if actualSpawns!=1{t.Fatal("different actual startup spawn count",actualSpawns)}
+    const refusal="unproved asynchronous invocation in pure math unit startup graph"
+    if _,err=prepareTypedIRMathPureProvider(denied,denied.StockProfile);err==nil||!strings.Contains(err.Error(),refusal){t.Fatal("actual startup spawn acquired unit math source ownership",err)}
+
+    // Separate ordinary positive source remains admitted: the same
+    // startup helper calls idle synchronously; only the actual Test
+    // root has an unrelated spawn. Copy that real checked IRGo shape
+    // into the actual startup call coordinate, then restore it.
+    p:=load(fixture)
+    q,err:=prepareTypedIRMathPureProvider(p,p.StockProfile)
+    if err!=nil||q==nil||q.unitReach==nil{t.Fatal("actual synchronous startup + Test-only spawn did not preserve math scope",err)}
+    if err=q.revalidate();err!=nil{t.Fatal("actual baseline unit provider",err)}
+    var idle *IRFunction
+    stage=nil
+    for _,f:=range p.Functions{
+        if f.Decl==nil{continue}
+        switch f.Decl.Name.Name{case "idle":idle=f;case "stage":stage=f}
+    }
+    if idle==nil||stage==nil{t.Fatal("missing canonical actual startup helper and target")}
+    var call *IRInstr
+    var spawn *IRInstr
+    for _,f:=range p.Functions{for j:=1;j<len(f.Blocks);j++{for k:=range f.Blocks[j].Instrs{
+        i:=&f.Blocks[j].Instrs[k]
+        if i.Symbol!=idle.Symbol||i.Instance!=idle.Instance{continue}
+        if f==stage&&i.Op==IRCall{if call!=nil{t.Fatal("duplicate actual startup call")};call=i}
+        if f.Symbol==p.TestRoots[0].Symbol&&i.Op==IRGo{if spawn!=nil{t.Fatal("duplicate actual Test spawn")};spawn=i}
+    }}}
+    if call==nil||spawn==nil||len(call.Inputs)+len(call.Results)+len(spawn.Inputs)+len(spawn.Results)!=0{t.Fatal("different actual zero-argument call/spawn geometry")}
+    old:=*call
+    copied:=*spawn
+    copied.Span=old.Span
+    *call=copied
+    defer func(){*call=old}()
+    if err=verifyTypedIR(p);err!=nil{t.Fatal("copied actual async IR must retain ordinary typing",err)}
+    if _,err=prepareTypedIRMathPureProvider(p,p.StockProfile);err==nil||!strings.Contains(err.Error(),refusal){t.Fatal("copied actual startup spawn admitted",err)}
+    if err=q.revalidate();err==nil||!strings.Contains(err.Error(),refusal){t.Fatal("stale prepared math receipt survived copied actual startup spawn",err)}
+    *call=old
+    if err=verifyTypedIR(p);err!=nil{t.Fatal("restored actual ordinary IR",err)}
+    if err=q.revalidate();err!=nil{t.Fatal("restored exact original math unit proof",err)}
 }
