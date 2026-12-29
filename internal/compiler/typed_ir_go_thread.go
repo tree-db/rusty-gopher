@@ -159,7 +159,7 @@ func typedIRGoWorkerGraphWithWaitGroup(p *IRProgram,root *IRFunction,valueReceiv
 // a global AtomicI32 location, or a private sampled scalar field.
 // Only the exact finalized stock transaction may supply that plan.
 func typedIRGoWorkerGraphWithAtomicInt32(p *IRProgram,root *IRFunction,valueReceiver,closureRoot bool,bindings *typedIRInstanceBindings,shared *typedIRSharedPointerPlan,complexChannel bool,frozen *typedIRFrozenArrayPlan,scalarArrays *typedIRSharedScalarArrayPlan,waitGroup *typedIRWaitGroupProvider,atomicStock *preparedTypedIRStock,schedulers ...*typedIRRuntimeTargetProvider)error{
-    if waitGroup!=nil&&(waitGroup.transaction==nil||waitGroup.transaction.program!=p||!waitGroup.workers[root]||root==nil||(root.Receiver!=0)!=valueReceiver||closureRoot||shared!=nil||frozen!=nil||scalarArrays!=nil||complexChannel){return fmt.Errorf("different checked global WaitGroup worker ownership")}
+    if waitGroup!=nil&&(waitGroup.transaction==nil||waitGroup.transaction.program!=p||!waitGroup.workers[root]||root==nil||(root.Receiver!=0)!=valueReceiver||closureRoot!=waitGroup.literal||shared!=nil||frozen!=nil||scalarArrays!=nil||complexChannel){return fmt.Errorf("different checked global WaitGroup worker ownership")}
     var atomic32 *typedIRAtomicInt32Plan
     if atomicStock!=nil{
         if !atomicStock.matches(p,atomicStock.owner)||atomicStock.bindings!=bindings||atomicStock.atomics==nil||
@@ -384,6 +384,16 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
     // complex-channel profile authorizes complex transport.
     complexChannel:=e.complexScalars&&e.sharedPointers==nil
     waitGroup:=e.waitGroupOwner()
+    if closureRoot{
+        for n,v:=range i.Inputs[:i.Index]{
+            if v==0||int(v)>=len(e.fn.Values){return "",true,fmt.Errorf("different checked literal WaitGroup value")}
+            id:=e.fn.Values[v].Type
+            if id==0||int(id)>=len(p.Types){return "",true,fmt.Errorf("different checked literal WaitGroup type")}
+            if typedIRLiteralWaitGroupType(p.Types[id].Go)!=nil&&!waitGroup.localSpawnInput(p,e.fn,e.block,e.instructionIndex,n,i){
+                return "",true,fmt.Errorf("different exact checked literal WaitGroup capture")
+            }
+        }
+    }
     if !typedIRGoArgumentsSendWithProfiles(p,e.fn,i,e.sharedPointers,complexChannel){
         if e.sharedPointers!=nil||complexChannel||!typedIRLocalWaitGroupSpawnSend(p,e.fn,e.block,e.instructionIndex,i,waitGroup){
             return "",true,fmt.Errorf("go invocation argument is not a Send-compatible generated value")
