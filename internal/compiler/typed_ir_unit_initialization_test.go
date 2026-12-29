@@ -179,11 +179,21 @@ func main(){println(state.N)}
 			}
 			t.Run("runtime", func(t *testing.T) {
 				requireTypedIRUnitRust(t)
-				for _, flags := range [][]string{nil, {"--release"}} {
-					cmd := exec.Command("cargo", append([]string{"run", "--quiet", "--offline", "--locked"}, flags...)...)
+				for _, profile := range []string{"debug", "release"} {
+					target := t.TempDir()
+					build := exec.Command("cargo", "build", "--offline", "--locked", "--target-dir", target)
+					if profile == "release" {
+						build.Args = append(build.Args, "--release")
+					}
+					build.Dir = out
+					if log, err := build.CombinedOutput(); err != nil {
+						t.Fatalf("build %s: %v %s", profile, err, log)
+					}
+					cmd := exec.Command(filepath.Join(target, profile, "go2rust-output"))
+					cmd.Env = []string{"PATH=" + t.TempDir()}
 					cmd.Dir = out
 					if got, err := cmd.CombinedOutput(); err != nil || string(got) != string(want) {
-						t.Fatalf("command %v: %v %s", flags, err, got)
+						t.Fatalf("command %s: %v %s", profile, err, got)
 					}
 				}
 			})
