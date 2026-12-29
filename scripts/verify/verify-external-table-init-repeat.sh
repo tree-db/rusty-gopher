@@ -247,7 +247,7 @@ cat >>"$w/rust-slice-shadow/src/ported/sample/fixture_test.rs" <<'RUST'
 
 #[test]
 fn rust_fixture_kept_slice_global() {
-    g_i.with(|global| assert_eq!((global.len(), global.get(0)), (1, 42)));
+    super::g_i.with(|global| assert_eq!((global.len(), global.get(0)), (1, 42)));
 }
 RUST
 sys=$(rustc --print sysroot)/bin

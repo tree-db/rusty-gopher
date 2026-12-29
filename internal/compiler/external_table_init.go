@@ -33,10 +33,14 @@ type externalTableInit struct {
 	steps int64
 
 	foldedEmpty map[ast.Expr]bool
+	fixed       *externalFixedTableInit
 }
 
 func (c *Compiler) planExternalTableInit(p *Package, f *ast.File, fn *ast.FuncDecl) (*types.Var, *externalTableInit, string) {
 	if fn.Body == nil || len(fn.Body.List) != 1 {
+		if table, plan, reason := c.planExternalFixedTableInit(p, f, fn); plan != nil || reason != "" {
+			return table, plan, reason
+		}
 		return nil, nil, "want one bounded integer range"
 	}
 	loop, ok := fn.Body.List[0].(*ast.RangeStmt)
@@ -458,6 +462,23 @@ func (c *Compiler) proveExternalInitUses(p *Package, table *types.Var, plan *ext
 					reads[id] = true
 				}
 			}
+			if ordinary && plan.fixed != nil {
+				var ancestors []ast.Node
+				ast.Inspect(d, func(n ast.Node) bool {
+					if n == nil {
+						ancestors = ancestors[:len(ancestors)-1]
+						return true
+					}
+					if s, ok := n.(*ast.SelectorExpr); ok {
+						if ix := externalFixedTableScalarRead(p, table, s); ix != nil && externalFixedFieldValue(s, ancestors) {
+							addRead(ix.X)
+							plan.fixed.reads[ix] = s
+						}
+					}
+					ancestors = append(ancestors, n)
+					return true
+				})
+			}
 			var diagnosis string
 			ast.Inspect(d, func(n ast.Node) bool {
 				if diagnosis != "" {
@@ -465,7 +486,7 @@ func (c *Compiler) proveExternalInitUses(p *Package, table *types.Var, plan *ext
 				}
 				switch v := n.(type) {
 				case *ast.RangeStmt:
-					if ordinary {
+					if ordinary && plan.fixed == nil {
 						addRead(v.X)
 					}
 				case *ast.CallExpr:
@@ -482,6 +503,9 @@ func (c *Compiler) proveExternalInitUses(p *Package, table *types.Var, plan *ext
 				case *ast.Ident:
 					if p.Info.Uses[v] == table && !reads[v] {
 						diagnosis = "private init table may only be ranged or read by builtin len after init"
+						if plan.fixed != nil {
+							diagnosis = "private fixed table permits only builtin len and indexed scalar field reads after init"
+						}
 					}
 				}
 				return diagnosis == ""
@@ -495,6 +519,9 @@ func (c *Compiler) proveExternalInitUses(p *Package, table *types.Var, plan *ext
 }
 
 func (e Emitter) externalTableDecl(v *types.Var, p *externalTableInit) (string, string, bool) {
+	if p.fixed != nil {
+		return e.externalFixedTableDecl(v, p)
+	}
 	typ := e.valueType(v.Type(), p.spec)
 	rowType := v.Type().(*types.Slice).Elem()
 	symbol := "_g_external_fixture_" + name(v.Name())

@@ -57,7 +57,7 @@ func (e Emitter) closedBoxDecl(a *ast.TypeSpec) string {
 	if !hasFloatField(defined) {
 		traits += ", Eq"
 	}
-	return fmt.Sprintf("#[derive(%s)]\npub struct %s {\npub %s: %s,\n}\n", traits, name(a.Name.Name), name(f.Name()), e.valueType(f.Type(), a))
+	return fmt.Sprintf("#[derive(%s)]\npub struct %s {\n%s %s: %s,\n}\n", traits, name(a.Name.Name), e.c.libraryMemberVisibility(f.Name()), name(f.Name()), e.valueType(f.Type(), a))
 }
 
 // Distinguish a definition over a concrete box from an unrelated struct with

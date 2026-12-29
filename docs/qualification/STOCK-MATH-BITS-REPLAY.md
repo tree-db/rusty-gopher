@@ -93,12 +93,34 @@ dependency edge and a comment added to testing.go in a private SDK copy.
 The independent `verify-rebuilt-fmt.sh` continues to
 check its 28 original Examples and formatter refusal cases.
 
-With `--tests unit-examples` and the heap profile, the full original
-selection now stops in `math/bits/bits_test.go:1317:1` at the test table
-initializer. The current lowering requires one bounded integer range.
-The original uses an index loop with nested shift loops. With
-`--tests include`, the compiler first requires explicit benchmark replay
-for `BenchmarkLeadingZeros`. Both refusals are before Rust output.
-The 62-root Rust parity gate is still open. Recovery behavior, layout
-expressions such as `unsafe.Sizeof`, unsigned-slice formatting in the
-remaining originals, and benchmark execution require separate evidence.
+## Seeded fixed tables reach Rust import checking
+
+The full mixed selection previously stopped at the initializer at
+`math/bits/bits_test.go:1317:1`. The compiler now checks the private
+fixed array and its anonymous record alias, a constant seed for index
+zero, and a counted loop that fills every field of each remaining row.
+It evaluates only local integer operations with Go widths and shift
+semantics. Every inner loop must terminate on every input row within
+128 iterations. The translation caps the table at 4,096 rows,
+64 KiB of inline storage, 1 MiB of emitted table source, and
+1,048,576 evaluation operations.
+
+Before materializing the immutable Rust array, the compiler rules out
+early observations, aliases to the storage, and mutations outside the
+certified initializer. Only post-init indexed scalar field reads and
+builtin `len` may use the table. An independent external test exercises
+all 51 fields of its 17 rows in native Go and Go-free debug and release
+Rust, including narrow integer overflow and wide signed right shifts.
+
+    bash scripts/verify/verify-external-fixed-table-init.sh "$compiler"
+
+The untouched original mixed selection now refuses with
+`unsupported import runtime` at `math/bits/bits_test.go:9:2`.
+The six arithmetic recovery tests assert `runtime.Error`. The rebuilt
+export supplies that type for Go checking, and Rust emission still
+requires a checked recovery and payload-lowering path. With
+`--tests include`, explicit benchmark replay for
+`BenchmarkLeadingZeros` is the first refusal. Both stop before Rust
+output. The separate 28 examples and five reviewed fixed-cohort suites
+keep their existing evidence. The 62-root mixed Rust parity gate stays
+open.
