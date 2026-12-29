@@ -15,7 +15,7 @@ import (
 func (c *Compiler) checkDynamicByteCapacity() {
 	var feature string
 	var planned *plannedFrontendFeature
-	var ordinaryLengthOnly bool
+	var ordinaryLocalUse bool
 	switch {
 	case c.localSwitchClock != nil:
 		feature = localSwitchClockFeature
@@ -355,14 +355,14 @@ func (c *Compiler) checkDynamicByteCapacity() {
 			}
 			// A reslice can expose capacity even if no conversion in the
 			// selected graph supplied a native fact through an explicit cap.
-			// Exempt only locals proved to flow exclusively to len.
+			// A scalar index read, like len, cannot observe spare capacity.
 			feature = "checked native test byte conversions"
-			ordinaryLengthOnly = true
+			ordinaryLocalUse = true
 		} else {
 			feature = planned.diagnostic(plannedByteCapacity)
 		}
 	}
-	lengthOnlyProof := ordinaryLengthOnly || c.callbackLiteralRangeOrder || planned != nil && planned.allowLocalByteLengthOnly
+	allowLocal := ordinaryLocalUse || c.callbackLiteralRangeOrder || planned != nil && planned.allowLocalByteLengthOnly
 	for _, path := range c.keys() {
 		p := c.pkgs[path]
 		for _, f := range p.Files {
@@ -375,7 +375,7 @@ func (c *Compiler) checkDynamicByteCapacity() {
 				}
 				if call, ok := n.(*ast.CallExpr); ok &&
 					c.unmodeledStringByteCapacity(p, call) && !c.byteCapacityHidden(p, call, parents, &decoderViews) &&
-					!(lengthOnlyProof && localStringByteLengthOnly(p, call, parents)) {
+					!(allowLocal && localStringByteUse(p, call, parents, ordinaryLocalUse)) {
 					c.bad(call.Pos(), "unsupported", "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using "+feature+"; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity")
 				}
 				parents = append(parents, n)
@@ -424,6 +424,7 @@ func (c *Compiler) byteCapacityHidden(p *Package, conversion *ast.CallExpr, pare
 		c.byteContentsOnly(p, conversion, parents, make(map[*types.Var]bool), true) ||
 		c.byteCapacityReadOnlyConversion(p, conversion, parents) ||
 		c.byteCapacityClampedAtEntry(p, conversion, parents) ||
+		c.ordinaryTestByteCapacity && c.ordinaryIndexedByteArgument(p, conversion, parents) ||
 		c.namedUnitHiddenByteCapacity(p, conversion, parents) ||
 		c.byteCapacityDecoderViews(p, conversion, parents, decoderViews)
 }
@@ -565,7 +566,7 @@ func (c *Compiler) collectIndexedByteReads() {
 					key := readKey{fn, pos}
 					yes, checked := proved[key]
 					if !checked {
-						yes = c.directIndexedByteFormal(p, fn, pos)
+						yes = c.indexedByteFormal(p, fn, pos, false)
 						proved[key] = yes
 					}
 					if yes {
@@ -581,11 +582,9 @@ func (c *Compiler) collectIndexedByteReads() {
 	}
 }
 
-// A selected same-package function may consume an exact byte-slice formal
-// by immutable length/range/index observations, without accessing its spare
-// capacity. No call/alias forwarding (even to another known helper), writes,
-// reslices, address taking or escaping storage are certified here.
-func (c *Compiler) directIndexedByteFormal(p *Package, fn *types.Func, pos int) bool {
+// Only the ordinary capacity check may allow writes into a fresh slice.
+// A read-only proof for another optimization must still reject those writes.
+func (c *Compiler) indexedByteFormal(p *Package, fn *types.Func, pos int, allowElementWrite bool) bool {
 	sig := fn.Type().(*types.Signature)
 	if sig.Recv() != nil || sig.Variadic() || sig.TypeParams().Len() != 0 || pos >= sig.Params().Len() {
 		return false
@@ -618,7 +617,7 @@ func (c *Compiler) directIndexedByteFormal(p *Package, fn *types.Func, pos int) 
 		case *ast.RangeStmt:
 			valid = use.X == x
 		case *ast.IndexExpr:
-			valid = use.X == x && byteFormalIndexRead(use, parents)
+			valid = use.X == x && byteFormalIndexUse(use, parents, allowElementWrite)
 		case *ast.CallExpr:
 			var builtin *types.Builtin
 			if f, ok := ast.Unparen(use.Fun).(*ast.Ident); ok {
@@ -633,9 +632,12 @@ func (c *Compiler) directIndexedByteFormal(p *Package, fn *types.Func, pos int) 
 	return valid
 }
 
-// An indexed byte value cannot carry the slice header. Reject destinations
-// and addresses rather than extending the proof to hidden storage aliases.
 func byteFormalIndexRead(x *ast.IndexExpr, parents map[ast.Node]ast.Node) bool {
+	return byteFormalIndexUse(x, parents, false)
+}
+
+// Reads and writes both check length. Taking an address creates an alias.
+func byteFormalIndexUse(x *ast.IndexExpr, parents map[ast.Node]ast.Node, allowElementWrite bool) bool {
 	at := outerRuneRowExpr(x, parents)
 	switch n := parents[at].(type) {
 	case *ast.UnaryExpr:
@@ -643,13 +645,13 @@ func byteFormalIndexRead(x *ast.IndexExpr, parents map[ast.Node]ast.Node) bool {
 	case *ast.AssignStmt:
 		for _, lhs := range n.Lhs {
 			if lhs == at {
-				return false
+				return allowElementWrite
 			}
 		}
 	case *ast.RangeStmt:
 		return n.Key != at && n.Value != at
 	case *ast.IncDecStmt:
-		return false
+		return allowElementWrite
 	}
 	return true
 }
@@ -697,12 +699,9 @@ func (c *Compiler) byteFormalContentsOnly(p *Package, fn *types.Func, pos int, o
 	return valid
 }
 
-// Whole-graph capacity fencing can reach an otherwise unrelated function.
-// Prove this exact short declaration
-// cannot expose its capacity: every reference to the new typed binding is
-// the sole operand of builtin len. No aliasing, reassignment, callback
-// arguments, reslicing, or uses through an opaque call are admitted.
-func localStringByteLengthOnly(p *Package, call *ast.CallExpr, parents []ast.Node) bool {
+// Check every use of this short declaration. Plans that require len alone
+// keep that restriction even when ordinary tests also allow index reads.
+func localStringByteUse(p *Package, call *ast.CallExpr, parents []ast.Node, allowIndexRead bool) bool {
 	for i := len(parents) - 1; i >= 0; i-- {
 		switch n := parents[i].(type) {
 		case *ast.ParenExpr:
@@ -743,12 +742,22 @@ func localStringByteLengthOnly(p *Package, call *ast.CallExpr, parents []ast.Nod
 				}
 				saw = true
 				x := outerRuneRowExpr(ref, uses)
+				if index, ok := uses[x].(*ast.IndexExpr); ok && allowIndexRead {
+					for node := uses[index]; node != nil; node = uses[node] {
+						if _, capture := node.(*ast.FuncLit); capture {
+							valid = false
+							return false
+						}
+					}
+					valid = index.X == x && byteFormalIndexRead(index, uses)
+					return valid
+				}
 				consumer, ok := uses[x].(*ast.CallExpr)
 				if !ok || len(consumer.Args) != 1 || consumer.Args[0] != x {
 					valid = false
 					return false
 				}
-				f, ok := consumer.Fun.(*ast.Ident)
+				f, ok := ast.Unparen(consumer.Fun).(*ast.Ident)
 				valid = ok && p.Info.ObjectOf(f) == types.Universe.Lookup("len")
 				return valid
 			})
