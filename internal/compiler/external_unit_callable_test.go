@@ -129,16 +129,16 @@ func TestExternalUnitCallablePublicationSource(t *testing.T) {
 	tests := &Package{Type: testType, Info: testInfo, Files: []*ast.File{testFile}, externalOwner: prod}
 	c := &Compiler{
 		root: root, fs: fs,
-		stockArithmetic:          &stockArithmeticPlan{pkg: prod, packageSource: map[string][]byte{prodPath: []byte(prodSource)}},
-		externalUnitSizeofInputs: map[string][]byte{testPath: []byte(unitCallableTestSource)},
+		stockArithmetic: &stockArithmeticPlan{pkg: prod, packageSource: map[string][]byte{prodPath: []byte(prodSource)}},
+		heapProfileName: heapMode, externalUnitCandidates: map[string][]byte{testPath: []byte(unitCallableTestSource)},
 	}
 	unused := filepath.Join(root, "unused_test.go")
-	c.externalUnitSizeofInputs[unused] = []byte("package pilot_test")
+	c.externalUnitCandidates[unused] = []byte("package pilot_test")
 	c.planExternalUnitProofs(tests, c.externalUnitSizeofUses(tests))
 	if tests.externalUnitCallables == nil {
 		t.Fatal("checked source did not produce a publication plan")
 	}
-	if _, retained := c.externalUnitSizeofInputs[unused]; retained {
+	if _, retained := c.externalUnitInputs[unused]; retained {
 		t.Fatal("unrelated external test retained for callable publication")
 	}
 	for _, path := range []string{prodPath, testPath} {
@@ -214,7 +214,7 @@ func TestPilot(t *testing.T) {
 			p := checkedExternalUnitProofPackage(t, fs, sources)
 			owner := &Package{Type: types.NewPackage("pilot", "pilot")}
 			p.externalOwner = owner
-			c := &Compiler{root: root, fs: fs, stockArithmetic: &stockArithmeticPlan{pkg: owner}, externalUnitSizeofInputs: captured}
+			c := &Compiler{root: root, fs: fs, stockArithmetic: &stockArithmeticPlan{pkg: owner}, heapProfileName: heapMode, externalUnitCandidates: captured}
 			c.planExternalUnitProofs(p, c.externalUnitSizeofUses(p))
 			if tc.phase == "required-uncaptured" {
 				if p.externalUnitCallables != nil {
@@ -222,7 +222,7 @@ func TestPilot(t *testing.T) {
 				}
 				return
 			}
-			if p.externalUnitCallables == nil || c.externalUnitSizeofInputs[filepath.Join(root, "spare_test.go")] != nil {
+			if p.externalUnitCallables == nil || c.externalUnitInputs[filepath.Join(root, "spare_test.go")] != nil {
 				t.Fatal("expected callable proof without the target's explicitly typed body dependencies")
 			}
 			path := filepath.Join(root, tc.path)

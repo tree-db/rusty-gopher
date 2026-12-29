@@ -69,7 +69,7 @@ func externalUnitCallableSignature(t types.Type) *types.Signature {
 // Both proofs start with the parser's original candidates. Each adds
 // only the source bytes it actually needs to the final publication check.
 func (c *Compiler) planExternalUnitProofs(p *Package, sources *externalUnitProofSources) {
-	captured := c.externalUnitSizeofInputs
+	captured := c.externalUnitCandidates
 	c.planExternalUnitSizeof(p, sources)
 	if sources != nil {
 		c.planExternalUnitCallables(p, captured, sources.types)
@@ -143,12 +143,7 @@ func (c *Compiler) planExternalUnitCallables(p *Package, captured map[string][]b
 	if len(plan.formals) == 0 {
 		return
 	}
-	if c.externalUnitSizeofInputs == nil {
-		c.externalUnitSizeofInputs = map[string][]byte{}
-	}
-	maps.Copy(c.externalUnitSizeofInputs, admitted)
-	// Keep the existing stock package source recheck for production code.
-	maps.Copy(c.externalUnitSizeofInputs, c.stockArithmetic.packageSource)
+	c.retainExternalUnitInputs(admitted)
 	p.externalUnitCallables = plan
 }
 
