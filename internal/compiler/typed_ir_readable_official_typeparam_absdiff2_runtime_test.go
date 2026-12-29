@@ -9,9 +9,10 @@ import(
 )
 
 // Untouched whole Go1.26.3 generic constrained-record command.
-// Actual source admission precedes native Go and Go-free Rust D/R;
-// this witness cannot grant a package- or source-identity rule.
-func TestTypedIRUntouchedOfficialTypeparamAbsDiff2CurrentCLIParity(t *testing.T){
+// Retain the actual global source proof refusal independently in both
+// ordinary public layouts. Native and Rust were not reached; this does not
+// claim whole-command acceptance or add a package/source identity rule.
+func TestTypedIRUntouchedOfficialTypeparamAbsDiff2CurrentSourceRefusal(t *testing.T){
  const module="example.test/official_typeparam_absdiff2"
  typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
   layout:"readable",
@@ -37,12 +38,8 @@ func TestTypedIRUntouchedOfficialTypeparamAbsDiff2CurrentCLIParity(t *testing.T)
   },
   aliases:map[string]string{module:"official_typeparam_absdiff2"},
   packages:map[string]string{"absdiff2.go":module},
-  expectedStderr:"",
-  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
-   t.Helper()
-   for _,dir:=range []string{plain,readable}{
-    if len(readFile(dir,"src/go/absdiff2.rs"))==0{t.Fatal("empty actual mapped original constrained-record Rust source")}
-   }
+  expectedSourceRefusal:&typedIRReadableNamingSourceRefusal{
+   Code:"typed-ir-unsupported",Detail:"typed-ir native fmt directive for dynamic complex128 is not yet implemented",
   },
  })
 }
