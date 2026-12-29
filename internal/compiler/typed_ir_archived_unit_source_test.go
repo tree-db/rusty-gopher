@@ -66,7 +66,7 @@ func runArchiveUnitProfile(t *testing.T, out string, release bool) string {
 	return runArchiveUnitOwners(t, out, true, release)
 }
 
-func runArchiveUnitOwners(t *testing.T, out string, internal, release bool) string {
+func runArchiveUnitOwners(t *testing.T, out string, internal, release bool, internalLogs ...string) string {
 	t.Helper()
 	work := t.TempDir()
 	receipt := filepath.Join(work, "original-go.json")
@@ -108,6 +108,9 @@ func runArchiveUnitOwners(t *testing.T, out string, internal, release bool) stri
 			Report  struct {
 				Name                      string `json:"name_hex"`
 				Finished, Failed, Skipped bool
+				Logs                      []struct {
+					Text string `json:"text_hex"`
+				}
 			}
 		}
 	}
@@ -126,6 +129,19 @@ func runArchiveUnitOwners(t *testing.T, out string, internal, release bool) stri
 		id := [3]string{root.Package, root.Source, root.Name}
 		if !want[id] || root.Report.Name != name || !root.Report.Finished || root.Report.Failed || root.Report.Skipped {
 			t.Fatalf("unexpected archive unit root or completion: %+v\n%s", root, data)
+		}
+		var expected []string
+		if root.Package == encode("example.test/command") {
+			for _, message := range internalLogs {
+				expected = append(expected, encode(message))
+			}
+		}
+		var actual []string
+		for _, entry := range root.Report.Logs {
+			actual = append(actual, entry.Text)
+		}
+		if !slices.Equal(actual, expected) {
+			t.Fatalf("archive unit logs for %v: got %v, want %v", id, actual, expected)
 		}
 		delete(want, id)
 	}
