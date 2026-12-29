@@ -58,6 +58,11 @@ fi
 case "$lane" in
   tutorial)
     upstream=${RG_CI_TUTORIAL:-"$root/.ci-inputs/tutorial"}
+    # The copied audit gets only the explicitly pre-staged graph/cache.
+    # An unavailable cache stays an explicit native-build failure for
+    # a dependency-bearing row; raw dependency-free cases are unchanged.
+    export RG_GBE_APPROVED_CARGO_MODULE="$root/tooling/ci/approved_cargo_graphs.py"
+    export RG_GBE_APPROVED_CARGO_CACHE="${RG_GBE_APPROVED_CARGO_CACHE:-}"
     # The original audit has short per-case deadlines; pay startup once, not
     # in the first case's time budget. The verified sources are still unchanged.
     # Oracle preflight requires *only* main to compile. Go cache entries for
@@ -71,6 +76,9 @@ case "$lane" in
     (( tutorial_rc == 0 )) && tutorial_rc=$collect_rc
     if (( tutorial_rc == 0 )); then
       python3 -IB tooling/ci/cohort_report.py tutorial "$work/reports" || tutorial_rc=$?
+    fi
+    if (( tutorial_rc == 0 )); then
+      python3 -IB audits/go-by-example/test_locked_cargo.py --report "$work/reports/native.jsonl" || tutorial_rc=$?
     fi
     # Each pure batch is independent: preserve both reports and the first
     # real failing status instead of losing evidence when a replay fails.
