@@ -7,6 +7,30 @@ import (
 	"testing"
 )
 
+func TestLibraryCargoFacadeSpecializations(t *testing.T) {
+	original := os.Args
+	t.Cleanup(func() { os.Args = original })
+	source := filepath.Join("..", "..", "upstream", "zyedidia-stack-fa8e326")
+	out := filepath.Join(t.TempDir(), "lib")
+	os.Args = []string{"go2rust", "translate", "--source", source, "--out", out, "--postprocess", "none",
+		"--package", "./stack", "--append-profile", "go1.26.3-linux-amd64-v1-heap", "--crate-name", "stack"}
+	if Run() != 0 {
+		t.Fatal("stack translation failed")
+	}
+	data, err := os.ReadFile(filepath.Join(out, "src", "lib.rs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, facade, ok := strings.Cut(string(data), "pub mod go_package")
+	for _, prefix := range []string{"__rg_ctor_g_New_", "__rg_record_g_Stack_"} {
+		for _, typ := range []string{"int", "string"} {
+			if !ok || strings.Count(facade, "::"+prefix+typ+";") != 1 {
+				t.Fatalf("missing or duplicated %s%s in %q", prefix, typ, facade)
+			}
+		}
+	}
+}
+
 func TestLibraryCargoFacade(t *testing.T) {
 	original := os.Args
 	t.Cleanup(func() { os.Args = original })

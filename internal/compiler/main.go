@@ -61,6 +61,7 @@ type Package struct {
 type Compiler struct {
 	selectedLibrary *Package
 	libraryExports  map[string]*token.File
+	librarySpecializations map[types.Object][]string
 
 	markerSource *markerModuleSource
 	markerExample *markerMapExample
@@ -1387,6 +1388,7 @@ func Run() (exit int) {
 	}
 	if len(crateNames) != 0 {
 		c.libraryExports = make(map[string]*token.File)
+		c.librarySpecializations = make(map[types.Object][]string)
 	}
 	c.emit()
 	c.checkWrappedErrorGraph()
@@ -7813,6 +7815,7 @@ func (c *Compiler) emit() {
 								source, export := e.mutableFunctionRust(d, gd.mutable, types.Typ[kind])
 								body.WriteString(source)
 								names = append(names, export)
+								c.recordLibrarySpecialization(p, test, d.Name, export)
 								specLedger = append(specLedger, &genericSpec{Package: p.ImportPath, Function: d.Name.Name, TypeArgs: []string{types.Typ[kind].Name()}, Symbol: export})
 							}
 							continue
@@ -8021,6 +8024,7 @@ func (c *Compiler) emit() {
 									decl, spec := e.mutableRecordRust(m, types.Typ[kind])
 									body.WriteString(decl)
 									names = append(names, spec.Symbol)
+									c.recordLibrarySpecialization(p, test, a.Name, spec.Symbol)
 									recordLedger = append(recordLedger, spec)
 								}
 								continue

@@ -127,8 +127,10 @@ fn main() {
 ```
 
 This path includes exported Go declarations that have public Rust bindings
-in production. It omits private helpers, test declarations and internal-only
-specializations. Existing generated module paths remain available. Generated
+in production. A generic type or constructor with several public bindings
+retains each emitted name, such as `__rg_ctor_g_New_int`. Private helpers,
+test declarations and internal-only specializations are omitted. Existing
+generated module paths remain available. Generated
 parameter types stay the same, so for a Go byte slice such as the input to
 `strictjson::go_package::g_Valid` use that dependency’s own
 `strictjson::go_slice::Slice::literal(vec![...])`. A changed Go signature can

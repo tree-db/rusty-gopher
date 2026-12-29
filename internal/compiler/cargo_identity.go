@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"go/ast"
 	"go/token"
 	"path"
 	"strings"
@@ -90,6 +91,18 @@ func (c *Compiler) recordLibraryExports(file *token.File, names []string) {
 	}
 }
 
+// A public generic declaration can own several emitted items. Track the
+// actual names at emission rather than guessing a specialization suffix.
+func (c *Compiler) recordLibrarySpecialization(p *Package, test bool, id *ast.Ident, binding string) {
+	if c.librarySpecializations == nil || p != c.selectedLibrary || test {
+		return
+	}
+	obj := p.Info.Defs[id]
+	if obj != nil && obj.Exported() {
+		c.librarySpecializations[obj] = append(c.librarySpecializations[obj], binding)
+	}
+}
+
 // Some compatibility modules expose helpers which are private in Go.
 // Intersect the checked package scope with real production re-exports,
 // retaining the original Go spelling even in a readable Rust layout.
@@ -102,15 +115,20 @@ func (c *Compiler) emitLibraryFacade(p *Package) {
 		if !obj.Exported() {
 			continue
 		}
-		binding := c.readableName(obj, spelling)
-		if file := c.libraryExports[binding]; file == nil || file != c.fs.File(obj.Pos()) {
-			continue
+		export := func(binding, stable string) {
+			if file := c.libraryExports[binding]; file == nil || file != c.fs.File(obj.Pos()) {
+				return
+			}
+			fmt.Fprintf(&facade, "    pub use crate::%s::%s", c.layoutPackage(p.ImportPath), binding)
+			if binding != stable {
+				fmt.Fprintf(&facade, " as %s", stable)
+			}
+			facade.WriteString(";\n")
 		}
-		fmt.Fprintf(&facade, "    pub use crate::%s::%s", c.layoutPackage(p.ImportPath), binding)
-		if stable := name(spelling); binding != stable {
-			fmt.Fprintf(&facade, " as %s", stable)
+		export(c.readableName(obj, spelling), name(spelling))
+		for _, binding := range c.librarySpecializations[obj] {
+			export(binding, binding)
 		}
-		facade.WriteString(";\n")
 	}
 	facade.WriteString("}\n")
 	c.files["src/lib.rs"] = append(c.files["src/lib.rs"], facade.String()...)

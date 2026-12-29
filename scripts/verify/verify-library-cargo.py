@@ -108,6 +108,62 @@ func main() { fmt.Println(a.Value(), b.Value()) }
     print("moved and revised same-basename libraries matched both profiles, private imports refused")
 
 
+def check_specializations(cli, work, env, rust, profiles):
+    """Use both public constructor and record variants from a separate crate."""
+    source = work / "generic"
+    shutil.copytree(ROOT / "upstream/zyedidia-stack-fa8e326", source)
+    caller = work / "stack-client"
+    (caller / "src").mkdir(parents=True)
+    (caller / "go.mod").write_text("""module example.org/stackclient
+
+go 1.26.0
+
+require github.com/zyedidia/generic v0.0.0
+replace github.com/zyedidia/generic => ../generic
+""")
+    (caller / "main.go").write_text("""package main
+import (
+    "fmt"
+    "github.com/zyedidia/generic/stack"
+)
+func main() {
+    i, s := stack.New[int](), stack.New[string]()
+    i.Push(42)
+    s.Push("hello")
+    fmt.Println(i.Pop(), s.Pop())
+}
+""")
+    want = run(["go", "run", "-trimpath", "-buildvcs=false", "."], caller, env)
+    run([cli, "translate", "--source", source, "--package", "./stack",
+         "--append-profile", "go1.26.3-linux-amd64-v1-heap", "--postprocess", "none",
+         "--crate-name", "stack", "--out", work / "stack"], work, env)
+    (caller / "Cargo.toml").write_text("""[package]
+name = "stack-client"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+stack = { path = "../stack" }
+""")
+    (caller / "src/main.rs").write_text("""use stack::go_string::Str;
+use stack::go_package::{__rg_ctor_g_New_int, __rg_ctor_g_New_string,
+    __rg_record_g_Stack_int as Ints, __rg_record_g_Stack_string as Strings};
+fn main() {
+    let i = __rg_ctor_g_New_int();
+    let s = __rg_ctor_g_New_string();
+    Ints::g_Push(i.clone(), 42);
+    Strings::g_Push(s.clone(), Str::new(b"hello"));
+    let word = Strings::g_Pop(s);
+    println!("{} {}", Ints::g_Pop(i), std::str::from_utf8(word.bytes()).unwrap());
+}
+""")
+    run(["cargo", "generate-lockfile", "--offline"], caller, rust)
+    for profile, flags in profiles:
+        got = run(["cargo", "run", "--locked", "--offline", *flags], caller, rust)
+        require(got == want, f"{profile} generic client mismatch: {got!r} != {want!r}")
+        print(f"{profile}: generic int and string clients matched Go")
+
+
 def verify(cli, work):
     env = dict(os.environ, GOWORK="off", GOTOOLCHAIN="local", GOENV="off",
                CGO_ENABLED="0", GOFLAGS="", GOPROXY="off", GOSUMDB="off")
@@ -172,6 +228,7 @@ fn main() {{
         require(lock == (consumer / "Cargo.lock").read_bytes(), "consumer lock changed")
         print(f"{profile}: 8 original tests, 16 matching results from two dependencies")
     check_regeneration(cli, work, env, rust, profiles)
+    check_specializations(cli, work, env, rust, profiles)
 
 
 if __name__ == "__main__":
