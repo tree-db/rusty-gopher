@@ -1,6 +1,9 @@
 package compiler
 
 import (
+ "context"
+ "os/exec"
+ "time"
  "os"
  "path/filepath"
  "sort"
@@ -170,8 +173,159 @@ func TestTypedIRLiteralWaitGroupCheckedCaptureAndWorkers(t *testing.T){
    t.Fatal("different exact captured Arc worker Done")
   }
  }
+ t.Run("actual blocking Wait callable",func(t *testing.T){typedIRLiteralWaitGroupBlockingRuntime(t,p,owner,entry,waitValue,worker)})
  typedIRNumericProductionParityExactSourceFirst(t,"example.test/checked-literal-waitgroup-workers",func(*testing.T)string{return typedIRLiteralWaitGroupFreshSource},"","14 45\n")
  typedIRNumericProductionParityExactSourceFirst(t,"example.test/checked-literal-waitgroup-distinct",func(*testing.T)string{return typedIRLiteralWaitGroupOtherSource},"","31 1001\n")
+}
+
+// Sample the actual emitted callable, not a reimplementation of its body.
+func typedIRLiteralWaitGroupCallable(t *testing.T,body string,op IRInstr)(string,string){
+ t.Helper()
+ if len(op.Results)!=1||len(op.Inputs)!=1{t.Fatal("different exact WaitGroup callable geometry")}
+ e:=irRustEmitter{}
+ prefix:=e.value(op.Results[0])+" = "
+ expr:=""
+ for _,line:=range strings.Split(body,"\n"){
+  line=strings.TrimSpace(line)
+  if !strings.HasPrefix(line,prefix){continue}
+  if expr!=""||!strings.HasSuffix(line,";"){t.Fatal("different exact emitted WaitGroup assignment")}
+  expr=strings.TrimSuffix(strings.TrimPrefix(line,prefix),";")
+ }
+ receiver:=e.value(op.Inputs[0])
+ if expr==""||!strings.HasPrefix(expr,"{ let receiver = "+receiver+".expect(\"checked WaitGroup receiver\"); crate::go_callable::Func::<(),()>::new("){
+  t.Fatal("different actual emitted WaitGroup receiver/callable")
+ }
+ return receiver,expr
+}
+
+// The two ordinary parity programs intentionally keep the outputs race
+// independent. In isolation exercise the actual emitted Wait and Done on
+// the same Arc, with a test-only observation immediately before the real
+// Condvar wait. The final Done is withheld through a deliberate wakeup
+// while the count is still positive. No scheduler delay establishes order.
+func typedIRLiteralWaitGroupBlockingRuntime(t *testing.T,p *IRProgram,owner *typedIRWaitGroupProvider,entry string,waitValue IRValueID,worker *IRFunction){
+ t.Helper()
+ var wait,done IRInstr
+ waitCount,doneCount:=0,0
+ for site,row:=range owner.sites{
+  if row.kind=="Wait"&&site.owner==owner.entry&&len(row.op.Results)==1&&row.op.Results[0]==waitValue{
+   wait=row.op;waitCount++
+  }
+  if row.kind=="Done"&&site.owner==worker{
+   done=row.op;doneCount++
+  }
+ }
+ if waitCount!=1||doneCount!=1{t.Fatal("different exact blocking callable sites")}
+ waitInput,waitExpr:=typedIRLiteralWaitGroupCallable(t,entry,wait)
+ doneInput,doneExpr:=typedIRLiteralWaitGroupCallable(t,readableStraightFunctionText(t,p,worker),done)
+ const loop="while *count != 0 { count = receiver.1.wait(count).expect(\"WaitGroup wait\"); }"
+ const call="count = receiver.1.wait(count).expect(\"WaitGroup wait\");"
+ const hook="hook.send(Event::Entered(*count)).unwrap(); "
+ if strings.Count(waitExpr,loop)!=1||strings.Count(waitExpr,call)!=1||strings.Contains(waitExpr,hook){
+  t.Fatal("different exact emitted positive-count Condvar path")
+ }
+ observed:=strings.Replace(waitExpr,call,hook+call,1)
+ if strings.Replace(observed,hook,"",1)!=waitExpr{t.Fatal("different exact observation-only inverse")}
+ // An independently copied missing Wait body must be caught by the same
+ // runtime observation, not just by an exact-source marker assertion.
+ copied:=strings.Replace(waitExpr,loop,"",1)
+ if copied==waitExpr||strings.Contains(copied,call){t.Fatal("missing independent no-op Wait control")}
+ driver:=strings.NewReplacer(
+  "@WAIT_INPUT@",waitInput,"@WAIT@",observed,"@COPIED@",copied,
+  "@DONE_INPUT@",doneInput,"@DONE@",doneExpr,
+ ).Replace(`#![allow(dead_code,unused_variables,unused_mut)]
+mod go_callable;
+use std::sync::{Arc,Mutex,Condvar,mpsc};
+use std::time::Duration;
+
+#[derive(Debug,PartialEq,Eq)]
+enum Event { Entered(i64), Returned(i64) }
+
+fn observe(copied: bool) -> bool {
+    let group = Arc::new((Mutex::new(1_i64),Condvar::new()));
+    let worker_group = group.clone();
+    let (tx,rx) = mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let hook = tx.clone();
+        let @WAIT_INPUT@ = Some(worker_group.clone());
+        let wait = if copied { @COPIED@ } else { @WAIT@ };
+        wait.call_or((),go_callable::nil_call);
+        let count = *worker_group.0.lock().unwrap();
+        tx.send(Event::Returned(count)).unwrap();
+    });
+    let next = || rx.recv_timeout(Duration::from_secs(10)).expect("blocking Wait observation watchdog");
+    match next() {
+        Event::Returned(1) => {
+            worker.join().unwrap();
+            assert_eq!(*group.0.lock().unwrap(),1);
+            return false;
+        }
+        Event::Entered(1) => {}
+        other => panic!("different initial Wait observation: {:?}",other),
+    }
+    {
+        // Acquiring this mutex after Entered requires the original Wait
+        // call to release its guard. Do not decrement the count yet.
+        let count = group.0.lock().unwrap();
+        assert_eq!(*count,1);
+        for event in rx.try_iter() { assert_eq!(event,Event::Entered(1)); }
+        group.1.notify_all();
+    }
+    // A wakeup alone must not return while count remains positive.
+    assert_eq!(next(),Event::Entered(1));
+    {
+        let count = group.0.lock().unwrap();
+        assert_eq!(*count,1);
+        for event in rx.try_iter() { assert_eq!(event,Event::Entered(1)); }
+    }
+    let @DONE_INPUT@ = Some(group.clone());
+    let done = @DONE@;
+    done.call_or((),go_callable::nil_call);
+    loop {
+        match next() {
+            Event::Entered(1) => {}, // permitted spurious wakeups before Done
+            Event::Returned(0) => break,
+            other => panic!("different final Wait observation: {:?}",other),
+        }
+    }
+    worker.join().unwrap();
+    assert_eq!(*group.0.lock().unwrap(),0);
+    true
+}
+fn main() {
+    assert!(observe(false),"actual Wait returned before final Done");
+    assert!(!observe(true),"copied no-op Wait passed the same observation");
+    println!("wait blocked, wakeup rechecked, final done, no-op refused");
+}
+`)
+ if strings.Contains(driver,"@"){t.Fatal("unresolved blocking runtime source markers")}
+ callable:=p.Compiler.files["src/go_callable.rs"]
+ if len(callable)==0||string(callable)!=string(typedIRCallableRuntime()){t.Fatal("different actual emitted callable runtime")}
+ work:=t.TempDir()
+ rt:=typedIRPrepareNeutralFragmentRuntime(t,work,"blocking-wait")
+ if rt==nil{
+  if os.Getenv("CI")=="true"{t.Fatal("missing exact Rust runtime qualification")}
+  t.Skip("exact Rust runtime qualification unavailable outside CI")
+ }
+ probe:=filepath.Join(rt.root,"probe")
+ if err:=os.Mkdir(probe,0700);err!=nil{t.Fatal(err)}
+ files:=map[string][]byte{"main.rs":[]byte(driver),"go_callable.rs":callable}
+ typedIRNeutralFragmentWrite(t,probe,files)
+ for _,profile:=range []struct{name,opt string}{{"debug","0"},{"release","3"}}{
+  binary:=filepath.Join(probe,profile.name)
+  out,stderr,err:=typedIRNeutralFragmentTool(t,probe,rt.rustEnv,rt.rustc,"--edition=2021","-C","opt-level="+profile.opt,"-C","linker="+rt.cc,"-o",binary,filepath.Join(probe,"main.rs"))
+  if err!=nil{t.Fatalf("actual emitted %s Wait blocking probe build: %v\n%s\n%s",profile.name,err,out,stderr)}
+  pin:=typedIRNeutralFragmentBinary(t,binary)
+  ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
+  cmd:=exec.CommandContext(ctx,binary);cmd.Dir=probe;cmd.Env=[]string{"PATH=","HOME="+probe,"LC_ALL=C"}
+  raw,err:=cmd.CombinedOutput();timedOut:=ctx.Err()!=nil;cancel()
+  if err!=nil||timedOut||string(raw)!="wait blocked, wakeup rechecked, final done, no-op refused\n"{
+   t.Fatalf("actual emitted %s Wait blocking observation: %v (watchdog %t)\n%s",profile.name,err,timedOut,raw)
+  }
+  typedIRNeutralFragmentCustody(t,probe,files)
+  if typedIRNeutralFragmentBinary(t,binary)!=pin{t.Fatal("different actual blocking runtime executable")}
+  t.Logf("actual emitted %s Wait blocked until final Done; no-op control refused",profile.name)
+ }
 }
 
 func TestTypedIRLiteralWaitGroupAdjacentSourceRefusals(t *testing.T){
