@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import stat
 import subprocess
 import sys
 
@@ -47,6 +48,41 @@ def tracked_regular_blobs(raw):
 
 def git_blob(raw):
     return hashlib.sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest()
+
+
+def verify_tracked_tree(root, commit):
+    """Verify physical checkout bytes independently of index and worktree flags."""
+    demand(re.fullmatch("[0-9a-f]{40}", commit), "invalid recorded compiler commit")
+    raw = subprocess.check_output(
+        ["git", "--no-replace-objects", "ls-tree", "-rlz", "--full-tree", commit], cwd=root)
+    physical_parents = set()
+    for entry in raw.split(b"\0"):
+        if not entry:
+            continue
+        fields, name = entry.split(b"\t", 1)
+        mode, kind, blob, size = fields.split()
+        rel = os.fsdecode(name)
+        path = root / rel
+        demand(kind == b"blob" and mode in {b"100644", b"100755"},
+               f"unexpected tracked qualification entry: {rel}")
+        expected_size = int(size)
+        if path.parent not in physical_parents:
+            demand(path.parent.resolve() == path.parent, f"symlinked tracked qualification path: {rel}")
+            physical_parents.add(path.parent)
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as stream:
+                info = os.fstat(fd)
+                demand(stat.S_ISREG(info.st_mode) and bool(info.st_mode & stat.S_IXUSR) == (mode == b"100755"),
+                       f"tracked qualification file type or mode differs: {rel}")
+                demand(info.st_size == expected_size, f"tracked qualification size differs: {rel}")
+                data = stream.read(expected_size + 1)
+                after = path.lstat()
+                demand(os.path.samestat(info, after) and info.st_mtime_ns == after.st_mtime_ns,
+                       f"tracked qualification input changed during read: {rel}")
+        except OSError as exc:
+            raise ValueError(f"unreadable tracked qualification input: {rel}") from exc
+        demand(git_blob(data).encode("ascii") == blob, f"tracked qualification bytes differ: {rel}")
 
 
 def verify_inputs(root, goroot, gomod, env, packages, tracked, read, present):

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+from runpy import run_path
 import shutil
 import subprocess
 import tempfile
@@ -62,7 +63,15 @@ def go_checks(cli, race=False):
     check(run("go", "version", env=base, capture=True).strip() ==
           b"go version go1.26.3 linux/amd64", "wrong qualification Go toolchain")
     if not race:
+        scorecard = run_path(str(ROOT / "tooling/ci/scorecard.py"))
+        hosted = scorecard["run_identity"]()["kind"] == "actions"
+        if hosted:
+            source = scorecard["checkout"]()
+            run("python3", "-IB", ROOT / "tooling/ci/compiler_tree_inputs.py", source["commit"], env=base)
         run("go", "build", "-trimpath", "-buildvcs=false", "-o", cli, ".", env=base)
+        if hosted:
+            run("python3", "-IB", ROOT / "tooling/ci/compiler_tree_inputs.py", source["commit"], env=base)
+            scorecard["write_core_build"](cli, source, base)
         run("go", "vet", *pkgs, env=base)
     if race:
         base["CGO_ENABLED"] = "1"
@@ -92,17 +101,19 @@ def rust_names(output):
     return names
 
 
-def parity(cli):
+def parity(cli, scorecard_out=None):
     env = {**os.environ, **PROFILE}
-    check(cli.is_file(), f"missing built CLI: {cli}")
-    for exe in ("cargo", "rustc", "rustfmt"):
-        v = run(exe, "--version", env=env, capture=True).decode().strip()
-        print(v)
-        if exe != "rustfmt":
-            check(v.split()[1] == "1.93.1", f"wrong {exe} version: {v}")
     fixture = ROOT / "tooling/ci/testdata/private-main"
     with tempfile.TemporaryDirectory(prefix="rusty-gopher-parity-") as temp:
-        w = Path(temp)
+        w = Path(temp).resolve()
+        scorecard = run_path(str(ROOT / "tooling/ci/scorecard.py"))
+        directory = scorecard_out or w / "scorecard"
+        cli, compiler_identity = scorecard["snapshot_core"](cli, env, w, directory)
+        for exe in ("cargo", "rustc", "rustfmt"):
+            v = run(exe, "--version", env=env, capture=True).decode().strip()
+            print(v)
+            if exe != "rustfmt":
+                check(v.split()[1] == "1.93.1", f"wrong {exe} version: {v}")
         src = w / "go-source"
         shutil.copytree(fixture, src)
         rows = [json.loads(l) for l in run("go", "test", "-json", "-count=1", ".",
@@ -166,8 +177,8 @@ def parity(cli):
         initialized_library_public_guide_smoke(cli, env, native, tools/"cargo", guide_alias)
         native_join_tls_smoke(cli, env, native, tools/"rustc", w)
         generated_carrier_compile_only(cli, env, native, tools/"cargo", w)
-        from runpy import run_path
         manual_smoke = run_path(str(ROOT / "tooling/ci/manual_imported_library_smoke.py"))["run_manual_imported_library_smoke"]
+        scorecard["verify_core_snapshot"](cli, compiler_identity)
         manual_smoke(ROOT, cli, env, native, tools/"cargo", w, run, check)
         ordinary_parity = run_path(str(ROOT / "tooling/ci/ordinary_command_parity.py"))["run_ordinary_command_parity"]
         ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
@@ -622,6 +633,10 @@ def parity(cli):
                             ".assert_error()", ".error_text()", "__rg_start+__rg_needle.len()"),
                    linked_runtime=("src/go_recover.rs", "src/go_interface.rs",
                                    "src/go_map.rs", "src/go_memory.rs"))
+
+        consumer_work = w / "stable-consumer"
+        consumer_work.mkdir()
+        scorecard["run_core"](cli, env, native, directory, consumer_work, run, compiler_identity)
 
 
 def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):
@@ -1250,10 +1265,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("go","parity","race"))
     parser.add_argument("compiler", type=Path)
+    parser.add_argument("--scorecard-out", type=Path, help="retain parity scorecard and evidence in a new directory")
     a = parser.parse_args()
+    if a.scorecard_out is not None and a.command != "parity":
+        parser.error("--scorecard-out requires parity")
     cli = a.compiler.resolve()
     if a.command == "parity":
-        parity(cli)
+        parity(cli, a.scorecard_out.resolve() if a.scorecard_out is not None else None)
     else:
         go_checks(cli, race=a.command == "race")
 

@@ -8,6 +8,8 @@ on:
       - 'tooling/ci/approved_cargo_graphs.py'
       - 'scripts/verify/verify-gbe-stock-sha256.py'
       - 'tooling/ci/cohort_report.py'
+      - 'tooling/ci/scorecard.py'
+      - 'tooling/ci/compiler_tree_inputs.py'
       - 'tooling/ci/test_cohorts.py'
       - 'tooling/ci/collect_tutorial.py'
       - 'audits/go-by-example/*.py'
@@ -24,6 +26,8 @@ on:
       - 'tooling/ci/approved_cargo_graphs.py'
       - 'scripts/verify/verify-gbe-stock-sha256.py'
       - 'tooling/ci/cohort_report.py'
+      - 'tooling/ci/scorecard.py'
+      - 'tooling/ci/compiler_tree_inputs.py'
       - 'tooling/ci/test_cohorts.py'
       - 'audits/go-by-example/batch-safe-run.txt'
   schedule:

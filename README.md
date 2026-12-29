@@ -8,6 +8,8 @@ Generated crates use Rust's standard library and don't run Go or an LLM.
 
 ## Read the generated Rust
 
+The [coverage scorecards](docs/ci.md#coverage-scorecards) report current staged library and Cargo consumer results. Fixed-27 and Go by Example have separate extended artifacts.
+
 | Original Go package | Rust output | Verification |
 | --- | --- | --- |
 | TreeDB strict JSON validator | [Implementation](generated/strictjson/src/ported/valid.rs), [test](generated/strictjson/src/ported/valid_test.rs) | Translated upstream test and 9,050 independent comparisons |
@@ -23,7 +25,7 @@ Generated crates use Rust's standard library and don't run Go or an LLM.
 | `sanitized_anchor_name` v1.0.0 with Rust Unicode adapters | [Implementation](generated/anchor-name/src/ported/main.rs), [original Examples](generated/anchor-name/src/ported/main_test.rs) | [Both original Examples and full Unicode compatibility replay](docs/qualification/ANCHOR-NAME-REPLAY.md) |
 | Stock Go UTF-16 production | [All seven functions from the original source](generated/go-stock-utf16/src/ported/unicode/utf16/utf16.rs) | [86,105 comparisons per native profile](docs/qualification/STOCK-UTF16-REPLAY.md), including surrogate boundaries, slice capacity, and aliasing |
 | Stock Go byte order | [All 18 endian functions from the original source](generated/go-stock-byteorder/src/ported/internal/byteorder/byteorder.rs) | [3,090 comparisons per native profile](docs/qualification/STOCK-BYTEORDER-REPLAY.md), including before-write bounds guards |
-| Stock Go `encoding/hex` production | [All 12 public functions](generated/go-stock-hex/src/ported/encoding/hex/hex.rs) | [1,186 independent rows in both native Rust profiles](docs/qualification/STOCK-HEX-REPLAY.md). [Five selected original stdout examples](docs/qualification/STOCK-HEX-EXAMPLES-REPLAY.md) also pass. The full original test suite is Go-only. |
+| Stock Go `encoding/hex` production | [All 12 public functions](generated/go-stock-hex/src/ported/encoding/hex/hex.rs) | [1,186 independent rows in both native Rust profiles](docs/qualification/STOCK-HEX-REPLAY.md). [Five selected original stdout examples](docs/qualification/STOCK-HEX-EXAMPLES-REPLAY.md) also pass. The [fixed-27 replay at `48c836e`](audits/fixed-27/coverage-48c836e/original-roots.tsv) matched 18 original test and example roots in Go and Go-free Rust debug and release under its pinned heap profile. |
 | Go ordered `slices.Sort` | [Original Ints and Strings wrappers in Rust](generated/go-slices-sort-ordered/src/ported/official/ordered.rs) | [Four native tests and 25,440 raw output lines](docs/qualification/SLICES-SORT-ORDERED-REPLAY.md) |
 | Stock Go `math/bits` production | [All 49 functions emitted as Rust](generated/go-stock-math-bits/src/ported/math/bits/bits.rs), [typed native panic payload](generated/go-stock-math-bits/src/go_arithmetic.rs) | [52,173 public caller comparisons](docs/qualification/STOCK-MATH-BITS-REPLAY.md); 62 original Go roots in Go, not yet native |
 | Go compiler unsigned-width regression | [Original program emitted as Rust](generated/go-unsigned-neg/issue9604/src/ported/issue9604/issue9604.rs), [native bit arithmetic](generated/go-unsigned-neg/trailing-zero/src/ported/bits/trailing_zeros.rs) | [Unchanged Go issue #9604 executable and 76,078 independent rows](docs/qualification/UNSIGNED-NEG-REPLAY.md) |

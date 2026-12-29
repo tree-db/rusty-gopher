@@ -22,7 +22,7 @@ def collect(profile, source, dest):
 
     if profile == "all":
         source = source/"replay-default"
-        expected = ("admission.jsonl", "native.jsonl")
+        expected = ("admission.jsonl", "native.jsonl", "census.json")
     else:
         expected = ("results.jsonl", "summary.json")
         for p in sorted((source/"transcripts").glob("*/*")):

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Consume two separate translations without modifying either generated crate."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -58,6 +59,7 @@ fn main() {
 }
 '''
     identities = {}
+    regenerated = {profile: [] for profile, _ in profiles}
     for version in (1, 2):
         base = work / f"revision-{version}"
         caller = base / "caller"
@@ -100,9 +102,11 @@ func main() { fmt.Println(a.Value(), b.Value(), a.Count(3).Add(a.Value())) }
         for profile, flags in profiles:
             got = run(["cargo", "run", "--locked", "--offline", *flags], caller, tools)
             require(got == want, f"{profile}: revised library mismatch {got!r} != {want!r}")
+            regenerated[profile].append(version)
     # Compile a separate negative caller. A dependency build failure or
     # unrelated compiler error is not evidence of a filtered import.
-    for symbol in ("g_private", "g_hidden", "g_OnlyInTests", "_g_scalar_436f756e74_68696465"):
+    symbols = ("g_private", "g_hidden", "g_OnlyInTests", "_g_scalar_436f756e74_68696465")
+    for symbol in symbols:
         (caller / "src/main.rs").write_text(f"use first::go_package::{symbol};\nfn main() {{}}\n")
         p = subprocess.run(["cargo", "check", "--locked", "--offline", "--message-format=json"],
                            env=tools, cwd=caller, capture_output=True, timeout=120)
@@ -113,6 +117,7 @@ func main() { fmt.Println(a.Value(), b.Value(), a.Count(3).Add(a.Value())) }
                 f"first::go_package::{symbol}" in errors[0]["message"],
                 f"expected unresolved import for {symbol}: {errors}")
     print("moved and revised same-basename libraries matched both profiles, private imports refused")
+    return len(symbols), regenerated
 
 
 def check_private_member(caller, target, rust, flags, code, member):
@@ -188,14 +193,17 @@ circle_lib = {path = "../circle_lib"}
     for profile, flags in profiles:
         got = run(["cargo", "run", "--locked", "--offline", *flags], caller, rust)
         require(got == want, f"{profile} public record members: {got!r}")
-    for code, member, body in (
-        ("E0616", "g_size", "box_lib::go_package::g_New(7).g_size = 0;"),
-        ("E0624", "g_hidden", "box_lib::go_package::g_Box::g_hidden(box_lib::go_package::g_New(7));"),
-        ("E0616", "g_size", "circle_lib::go_package::g_NewBuffer(7).0.with_mut(|b| b.g_size = 0);"),
+    member_refusals = {}
+    for owner, code, member, body in (
+        ("box_lib::g_Box", "E0616", "g_size", "box_lib::go_package::g_New(7).g_size = 0;"),
+        ("box_lib::g_Box", "E0624", "g_hidden", "box_lib::go_package::g_Box::g_hidden(box_lib::go_package::g_New(7));"),
+        ("circle_lib::g_Buffer", "E0616", "g_size", "circle_lib::go_package::g_NewBuffer(7).0.with_mut(|b| b.g_size = 0);"),
     ):
         main.write_text("fn main() { " + body + " }\n")
         check_private_member(caller, "member-client", rust, [], code, member)
+        member_refusals[f"{owner}.{member}"] = code
     print("public record members matched Go, three private member accesses refused")
+    return member_refusals
 
 
 def check_interface_members(cli, work, env, rust, profiles):
@@ -298,9 +306,13 @@ func main() {
     fmt.Println(i.Pop(), s.Pop())
 }
 """)
-    want = run(["go", "run", "-trimpath", "-buildvcs=false", "."], caller, env)
+    native_argv = ["go", "run", "-trimpath", "-buildvcs=false",
+                   "-gcflags=all=-d=variablemakethreshold=0", "."]
+    append_profile = "go1.26.3-linux-amd64-v1-heap"
+    want = run(native_argv, caller, env)
+    require(want == b"42 hello\n", want)
     run([cli, "translate", "--source", source, "--package", "./stack",
-         "--append-profile", "go1.26.3-linux-amd64-v1-heap", "--postprocess", "none",
+         "--append-profile", append_profile, "--postprocess", "none",
          "--crate-name", "stack", "--out", work / "stack"], work, env)
     (caller / "Cargo.toml").write_text("""[package]
 name = "stack-client"
@@ -323,16 +335,21 @@ fn main() {
 }
 """)
     run(["cargo", "generate-lockfile", "--offline"], caller, rust)
+    matches = {}
     for profile, flags in profiles:
         got = run(["cargo", "run", "--locked", "--offline", *flags], caller, rust)
         require(got == want, f"{profile} generic client mismatch: {got!r} != {want!r}")
+        matches[profile] = got.decode().split()
         print(f"{profile}: generic int and string clients matched Go")
+    return matches, {"native_argv": native_argv, "append_profile": append_profile}
 
 
-def verify(cli, work, *, heap_stack=False):
-    env = dict(os.environ, GOWORK="off", GOTOOLCHAIN="local", GOENV="off",
+def verify(cli, work, *, env=None, rust=None, heap_stack=False, staged=None, inventory=None):
+    env = dict(os.environ if env is None else env, GOWORK="off", GOTOOLCHAIN="local", GOENV="off",
                CGO_ENABLED="0", GOFLAGS="", GOPROXY="off", GOSUMDB="off")
-    rust = rust_environment(work, env)
+    if rust is None:
+        rust = rust_environment(work, env)
+    rust = dict(rust, CARGO_TARGET_DIR=str(work / "target"))
     native = work / "native"
     native.mkdir()
     consumer = work / "consumer"
@@ -340,14 +357,21 @@ def verify(cli, work, *, heap_stack=False):
     gomod = "module treedb.dev/consumer\n\ngo 1.26.0\n"
     toml = '[package]\nname = "consumer"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n'
     profiles = (("debug", []), ("release", ["--release"]))
+    original_roots = {}
+    sources = {}
+    require((staged is None) == (inventory is None), "incomplete source custody")
     for alias, (folder, module, expected) in LIBRARIES.items():
         src = work / ("source-" + alias)
-        shutil.copytree(ROOT / "upstream" / folder, src)
+        original = ROOT / "upstream" / folder if staged is None else staged / folder / "source"
+        shutil.copytree(original, src, symlinks=True)
+        if inventory is not None:
+            sources[folder] = inventory(src)[1]
         gomod += f"require {module} v0.0.0\nreplace {module} => ../{src.name}\n"
         events = run(["go", "test", "-json", "-count=1", "."], src, env)
         roots = sorted(e["Test"] for e in map(json.loads, events.splitlines())
                        if e["Action"] == "pass" and "Test" in e and "/" not in e["Test"])
         require(len(roots) == expected == len(set(roots)), f"{alias} native roots: {roots}")
+        original_roots[folder] = roots
         crate = work / alias
         run([cli, "translate", "--source", src, "--package", ".", "--postprocess",
              "none", "--crate-name", "auto", "--out", crate], work, env)
@@ -387,16 +411,28 @@ fn main() {{
 ''')
     run(["cargo", "generate-lockfile", "--offline"], consumer, rust)
     lock = (consumer / "Cargo.lock").read_bytes()
+    observed = {}
     for profile, flags in profiles:
         got = run(["cargo", "run", "--offline", "--locked", *flags], consumer, rust)
         require(got == want, f"{profile} consumer mismatch: {got!r} != {want!r}")
         require(lock == (consumer / "Cargo.lock").read_bytes(), "consumer lock changed")
+        observed[profile] = {"matched": len(got.splitlines())}
         print(f"{profile}: 8 original tests, 16 matching results from two dependencies")
-    check_regeneration(cli, work, env, rust, profiles)
-    check_members(cli, work, env, rust, profiles)
+    refused, regenerated = check_regeneration(cli, work, env, rust, profiles)
+    members = check_members(cli, work, env, rust, profiles)
+    stack, stack_oracle = check_specializations(cli, work, env, rust, profiles) if heap_stack else ({}, None)
     if heap_stack:
-        check_specializations(cli, work, env, rust, profiles)
         check_interface_members(cli, work / "interfaces", env, rust, profiles)
+    if inventory is not None:
+        for alias, (folder, _, _) in LIBRARIES.items():
+            require(inventory(work / ("source-" + alias))[1] == sources[folder] ==
+                    inventory(staged / folder / "source")[1], f"changed consumer sources: {folder}")
+    return {"profiles": observed, "roots": original_roots,
+            "source_sha256": sources, "regeneration": regenerated, "heap_stack": stack,
+            "heap_stack_oracle": stack_oracle,
+            "lock_sha256": hashlib.sha256(lock).hexdigest(), "private_imports_refused": refused,
+            "private_members_refused": members}
+
 
 
 if __name__ == "__main__":

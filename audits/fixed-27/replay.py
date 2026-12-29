@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import stat
 import subprocess
@@ -22,10 +23,22 @@ PIN = {
     "stock": (16, "8f43652916b27476875783cd367e468d350155fbf38df8886343512800913c94"),
     "treedb": (11,"169930a276cd444cee313e57901e7777515062d55b0303ccd2ebef333d0bd96e"),
 }
+# Only these original suites have been reviewed for execution.
+REVIEWED_SUITES = frozenset({
+    ("stock", "encoding/ascii85"), ("stock", "encoding/hex"), ("stock", "go/version"),
+    ("treedb", "internal/strictjson"), ("treedb", "internal/jsonsimd"),
+})
+
+RESULT_LEDGERS = ("admission.tsv", "native.tsv", "original-roots.tsv")
 
 def sha(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+def completion_receipt(out, metadata_sha256, build_sha256):
+    return {"schema": "rusty-gopher-fixed-27-completion-v1",
+            "metadata_sha256": metadata_sha256, "build_sha256": build_sha256,
+            "ledgers": {name: sha(out / name) for name in RESULT_LEDGERS}}
 
 def verify_stock(source, packages):
     """Verify selected package subtrees against the original distribution inventory."""
@@ -145,6 +158,42 @@ def warm_engine_db_test_exports(source, env, out):
             "seconds": round(time.monotonic()-started, 3), "stderr_truncated": len(stderr)>16384}
 
 
+def load_cohorts():
+    cohorts = {}
+    for tier, (size, expected) in PIN.items():
+        manifest = COHORTS / f"{tier}.tsv"
+        data = manifest.read_bytes()
+        if hashlib.sha256(data).hexdigest() != expected:
+            raise ValueError(f"historical manifest hash mismatch at {manifest}")
+        raw = [line.split("\t") for line in data.decode().splitlines()]
+        if len(raw) != size or len({line[0] for line in raw}) != size:
+            raise ValueError(f"historical manifest row mismatch at {manifest}")
+        cohorts[tier] = [(line[0], line[1], line[2] if len(line) == 3 else "default") for line in raw]
+    return cohorts
+
+
+def verify_treedb_source(tree, env):
+    git = ["git", "--no-replace-objects", "-C", str(tree)]
+    if checked([*git, "rev-parse", "--verify", "HEAD^{commit}"], env=env) != SOURCE_PIN:
+        raise ValueError(f"wrong TreeDB input; want {SOURCE_PIN}")
+    if checked([*git, "status", "--porcelain", "--untracked-files=all"], env=env):
+        raise ValueError("TreeDB source has local changes")
+    # Without --exclude-standard this also catches ignored Go source, assets and
+    # other inputs that the toolchain could read from a nominally clean checkout.
+    rc, paths = process([*git, "ls-files", "--others", "-z"], env=env)
+    if rc != 0:
+        raise ValueError("could not check TreeDB source for untracked inputs")
+    if paths:
+        first = os.fsdecode(paths.split(b"\0", 1)[0])
+        raise ValueError(f"unexpected untracked TreeDB source: {first!r}")
+    # Read the physical tracked files against the pin, independently of index flags.
+    verifier = COHORTS.parents[1] / "tooling/ci/compiler_tree_inputs.py"
+    try:
+        runpy.run_path(str(verifier))["verify_tracked_tree"](tree, SOURCE_PIN)
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        raise ValueError(f"TreeDB source verification failed: {exc}") from exc
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--compiler", type=Path, required=True)
@@ -152,6 +201,7 @@ def main():
     p.add_argument("--out", type=Path, required=True, help="new absolute or relative path; never overwrite previous receipts")
     p.add_argument("--native", action="store_true", help="also build and run generated crates in Rust with no Go on PATH")
     p.add_argument("--expected-compiler-sha", required=True)
+    p.add_argument("--build-sha256", help="digest of the current Extended build receipt")
     p.add_argument("--compiler-ref", required=True, help="locally certified source SHA/tree provenance (recorded, not derived from binary)")
     p.add_argument("--go-cache", type=Path, required=True, help="existing writable prewarmed Go cache")
     p.add_argument("--translate-timeout", type=int, default=35)
@@ -182,20 +232,12 @@ def main():
     if gov != "go version go1.26.3 linux/amd64" or not rust.startswith("rustc 1.93.1 "):
         p.error(f"toolchain mismatch: {gov}; {rust}")
     tree = args.treedb.resolve(strict=True)
-    if checked(["git","-C",str(tree),"rev-parse","HEAD"],env=env) != SOURCE_PIN:
-        p.error(f"wrong TreeDB input; want {SOURCE_PIN}")
-    if checked(["git","-C",str(tree),"status","--porcelain","--untracked-files=all"],env=env):
-        p.error("TreeDB source has local changes")
+    verify_treedb_source(tree, env)
 
-    cohorts = {}
-    for tier, (size, expected) in PIN.items():
-        manifest = COHORTS / f"{tier}.tsv"
-        if sha(manifest) != expected:
-            p.error(f"historical manifest hash mismatch at {manifest}")
-        raw = [line.split("\t") for line in manifest.read_text().splitlines()]
-        if len(raw) != size or len({line[0] for line in raw}) != size:
-            p.error(f"historical manifest row mismatch at {manifest}")
-        cohorts[tier] = [(line[0],line[1],line[2] if len(line)==3 else "default") for line in raw]
+    try:
+        cohorts = load_cohorts()
+    except ValueError as exc:
+        p.error(str(exc))
     stock_packages = [name for name, _, _ in cohorts["stock"]]
     stock_files = verify_stock(stock, stock_packages)
     out = args.out.absolute()
@@ -218,7 +260,8 @@ def main():
         "external_go_cache_command":env.get("GOCACHEPROG"),
         "limits":"Fixed modes/profiles, first observed diagnostics only. Emission does not prove correctness; optional native test rows do not replace independently reproduced differential behavior.",
     }
-    (out / "metadata.json").write_text(json.dumps(metadata,indent=2)+"\n")
+    metadata_bytes = (json.dumps(metadata, indent=2) + "\n").encode()
+    (out / "metadata.json").write_bytes(metadata_bytes)
     if args.native:
         toolroot = Path(checked(["rustc","--print","sysroot"],env=env)) / "bin"
         no_go = out / "no-go"; no_go.mkdir()
@@ -298,10 +341,7 @@ def main():
                         if mode == "unit-examples":
                             # Test only the previously qualified safe fixed cohorts
                             # unless a separate review approves a newly emitted suite.
-                            safe = {("stock", "encoding/ascii85"), ("stock", "encoding/hex"),
-                                    ("stock", "go/version"), ("treedb", "internal/strictjson"),
-                                    ("treedb", "internal/jsonsimd")}
-                            if (tier, pkg) not in safe:
+                            if (tier, pkg) not in REVIEWED_SUITES:
                                 print(*(flatten(v) for v in (tier,pkg,role,mode,"none","new-suite-awaiting-source-inspection",0,len(selected),",".join(omitted),"")), sep="\t",file=nat)
                                 continue
                             # Independently execute all runnable original Go tests and examples
@@ -353,8 +393,7 @@ def main():
                         shutil.rmtree(out/"rust-target",ignore_errors=True)
     if sha(compiler) != compiler_sha:
         raise ValueError("compiler binary changed during run")
-    if checked(["git","-C",str(tree),"status","--porcelain","--untracked-files=all"],env=env):
-        raise ValueError("TreeDB sources changed during run")
+    verify_treedb_source(tree, env)
     verify_stock(stock, stock_packages)
     with (out/"original-roots.tsv").open("w") as f:
         print("cohort","package","root","go","rust_debug","rust_release",sep="\t",file=f)
@@ -364,6 +403,15 @@ def main():
         print("cohort","mode","outcome","rows",sep="\t",file=f)
         for k,v in sorted(counts.items()):
             print(*k,v,sep="\t",file=f)
+    if not problem:
+        metadata_sha256 = hashlib.sha256(metadata_bytes).hexdigest()
+        if sha(out / "metadata.json") != metadata_sha256:
+            raise ValueError("fixed-27 replay metadata changed during run")
+        receipt = completion_receipt(out, metadata_sha256, args.build_sha256)
+        pending = out / "completion.json.pending"
+        with pending.open("x") as stream:
+            stream.write(json.dumps(receipt, indent=2) + "\n")
+        pending.replace(out / "completion.json")
     print(f"{out}: fixed 27 packages, explicit heap profile; no omitted named unit roots requested")
     return 2 if problem else 0
 
