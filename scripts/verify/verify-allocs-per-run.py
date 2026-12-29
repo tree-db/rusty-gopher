@@ -83,7 +83,7 @@ class Replay:
             require(result.returncode == expected, (name, result.returncode, result.stderr[-4000:]))
         return result
 
-    def translate(self, name, source, package=".", stock=False, extra=(), expected=0, profile=PROFILE):
+    def translate(self, name, source, package=".", stock=False, extra=(), expected=0, profile=PROFILE, env=None):
         out = self.scratch / name
         command = [self.compiler, "translate", "--source", source, "--package", package,
                    "--tests", "unit-examples", "--postprocess", "none", "--out", out]
@@ -91,7 +91,7 @@ class Replay:
             command += ["--append-profile", profile]
         if stock:
             command += ["--stock-stdlib"]
-        result = self.run(name, command + list(extra), ROOT, self.native, expected)
+        result = self.run(name, command + list(extra), ROOT, env or self.native, expected)
         if expected != 0:
             require(not out.exists() and not result.stdout, (name, "refusal published output"))
             return json.loads(result.stderr)
@@ -343,6 +343,7 @@ def verify_isolated_extent(replay):
     # Build the entire selected package here. Copying the explicit-cap fixture
     # would make an unrelated conversion supply a native capacity fact.
     for name, body, want in [
+            ("isolated-index", "return int((b)[0])", 97),
             ("isolated-length", "return len(b)", 1),
             ("isolated-extent", "b[0]++; return int(b[:2][1])", 0)]:
         source = replay.scratch / (name + "-source")
@@ -410,7 +411,7 @@ func TestView(t *testing.T) {
     original = "peek([]byte(raw)) != 0"
     clamped = "len(keep([]byte(raw))) != len(raw)"
 
-    def check(name, helper, condition, *, external=False, suffix="", oracle=False, refusal=None):
+    def check(name, helper, condition, *, external=False, suffix="", oracle=False, refusal=None, cgo=False):
         source = replay.scratch / (name + "-source")
         source.mkdir()
         (source / "go.mod").write_text("module example.test/rangebytes\n\ngo 1.26.3\n")
@@ -422,8 +423,9 @@ func TestView(t *testing.T) {
                 'package rangebytes_test\nimport "testing"\nfunc TestExternal(t *testing.T) {}\n' +
                 directive)
             expected["TestExternal"] += 1
+        env = dict(replay.native, CGO_ENABLED="1") if cgo else replay.native
         native = replay.run(name + "-go", [replay.go, "test", "-p", "1", "-count=1", "-v",
-                                          HEAP_FLAGS, "."], source, replay.native)
+                                          HEAP_FLAGS, "."], source, env)
         require(native_roots(native.stdout) == expected, native.stdout)
         if refusal:
             line, column, detail = refusal
@@ -432,7 +434,7 @@ func TestView(t *testing.T) {
                                "line": line, "column": column, "detail": detail}, result)
             require(not (replay.scratch / name).is_symlink(), name)
             return
-        output = replay.translate(name, source)
+        output = replay.translate(name, source, env=env)
         if oracle:
             verify_capacity_sites(capacity_report(replay, name, output), source,
                                   [("probe_test.go", 5, 17, "nonescaping-temp32-or-heap")])
@@ -442,6 +444,8 @@ func TestView(t *testing.T) {
             rust = replay.rust_tests(name, output, profile)
             require(rust_roots(rust.stdout) == expected, rust.stdout)
 
+    check("range-poke", "package rangebytes\nfunc poke(b []byte) byte { (b)[0]++; return b[0] }\n",
+          "poke(([]byte(raw))) != raw[0]+1", cgo=True)
     check("range-argument", peek, original, oracle=True)
     check("range-external", peek, original, external=True, oracle=True)
     check("range-internal", peek, original, suffix=directive,

@@ -128,7 +128,7 @@ func (c *Compiler) testRangeByteCapacitySites(primary *Package, directArgument b
 						}
 						// The native oracle is unnecessary if checked uses
 						// already hide capacity, even for an escaping slice.
-						if directArgument && (!directLocalTestByteArgument(p, x, ancestors) || c.byteCapacityHidden(p, x, ancestors)) {
+						if directArgument && (directLocalTestByteArgument(p, x, ancestors) == nil || c.byteCapacityHidden(p, x, ancestors)) {
 							return true
 						}
 						at := c.fs.PositionFor(x.Pos(), false)
@@ -150,7 +150,14 @@ func (c *Compiler) testRangeByteCapacitySites(primary *Package, directArgument b
 	return sites
 }
 
-func directLocalTestByteArgument(p *Package, value *ast.CallExpr, parents []ast.Node) bool {
+// Use the same capacity proof before native fact collection and after
+// emission. The callee may edit this copy without exposing spare capacity.
+func (c *Compiler) ordinaryIndexedByteArgument(p *Package, value *ast.CallExpr, parents []ast.Node) bool {
+	fn := directLocalTestByteArgument(p, value, parents)
+	return fn != nil && c.indexedByteFormal(p, fn, 0, true)
+}
+
+func directLocalTestByteArgument(p *Package, value *ast.CallExpr, parents []ast.Node) *types.Func {
 	for len(parents) > 0 {
 		if _, ok := parents[len(parents)-1].(*ast.ParenExpr); !ok {
 			break
@@ -158,20 +165,23 @@ func directLocalTestByteArgument(p *Package, value *ast.CallExpr, parents []ast.
 		parents = parents[:len(parents)-1]
 	}
 	if len(parents) == 0 {
-		return false
+		return nil
 	}
 	call, ok := parents[len(parents)-1].(*ast.CallExpr)
 	if !ok || call.Ellipsis.IsValid() || len(call.Args) != 1 || ast.Unparen(call.Args[0]) != value {
-		return false
+		return nil
 	}
 	id, _ := ast.Unparen(call.Fun).(*ast.Ident)
 	fn, _ := p.Info.Uses[id].(*types.Func)
 	if fn == nil || fn.Pkg() != p.Type {
-		return false
+		return nil
 	}
 	sig := fn.Signature()
-	return sig.Recv() == nil && !sig.Variadic() && sig.TypeParams().Len() == 0 &&
-		sig.Params().Len() == 1 && types.Identical(sig.Params().At(0).Type(), p.Info.TypeOf(value))
+	if sig.Recv() != nil || sig.Variadic() || sig.TypeParams().Len() != 0 ||
+		sig.Params().Len() != 1 || !types.Identical(sig.Params().At(0).Type(), p.Info.TypeOf(value)) {
+		return nil
+	}
+	return fn
 }
 
 func (c *Compiler) countTestByteCapacityPositions(p *Package, f *ast.File, counts map[testByteCapPosition]int) {
