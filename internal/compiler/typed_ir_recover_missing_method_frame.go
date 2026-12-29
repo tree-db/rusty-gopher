@@ -127,7 +127,8 @@ func typedIRRecoverKnownMissingMethodFrame(p *IRProgram,q *typedIRInterfacePlann
   if pos>=len(block.Instrs){return IRInstr{},false}
   i:=block.Instrs[pos]
   if i.Op!=op||i.Span!=span||span.File==0||span.End<=span.Start||
-     i.Callee!=0||i.Closure!=0||i.Receiver!=IRReceiverNone||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||
+     i.Callee!=0||i.Closure!=0||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||
+     (op==IRCallInterface&&i.Receiver!=IRReceiverInterface||op!=IRCallInterface&&i.Receiver!=IRReceiverNone)||
      i.Spread||i.Ellipsis||len(i.CompositeKeys)!=0||len(i.SelectCases)!=0||i.SelectDefault||i.BoundMask!=0{return IRInstr{},false}
   out.operations[typedIRRecoverSite{f,1,pos}]=typedIRRecoverCopiedInstruction(i)
   pos++

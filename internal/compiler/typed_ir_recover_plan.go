@@ -594,7 +594,11 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
           viewBits:=false
           if sliceIndexes!=nil&&i.Op==IRSliceView{_,viewBits=sliceIndexes.views[k]}
           projectionCall:=projection!=nil&&k==projection.errorCall&&reflect.DeepEqual(i,projection.errorCallOp)
-          if len(i.SelectCases)!=0||i.SelectDefault||i.Receiver!=IRReceiverNone&&!projectionCall||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||i.Spread||i.Ellipsis||len(i.CompositeKeys)!=0||i.BoundMask!=0&&!viewBits{return nil}
+          missingConsumer:=false
+          if data!=nil&&len(data.traps)==1&&i.Op==IRCallInterface&&i.Receiver==IRReceiverInterface&&typedIRRecoverInterfaceFrameOperation(p,data,k,i){
+             for _,trap:=range data.traps{missingConsumer=trap!=nil&&trap.kind==typedIRRecoverInterfaceMissingMethod}
+          }
+          if len(i.SelectCases)!=0||i.SelectDefault||i.Receiver!=IRReceiverNone&&!projectionCall&&!missingConsumer||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||i.Spread||i.Ellipsis||len(i.CompositeKeys)!=0||i.BoundMask!=0&&!viewBits{return nil}
           for _,v:=range i.Results{if valueType(v)==nil{return nil};if _,exists:=defs[v];exists{return nil};defs[v]=k}
           for _,v:=range i.Inputs{if valueType(v)==nil{return nil};uses[v]=append(uses[v],k)}
           if i.Callee!=0{if valueType(i.Callee)==nil{return nil};uses[i.Callee]=append(uses[i.Callee],k)}
@@ -912,7 +916,7 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
           if trap==nil||trap.kind!=typedIRRecoverInterfaceMissingMethod||trap.missing==nil||s.interfaceTrapSites[site]!=trap{return nil}
           method:=false
           for _,leaf:=range s.constantReceivers{if leaf.origin==trap.missing.concreteMethod{method=true}}
-          if !method{return nil}
+          // The wrong-signature concrete method does not need a body\n          // when its method key is not actually demanded. A materialized\n          // ordinary method remains separately sealed; no new demand.\n          if q.demanded[trap.missing.sourceKey]&&!method{return nil}
        }
     }
     if len(s.interfaceTrapSites)!=len(s.interfaceFrames)||len(s.constantReceivers)!=0&&len(s.interfaceFrames)==0{return nil}

@@ -73,7 +73,7 @@ func TestTypedIRRecoverKnownMissingMethodCopiedReceipts(t *testing.T){
  data,ok:=typedIRRecoverKnownMissingMethodFrame(p,q,owner)
  if !ok||data==nil||len(data.traps)!=1{t.Fatal("different actual finite nonempty interface assertion")}
  plan:=prepareTypedIRRecover(p,q)
- if plan==nil||plan.formals==nil||len(plan.interfaceTrapSites)!=1||len(plan.constantReceivers)==0{t.Fatal("missing actual composed finite formal/receiver/method trap receipt")}
+ if plan==nil||plan.formals==nil||len(plan.interfaceTrapSites)!=1{t.Fatal("missing actual composed finite formal/receiver/method trap receipt")}
  var site typedIRRecoverSite
  var proof *typedIRRecoverInterfaceTrap
  for k,v:=range data.traps{site,proof=k,v}
@@ -119,9 +119,21 @@ func TestTypedIRRecoverKnownMissingMethodCopiedReceipts(t *testing.T){
  saved:=q.methods[methodAt]
  q.methods[methodAt].ID=proof.missing.sourceKey
  check("copied same-name different-signature method key",func(){q.methods[methodAt]=saved})
- // The ordinary receiver leaf is not a generic method authority.
- for _,leaf:=range plan.constantReceivers{
-  f:=leaf.owner
+}
+
+// The known mismatched target never demands the wrong concrete
+// method's body. Exercise the separate ordinary materialized receiver
+// leaf on the independently successful interface source instead.
+func TestTypedIRRecoverOrdinaryMaterializedConstantReceiverCopiedLeaf(t *testing.T){
+ p:=readableStraightActualSource(t,typedIRNonemptyAssertionSuccessNeutral)
+ q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
+ if e!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual successful ordinary method source",e)}
+ seen:=0
+ for _,f:=range p.Functions{
+  if f==nil||f.Receiver==0{continue}
+  leaf,ok:=typedIRRecoverConstantReceiverProof(p,q,f)
+  if !ok||leaf==nil||!leaf.current(p,q){t.Fatal("different actual demanded ordinary method leaf")}
+  seen++
   before:=f.Blocks[leaf.entry].Instrs[0]
   changed:=typedIRRecoverCopiedInstruction(before)
   changed.Constant=constant.MakeInt64(42)
@@ -129,13 +141,12 @@ func TestTypedIRRecoverKnownMissingMethodCopiedReceipts(t *testing.T){
   ordinary:=verifyTypedIR(p)
   stale:=leaf.current(p,q)
   fresh,ok:=typedIRRecoverConstantReceiverProof(p,q,f)
-  enclosing:=prepareTypedIRRecover(p,q)
   f.Blocks[leaf.entry].Instrs[0]=before
-  if ordinary!=nil||stale||ok||fresh!=nil||enclosing!=nil||!leaf.current(p,q)||prepareTypedIRRecover(p,q)==nil{
+  if ordinary!=nil||stale||ok||fresh!=nil||!leaf.current(p,q)||verifyTypedIR(p)!=nil{
    t.Fatal("copied same-typed method constant retained source leaf authority",ordinary,stale,ok)
   }
-  break
  }
+ if seen==0{t.Fatal("no independently demanded ordinary receiver method")}
 }
 
 // Exact untouched Go1.26.3 witness after the measured source-only
