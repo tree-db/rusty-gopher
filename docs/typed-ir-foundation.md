@@ -443,6 +443,26 @@ It uses the existing owned byte-string carrier, so returning an unchanged
 result copies those bytes. Graphs without replacement emit no replacement
 runtime module.
 
+### Checked string whitespace trimming
+
+Ordinary Linux amd64 commands and original unit suites in one source package
+can call the canonical `strings.TrimSpace` directly. The compiler verifies the
+selected Go 1.26.3 strings dependency closure and private initialization. It
+checks the ASCII bitmap, Unicode White_Space property and both UTF-8 decoders
+against the same pinned sources used by the archive lexical proof. The direct
+call and its concrete string operand must rejoin the original source and IR
+before emission. An explicit `string(data[lo:hi])` operand can use a checked
+local byte-slice descriptor and sampled integer bounds. The existing slice
+operation checks bounds before the string conversion copies the bytes.
+
+The generated helper scans the two ends using Go rune decoding and returns
+an owned copy of the retained byte range. Interior bytes, including malformed
+UTF-8, are preserved exactly. The helper makes one copy of a nonempty result
+and allocates nothing for an empty result. The ordinary byte-slice conversion
+and any later string value copies retain their existing costs. This module
+is emitted only for an active, checked `TrimSpace` call. Retained function
+values and caller-supplied trim predicates require independent authority.
+
 ## Explicit local manually owned bodies (opt-in)
 
 For an ordinary local command, an explicit manifest can name selected

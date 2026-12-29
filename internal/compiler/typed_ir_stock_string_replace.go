@@ -261,14 +261,14 @@ func (s *typedIRStringIndexProvider) checkReplaceArguments(site *typedIRCheckedE
 	at := typedIRFormatFloatPoint{block: site.block, row: site.index}
 	budget, last := 256, -1
 	for j, expr := range site.expression.Args {
-		if !s.checkReplaceOperand(site.caller, frame, op, at, expr, op.Inputs[j], sig.Params().At(j).Type(), 0, &budget, &last) {
+		if !s.checkStringOperand(site.caller, frame, op, at, expr, op.Inputs[j], sig.Params().At(j).Type(), 0, &budget, &last) {
 			return irUnsupported(s.program.SpanNode(expr), "different checked strings replacement operand provenance or evaluation order")
 		}
 	}
 	return nil
 }
 
-func (s *typedIRStringIndexProvider) checkReplaceOperand(f *IRFunction, frame *typedIRFormatFloatFrame,
+func (s *typedIRStringIndexProvider) checkStringOperand(f *IRFunction, frame *typedIRFormatFloatFrame,
 	consumer IRInstr, at typedIRFormatFloatPoint, expr ast.Expr, value IRValueID,
 	want types.Type, depth int, budget, last *int) bool {
 	if *budget <= 0 || depth > 32 {
@@ -279,8 +279,8 @@ func (s *typedIRStringIndexProvider) checkReplaceOperand(f *IRFunction, frame *t
 		return false
 	}
 	// Keep the existing scalar proof for loads, exact constants and
-	// direct local calls. Extend only this provider's proof with the
-	// checked string addition needed for a dynamic replacement prefix.
+	// direct local calls. Extend the proof only with checked raw string
+	// addition, as used by a dynamic replacement prefix.
 	source := s.program.SourcePackage(f.Package)
 	expr = ast.Unparen(expr)
 	bin, isBin := expr.(*ast.BinaryExpr)
@@ -297,8 +297,8 @@ func (s *typedIRStringIndexProvider) checkReplaceOperand(f *IRFunction, frame *t
 		return false
 	}
 	(*budget)--
-	if !s.checkReplaceOperand(f, frame, op, point, bin.X, op.Inputs[0], want, depth+1, budget, last) ||
-		!s.checkReplaceOperand(f, frame, op, point, bin.Y, op.Inputs[1], want, depth+1, budget, last) ||
+	if !s.checkStringOperand(f, frame, op, point, bin.X, op.Inputs[0], want, depth+1, budget, last) ||
+		!s.checkStringOperand(f, frame, op, point, bin.Y, op.Inputs[1], want, depth+1, budget, last) ||
 		point.row <= *last {
 		return false
 	}

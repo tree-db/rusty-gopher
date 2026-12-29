@@ -102,7 +102,7 @@ func TestAlias(t *testing.T) { f := strings.Replace; if f("a","a","A",2)!="A" { 
 		{"dormant-reference", production + "func bad() { f := s.Replace; _ = f }\n", original, "unproved checked source strings use"},
 		{"unsupported-sibling", production, `package offset
 import ("testing"; "strings")
-func TestSibling(t *testing.T) { if Rewrite(strings.TrimSpace(" id:x "), "p.") != "id:p.x" { t.Fail() } }
+func TestSibling(t *testing.T) { if Rewrite(strings.Trim(" id:x ", " "), "p.") != "id:p.x" { t.Fail() } }
 `, "unproved mixed strings stock operation"},
 	})
 }

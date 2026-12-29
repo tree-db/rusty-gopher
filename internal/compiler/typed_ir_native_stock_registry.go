@@ -524,6 +524,10 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
             body,err:=s.stringIndex.replaceAsset();if err!=nil{return err}
             if err:=add("go_native_string_replace",body);err!=nil{return err}
         }
+        if s.stringIndex.trimSpace!=nil{
+            body,err:=s.stringIndex.trimSpaceAsset();if err!=nil{return err}
+            if err:=add("go_native_string_trimspace",body);err!=nil{return err}
+        }
     }
     if s.varints!=nil&&len(s.varints.owners)!=0{
         current,err:=authenticateTypedIRVarintSource(s.profile)

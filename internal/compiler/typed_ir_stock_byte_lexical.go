@@ -809,15 +809,7 @@ func proveTypedIRSelectedByteLexicalSource(s *preparedTypedIRStock,g *typedIRSto
         for _,name:=range names{n,_,err:=pinned(source,name);if err!=nil{return nil,err};out[name]=n}
         return out,nil
     }
-    private:=func(source *typedIRCheckedStockStartupSource,node ast.Node,name string,files map[string]string)error{
-        if source==nil||source.fs==nil||node==nil{return fmt.Errorf("missing actual private byte lexical source")}
-        file:=filepath.Base(source.fs.PositionFor(node.Pos(),false).Filename)
-        digest:=files[file]
-        if digest==""{return fmt.Errorf("different actual pinned file for private byte lexical source: %s",name)}
-        pin,err:=typedIRByteLexicalActualPrivatePin(source,node,name,file,digest);if err!=nil{return err}
-        return keep(pin)
-    }
-    str,truth,integer,byteType,runeType:=types.Typ[types.String],types.Typ[types.Bool],types.Typ[types.Int],types.Typ[types.Uint8],types.Typ[types.Int32]
+    str,truth,integer,byteType:=types.Typ[types.String],types.Typ[types.Bool],types.Typ[types.Int],types.Typ[types.Uint8]
     // Iterate the static operation ordering rather than source manifest
     // order or Go map iteration; selected actual member identity is exact.
     // Independent operation source checks share only already checked
@@ -894,65 +886,11 @@ func proveTypedIRSelectedByteLexicalSource(s *preparedTypedIRStock,g *typedIRSto
             }
             return proof,nil
         }
-        // Actual source-pinned ASCII and Unicode trim paths, including
-        // both forward and backward malformed UTF-8 decoder edges.
-        sn,err:=pinSet(source,"asciiSpace","TrimFunc","TrimLeftFunc","TrimRightFunc","indexFunc","lastIndexFunc");if err!=nil{return proof,err}
         u,err:=get("unicode");if err!=nil{return proof,err}
         utf,err:=get("unicode/utf8");if err!=nil{return proof,err}
-        un,err:=pinSet(u,"IsSpace","MaxLatin1","linearMax","is16","is32","isExcludingLatin","_White_Space","White_Space");if err!=nil{return proof,err}
-        fn,_,err:=typedIRByteLexicalFunc(u,"IsSpace",[]types.Type{runeType},[]types.Type{truth});if err!=nil{return proof,err}
-        if un["IsSpace"]!=fn{return fail("Unicode IsSpace declaration")}
-        tn,err:=pinSet(utf,"RuneError","RuneSelf","UTFMax","xx","as","s1","s2","s3","s4","s5","s6","s7","first","acceptRanges","DecodeRuneInString","DecodeLastRuneInString");if err!=nil{return proof,err}
-        decode,decodeFn,err:=typedIRByteLexicalFunc(utf,"DecodeRuneInString",[]types.Type{str},[]types.Type{runeType,integer});if err!=nil{return proof,err}
-        last,lastFn,err:=typedIRByteLexicalFunc(utf,"DecodeLastRuneInString",[]types.Type{str},[]types.Type{runeType,integer});if err!=nil{return proof,err}
-        slow,slowFn,err:=typedIRByteLexicalFunc(utf,"decodeRuneInStringSlow",[]types.Type{str},[]types.Type{runeType,integer});if err!=nil{return proof,err}
-        start,startFn,err:=typedIRByteLexicalFunc(utf,"RuneStart",[]types.Type{byteType},[]types.Type{truth});if err!=nil{return proof,err}
-        acceptNode,acceptObj,err:=typedIRByteLexicalSourceMember(utf,"acceptRange",-1);if err!=nil{return proof,err}
-        acceptType,_:=acceptObj.(*types.TypeName)
-        if acceptType==nil||acceptType.IsAlias(){return fail("UTF-8 accept range type")}
-        shape,_:=acceptType.Type().Underlying().(*types.Struct)
-        if shape==nil||shape.NumFields()!=2{return fail("UTF-8 accept range shape")}
-        for j,name:=range []string{"lo","hi"}{
-            if shape.Field(j).Name()!=name||!types.Identical(shape.Field(j).Type(),byteType){return fail("UTF-8 accept range field")}
-        }
-        acceptVar,_:=utf.checked.Scope().Lookup("acceptRanges").(*types.Var)
-        if acceptVar==nil{return fail("UTF-8 accept range table")}
-        acceptArray,_:=acceptVar.Type().Underlying().(*types.Array)
-        if acceptArray==nil||!types.Identical(acceptArray.Elem(),acceptType.Type())||acceptArray.Len()!=16{return fail("UTF-8 accept range table type")}
-        canonicalSpace,_:=u.owner.Scope().Lookup("IsSpace").(*types.Func)
-        canonicalDecode,_:=utf.owner.Scope().Lookup("DecodeRuneInString").(*types.Func)
-        canonicalLast,_:=utf.owner.Scope().Lookup("DecodeLastRuneInString").(*types.Func)
-        failed:=[]string{}
-        check:=func(name string,ok bool){if !ok{failed=append(failed,name)}}
-        check("decode-source-regions",tn["DecodeRuneInString"]==decode&&tn["DecodeLastRuneInString"]==last)
-        check("unicode-is-space-abi",canonicalSpace!=nil&&types.Identical(canonicalSpace.Type(),u.checked.Scope().Lookup("IsSpace").Type()))
-        check("utf8-forward-abi",canonicalDecode!=nil&&types.Identical(canonicalDecode.Type(),decodeFn.Type()))
-        check("utf8-backward-abi",canonicalLast!=nil&&types.Identical(canonicalLast.Type(),lastFn.Type()))
-        check("utf8-rune-error",typedIRByteLexicalConst(utf,"RuneError",0xfffd))
-        check("utf8-rune-self",typedIRByteLexicalConst(utf,"RuneSelf",128))
-        check("utf8-max",typedIRByteLexicalConst(utf,"UTFMax",4))
-        check("trim-space-source-observers",typedIRByteLexicalUses(source,decl.Body,canonicalSpace,utf.owner.Scope().Lookup("RuneSelf"),
-                source.checked.Scope().Lookup("asciiSpace"),source.checked.Scope().Lookup("TrimFunc"),source.checked.Scope().Lookup("TrimRightFunc")))
-        check("trim-func-delegates",typedIRByteLexicalUses(source,sn["TrimFunc"],source.checked.Scope().Lookup("TrimLeftFunc"),source.checked.Scope().Lookup("TrimRightFunc")))
-        check("trim-left-delegate",typedIRByteLexicalUses(source,sn["TrimLeftFunc"],source.checked.Scope().Lookup("indexFunc")))
-        check("trim-right-delegates",typedIRByteLexicalUses(source,sn["TrimRightFunc"],source.checked.Scope().Lookup("lastIndexFunc"),canonicalDecode))
-        check("last-index-delegate",typedIRByteLexicalUses(source,sn["lastIndexFunc"],canonicalLast))
-        check("unicode-space-delegate",typedIRByteLexicalUses(u,un["IsSpace"],u.checked.Scope().Lookup("isExcludingLatin")))
-        check("unicode-range-delegates",typedIRByteLexicalUses(u,un["isExcludingLatin"],u.checked.Scope().Lookup("is16"),u.checked.Scope().Lookup("is32")))
-        check("utf8-forward-slow-delegate",typedIRByteLexicalUses(utf,decode.Body,slowFn))
-        check("utf8-backward-delegates",typedIRByteLexicalUses(utf,last.Body,startFn,decodeFn))
-        check("utf8-private-table-no-writes",typedIRByteLexicalNoRootWrites(utf,utf.checked.Scope().Lookup("first"),acceptVar))
-        check("utf8-rune-start-source",typedIRByteLexicalRuneStart(utf,start,startFn))
-        check("utf8-slow-decoder-source",typedIRByteLexicalSlowDecoder(utf,slow,slowFn))
-        if len(failed)!=0{return fail("actual typed private Unicode/UTF-8 delegate: "+strings.Join(failed,","))}
-        for _,row:=range []struct{name string;node ast.Node}{
-            {"decodeRuneInStringSlow",slow},{"RuneStart",start},{"acceptRange",acceptNode},
-        }{
-            if err=private(utf,row.node,row.name,map[string]string{
-                "utf8.go":"3c145ee25fd7631ebbc670fd1236e8c163ca30ae8913c796489efbf3f267ad54",
-            });err!=nil{return proof,err}
-        }
-        proof.spaces,err=typedIRByteLexicalWhitespace(u,source,fn,un["_White_Space"],un["White_Space"],sn["asciiSpace"]);if err!=nil{return proof,err}
+        trim,err:=typedIRSelectedTrimSpaceSource(source,u,utf,decl);if err!=nil{return proof,err}
+        for _,pin:=range trim.pins{if err=keep(pin);err!=nil{return proof,err}}
+        proof.spaces=trim.spaces
         return proof,nil
         }()
         if operationErr!=nil{operationFailures=append(operationFailures,op.role+": "+operationErr.Error())}

@@ -231,16 +231,24 @@ func (u *typedIRUnicodeSpaceProvider) asset() ([]byte, error) {
 	if u.ops&typedIRRuneSpace == 0 {
 		return []byte(data), nil
 	}
-	if len(u.ranges) == 0 {
-		return nil, fmt.Errorf("missing whitespace ranges")
+	predicate, err := typedIRUnicodeSpacePredicate(u.ranges)
+	if err != nil {
+		return nil, err
+	}
+	return []byte(data + predicate), nil
+}
+
+func typedIRUnicodeSpacePredicate(ranges [][2]uint32) (string, error) {
+	if len(ranges) == 0 {
+		return "", fmt.Errorf("missing whitespace ranges")
 	}
 	var predicates []string
-	for _, r := range u.ranges {
+	for _, r := range ranges {
 		term := fmt.Sprintf("%d", r[0])
 		if r[0] != r[1] {
 			term += fmt.Sprintf("..=%d", r[1])
 		}
 		predicates = append(predicates, term)
 	}
-	return []byte(data + "// Selected Go unicode.IsSpace ranges, including the Latin-1 switch.\npub(crate) fn is_space(r: i32) -> bool {\n    matches!(r, " + strings.Join(predicates, " | ") + ")\n}\n"), nil
+	return "// Selected Go unicode.IsSpace ranges, including the Latin-1 switch.\npub(crate) fn is_space(r: i32) -> bool {\n    matches!(r, " + strings.Join(predicates, " | ") + ")\n}\n", nil
 }
