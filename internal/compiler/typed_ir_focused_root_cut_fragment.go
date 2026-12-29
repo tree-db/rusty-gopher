@@ -264,6 +264,78 @@ func typedIRFocusedRootCutWrites(p *IRProgram,f *IRFunction,plan *typedIRArchive
 // explicit cut adapter. More complex receiver records remain projected
 // to the exact root-demanded field names; omitted fields cannot acquire
 // an ordinary runtime representation by appearing in the Go type graph.
+// An unused root receiver still participates in the caller ABI. Admit its
+// complete logical small-data record only when the actual canonical slot
+// is unobserved and no other demanded value aliases this representation.
+// This does not grant physical Go layout or any new receiver operation.
+func typedIRFocusedRootCutUnusedReceiver(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,info *types.Info) IRTypeID{
+    if p==nil||b==nil||b.Program!=p||f==nil||f.Decl==nil||f.Body!=f.Decl.Body||info==nil||f.Receiver==0||int(f.Receiver)>=len(p.Symbols){return 0}
+    origin,ok:=info.Defs[f.Decl.Name].(*types.Func);if !ok||origin==nil||f.Symbol==0||int(f.Symbol)>=len(p.Symbols)||p.Symbols[f.Symbol].Object!=origin{return 0}
+    sig,ok:=origin.Type().(*types.Signature);if !ok||sig.Recv()==nil{return 0}
+    recv:=sig.Recv()
+    ptr,ok:=types.Unalias(recv.Type()).(*types.Pointer);if !ok{return 0}
+    named,ok:=types.Unalias(ptr.Elem()).(*types.Named);if !ok||named.Obj()==nil||named.Obj().Pkg()==nil||named.Obj().Pkg().Scope().Lookup(named.Obj().Name())!=named.Obj(){return 0}
+    if _,ok=named.Underlying().(*types.Struct);!ok||!typedIRFocusedRootCutSmallData(named){return 0}
+    typ:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil};return p.Types[id].Go}
+    receiver:=p.Symbols[f.Receiver]
+    if receiver.ID!=f.Receiver||receiver.Kind!=IRSymbolVar||receiver.Object!=recv||receiver.Package!=f.Package||receiver.Global||receiver.External||
+        b.locals[f.Instance][recv]!=f.Receiver||typ(receiver.Type)==nil||!types.Identical(typ(receiver.Type),recv.Type()){return 0}
+    for _,sym:=range p.Symbols[1:]{if sym.ID!=f.Receiver&&sym.Object==recv{return 0}}
+    used:=false
+    ast.Inspect(f.Body,func(n ast.Node)bool{if id,ok:=n.(*ast.Ident);ok&&info.Uses[id]==recv{used=true};return !used})
+    if used{return 0}
+    e:=irRustEmitter{p:p,fn:f}
+    shape,ok:=e.memoryShape(receiver.Type)
+    if !ok||shape.Kind!=IRTypePointer||typ(shape.Elem)==nil||!types.Identical(typ(shape.Elem),named){return 0}
+    // A full-record bit is keyed by TypeID. Seal other actual demanded
+    // types too, so the unused receiver cannot authorize another use.
+    records:=map[types.Type]bool{};dataSeen:=map[types.Type]bool{}
+    var collect func(types.Type)
+    collect=func(t types.Type){
+        t=types.Unalias(t);if dataSeen[t]{return};dataSeen[t]=true
+        switch x:=t.(type){
+        case *types.Named:if _,ok:=x.Underlying().(*types.Struct);ok{records[x]=true};collect(x.Underlying())
+        case *types.Struct:for i:=0;i<x.NumFields();i++{collect(x.Field(i).Type())}
+        case *types.Slice:collect(x.Elem())
+        case *types.Array:collect(x.Elem())
+        }
+    }
+    collect(named) // SmallData already bounded this complete recursion.
+    seen:=map[types.Type]bool{};work:=0
+    var disjoint func(types.Type,int)bool
+    disjoint=func(t types.Type,depth int)bool{
+        if t==nil||depth>128||work>=8192{return false}
+        t=types.Unalias(t)
+        for record:=range records{if types.Identical(t,record){return false}}
+        if seen[t]{return true};seen[t]=true;work++
+        next:=func(x types.Type)bool{return disjoint(x,depth+1)}
+        tuple:=func(x *types.Tuple)bool{for i:=0;i<x.Len();i++{if !next(x.At(i).Type()){return false}};return true}
+        switch x:=t.(type){
+        case *types.Named:return next(x.Underlying())
+        case *types.Pointer:return next(x.Elem())
+        case *types.Slice:return next(x.Elem())
+        case *types.Array:return next(x.Elem())
+        case *types.Signature:return (x.Recv()==nil||next(x.Recv().Type()))&&tuple(x.Params())&&tuple(x.Results())
+        case *types.Tuple:return tuple(x)
+        case *types.Struct:for i:=0;i<x.NumFields();i++{if !next(x.Field(i).Type()){return false}};return true
+        case *types.Basic:return true
+        case *types.Interface:return types.Identical(t,types.Universe.Lookup("error").Type().Underlying())
+        default:return false
+        }
+    }
+    for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals,f.Captures,f.CapturedCells}{for _,id:=range group{
+        if id==0||int(id)>=len(p.Symbols)||id==f.Receiver||!disjoint(typ(p.Symbols[id].Type),0){return 0}
+    }}
+    for _,v:=range f.Values[1:]{if !disjoint(typ(v.Type),0){return 0}}
+    for _,pl:=range f.Places[1:]{if pl.Symbol==f.Receiver||!disjoint(typ(pl.Type),0){return 0}}
+    for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+        if i.Symbol==f.Receiver{return 0}
+        if i.Symbol!=0&&(int(i.Symbol)>=len(p.Symbols)||!disjoint(typ(p.Symbols[i.Symbol].Type),0)){return 0}
+        if i.Type!=0&&!disjoint(typ(i.Type),0)||i.DeclaringReceiver!=0&&!disjoint(typ(i.DeclaringReceiver),0){return 0}
+    }}
+    return shape.Elem
+}
+
 func typedIRFocusedRootCutSmallData(t types.Type)bool{
     active:=map[types.Type]bool{};cost:=0
     var visit func(types.Type,int)bool
@@ -638,6 +710,9 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     q:=&typedIRFocusedRootCutTypeProjection{l:l,p:p,f:f,e:e,entries:entries,physical:physical,fields:map[IRTypeID]map[int]bool{},
         full:map[IRTypeID]bool{},opaqueAllowed:map[IRTypeID]bool{},seen:map[IRTypeID]uint8{},records:map[IRTypeID]bool{},owners:map[*types.Package]bool{}}
     if callerState!=nil{for _,row:=range callerState.OpaquePointers{q.opaqueAllowed[row.Pointee]=true}}
+    if structured!=nil&&plan.structuredContinue{
+        if id:=typedIRFocusedRootCutUnusedReceiver(p,b,f,plan.root.owner.Info);id!=0{q.full[id]=true}
+    }
     for _,field:=range local.Fields{
         if field.Place==0||int(field.Place)>=len(f.Places){return fail("actual field place")}
         pl:=f.Places[field.Place]
