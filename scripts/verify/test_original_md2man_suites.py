@@ -211,7 +211,7 @@ class OriginalSuites(unittest.TestCase):
                 def native_run(argv, cwd, env, logs, label, steps):
                     if label != "original":
                         return b""
-                    (logs / "original.stdout").write_bytes(raw(events))
+                    (logs / "original.stdout").write_bytes(b"different native evidence")
                     return raw(events)
 
                 def product_run(cli, source, files, expected, metadata, events, env, rust_env, tools,
@@ -234,6 +234,9 @@ class OriginalSuites(unittest.TestCase):
                     m["run_suite"](row, {"renderer": row}, root / "renderer", source, files,
                                    {}, {}, render, lambda raw: [], "compiler", "go", {}, {}, lib["RunTools"]({}))
                 self.assertEqual(row["native"]["status"], "passed")
+                self.assertEqual(row["native"]["raw_sha256"], probe["sha"](raw(events)))
+                with self.assertRaisesRegex(RuntimeError, "native original events changed"):
+                    m["recheck_receipts"](root, {"renderer": row})
                 self.assertEqual(row["products"]["typed-ir"]["status"], "passed")
                 legacy = row["products"]["legacy"]
                 self.assertEqual(legacy["error"]["kind"], "child-failed")
@@ -270,7 +273,7 @@ class OriginalSuites(unittest.TestCase):
                 check()
 
     def run_command_probe(self, *, required=True, replace=False, aliased=False, cargo_failure=False,
-                          suites_pass=True):
+                          suites_pass=True, cargo_pass=False, mutation=None):
         """Run the real verifier entrypoint against deterministic process replies."""
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
@@ -349,7 +352,7 @@ class OriginalSuites(unittest.TestCase):
                             for name, data in dep_files.items():
                                 (dependency / name).write_bytes(data)
                                 z.writestr(f"{dep}@{probe['VERSION']}/{name}", data)
-                        blob = dependency / "source.zip"
+                        blob = dependency.parent / "source.zip"
                         blob.write_bytes(archive.getvalue())
                         stdout = json.dumps(dict(Path=dep, Version=probe["VERSION"], Sum=probe["SUM"],
                                                  GoModSum=probe["MODSUM"], Dir=str(dependency), Zip=str(blob),
@@ -364,26 +367,52 @@ class OriginalSuites(unittest.TestCase):
                         ])
                     if args[0] == "build":
                         Path(args[args.index("-o") + 1]).touch()
-                elif exe.name == "native-md2man":
+                elif exe.name in ("native-md2man", "app"):
+                    if exe.name == "app" and exe.parent.name == "release" and args and mutation:
+                        mutate(exe.parents[2])
                     if args:
                         Path(args[-1]).write_bytes(b"file output")
                     else:
                         stdout = b"stdin output"
                 elif args[:1] == ["translate"]:
                     observed["command"] = (exe, exe.read_bytes())
-                    if cargo_failure:
+                    if cargo_failure or cargo_pass:
                         generated(Path(args[-1]))
                     else:
+                        if mutation:
+                            mutate(cwd)
                         status, stderr = 2, b'{"code":"typed-ir-unsupported","detail":"synthetic refusal"}\n'
                 elif exe.name == "rustup":
                     stdout = str(rustbin / "rustc").encode()
                 elif exe.name == "rustc":
                     stdout = b"release: 1.93.1\nhost: x86_64-unknown-linux-gnu\n"
                 elif exe.name == "cargo":
-                    status, stderr = 101, b"synthetic Cargo failure\n"
+                    if cargo_failure:
+                        if mutation:
+                            mutate(cwd.parent)
+                        status, stderr = 101, b"synthetic Cargo failure\n"
+                    else:
+                        target = Path(args[args.index("--target-dir") + 1])
+                        output = target / ("release" if "--release" in args else "debug")
+                        (output / "deps").mkdir(parents=True)
+                        info = output / "deps/go2rust_output-a.d"
+                        sources = sorted(p.relative_to(cwd).as_posix() for p in cwd.rglob("*.rs"))
+                        info.write_text(f"{info}: " + " ".join(sources))
+                        stdout = json.dumps(dict(reason="compiler-artifact", executable=str(output / "app"))).encode()
                 else:
                     self.fail(f"unexpected process {argv}")
                 return subprocess.CompletedProcess(argv, status, stdout, stderr)
+
+            def mutate(work):
+                directory = evidence / "suites/renderer"
+                path = {"source": directory / "source/x_test.go",
+                        "generated": directory / "typed-ir/crate/lib.rs",
+                        "native": directory / "original.stdout",
+                        "receipt": directory / "typed-ir/debug-original-tests.json",
+                        "dep": work / "detached-cache/dependency/html.go",
+                        "tool": rustbin / "rustc"}[mutation]
+                self.assertTrue(path.is_file())
+                path.write_bytes(b"late drift")
 
             def qualify(cli, digest, out, *args):
                 observed["suite"] = (cli, cli.read_bytes())
@@ -391,7 +420,28 @@ class OriginalSuites(unittest.TestCase):
                 out.mkdir()
                 canonical = out.resolve() == out
                 observed["canonical"] = canonical
-                result = {"status": "passed" if canonical and suites_pass else "failed"}
+                rows = complete()
+                for key, row in rows.items():
+                    folder = out / key
+                    source = folder / "source"
+                    source.mkdir(parents=True)
+                    (source / "x_test.go").write_text("package original")
+                    row["source"] = {"files": lib["source_inventory"](source)[0]}
+                    (folder / "original.stdout").write_text("native")
+                    row["native"]["raw_sha256"] = lib["sha"](folder / "original.stdout")
+                    crate = folder / "typed-ir/crate"
+                    crate.mkdir(parents=True)
+                    (crate / "lib.rs").write_text("fn main() {}")
+                    typed = row["products"]["typed-ir"]
+                    typed.update(backend="typed-ir", input_copies=["crate"],
+                                 generated_files=lib["generated_inventory"](crate)[0])
+                    for mode, profile in typed["profiles"].items():
+                        receipt = crate.parent / f"{mode}-original-tests.json"
+                        receipt.write_text(mode)
+                        profile["receipt_sha256"] = lib["sha"](receipt)
+                (rustbin / "rustc").chmod(0o700)
+                result = {"status": "passed" if canonical and suites_pass else "failed",
+                          "rows": rows, "tools": {"rustc": lib["tool_identity"](rustbin / "rustc")}}
                 (out / "result.json").write_text(json.dumps(result))
                 if replace:
                     replacement = compiler.with_suffix(".next")
@@ -409,7 +459,30 @@ class OriginalSuites(unittest.TestCase):
                   patch.dict(main.__globals__, COMMIT=commit_id, TREE=tree_id, PINNED={},
                              run_path=lambda path: dict(m, qualify=qualify))):
                 status = main() or 0
-            return status, json.loads((evidence / "result.json").read_text()), observed
+            report = json.loads((evidence / "result.json").read_text())
+            if required:
+                self.assertEqual(report["suites"], json.loads((evidence / "suites/result.json").read_text()))
+            return status, report, observed
+
+    def test_required_rechecks_all_three_terminal_paths(self):
+        for outcome, stage, mutations in (
+                ("refusal", "measured-explicit-translation-refusal", ("native", "source")),
+                ("failure", "measured-rust-compile-failure", ("receipt", "generated")),
+                ("success", "measured-native-rust-parity", ("dep", "tool", "receipt"))):
+            for mutation in (None, *mutations):
+                with self.subTest(outcome=outcome, mutation=mutation):
+                    code, report, _ = self.run_command_probe(
+                        cargo_failure=outcome == "failure", cargo_pass=outcome == "success",
+                        mutation=mutation)
+                    self.assertEqual(report["stage"], stage)
+                    self.assertEqual(report["application_parity"], outcome == "success")
+                    self.assertEqual(code, int(bool(mutation)))
+                    self.assertEqual(report["suites"]["status"], "failed" if mutation else "passed")
+                    if mutation:
+                        row = report["suites"]["rows"]["renderer"]
+                        stage_result = row["products"]["typed-ir"]["profiles"]["debug"]
+                        self.assertTrue(stage_result["executed"])
+                        self.assertFalse(stage_result["full_suite"])
 
     def test_suite_and_command_use_one_compiler_after_rebuild(self):
         status, report, observed = self.run_command_probe(replace=True)

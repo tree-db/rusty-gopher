@@ -278,8 +278,15 @@ def main():
                 cli, state["compiler_sha256"], evidence / "suites", upstream, file_rows,
                 dep_root, archive, cache, selected, go, parse_stream)
             save_json(evidence / "result.json", state)
-            print("ORIGINAL_SUITES", state["suites"]["status"])
-        status = int(required and state["suites"]["status"] != "passed")
+        def finish(measurement):
+            if required:
+                report = state["suites"]
+                suites["recheck"](report, evidence / "suites", dep_root, archive)
+                save_json(evidence / "suites/result.json", report)
+                print("ORIGINAL_SUITES", report["status"])
+            stage(measurement)
+            return int(required and state["suites"]["status"] != "passed")
+
         stage("actual-translation")
         crate = root / "rust-crate"
         lib["verify_tools"](identity)
@@ -295,9 +302,8 @@ def main():
                  "no explicit compiler diagnostic")
             state["translation_refusal"] = refusal
             state["application_parity"] = False
-            stage("measured-explicit-translation-refusal")
             print("MEASURED_TRANSLATION_REFUSAL", json.dumps(refusal, sort_keys=True))
-            return status
+            return finish("measured-explicit-translation-refusal")
         need(crate.is_dir() and not tr.stderr, "unexpected successful translator output")
         source_manifest = read_regular(crate / "go2rust-manifest.json", crate)
         (evidence / "generated-manifest.json").write_bytes(source_manifest)
@@ -353,6 +359,7 @@ def main():
         native.unlink()
         upstream.rename(root / "detached-source")
         cache.rename(root / "detached-cache")
+        dep_root = root / "detached-cache" / dep_root.relative_to(cache)
         rustbin = Path(run("rustc-path", [rustup, "which", "rustc"], root, go_env, 0).stdout.decode().strip()).parent
         tools, cargo_home = root / "rust-tools", root / "cargo-home"
         tools.mkdir()
@@ -375,8 +382,7 @@ def main():
             rust = run(profile + "-cargo", args, crate, rust_env, limit=180)
             if rust.returncode != 0:
                 state["application_parity"] = False
-                stage("measured-rust-compile-failure")
-                return status
+                return finish("measured-rust-compile-failure")
             msgs = [json.loads(line) for line in rust.stdout.splitlines()]
             exes = [Path(m["executable"]) for m in msgs if m.get("reason") == "compiler-artifact" and m.get("executable")]
             need(len(exes) == 1 and exes[0].parent == target / profile, "unexpected actual Rust executable")
@@ -394,9 +400,8 @@ def main():
                 actual_leaves.append(p.relative_to(crate).as_posix() if p.is_absolute() else n)
             need(sorted(actual_leaves) == rust_leaves, "different linked original counterpart inventory")
         state["application_parity"] = True
-        stage("measured-native-rust-parity")
         print("MEASURED_NATIVE_RUST_PARITY")
-        return status
+        return finish("measured-native-rust-parity")
 
 if __name__ == "__main__":
     sys.exit(main())

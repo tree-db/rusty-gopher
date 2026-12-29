@@ -1,14 +1,11 @@
 """Original go-md2man and Blackfriday packages, separate from the staged libraries."""
 from collections import Counter
-from contextlib import contextmanager
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 from runpy import run_path
 import shutil
-import stat
 
 LIB = run_path(str(Path(__file__).resolve().parents[2] / "tooling/ci/library_parity.py"))
 TYPED = LIB["TYPED"]
@@ -28,15 +25,6 @@ PINS = {
 
 def digest(records):
     return hashlib.sha256(json.dumps(records).encode()).hexdigest()
-
-
-@contextmanager
-def open_evidence(path):
-    # Check the opened descriptor before reading, even if the path was replaced.
-    with open(path, "rb", opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
-        require(stat.S_ISREG(os.fstat(stream.fileno()).st_mode) and path.resolve(strict=True) == path,
-                "invalid-evidence", f"nonregular or noncanonical evidence: {path}")
-        yield stream
 
 
 def original_roots(source, metadata):
@@ -171,7 +159,7 @@ def run_suite(row, rows, folder, source_dir, verified, selected, dependency, pac
     normalized = b"\n".join(json.dumps(e).encode() for e in comparison)
     events, expected = LIB["collect_native"](normalized, source, {"roots": roots}, metadata)
     native.update(status="passed", roots=LIB["record"](expected), events=events,
-                  raw_sha256=LIB["sha"](folder / "original.stdout"),
+                  raw_sha256=hashlib.sha256(raw).hexdigest(),
                   parallel=[e["Test"] for e in observed if e["Action"] == "pause"])
     for backend in ("typed-ir", "legacy"):
         tools.verify()
@@ -188,7 +176,7 @@ def run_suite(row, rows, folder, source_dir, verified, selected, dependency, pac
 
 def record_diagnostic(product, path):
     try:
-        with open_evidence(path) as stream:
+        with LIB["retained_file"](path, "invalid-evidence") as stream:
             raw = stream.read()
     except (OSError, RuntimeError) as exc:
         product["diagnostic_error"] = LIB["failure"](exc)
@@ -201,7 +189,7 @@ def record_diagnostic(product, path):
 
 def check_receipt(path, expected, detail):
     try:
-        with open_evidence(path) as stream:
+        with LIB["retained_file"](path, "stale-receipt") as stream:
             actual = hashlib.file_digest(stream, "sha256").hexdigest()
     except (OSError, RuntimeError) as exc:
         raise LIB["Failure"]("stale-receipt", f"{detail}: {exc}") from exc
@@ -245,6 +233,24 @@ def accepted(rows):
     return True
 
 
+def recheck(report, out, dep_root, archive):
+    """Revoke stale observations without promoting any earlier failure."""
+    if "error" in report:
+        return
+    rows = report["rows"]
+    try:
+        LIB["recheck_inputs"](out, rows)
+        recheck_receipts(out, rows)
+        LIB["verify_tools"](report["tools"])
+        LIB["verify_tree"](dep_root, archive, "source-mutated")
+        if not accepted(rows):
+            report["status"] = "failed"
+    except LIB["EVIDENCE_ERRORS"] as exc:
+        report.update(status="failed", error=LIB["failure"](exc))
+        for row in rows.values():
+            LIB["fail_row"](row, exc)
+
+
 def qualify(cli, compiler_sha, out, upstream, tracked, dep_root, archive, cache, selected, go, parse_stream):
     out.mkdir(mode=0o700)
     tmp = out / "tmp"
@@ -278,14 +284,12 @@ def qualify(cli, compiler_sha, out, upstream, tracked, dep_root, archive, cache,
                           parse_stream, cli, go, env, rust_env, tools)
             except LIB["EVIDENCE_ERRORS"] as exc:
                 LIB["fail_row"](row, exc)
-        LIB["recheck_inputs"](out, rows)
-        recheck_receipts(out, rows)
         tools.verify()
-        LIB["verify_tree"](dep_root, archive, "source-mutated")
         if accepted(rows):
             report["status"] = "passed"
+        recheck(report, out, dep_root, archive)
     except LIB["EVIDENCE_ERRORS"] as exc:
-        report["error"] = LIB["failure"](exc)
+        report.update(status="failed", error=LIB["failure"](exc))
         for row in rows.values():
             LIB["fail_row"](row, exc)
     (out / "result.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
