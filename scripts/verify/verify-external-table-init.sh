@@ -112,11 +112,13 @@ for mode in effect repeat-negative repeat-budget row-budget index-alias index-mu
    detail='fixture row or string byte budget exceeded'
    ;;
   index-alias)
-   printf '\nfunc aliasTable(){ copy := table; copy[0].tag = 99 }\n' >>"$w/probe/sample/fixtures_test.go"
+   # Exercise aliasing, mutation and capacity observation in selected roots.
+   # Unreferenced helpers are outside the original test closure.
+   printf '\nfunc TestAliasTable(t *testing.T){ copy := table; copy[0].tag = 99 }\n' >>"$w/probe/sample/verify_test.go"
    detail='table may only be ranged or read by builtin len'
    ;;
   index-mutable)
-   printf '\nfunc mutateTable(){ table[0].ok = false }\n' >>"$w/probe/sample/fixtures_test.go"
+   printf '\nfunc TestMutateTable(t *testing.T){ table[0].ok = false }\n' >>"$w/probe/sample/verify_test.go"
    detail='table may only be ranged or read by builtin len'
    ;;
   observed-before-init)
@@ -143,7 +145,7 @@ GO
    detail='want direct builtin append'
    ;;
   exposed-cap)
-   printf '\nfunc observedCap() int {return cap(table)}\n' >>"$w/probe/sample/fixtures_test.go"
+   printf '\nfunc TestObservedCap(t *testing.T){ _ = cap(table) }\n' >>"$w/probe/sample/verify_test.go"
    detail='table may only be ranged or read by builtin len'
    ;;
   cross-file-seed)
