@@ -189,7 +189,8 @@ func checkJSONV2RecordDecodeByteCapacity(t *testing.T, c *Compiler, p *Package, 
 			path = append(path, n)
 		}
 		slices.Reverse(path)
-		return c.byteCapacityHidden(p, x, path)
+		var decoderViews byteDecoderViewPass
+		return c.byteCapacityHidden(p, x, path, &decoderViews)
 	}
 	if observed == nil || observed == cast || !c.unmodeledStringByteCapacity(p, observed) || hidden(observed) {
 		t.Fatal("independent cap conversion must start out observable")

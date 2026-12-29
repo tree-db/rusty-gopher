@@ -18,15 +18,11 @@ PROFILE = "go1.26.3-linux-amd64-v1-heap"
 ALLOCS_ROOT = "TestRuneCountNonASCIIAllocation"
 NATIVE_STOCK_PROFILES = ("debug", "release")
 HEAP_FLAGS = "-gcflags=all=-d=variablemakethreshold=0"
-SEQUENCING_REFUSAL = {
-    "code": "unsupported",
-    "path": "unicode/utf8/utf8_test.go",
-    "line": 341,
-    "column": 7,
-    "detail": "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph "
-              "using value-record operations or binary64 norms; use make([]byte, len(s)) and "
-              "copy(dst, []byte(s)) for explicit capacity",
-}
+DECODER_CAPACITY_REFUSAL = (
+    "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph "
+    "using UTF-8 rune codec adapters; use make([]byte, len(s)) and copy(dst, []byte(s)) "
+    "for explicit capacity"
+)
 
 
 def require(ok, detail):
@@ -117,6 +113,12 @@ def rust_roots(stdout):
     return Counter(re.findall(r"^test .*::g_(\w+) \.\.\. ok$", stdout, re.M))
 
 
+def verify_unfiltered_roots(result, expected):
+    require(rust_roots(result.stdout) == expected, result.stdout)
+    summary = f"{sum(expected.values())} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;"
+    require(summary in result.stdout, result.stdout)
+
+
 def records(stderr):
     result = []
     for match in re.finditer(
@@ -140,24 +142,24 @@ def verify_stock(replay):
                         HEAP_FLAGS, "-run", "^(Test|Example)",
                         "unicode/utf8"], replay.stock, replay.native)
     require(native_roots(native.stdout) == Counter(source_roots), "native stock root mismatch")
-    refused = replay.translate("stock-full", replay.stock, "./unicode/utf8", stock=True, expected=2)
-    require(refused == SEQUENCING_REFUSAL, ("stock full", refused))
-
-    selected = replay.translate("stock-capacity-selected", replay.stock, "./unicode/utf8", stock=True,
-                                extra=["--omit-unit-root", "TestSequencing"])
-    expected = Counter(source_roots)
-    del expected["TestSequencing"]
-    receipt = json.loads((selected / "go2rust-test-selection.json").read_text())
-    require(Counter(row["name"] for row in receipt["roots"] if row["selected"]) == expected,
-            receipt)
-    proof = capacity_report(replay, "stock-capacity-selected", selected)
-    require(proof["stock_package"] == "unicode/utf8" and proof["go_version"] == "go1.26.3", proof)
-    verify_capacity_sites(proof, replay.stock,
-                          [("unicode/utf8/utf8_test.go", 134, 8, "escaping-rounded-heap-copy")])
-    for profile in NATIVE_STOCK_PROFILES:
-        rust = replay.rust_tests("stock-capacity-selected", selected, profile)
-        require(rust_roots(rust.stdout) == expected, rust.stdout)
-        require(records(rust.stderr) == Counter({(True, 10, 10, 0, 0, 0): 1}), rust.stderr)
+    for label, omitted in (("stock-full", []), ("stock-capacity-selected", ["TestSequencing"])):
+        flags = [arg for name in omitted for arg in ("--omit-unit-root", name)]
+        output = replay.translate(label, replay.stock, "./unicode/utf8", stock=True, extra=flags)
+        expected = Counter(source_roots) - Counter(omitted)
+        receipt = json.loads((output / "go2rust-test-selection.json").read_text())
+        require(receipt["mode"] == "unit-examples" and receipt["package"] == "unicode/utf8", receipt)
+        require(Counter(row["name"] for row in receipt["roots"] if row["selected"]) == expected, receipt)
+        require(Counter(row["name"] for row in receipt["roots"]
+                        if not row["selected"] and row["kind"] != "benchmark") == Counter(omitted),
+                receipt)
+        proof = capacity_report(replay, label, output)
+        require(proof["stock_package"] == "unicode/utf8" and proof["go_version"] == "go1.26.3", proof)
+        verify_capacity_sites(proof, replay.stock,
+                              [("unicode/utf8/utf8_test.go", 134, 8, "escaping-rounded-heap-copy")])
+        for profile in NATIVE_STOCK_PROFILES:
+            rust = replay.rust_tests(label, output, profile)
+            verify_unfiltered_roots(rust, expected)
+            require(records(rust.stderr) == Counter({(True, 10, 10, 0, 0, 0): 1}), rust.stderr)
 
     omitted = []
     for name in original["go_unit_roots"]:
@@ -172,6 +174,79 @@ def verify_stock(replay):
         rust = replay.rust_tests("stock-focused", focused, profile, ALLOCS_ROOT)
         require(rust_roots(rust.stdout) == Counter([ALLOCS_ROOT]), rust.stdout)
         require(records(rust.stderr) == Counter({(True, 10, 10, 0, 0, 0): 1}), rust.stderr)
+
+
+def verify_decoder_views(replay):
+    root = ROOT / "oracle/allocs-decoder-views"
+    args = [replay.go, "test", "-p", "1", "-count=1", "-v", HEAP_FLAGS, "."]
+    decoder = root / "decoder-views"
+    expected = Counter(["TestDecoderViews", "TestDecoderViewEncodings"])
+    observations = ["decoded 3 runes, 7 bytes",
+                    "empty=0/0 ASCII=3/3 invalid=3/4 truncated=3/3"]
+    native = replay.run("decoder-views-native", args, decoder, replay.native)
+    require(native_roots(native.stdout) == expected, native.stdout)
+    for observation in observations:
+        require(native.stdout.count(observation) == 1, native.stdout)
+    output = replay.translate("decoder-views", decoder)
+    receipt = json.loads((output / "go2rust-test-selection.json").read_text())
+    require(Counter(row["name"] for row in receipt["roots"] if row["selected"]) == expected
+            and len(receipt["roots"]) == sum(expected.values()), receipt)
+    require(not (output / "go2rust-test-byte-capacity.json").exists(),
+            "read-only decoder views requested a capacity proof")
+    for profile in NATIVE_STOCK_PROFILES:
+        rust = replay.rust_tests("decoder-views", output, profile)
+        verify_unfiltered_roots(rust, expected)
+        for observation in observations:
+            require(rust.stderr.count(observation) == 1, rust.stderr)
+
+    unsafe = root / "unsafe-extension"
+    native = replay.run("unsafe-extension-native", args, unsafe, replay.native)
+    require(native_roots(native.stdout) == Counter(["TestExtensionReadsPadding"]) and
+            "extension rune=0 width=1" in native.stdout, native.stdout)
+    refused = replay.translate("unsafe-extension", unsafe, expected=2)
+    require(refused == {"code": "unsupported", "path": "views.go", "line": 13, "column": 7,
+                        "detail": DECODER_CAPACITY_REFUSAL}, refused)
+
+    verify_decoder_view_refusals(replay, decoder)
+
+
+def verify_decoder_view_refusals(replay, decoder):
+    cases = (
+        ("changed-header", 12, (
+            ("count, next :=", "header := b\n\tif len(s) == 0 { header = make([]byte, 0) }\n\tcount, next :="),
+            ("DecodeRune(b[i:])", "DecodeRune(header[i:])"),
+        )),
+        ("different-string", 12, (
+            ("for i, r := range s {", 'other := s + "a"\n\tfor i, r := range other {'),
+        )),
+        ("increasing-bound", 12, (("end -= width", "end += width"),)),
+        ("unconstrained-bound", 12, (("DecodeLastRune(b[:end])", "DecodeLastRune(b[:next])"),)),
+        ("unknown-decoder", 14, (
+            ("utf8.DecodeRune(b[i:])", "decode(b[i:])"),
+            ("func measure", "func decode(b []byte) (rune, int) { return utf8.DecodeRune(b) }\n\nfunc measure"),
+        )),
+        ("shadowed-package", 15, (
+            ("actual, width :=", "utf8 := codec{1}\n\t\tactual, width :="),
+            ("func measure", "type codec struct { n int }\n"
+             "func (codec) DecodeRune(b []byte) (rune, int) { return utf8.DecodeRune(b) }\n\nfunc measure"),
+        )),
+    )
+    # Check that the changed programs compile. Running the negative bound
+    # cases would intentionally panic or fail to terminate in native Go.
+    args = [replay.go, "test", "-p", "1", "-count=1", HEAP_FLAGS, "-run", "^$", "."]
+    for name, line, edits in cases:
+        source = replay.scratch / f"{name}-go"
+        shutil.copytree(decoder, source)
+        path = source / "views.go"
+        text = path.read_text()
+        for before, after in edits:
+            require(text.count(before) == 1, (name, "mutation site changed", before))
+            text = text.replace(before, after)
+        path.write_text(text)
+        replay.run(f"{name}-native", args, source, replay.native)
+        refused = replay.translate(name, source, expected=2)
+        require(refused == {"code": "unsupported", "path": "views.go", "line": line, "column": 7,
+                            "detail": DECODER_CAPACITY_REFUSAL}, (name, refused))
 
 
 def verify_controls(replay):
@@ -632,13 +707,14 @@ def main():
     with tempfile.TemporaryDirectory(prefix="go2rust-allocs-") as tmp:
         replay = Replay(args.compiler.resolve(), args.evidence.resolve(), Path(tmp))
         verify_stock(replay)
+        verify_decoder_views(replay)
         verify_controls(replay)
         verify_refusals(replay)
         verify_panic(replay)
         verify_isolated_extent(replay)
         verify_range_argument(replay)
         verify_byte_capacity(replay)
-    print("PASS: selected UTF-8 allocation and capacity, ordinary controls and atomic refusals")
+    print("PASS: full original UTF-8, selected allocation and capacity controls, and atomic refusals")
 
 
 if __name__ == "__main__":

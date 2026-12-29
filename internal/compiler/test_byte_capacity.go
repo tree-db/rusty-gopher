@@ -111,6 +111,7 @@ func (c *Compiler) testRangeByteCapacitySites(primary *Package, directArgument b
 				}
 				ranges := testByteCapacityRangeValues(p, fn.Body)
 				parents := []ast.Node{f, fn}
+				var decoderViews byteDecoderViewPass
 				ast.Inspect(fn.Body, func(n ast.Node) bool {
 					if n == nil {
 						parents = parents[:len(parents)-1]
@@ -130,7 +131,7 @@ func (c *Compiler) testRangeByteCapacitySites(primary *Package, directArgument b
 						// already hide capacity, even for an escaping slice.
 						if directArgument {
 							fn, _ := directLocalTestByteArgument(p, x, ancestors)
-							if fn == nil || fn.Signature().Params().Len() != 1 || c.byteCapacityHidden(p, x, ancestors) {
+							if fn == nil || fn.Signature().Params().Len() != 1 || c.byteCapacityHidden(p, x, ancestors, &decoderViews) {
 								return true
 							}
 						}

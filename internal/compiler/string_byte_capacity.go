@@ -366,6 +366,7 @@ func (c *Compiler) checkDynamicByteCapacity() {
 	for _, path := range c.keys() {
 		p := c.pkgs[path]
 		for _, f := range p.Files {
+			var decoderViews byteDecoderViewPass
 			var parents []ast.Node
 			ast.Inspect(f, func(n ast.Node) bool {
 				if n == nil {
@@ -373,7 +374,7 @@ func (c *Compiler) checkDynamicByteCapacity() {
 					return true
 				}
 				if call, ok := n.(*ast.CallExpr); ok &&
-					c.unmodeledStringByteCapacity(p, call) && !c.byteCapacityHidden(p, call, parents) &&
+					c.unmodeledStringByteCapacity(p, call) && !c.byteCapacityHidden(p, call, parents, &decoderViews) &&
 					!(allowLocal && localStringByteUse(p, call, parents, ordinaryLocalUse)) {
 					c.bad(call.Pos(), "unsupported", "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using "+feature+"; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity")
 				}
@@ -418,13 +419,14 @@ func (c *Compiler) noteByteContentsArgument(x ast.Expr) {
 
 // Follow only direct operands, through parentheses or a shortening view.
 // Copies, comparison, and length never expose the operand's spare capacity.
-func (c *Compiler) byteCapacityHidden(p *Package, conversion *ast.CallExpr, parents []ast.Node) bool {
+func (c *Compiler) byteCapacityHidden(p *Package, conversion *ast.CallExpr, parents []ast.Node, decoderViews *byteDecoderViewPass) bool {
 	return c.usesRangeSafeScalarCalls && c.indexedByteReads[conversion] ||
 		c.byteContentsOnly(p, conversion, parents, make(map[*types.Var]bool), true) ||
 		c.byteCapacityReadOnlyConversion(p, conversion, parents) ||
 		c.byteCapacityClampedAtEntry(p, conversion, parents) ||
 		c.ordinaryTestByteGuard && c.ordinaryIndexedByteArgument(p, conversion, parents) ||
-		c.namedUnitHiddenByteCapacity(p, conversion, parents)
+		c.namedUnitHiddenByteCapacity(p, conversion, parents) ||
+		c.byteCapacityDecoderViews(p, conversion, parents, decoderViews)
 }
 
 // Follow one value along the exact operand that consumes it. In local
