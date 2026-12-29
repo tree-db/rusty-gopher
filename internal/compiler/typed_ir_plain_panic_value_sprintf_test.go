@@ -1,6 +1,7 @@
 package compiler
 
 import (
+ "bytes"
  "strings"
  "testing"
 )
@@ -127,6 +128,39 @@ func main(){var x any=3;panic(fmt.Sprintf("%v",x))}
     err=emitTypedIR(p,q)
    }
    if err==nil||!strings.Contains(err.Error(),"requires the unwind owner"){t.Fatal("different adjacent refusal",err)}
+  })
+ }
+}
+
+// Pinned complete Go commands, not selected declarations or rewritten
+// successful paths. The original failure branches must still emit the
+// actual non-unwinding panic calls; native and Rust are run only after
+// source-first admission has succeeded for each public naming layout.
+func TestTypedIRUntouchedOfficialGenericSprintfPanicCommands(t *testing.T){
+ for _,row:=range []struct{name,path,blob string;length,panicSites int}{
+  {"list","typeparam/list.go","34ad71c4999a3fb9cc44e35140ddfea74ca6d1d4",2477,6},
+  {"combine","typeparam/combine.go","361708f1ebb1df0ea3a1678de8b3f7b32be24aca",1494,4},
+ }{
+  t.Run(row.name,func(t *testing.T){
+   module:="example.invalid/official-typeparam-"+row.name
+   typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+    layout:"readable",
+    sourceLoader:func(t *testing.T)map[string]string{
+     t.Helper()
+     raw:=typedIRReadablePinnedOfficialSource(t,row.path,row.blob)
+     if len(raw)!=row.length{t.Fatal("different untouched Go SDK source")}
+     return map[string]string{"go.mod":"module "+module+"\n\ngo 1.23\n","main.go":string(raw)}
+    },
+    aliases:map[string]string{module:"official_typeparam_"+row.name},packages:map[string]string{"main.go":module},
+    expectedStderr:"",
+    verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+     t.Helper()
+     marker:=[]byte("crate::typed_ir_runtime::write_bytes(&go_panic_message)")
+     for _,dir:=range []string{plain,readable}{
+      if bytes.Count(readFile(dir,"src/go/main.rs"),marker)!=row.panicSites{t.Fatal("different exact original diagnostic branches",dir)}
+     }
+    },
+   })
   })
  }
 }
