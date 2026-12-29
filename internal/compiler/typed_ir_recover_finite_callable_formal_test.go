@@ -176,3 +176,93 @@ func main(){forward(true);forward(false);println("done")}
  f.Blocks[call.block].Instrs[call.index]=copied
  check("ordinary-valid copied same-type scalar source operand swap",func(){f.Blocks[call.block].Instrs[call.index]=actual})
 }
+
+func TestTypedIRRecoverFormalParticipatingStorageAndDeferOrder(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ const source=`package main
+func observe(task func(), enabled, other bool){
+ defer func(){if recover()==nil{println("normal")}else{println("caught")}}()
+ if enabled{task()}
+ println(other)
+}
+func alpha(){panic("alpha")}
+func send(){
+ enabled:=false
+ enabled=true
+ observe(alpha,enabled,false)
+}
+func main(){send();println("done")}
+`
+ typedIRNumericProductionParityExactSourceFirst(t,"example.test/recover-formal-storage-and-defer",func(*testing.T)string{return source},"","caught\ndone\n")
+ p:=readableStraightActualSource(t,source)
+ q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
+ if e!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual storage/defer formal source",e)}
+ receipt,ok:=prepareTypedIRRecoverFormal(p,q)
+ if !ok||receipt==nil||!receipt.current(p,q)||prepareTypedIRRecover(p,q)==nil||len(receipt.incoming)!=1||len(receipt.calls)!=1{
+  t.Fatal("different actual storage/defer receipt")
+ }
+ f:=readableStraightActualFunction(t,p,"send")
+ owner:=readableStraightActualFunction(t,p,"observe")
+ check:=func(label string,restore func()){
+  t.Helper()
+  ordinary:=verifyTypedIR(p)
+  copied,admitted:=prepareTypedIRRecoverFormal(p,q)
+  current:=receipt.current(p,q)
+  recovered:=prepareTypedIRRecover(p,q)
+  restore()
+  if ordinary!=nil||admitted||copied!=nil||current||recovered!=nil||
+     verifyTypedIR(p)!=nil||!receipt.current(p,q)||prepareTypedIRRecover(p,q)==nil{
+   t.Fatal(label,ordinary,admitted,current)
+  }
+ }
+ // Signature types stay identical and the checked guard load still
+ // refers to its original slot; only the ordinal assignment changes.
+ oldParams:=append([]IRSymbolID(nil),owner.Params...)
+ if len(oldParams)!=3||oldParams[1]==oldParams[2]||p.Symbols[oldParams[1]].Type!=p.Symbols[oldParams[2]].Type{t.Fatal("different actual same-type parameter slots")}
+ owner.Params[1],owner.Params[2]=owner.Params[2],owner.Params[1]
+ check("ordinary-valid copied same-type parameter ordinal swap",func(){owner.Params=oldParams})
+
+ // Move the actual closure formation and deferred registration together
+ // to the conditional's join. Source and local def/use identity remain.
+ var reg,form,invocation typedIRRecoverSite
+ for site:=range receipt.calls{if site.owner==owner{invocation=site}}
+ for _,b:=range owner.Blocks[1:]{for j,i:=range b.Instrs{
+  if i.Op==IRDefer{if reg.owner!=nil{t.Fatal("different actual defer count")};reg=typedIRRecoverSite{owner,b.ID,j}}
+ }}
+ if reg.owner==nil||invocation.owner==nil{t.Fatal("missing actual defer/invocation")}
+ deferOp:=owner.Blocks[reg.block].Instrs[reg.index]
+ form,ok=typedIRRecoverFormalUniqueDef(owner,deferOp.Callee)
+ if !ok||form.block!=reg.block||form.index+1!=reg.index||invocation.block==reg.block{t.Fatal("different actual defer/conditional geometry")}
+ // The invocation arm exits directly to the shared join where
+ // println(other) occurs; no copied or invented branch is introduced.
+ arm:=owner.Blocks[invocation.block]
+ if arm.Term.Kind!=IRJump||len(arm.Term.Targets)!=1{t.Fatal("different actual conditional join")}
+ joinID:=arm.Term.Targets[0]
+ if joinID==reg.block||joinID==invocation.block||joinID==0||int(joinID)>=len(owner.Blocks){t.Fatal("missing distinct actual join")}
+ priorReg:=owner.Blocks[reg.block].Instrs
+ priorJoin:=owner.Blocks[joinID].Instrs
+ moved:=append([]IRInstr(nil),priorReg[:form.index]...)
+ moved=append(moved,priorReg[reg.index+1:]...)
+ owner.Blocks[reg.block].Instrs=moved
+ owner.Blocks[joinID].Instrs=append(append([]IRInstr(nil),priorReg[form.index:reg.index+1]...),priorJoin...)
+ check("ordinary-valid actual defer pair displaced after guarded invocation",func(){owner.Blocks[reg.block].Instrs=priorReg;owner.Blocks[joinID].Instrs=priorJoin})
+
+ var call typedIRRecoverSite
+ for site:=range receipt.incoming{if site.owner==f{call=site}}
+ if call.owner==nil{t.Fatal("missing actual transfer")}
+ rows:=f.Blocks[call.block].Instrs
+ actual:=rows[call.index]
+ if len(actual.Inputs)!=3||call.index<3{t.Fatal("different actual sampled call group")}
+ sample,ok:=typedIRRecoverFormalUniqueDef(f,actual.Inputs[1])
+ if !ok||sample.block!=call.block||sample.index!=call.index-2||rows[sample.index].Op!=IRLoad{t.Fatal("missing actual private scalar sample")}
+ local:=f.Places[rows[sample.index].Places[0]].Symbol
+ lastStore:=-1;stores:=0
+ for j,i:=range rows[:call.index-3]{if i.Op==IRStore&&len(i.Places)==1&&f.Places[i.Places[0]].Symbol==local{lastStore=j;stores++}}
+ if stores!=2||lastStore<0{t.Fatal("different actual mutable scalar write roster")}
+ movedRows:=append([]IRInstr(nil),rows[:lastStore]...)
+ movedRows=append(movedRows,rows[call.index-3:call.index+1]...)
+ movedRows=append(movedRows,rows[lastStore:call.index-3]...)
+ movedRows=append(movedRows,rows[call.index+1:]...)
+ f.Blocks[call.block].Instrs=movedRows
+ check("ordinary-valid intact argument/call group moved before latest scalar write",func(){f.Blocks[call.block].Instrs=rows})
+}
