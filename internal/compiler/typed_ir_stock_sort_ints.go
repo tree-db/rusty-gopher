@@ -102,7 +102,14 @@ func typedIRStockSortIntsStartup(s *preparedTypedIRStock)([]*typedIRStockInvento
         if !full[spec.path]||!typedIRStockInventorySameSet(s.profile.packages[spec.path].Imports,imports[spec.path]){
             return nil,fmt.Errorf("different exact stock sort startup member %s",spec.path)
         }
-        receipt,err:=authenticateTypedIRStockInventory(s.profile,spec);if err!=nil{return nil,err}
+        var commentAssembly map[string]string
+        if spec.path=="internal/reflectlite"{
+            // The selected physical source contains only ordinary
+            // comments. It triggers the Go build mode, but supplies no
+            // instruction, symbol, directive or initializer.
+            commentAssembly=map[string]string{"asm.s":"f92c821a60f978ed528d1bfe5846212b5047eba1628f7735abcd95e9f444e9e5"}
+        }
+        receipt,err:=authenticateTypedIRStockInventoryWithCommentAssembly(s.profile,spec,commentAssembly);if err!=nil{return nil,err}
         receipts=append(receipts,receipt)
         _,files,err:=typedIRPrivateInitParseSelected(s.profile,spec,receipt);if err!=nil{return nil,err}
         if spec.path=="iter"{continue} // same existing separately sealed action

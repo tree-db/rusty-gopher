@@ -1,6 +1,8 @@
 package compiler
 
 import(
+ "crypto/sha256"
+ "fmt"
  "go/types"
  "os"
  "path/filepath"
@@ -46,6 +48,14 @@ func TestTypedIRStockSortIntsActualSourceAndPhysicalReceipt(t *testing.T){
  q:=stock.sortInts
  if q==nil||q.origin==nil||q.origin.Pkg().Path()!="sort"||len(q.owners)!=1||len(q.receipts)!=6||stock.iterStartup==nil||
     stock.sorts==nil||stock.sorts.used(){t.Fatal("different exact standalone sort.Ints/iter receipt")}
+ seenAssembly:=0
+ for _,receipt:=range q.receipts{
+  if receipt.path=="internal/reflectlite"{
+   if receipt.commentAssemblyOrder!="asm.s"||receipt.commentAssemblyPins!="asm.s:f92c821a60f978ed528d1bfe5846212b5047eba1628f7735abcd95e9f444e9e5"{t.Fatal("missing exact selected inert assembly receipt")}
+   seenAssembly++
+  }else if receipt.commentAssemblyOrder!=""||receipt.commentAssemblyPins!=""{t.Fatal("unrelated stock startup received selected assembly receipt")}
+ }
+ if seenAssembly!=1{t.Fatal("different actual selected comment-only source receipt count",seenAssembly)}
  count:=0
  for f,sites:=range q.sites{
   count+=len(sites)
@@ -82,6 +92,19 @@ func TestTypedIRStockSortIntsActualSourceAndPhysicalReceipt(t *testing.T){
  p.StockProfile.packages["sort"]=pkg
  if err==nil{t.Fatal("altered stock sort dependency closure admitted")}
  if err=q.revalidate(stock);err!=nil{t.Fatal("restored sort receipt",err)}
+ reflectlite:=p.StockProfile.packages["internal/reflectlite"]
+ copied=reflectlite;copied.SFiles=[]string{"asm.s","extra.s"}
+ p.StockProfile.packages["internal/reflectlite"]=copied
+ err=q.revalidate(stock)
+ p.StockProfile.packages["internal/reflectlite"]=reflectlite
+ if err==nil{t.Fatal("altered selected stock assembly metadata admitted")}
+ if err=q.revalidate(stock);err!=nil{t.Fatal("restored exact assembly metadata",err)}
+ copied=reflectlite;copied.IgnoredOtherFiles=[]string{"alternate.s"}
+ p.StockProfile.packages["internal/reflectlite"]=copied
+ err=q.revalidate(stock)
+ p.StockProfile.packages["internal/reflectlite"]=reflectlite
+ if err==nil{t.Fatal("copied ignored stock foreign metadata admitted")}
+ if err=q.revalidate(stock);err!=nil{t.Fatal("restored exact ignored assembly metadata",err)}
  out:=filepath.Join(t.TempDir(),"generated")
  if status:=runTypedIR(dir,".",out,"none","","omit");status!=0{t.Fatal("actual standalone sort.Ints source emission",status)}
  raw,err:=os.ReadFile(filepath.Join(out,"src","go","main.rs"));if err!=nil{t.Fatal(err)}
@@ -152,4 +175,32 @@ func TestTypedIRImportOnlySortIntsMustBeInactive(t *testing.T){
    t.Fatalf("active or misbound ordinary sort.Ints provider entered capsule: %v %v",rows,err)
   }
  }
+}
+
+func TestTypedIRStockCommentOnlySelectedAssemblyCustody(t *testing.T){
+ dir:=t.TempDir()
+ path:=filepath.Join(dir,"asm.s")
+ source:=[]byte("// selected comment-only assembler stub\n\t// no executable content\n")
+ hash:=func(raw []byte)string{return fmt.Sprintf("%x",sha256.Sum256(raw))}
+ pins:=map[string]string{"asm.s":hash(source)}
+ write:=func(raw []byte){t.Helper();if err:=os.WriteFile(path,raw,0600);err!=nil{t.Fatal(err)}}
+ write(source)
+ order,receipt,err:=typedIRStockCommentAssemblyInventory(dir,[]string{"asm.s"},pins)
+ if err!=nil||order!="asm.s"||receipt!="asm.s:"+pins["asm.s"]{t.Fatal("different selected pure comment assembly custody",order,receipt,err)}
+ if _,_,err:=typedIRStockCommentAssemblyInventory(dir,[]string{"asm.s"},nil);err==nil{t.Fatal("ordinary default stock inventory granted assembly")}
+ for _,names:=range [][]string{nil,{"asm.s","asm.s"},{"other.s"},{path},{"asm.s","extra.s"}}{
+  if _,_,err:=typedIRStockCommentAssemblyInventory(dir,names,pins);err==nil{t.Fatalf("copied selected assembly metadata admitted: %v",names)}
+ }
+ write([]byte("// a different inert comment\n"))
+ if _,_,err:=typedIRStockCommentAssemblyInventory(dir,[]string{"asm.s"},pins);err==nil{t.Fatal("different pinned comment bytes admitted")}
+ for _,raw:=range []string{"TEXT ·f(SB),$0-0\n","// comment\nDATA ·x(SB)/8,$1\n","//go:linkname foreign runtime.foreign\n","//go:build linux\n","// +build linux\n","//line generated.s:1\n","#include \"textflag.h\"\n","// comment\rTEXT code\n","// comment\x00\n","/* unterminated comment"}{
+  write([]byte(raw))
+  if _,_,err:=typedIRStockCommentAssemblyInventory(dir,[]string{"asm.s"},map[string]string{"asm.s":hash([]byte(raw))});err==nil{t.Fatalf("non-comment-only selected assembly admitted: %q",raw)}
+ }
+ write(source)
+ extra:=filepath.Join(dir,"extra.s")
+ if err:=os.WriteFile(extra,[]byte("// not in exact pinned roster\n"),0600);err!=nil{t.Fatal(err)}
+ if _,_,err:=typedIRStockCommentAssemblyInventory(dir,[]string{"asm.s"},pins);err==nil{t.Fatal("extra physical assembly source admitted")}
+ if err:=os.Remove(extra);err!=nil{t.Fatal(err)}
+ if _,_,err:=typedIRStockCommentAssemblyInventory(dir,[]string{"asm.s"},pins);err!=nil{t.Fatal("restored exact comment-only assembly source",err)}
 }
