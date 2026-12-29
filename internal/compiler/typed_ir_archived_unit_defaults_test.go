@@ -167,6 +167,7 @@ func TestTypedIRArchiveUnitHistoricalGenericCalls(t *testing.T) {
 func TestTypedIRArchiveUnitHistoricalGenericRefusals(t *testing.T) {
 	for _, tc := range []struct{ name, use, body string }{
 		{"instantiated_parameter", "unchecked(nil, t)", `func unchecked[A any](_ *testing.T, _ A) {}`},
+		{"explicit_instantiated_parameter", "unchecked[int](nil, 1, t)", `func unchecked[A, B any](_ *testing.T, _ A, _ B) {}`},
 		{"indexed_value", "values := singleton(note[int]); values[0](t, 1)", `func singleton[A any](x A) [1]A { return [1]A{x} }`},
 		{"captured_handle", "saved = func() { note[int](t, 1) }", `var saved func()`},
 	} {

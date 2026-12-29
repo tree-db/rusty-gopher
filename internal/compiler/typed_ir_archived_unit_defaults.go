@@ -56,15 +56,11 @@ func (s *typedIROrdinaryArchivedSource) checkHistoricalUnit(p *IRProgram) error 
 				if !ok || call.Ellipsis.IsValid() {
 					continue
 				}
-				if name, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
-					fn, _ := pkg.Info.Uses[name].(*types.Func)
-					if fn != nil && fn.Pkg() == pkg.Type && fn.Parent() == pkg.Type.Scope() {
-						sig := fn.Type().(*types.Signature)
-						for j, arg := range call.Args {
-							if j < sig.Params().Len() && testingActualHandle(p, sig.Params().At(j).Type()) {
-								if id, ok := ast.Unparen(arg).(*ast.Ident); ok {
-									handles[id] = true
-								}
+				if sig := historicalTestingCallee(pkg, call.Fun); sig != nil {
+					for j, arg := range call.Args {
+						if j < sig.Params().Len() && testingActualHandle(p, sig.Params().At(j).Type()) {
+							if id, ok := ast.Unparen(arg).(*ast.Ident); ok {
+								handles[id] = true
 							}
 						}
 					}
@@ -129,6 +125,25 @@ func (s *typedIROrdinaryArchivedSource) checkHistoricalUnit(p *IRProgram) error 
 		}
 	}
 	return nil
+}
+
+// Use the declared signature so instantiating a type parameter as *testing.T
+// cannot authorize forwarding through that parameter.
+func historicalTestingCallee(pkg *Package, expr ast.Expr) *types.Signature {
+	name := genericCallee(expr)
+	if name == nil {
+		return nil
+	}
+	fn, _ := pkg.Info.Uses[name].(*types.Func)
+	if fn == nil || fn.Pkg() != pkg.Type || fn.Parent() != pkg.Type.Scope() {
+		return nil
+	}
+	if _, bare := ast.Unparen(expr).(*ast.Ident); !bare {
+		if _, instantiated := pkg.Info.Instances[name]; !instantiated {
+			return nil
+		}
+	}
+	return fn.Type().(*types.Signature)
 }
 
 func historicalTestingBasicOperand(t types.Type) bool {
