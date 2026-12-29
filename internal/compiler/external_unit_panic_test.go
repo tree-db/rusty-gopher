@@ -144,3 +144,117 @@ func TestExternalUnitPanicPublicationSource(t *testing.T) {
 		}
 	}
 }
+
+func TestExternalUnitPanicConstantInputs(t *testing.T) {
+	for _, use := range []string{"divisor", "diagnostic"} {
+		for _, phase := range []string{"before", "format", "missing", "unchanged"} {
+			t.Run(use+"/"+phase, func(t *testing.T) {
+				dir := t.TempDir()
+				fs := token.NewFileSet()
+				path := func(n string) string { return filepath.Join(dir, n+".go") }
+				prodPath := path("pilot")
+				const prodSource = "package pilot\nfunc Other(x, y, c uint64) (uint64, uint64) { return x + y + c, 0 }\n"
+				if err := os.WriteFile(prodPath, []byte(prodSource), 0600); err != nil {
+					t.Fatal(err)
+				}
+				prodFile, prodInfo, prodType := checkedUnitCallableTest(t, fs, prodPath, prodSource)
+				prod := &Package{Type: prodType, Info: prodInfo, Files: []*ast.File{prodFile}}
+				src := strings.Replace(externalUnitPanicTestSource, "return a+b", "return a+b/divisor", 1)
+				decl := "const divisor uint64 = basis"
+				value := "const basis = 2"
+				changed := "const basis = 0"
+				if use == "diagnostic" {
+					src = strings.Replace(externalUnitPanicTestSource, `t.Fatalf("want a panic")`, "t.Fatalf(message)", 1)
+					decl = "const message string = basis"
+					value = `const basis = "want a panic"`
+					changed = `const basis = "changed"`
+				}
+				inputs := map[string][]byte{}
+				var files []*ast.File
+				add := func(n, body string, required bool) {
+					raw := []byte(body)
+					if err := os.WriteFile(path(n), raw, 0600); err != nil {
+						t.Fatal(err)
+					}
+					if required {
+						inputs[path(n)] = raw
+					}
+					file, err := parser.ParseFile(fs, path(n), raw, parser.SkipObjectResolution)
+					if err != nil {
+						t.Fatal(err)
+					}
+					files = append(files, file)
+				}
+				const header = "package pilot_test\n"
+				add("observer_test", src, true)
+				add("value_test", header+value, phase != "missing")
+				add("alias_test", header+decl, true)
+				add("unrelated_test", header+"const extra=3", false)
+				info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
+				cfg := types.Config{Importer: importer.Default(), Sizes: types.SizesFor("gc", "amd64")}
+				checked, err := cfg.Check("pilot_test", fs, files, info)
+				if err != nil {
+					t.Fatal(err)
+				}
+				tests := &Package{Type: checked, Info: info, Files: files, externalOwner: prod}
+				c := &Compiler{root: dir, fs: fs, heapProfileName: heapMode, files: map[string][]byte{"Cargo.toml": []byte("[workspace]\n")}, stockArithmetic: &stockArithmeticPlan{pkg: prod, packageSource: map[string][]byte{prodPath: []byte(prodSource)}}, externalUnitSizeofInputs: inputs}
+				c.planExternalUnitProofs(tests, c.externalUnitSizeofUses(tests))
+				plan := tests.externalUnitCallables
+				if phase == "missing" {
+					if plan != nil && len(plan.panicRoots) > 0 {
+						t.Fatal("missing transitive input was admitted")
+					}
+					return
+				}
+				if plan == nil || len(plan.panicRoots) != 1 {
+					t.Fatal("expected independent observer proof")
+				}
+				mode := "none"
+				const leaf = "value_test"
+				if phase == "before" {
+					if err := os.WriteFile(path(leaf), []byte(header+changed), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if phase == "format" {
+					mode = "fmt"
+					const tool = `#!/bin/sh
+set -eu
+if [ "$1" = fmt ]; then
+ test -f "$4"
+ printf '%s' "$NEW_BODY" > "$OBSERVER_INPUT"
+else
+ test "$1" = --version
+ echo test-tool
+fi
+`
+					for _, name := range []string{"cargo", "rustfmt"} {
+						if err := os.WriteFile(filepath.Join(dir, name), []byte(tool), 0700); err != nil {
+							t.Fatal(err)
+						}
+					}
+					t.Setenv("PATH", dir)
+					t.Setenv("NEW_BODY", header+changed)
+					t.Setenv("OBSERVER_INPUT", path(leaf))
+				}
+				dst := filepath.Join(dir, "out")
+				err = c.publish(dst, mode)
+				if phase == "unchanged" {
+					if err != nil {
+						t.Fatal(err)
+					}
+					return
+				}
+				if b, e := os.ReadFile(path(leaf)); e != nil || string(b) != header+changed {
+					t.Fatalf("missing edit %v %v", string(b), e)
+				}
+				if err == nil || !strings.Contains(err.Error(), "input changed after capture: value_test.go") {
+					t.Fatalf("missed stale declaration: %v", err)
+				}
+				if _, e := os.Lstat(dst); !os.IsNotExist(e) {
+					t.Fatalf("published changed input: %v", e)
+				}
+			})
+		}
+	}
+}
