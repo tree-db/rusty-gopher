@@ -1,19 +1,34 @@
 package compiler
 
 import (
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestLibraryCargoFacadeSpecializations(t *testing.T) {
+	source := filepath.Join("..", "..", "upstream", "zyedidia-stack-fa8e326")
+	cmd := exec.Command("go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "GOFLAGS", "GOROOT", "CGO_ENABLED")
+	cmd.Dir = source
+	raw, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var env map[string]string
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, _, err := verifiedHeapProfileFromEnvironment(heapMode, env); err != nil {
+		t.Skipf("stack replay requires the pinned heap profile: %v", err)
+	}
 	original := os.Args
 	t.Cleanup(func() { os.Args = original })
-	source := filepath.Join("..", "..", "upstream", "zyedidia-stack-fa8e326")
 	out := filepath.Join(t.TempDir(), "lib")
 	os.Args = []string{"go2rust", "translate", "--source", source, "--out", out, "--postprocess", "none",
-		"--package", "./stack", "--append-profile", "go1.26.3-linux-amd64-v1-heap", "--crate-name", "stack"}
+		"--package", "./stack", "--append-profile", heapMode, "--crate-name", "stack"}
 	if Run() != 0 {
 		t.Fatal("stack translation failed")
 	}
