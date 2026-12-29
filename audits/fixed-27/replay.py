@@ -23,15 +23,21 @@ PIN = {
     "stock": (16, "8f43652916b27476875783cd367e468d350155fbf38df8886343512800913c94"),
     "treedb": (11,"169930a276cd444cee313e57901e7777515062d55b0303ccd2ebef333d0bd96e"),
 }
+# Only these original suites have been reviewed for execution.
+REVIEWED_SUITES = frozenset({
+    ("stock", "encoding/ascii85"), ("stock", "encoding/hex"), ("stock", "go/version"),
+    ("treedb", "internal/strictjson"), ("treedb", "internal/jsonsimd"),
+})
+
 RESULT_LEDGERS = ("admission.tsv", "native.tsv", "original-roots.tsv")
 
 def sha(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
-def completion_receipt(out, metadata_sha256):
+def completion_receipt(out, metadata_sha256, build_sha256):
     return {"schema": "rusty-gopher-fixed-27-completion-v1",
-            "metadata_sha256": metadata_sha256,
+            "metadata_sha256": metadata_sha256, "build_sha256": build_sha256,
             "ledgers": {name: sha(out / name) for name in RESULT_LEDGERS}}
 
 def verify_stock(source, packages):
@@ -195,6 +201,7 @@ def main():
     p.add_argument("--out", type=Path, required=True, help="new absolute or relative path; never overwrite previous receipts")
     p.add_argument("--native", action="store_true", help="also build and run generated crates in Rust with no Go on PATH")
     p.add_argument("--expected-compiler-sha", required=True)
+    p.add_argument("--build-sha256", help="digest of the current Extended build receipt")
     p.add_argument("--compiler-ref", required=True, help="locally certified source SHA/tree provenance (recorded, not derived from binary)")
     p.add_argument("--go-cache", type=Path, required=True, help="existing writable prewarmed Go cache")
     p.add_argument("--translate-timeout", type=int, default=35)
@@ -334,10 +341,7 @@ def main():
                         if mode == "unit-examples":
                             # Test only the previously qualified safe fixed cohorts
                             # unless a separate review approves a newly emitted suite.
-                            safe = {("stock", "encoding/ascii85"), ("stock", "encoding/hex"),
-                                    ("stock", "go/version"), ("treedb", "internal/strictjson"),
-                                    ("treedb", "internal/jsonsimd")}
-                            if (tier, pkg) not in safe:
+                            if (tier, pkg) not in REVIEWED_SUITES:
                                 print(*(flatten(v) for v in (tier,pkg,role,mode,"none","new-suite-awaiting-source-inspection",0,len(selected),",".join(omitted),"")), sep="\t",file=nat)
                                 continue
                             # Independently execute all runnable original Go tests and examples
@@ -403,7 +407,7 @@ def main():
         metadata_sha256 = hashlib.sha256(metadata_bytes).hexdigest()
         if sha(out / "metadata.json") != metadata_sha256:
             raise ValueError("fixed-27 replay metadata changed during run")
-        receipt = completion_receipt(out, metadata_sha256)
+        receipt = completion_receipt(out, metadata_sha256, args.build_sha256)
         pending = out / "completion.json.pending"
         with pending.open("x") as stream:
             stream.write(json.dumps(receipt, indent=2) + "\n")

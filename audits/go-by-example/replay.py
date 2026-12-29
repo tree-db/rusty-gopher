@@ -13,6 +13,7 @@ p.add_argument("--profile", choices=("default","heap"), default="default")
 p.add_argument("--shard", default="1/1", metavar="I/N", help="divide sorted batch cases into stable one-based shards")
 p.add_argument("--expect-compiler-sha", help="require this already-qualified executable digest")
 p.add_argument("--compiler-commit", help="confirmed compiler checkout commit")
+p.add_argument("--build-sha256", help="digest of the current Extended build receipt")
 p.add_argument("--compiler-tree", help="confirmed compiler checkout tree")
 p.add_argument("--retain-generated", action="store_true", help="preserve full emitted Rust for batch admissions")
 p.add_argument("--pinned-snapshot", action="store_true",
@@ -29,6 +30,8 @@ if a.compiler_commit is not None or a.compiler_tree is not None:
     if not all(re.fullmatch(r"[0-9a-f]{40}", x or "") for x in (a.compiler_commit, a.compiler_tree)):
         p.error("compiler commit and tree require two full Git object IDs")
     compiler_checkout = {"compiler_commit":a.compiler_commit,"compiler_tree":a.compiler_tree}
+if a.build_sha256 is not None:
+    compiler_checkout["build_sha256"] = a.build_sha256
 if a.batch:
     safe = [tuple(line.split()) for line in (HERE / "batch-safe-run.txt").read_text().splitlines()
             if line.strip() and not line.lstrip().startswith("#")]

@@ -7,6 +7,7 @@ import os
 import re
 import runpy
 import shutil
+import secrets
 import subprocess
 import tempfile
 from collections import Counter
@@ -62,6 +63,10 @@ def tutorial(out):
     require(not passed_before - admitted, f"lost previous admissions: {sorted(passed_before-admitted)}")
     require(len(n) == len(admitted) and {x["id"] for x in n} == admitted, "missing native results")
     require(all(x["status"] in {"verified","both-build-not-run"} for x in n), "native build or runtime failure")
+    safe = set((ROOT / "audits/go-by-example/safe-run.txt").read_text().splitlines())
+    for row in n:
+        expected = "verified" if row["id"] in safe else "both-build-not-run"
+        require(row["status"] == expected, f"{row['id']}: census runtime disagrees with allowlist")
     print(f"85 unchanged programs: {len(admitted)} admitted; native {dict(Counter(x['status'] for x in n))}")
     return {"admission":dict(Counter(x["status"] for x in a)),
             "native":dict(Counter(x["status"] for x in n))}
@@ -80,8 +85,10 @@ def native_coverage(passed, native, paired):
     counts = Counter()
     confirmed = set()
     root_counts = Counter((cohort, package) for cohort, package, _ in paired)
+    reviewed = load_fixed_stock_replay()["REVIEWED_SUITES"]
     for (cohort, package, mode), rows in groups.items():
-        if mode == "unit-examples" and set(rows) == {"none"}:
+        if mode == "unit-examples" and (cohort, package) not in reviewed:
+            require(set(rows) == {"none"}, f"{package}: unreviewed suite cannot receive runtime credit")
             require(rows["none"]["status"] == "new-suite-awaiting-source-inspection",
                     f"{package}: unknown untested suite status")
             counts["unreviewed_emitted_suites"] += 1
@@ -184,21 +191,24 @@ def fixed_score_rows(out, identity):
             "stale fixed-27 replay compiler, source or toolchain")
     try:
         completion = SCORE["read_json"](out / "completion.json")
-        expected = replay["completion_receipt"](out, hashlib.sha256(metadata_bytes).hexdigest())
+        expected = replay["completion_receipt"](out, hashlib.sha256(metadata_bytes).hexdigest(), identity["build_sha256"])
     except (OSError, ValueError) as exc:
         raise ValueError(f"invalid fixed-27 replay completion: {exc}") from exc
     require(completion == expected, "stale fixed-27 replay completion or result ledgers")
-    counts = Counter((cohort, pkg) for cohort, pkg, _ in paired_roots(out))
+    paired = paired_roots(out)
+    counts = Counter((cohort, pkg) for cohort, pkg, _ in paired)
     entry = SCORE["entry_row"]
     rows = []
     admission = fixed_admission(out, replay)
+    native = tsv(out / "native.tsv")
+    native_coverage({key for key, item in admission.items() if item["admission"] == "emitted"}, native, paired)
     profiles = {k: FIXED_PROFILES[item["profile"]] + "/" + item["mode"]
                 for k, item in admission.items()}
     for k, item in sorted(admission.items()):
         subject = f"{item['cohort']}/{item['package']}"
         if item["admission"] == "compiler-refusal":
             rows.append(entry("fixed-27", subject, "legacy", profiles[k], "refused", detail=item["code"]))
-    for item in sorted(tsv(out / "native.tsv"), key=lambda r: (fixed_key(r), r["rust_profile"])):
+    for item in sorted(native, key=lambda r: (fixed_key(r), r["rust_profile"])):
         subject = f"{item['cohort']}/{item['package']}"
         require(item["role"] == admission[fixed_key(item)]["role"], "changed fixed native role")
         profile = profiles[fixed_key(item)] + "/" + item["rust_profile"]
@@ -211,12 +221,39 @@ def fixed_score_rows(out, identity):
     return rows
 
 
+def batch_selection(profile):
+    lines = (ROOT / "audits/go-by-example/batch-safe-run.txt").read_text().splitlines()
+    return [line.split()[1] for line in lines if line.split() and line.split()[0] == profile]
+
+
+def tutorial_inputs():
+    audit = ROOT / "audits/go-by-example"
+    ledger = {r["lesson"]: r for r in tsv(audit / "coverage-b728bb0/ledger.tsv")}
+    assets = SCORE["read_json"](audit / "auxiliary-index.json")
+    inputs = {}
+    for row in SCORE["read_json"](audit / "source-index.json"):
+        package = Path(row["path"]).parent
+        name = package.name
+        require(name not in inputs and ledger[name]["upstream_blob"] == row["sha"],
+                f"{name}: inconsistent tutorial source index")
+        primary = {"go_path": row["path"], "git_blob": row["sha"],
+                   "go_sha256": ledger[name]["go_source_sha256"]}
+        inputs[name] = (primary, [a for a in assets if package in Path(a["path"]).parents])
+    return inputs
+
+
+def verify_tutorial_input(stage, primary, profile):
+    require(stage.get("profile") == profile and all(stage.get(k) == v for k, v in primary.items()),
+            f"{profile}/{stage['id']}: mismatched tutorial source")
+
+
 def tutorial_batch_rows(out, profile, identity):
     batch = out / profile
     summary = SCORE["read_json"](batch / "summary.json")
     provenance = SCORE["read_json"](ROOT / "audits/go-by-example/provenance.json")
     checkout_fields = {"compiler_commit": identity["source"]["commit"], "compiler_tree": identity["source"]["tree"]}
-    expected = {"compiler_sha256": identity["compiler_sha256"], "profile": profile, **checkout_fields}
+    expected = {"compiler_sha256": identity["compiler_sha256"], "profile": profile, **checkout_fields,
+                "build_sha256": identity["build_sha256"]}
     require(summary["schema"] == "rusty-gopher-gbe-pure-batch-v1"
             and summary["compiler_unchanged"] is True
             and summary["upstream_commit"] == provenance["input"]["commit"]
@@ -228,8 +265,8 @@ def tutorial_batch_rows(out, profile, identity):
     ledger = (batch / "results.jsonl").read_bytes()
     require(summary["results_sha256"] == hashlib.sha256(ledger).hexdigest(), f"{profile}: stale tutorial batch ledger")
     rows = [json.loads(line, object_pairs_hook=SCORE["unique_fields"]) for line in ledger.splitlines()]
-    selected = [line.split()[1] for line in (ROOT / "audits/go-by-example/batch-safe-run.txt").read_text().splitlines()
-                if line.split() and line.split()[0] == profile]
+    selected = batch_selection(profile)
+    inputs = tutorial_inputs()
     require(len(rows) == len(selected) == len(set(selected))
             and set(selected) == set(summary["selected"]) == {row["id"] for row in rows}
             and len(summary["selected"]) == len(selected)
@@ -239,13 +276,13 @@ def tutorial_batch_rows(out, profile, identity):
     for row in sorted(rows, key=lambda r: r["id"]):
         require(row["status"] == "verified" and all(row.get(key) == value for key, value in expected.items()),
                 f"{profile}: stale or unverified tutorial runtime row {row['id']}")
-        verify_tutorial_batch_outcomes(row, profile)
+        verify_tutorial_batch_outcomes(row, profile, batch, inputs[row["id"]])
         results.append(entry("tutorial safe commands", row["id"], "legacy", profile + "/debug+release",
                              "executed", detail="matched Go exit and streams"))
     return results
 
 
-def verify_tutorial_batch_outcomes(row, profile):
+def verify_tutorial_batch_outcomes(row, profile, batch, inputs):
     name = row["id"]
     admission, native = row.get("admission"), row.get("native")
     require(all(isinstance(part, dict) and part.get("id") == name and part.get("profile") == profile
@@ -254,6 +291,16 @@ def verify_tutorial_batch_outcomes(row, profile):
             and type(admission.get("exit")) is int and admission["exit"] == 0
             and native.get("stage") == "runtime" and native.get("status") == "verified",
             f"{profile}/{name}: missing or mismatched tutorial admission and runtime evidence")
+    primary, assets = inputs
+    for stage in (admission, native):
+        verify_tutorial_input(stage, primary, profile)
+    supplied = row.get("auxiliary_inputs", [])
+    require(isinstance(supplied, list) and len(supplied) == len(assets)
+            and all(isinstance(asset, dict) and type(asset.get("bytes")) is int
+                    and SCORE["hex_digest"](asset.get("sha256"), 64) for asset in supplied)
+            and Counter((a.get("path"), a.get("git_blob"), a["bytes"]) for a in supplied)
+            == Counter((a["path"], a["sha"], a["size"]) for a in assets),
+            f"{profile}/{name}: missing or mismatched auxiliary inputs")
     outcomes = native.get("outcomes")
     require(isinstance(outcomes, dict) and outcomes.keys() == {"go", "debug", "release"},
             f"{profile}/{name}: expected Go, debug and release outcomes")
@@ -264,13 +311,18 @@ def verify_tutorial_batch_outcomes(row, profile):
         pair = (result.get("stdout_sha256"), result.get("stderr_sha256"))
         require(all(SCORE["hex_digest"](digest, 64) for digest in pair),
                 f"{profile}/{name}/{mode}: invalid stdout or stderr digest")
+        for stream, expected in zip(("stdout", "stderr"), pair):
+            path = batch / "transcripts" / name / f"{mode}.{stream}"
+            require(path.is_file() and SCORE["digest"](path) == expected,
+                    f"{profile}/{name}: missing or changed {mode}.{stream}")
         streams.add(pair)
     require(len(streams) == 1, f"{profile}/{name}: different stdout or stderr across outcomes")
 
 
 def verify_census(out, identity):
     provenance = SCORE["read_json"](ROOT / "audits/go-by-example/provenance.json")["input"]
-    expected = {"schema": "rusty-gopher-gbe-census-v1", "compiler_sha256": identity["compiler_sha256"],
+    expected = {"build_sha256": identity["build_sha256"],
+                "schema": "rusty-gopher-gbe-census-v1", "compiler_sha256": identity["compiler_sha256"],
                 "compiler_commit": identity["source"]["commit"], "compiler_tree": identity["source"]["tree"],
                 "upstream_commit": provenance["commit"], "upstream_tree": provenance["tree"],
                 "ledgers": {name: SCORE["digest"](out / name) for name in ("admission.jsonl", "native.jsonl")}}
@@ -279,16 +331,19 @@ def verify_census(out, identity):
 
 def tutorial_score_rows(out, identity):
     verify_census(out, identity)
+    inputs = tutorial_inputs()
     native = {row["id"]: row for row in jsonl(out / "native.jsonl")}
     entry = SCORE["entry_row"]
     rows = []
     for row in sorted(jsonl(out / "admission.jsonl"), key=lambda r: r["id"]):
         name = row["id"]
+        verify_tutorial_input(row, inputs[name][0], "default")
         if row["status"] == "refused":
             rows.append(entry("all 85 lessons", name, "legacy", "default/translate", "refused",
                               detail=row["diagnostic"]["code"]))
             continue
         result = native[name]
+        verify_tutorial_input(result, inputs[name][0], "default")
         if result["status"] == "both-build-not-run":
             rows.append(entry("all 85 lessons", name, "legacy", "default/debug", "built, unrun"))
             continue
@@ -323,6 +378,9 @@ def publish_extended(lane, out, compiler):
     else:
         files += ("admission.jsonl", "native.jsonl", "census.json", "default/summary.json", "default/results.jsonl",
                   "heap/summary.json", "heap/results.jsonl")
+        files += tuple(f"{profile}/transcripts/{name}/{mode}.{stream}"
+                       for profile in ("default", "heap") for name in batch_selection(profile)
+                       for mode in ("go", "debug", "release") for stream in ("stdout", "stderr"))
         score_rows = tutorial_score_rows
     # Count, score and hash one private snapshot. Recheck the upload against it before publication.
     with tempfile.TemporaryDirectory() as tmp:
@@ -332,12 +390,13 @@ def publish_extended(lane, out, compiler):
             dest.parent.mkdir(exist_ok=True, parents=True)
             shutil.copyfile(out / name, dest)
         identity = extended_identity(snapshot, compiler)
-        require(SCORE["read_json"](snapshot / "compiler-build.json") == {"lane": lane, "identity": identity},
-                "missing or stale extended build receipt")
+        build = SCORE["read_json"](snapshot / "compiler-build.json")
+        require(build.get("lane") == lane and build.get("identity") == identity
+                and SCORE["hex_digest"](build.get("invocation"), 32), "missing or stale extended build receipt")
         evidence = SCORE["stamp"](snapshot, files, identity)
         counts = (fixed if lane == "fixed-27" else tutorial)(snapshot)
         require(counts == SCORE["read_json"](snapshot / "counts.json"), "stale or incorrect extended coverage counts")
-        rows = score_rows(snapshot, identity)
+        rows = score_rows(snapshot, {**identity, "build_sha256": evidence["files"]["compiler-build.json"]})
     verify_tracked = runpy.run_path(str(Path(__file__).with_name("compiler_tree_inputs.py")))["verify_tracked_tree"]
     verify_tracked(ROOT, identity["source"]["commit"])
     SCORE["verify_stamp"](out, evidence, files, extended_identity(out, compiler))
@@ -503,7 +562,8 @@ if __name__ == "__main__":
         if a.stock_codec_focus:
             p.error("record the compiler build before running the cohort")
         identity = extended_identity(a.reports, a.record_compiler_build)
-        SCORE["write_json"](a.reports / "compiler-build.json", {"lane": a.lane, "identity": identity})
+        SCORE["write_json"](a.reports / "compiler-build.json",
+                            {"lane": a.lane, "identity": identity, "invocation": secrets.token_hex(16)})
         raise SystemExit(0)
     if a.scorecard_compiler is not None:
         if a.stock_codec_focus:

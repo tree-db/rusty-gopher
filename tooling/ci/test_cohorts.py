@@ -15,6 +15,15 @@ import unittest
 from unittest import mock
 
 p = Path(__file__).with_name("cohort_report.py")
+
+
+def attempt_binding(attempt):
+    run = {"kind": "actions", "id": "42", "attempt": str(attempt), "repository": "tree-db/rusty-gopher"}
+    build = {"invocation": "a" * 32, "identity": {"run": run}}
+    return {"build_sha256": hashlib.sha256(json.dumps(build).encode()).hexdigest()}
+
+
+BUILD = attempt_binding(1)
 s = importlib.util.spec_from_file_location("cohort_report", p)
 m = importlib.util.module_from_spec(s)
 s.loader.exec_module(m)
@@ -72,7 +81,7 @@ class Reports(unittest.TestCase):
                     return 0
 
                 argv = ["replay.py", "--compiler", str(compiler), "--expected-compiler-sha",
-                        m.SCORE["digest"](compiler), "--compiler-ref", commit,
+                        m.SCORE["digest"](compiler), "--compiler-ref", commit, "--build-sha256", BUILD["build_sha256"],
                         "--treedb", str(tree), "--out", str(out), "--go-cache", str(root)]
                 with mock.patch.object(sys, "argv", argv), mock.patch.dict(os.environ, {"GOMODCACHE": str(root)}), \
                         mock.patch.dict(main.__globals__, {"SOURCE_PIN": commit, "checked": check_tool,
@@ -84,7 +93,7 @@ class Reports(unittest.TestCase):
                             main()
                 if mutation == "clean":
                     self.assertEqual(json.loads((out / "completion.json").read_bytes()), {
-                        "schema": "rusty-gopher-fixed-27-completion-v1",
+                        **BUILD, "schema": "rusty-gopher-fixed-27-completion-v1",
                         "metadata_sha256": m.SCORE["digest"](out / "metadata.json"),
                         "ledgers": {name: m.SCORE["digest"](out / name)
                                     for name in ("admission.tsv", "native.tsv", "original-roots.tsv")},
@@ -96,16 +105,18 @@ class Reports(unittest.TestCase):
     def test_tutorial_batch_requires_agreed_runtime_outcomes(self):
         profile = "heap"
         pins = m.SCORE["read_json"](m.ROOT / "audits/go-by-example/provenance.json")["input"]
-        identity = {"compiler_sha256": "a" * 64, "source": {"commit": "b" * 40, "tree": "c" * 40},
+        identity = {**BUILD, "compiler_sha256": "a" * 64, "source": {"commit": "b" * 40, "tree": "c" * 40},
                     "toolchains": {"go": "test-go", "rustc": "test-rustc"}}
-        receipts = {"compiler_sha256": identity["compiler_sha256"], "profile": profile,
+        receipts = {**BUILD, "compiler_sha256": identity["compiler_sha256"], "profile": profile,
                     "compiler_commit": "b" * 40, "compiler_tree": "c" * 40}
-        lesson = {"id": "fixture", "profile": profile, "go_path": "fixture.go",
+        lesson = {"id": "fixture", "profile": profile, "go_path": "examples/fixture/fixture.go",
                   "go_sha256": "b" * 64, "git_blob": "a" * 40}
-        row = {**receipts, "id": lesson["id"], "status": "verified",
+        asset = {"path": "examples/fixture/folder/data", "git_blob": "e" * 40, "bytes": 4, "sha256": "d" * 64}
+        row = {**receipts, "auxiliary_inputs": [asset], "id": lesson["id"], "status": "verified",
                "admission": {**lesson, "status": "admitted", "exit": 0},
                "native": {**lesson, "status": "verified", "stage": "runtime",
-                          "outcomes": {name: {"exit": 0, "stdout_sha256": "1" * 64, "stderr_sha256": "2" * 64}
+                          "outcomes": {name: {"exit": 0, "stdout_sha256": hashlib.sha256(b"ok").hexdigest(),
+                                              "stderr_sha256": hashlib.sha256(b"").hexdigest()}
                                        for name in ("go", "debug", "release")}}}
         summary = {**receipts, "schema": "rusty-gopher-gbe-pure-batch-v1", "compiler_unchanged": True,
                    "upstream_commit": pins["commit"], "upstream_tree": pins["tree"],
@@ -117,7 +128,20 @@ class Reports(unittest.TestCase):
             (audit / "provenance.json").write_text(json.dumps({"input": pins}))
             (audit / "batch-safe-run.txt").write_text(f"{profile} {lesson['id']}\n")
             batch = root / profile
-            batch.mkdir()
+            (audit / "source-index.json").write_text(json.dumps([
+                {"path": lesson["go_path"], "sha": lesson["git_blob"], "size": 10}]))
+            (audit / "auxiliary-index.json").write_text(json.dumps([
+                {"path": asset["path"], "sha": asset["git_blob"], "size": 4},
+                {"path": "go.mod", "sha": "f" * 40, "size": 12}]))
+            baseline = audit / "coverage-b728bb0/ledger.tsv"
+            baseline.parent.mkdir()
+            baseline.write_text("lesson\tupstream_blob\tgo_source_sha256\nfixture\t" +
+                                lesson["git_blob"] + "\t" + lesson["go_sha256"] + "\n")
+            streams = batch / "transcripts/fixture"
+            streams.mkdir(parents=True)
+            for mode in ("go", "debug", "release"):
+                (streams / f"{mode}.stdout").write_bytes(b"ok")
+                (streams / f"{mode}.stderr").write_bytes(b"")
 
             def write(result):
                 raw = (json.dumps(result) + "\n").encode()
@@ -129,7 +153,22 @@ class Reports(unittest.TestCase):
                 write(row)
                 self.assertEqual([result["status"] for result in m.tutorial_batch_rows(root, profile, identity)],
                                  ["executed"])
+                with self.assertRaisesRegex(ValueError, "stale tutorial batch"):
+                    m.tutorial_batch_rows(root, profile, {**identity, **attempt_binding(2)})
+                for stream in list(streams.iterdir()):
+                    expected = stream.read_bytes()
+                    stream.unlink()
+                    with self.subTest(missing=stream.name), self.assertRaisesRegex(ValueError, "fixture"):
+                        m.tutorial_batch_rows(root, profile, identity)
+                    stream.write_bytes(b"changed")
+                    with self.subTest(changed=stream.name), self.assertRaisesRegex(ValueError, "fixture"):
+                        m.tutorial_batch_rows(root, profile, identity)
+                    stream.write_bytes(expected)
                 for field, value in (
+                        (("build_sha256",), "2" * 64), (("admission", "go_path"), "other.go"),
+                        (("native", "git_blob"), "f" * 40), (("native", "go_sha256"), "0" * 64),
+                        (("auxiliary_inputs",), []), (("auxiliary_inputs",), [asset, asset]),
+                        (("auxiliary_inputs", 0, "git_blob"), "f" * 40), (("auxiliary_inputs", 0, "bytes"), 8),
                         (("admission", "status"), "refused"), (("admission", "exit"), True),
                         (("native", "id"), "different"), (("native", "status"), "runtime-difference"),
                         (("native", "outcomes"), None),
@@ -183,7 +222,8 @@ class Reports(unittest.TestCase):
                                     "compiler-sha256": identity["compiler_sha256"]}.items():
                     (reports / name).write_text(value + "\n")
                 receipt = reports / "compiler-build.json"
-                receipt.write_text(json.dumps({"lane": "fixed-27", "identity": identity}))
+                build = {"lane": "fixed-27", "identity": identity, "invocation": "a" * 32}
+                receipt.write_text(json.dumps(build))
                 m.publish_extended("fixed-27", reports, compiler)
                 m.SCORE["publish"].assert_called_once()
                 m.SCORE["publish"].reset_mock()
@@ -230,17 +270,19 @@ class Reports(unittest.TestCase):
             source = raw / "replay-default"
             source.mkdir(parents=True)
             pins = m.SCORE["read_json"](m.ROOT / "audits/go-by-example/provenance.json")["input"]
-            identity = {"compiler_sha256": "1" * 64, "source": {"commit": "2" * 40, "tree": "3" * 40}}
+            identity = {**BUILD, "compiler_sha256": "1" * 64, "source": {"commit": "2" * 40, "tree": "3" * 40}}
             digests = {}
             for name in ("admission.jsonl", "native.jsonl"):
                 (source / name).write_text(name)
                 digests[name] = m.SCORE["digest"](source / name)
-            proof = {"schema": "rusty-gopher-gbe-census-v1", "compiler_sha256": identity["compiler_sha256"],
+            proof = {**BUILD, "schema": "rusty-gopher-gbe-census-v1", "compiler_sha256": identity["compiler_sha256"],
                      "compiler_commit": "2" * 40, "compiler_tree": "3" * 40, "upstream_commit": pins["commit"],
                      "upstream_tree": pins["tree"], "ledgers": digests}
             (source / "census.json").write_text(json.dumps(proof))
             runpy.run_path(str(p.with_name("collect_tutorial.py")))["collect"]("all", raw, dest)
             m.verify_census(dest, identity)
+            with self.assertRaisesRegex(ValueError, "stale tutorial census"):
+                m.verify_census(dest, {**identity, **attempt_binding(2)})
             for key in ("compiler_tree", "compiler_sha256", "compiler_commit", "upstream_tree", "upstream_commit"):
                 (dest / "census.json").write_text(json.dumps({**proof, key: "0" * len(proof[key])}))
                 with self.subTest(key=key), self.assertRaisesRegex(ValueError, "stale tutorial census"):
@@ -363,7 +405,7 @@ tree=4444444444444444444444444444444444444444
     def test_fixed_profile_and_replay_identity(self):
         replay = m.load_fixed_stock_replay()
         frozen = replay["COHORTS"]
-        identity = {"source": {"commit": "a" * 40}, "compiler_sha256": "b" * 64,
+        identity = {**BUILD, "source": {"commit": "a" * 40}, "compiler_sha256": "b" * 64,
                     "toolchains": {"go": "test-go", "rustc": "test-rustc"}}
         manifests = ("stock.tsv", "treedb.tsv", "stock-files.tsv")
         pins = {
@@ -387,11 +429,13 @@ tree=4444444444444444444444444444444444444444
             receipt.write_text(json.dumps(metadata))
             ledgers = ("admission.tsv", "native.tsv", "original-roots.tsv")
             completion = out / "completion.json"
-            proof = {"schema": "rusty-gopher-fixed-27-completion-v1",
+            proof = {**BUILD, "schema": "rusty-gopher-fixed-27-completion-v1",
                      "metadata_sha256": m.SCORE["digest"](receipt),
                      "ledgers": {name: m.SCORE["digest"](out / name) for name in ledgers}}
             completion.write_text(json.dumps(proof))
             rows = m.fixed_score_rows(out, identity)
+            with self.assertRaisesRegex(ValueError, "stale fixed-27 replay"):
+                m.fixed_score_rows(out, {**identity, **attempt_binding(2)})
             self.assertTrue(any(row["profile"].startswith("heap-purego/") for row in rows))
             for key in pins:
                 with self.subTest(key=key):
@@ -430,6 +474,16 @@ tree=4444444444444444444444444444444444444444
                     for validate in (m.fixed, lambda path: m.fixed_score_rows(path, identity)):
                         with self.subTest(mode=mode, wrong=wrong), self.assertRaisesRegex(ValueError, "profile"):
                             validate(out)
+
+    def test_unreviewed_suite_cannot_be_promoted_by_matching_results(self):
+        key = ("stock", "example", "unit-examples")
+        rows = [{"cohort": key[0], "package": key[1], "mode": key[2], "rust_profile": profile,
+                 "status": "original-roots-pass", "exit": "0", "original_roots_selected": "1",
+                 "original_roots_omitted": ""} for profile in ("go", "debug", "release")]
+        with self.assertRaisesRegex(ValueError, "unreviewed"):
+            m.native_coverage({key}, rows, {("stock", "example", "TestOriginal")})
+        unrun = {**rows[0], "rust_profile": "none", "status": "new-suite-awaiting-source-inspection"}
+        self.assertEqual(m.native_coverage({key}, [unrun], set())["unreviewed_emitted_suites"], 1)
 
     def test_fixed_frozen_rows_and_missing_root(self):
         base = m.ROOT/"audits/fixed-27/coverage-48c836e"
@@ -584,7 +638,9 @@ tree=4444444444444444444444444444444444444444
                     if row["id"] == "json":
                         row.update(next(r for r in archived if r["id"] == "json"))
                         row["git_blob"] = "157de3b8c4f29d964c8b0ac2a11458af187d7e93"
-            n = [{"id":r["id"],"status":"both-build-not-run"} for r in a if r["status"] == "admitted"]
+            safe = set((m.ROOT / "audits/go-by-example/safe-run.txt").read_text().splitlines())
+            n = [{"id": r["id"], "status": "verified" if r["id"] in safe else "both-build-not-run"}
+                 for r in a if r["status"] == "admitted"]
             previously_admitted = next(row for row in a if row["status"] == "admitted")
             original = previously_admitted.copy()
             def write(file, rows):
@@ -592,6 +648,13 @@ tree=4444444444444444444444444444444444444444
             write("admission.jsonl", a)
             write("native.jsonl", n)
             self.assertEqual(m.tutorial(out)["admission"]["admitted"], 75)
+            for before, after in (("verified", "both-build-not-run"), ("both-build-not-run", "verified")):
+                result = next(row for row in n if row["status"] == before)
+                result["status"] = after
+                write("native.jsonl", n)
+                with self.subTest(status=after), self.assertRaisesRegex(ValueError, "allowlist"):
+                    m.tutorial(out)
+                result["status"] = before
             write("native.jsonl", n[1:])
             with self.assertRaisesRegex(ValueError, "missing native"):
                 m.tutorial(out)
