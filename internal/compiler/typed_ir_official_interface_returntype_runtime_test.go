@@ -156,7 +156,7 @@ func TestTypedIRRecoverOrdinaryMaterializedConstantReceiverCopiedLeaf(t *testing
 func TestTypedIRUntouchedOfficialInterfaceReturntypeWholeCommandParity(t *testing.T){
  const module="example.invalid/official-interface-returntype"
  typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
-  layout:"readable",
+  layout:"readable",canonicalRecover:true,
   sourceLoader:func(t *testing.T)map[string]string{
    t.Helper()
    raw:=typedIRReadablePinnedOfficialSource(t,"interface/returntype.go","4d86f39184090727a471f5881851d32f760310c4")
@@ -184,7 +184,18 @@ func TestTypedIRRecoverKnownMissingMethodFatalText(t *testing.T){
  source:=strings.Replace(typedIRRecoverNonemptyAssertionNeutral,
   "func main(){catch(bad);println(\"done\")}","func main(){catch(bad);bad()}",1)
  if source==typedIRRecoverNonemptyAssertionNeutral{t.Fatal("different exact neutral entry")}
- stderr:="caught\npanic: interface conversion: *main.Small is not main.Large: missing method Read\n"
- typedIRNumericProductionParityCheckedSourceMode(t,"example.test/recover-nonempty-interface-fatal",source,nil,1,"",&stderr,true,
-  typedIRNumericFatalObservation{markers:[]string{"crate::go_recover::recover_missing_interface_method","missing method"}})
+ const module="example.test/recover-nonempty-interface-fatal"
+ typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+  layout:"readable",canonicalRecover:true,
+  source:map[string]string{"go.mod":"module "+module+"\n\ngo 1.23\n","main.go":source},
+  aliases:map[string]string{module:"recover_nonempty_interface_fatal"},packages:map[string]string{"main.go":module},
+  expectedExit:2,expectedStderr:"caught\npanic: interface conversion: *main.Small is not main.Large: missing method Read\n",
+  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+   t.Helper()
+   marker:=[]byte(`crate::go_recover::recover_missing_interface_method("*main.Small", "main.Large", "Read")`)
+   for _,dir:=range []string{plain,readable}{
+    if bytes.Count(readFile(dir,"src/go/main.rs"),marker)!=1{t.Fatal("different actual fatal missing-method marker",dir)}
+   }
+  },
+ })
 }

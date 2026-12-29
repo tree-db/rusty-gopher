@@ -50,6 +50,7 @@ type typedIRReadableNamingParityFixture struct{
  packages map[string]string
  expectedStderr string
  expectedExit int // ordinary success (zero default) or canonical fatal (2)
+ canonicalRecover bool // exact separately declared ordinary recovery runtime asset
  expectedSourceRefusal *typedIRReadableNamingSourceRefusal // exact source-only regression, never native/Rust
  retainedNative *typedIRReadableRetainedNativeObservation
  verifySources func(*testing.T,func(string,string)[]byte,string,string)
@@ -214,6 +215,7 @@ func sequence(yield func(int)bool){
 func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableNamingParityFixture){
  t.Helper()
  if fixture.expectedExit!=0&&fixture.expectedExit!=2{t.Fatal("different ordinary runtime exit contract")}
+ if fixture.canonicalRecover&&(fixture.retainedNative!=nil||fixture.expectedSourceRefusal!=nil){t.Fatal("different fresh ordinary recovery qualification contract")}
  if refusal:=fixture.expectedSourceRefusal;refusal!=nil{
   if fixture.expectedExit!=0||fixture.expectedStderr!=""||fixture.retainedNative!=nil||fixture.verifySources!=nil||refusal.Code==""||refusal.Path==""||refusal.Detail==""||refusal.Line<=0||refusal.Column<=0{
    t.Fatal("different exact source-only refusal contract")
@@ -481,6 +483,18 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
    if expected[path]{t.Fatal("duplicate independent expected generated file",path)}
    expected[path]=true
   }
+  if fixture.canonicalRecover{
+   // A fresh recovery command has exactly the ordinary recovery runtime,
+   // not an arbitrary extra file. Check canonical embedded bytes and the
+   // actual root module and command entry; retain the exact roster.
+   addExpected("src/go_recover.rs")
+   rootBytes:=readFile(crate,"src/main.rs")
+   if !bytes.Equal(readFile(crate,"src/go_recover.rs"),[]byte(typedIRRecoverRuntime))||
+    bytes.Count(rootBytes,[]byte("mod go_recover;\n"))!=1||
+    bytes.Count(rootBytes,[]byte("crate::go_recover::run_recover_command(|| {\n"))!=1{
+    t.Fatal("different exact canonical emitted ordinary recovery runtime")
+   }
+  }
   if retained:=fixture.retainedNative;retained!=nil&&retained.canonicalChannel{
    // This one explicit channel source qualification adds exactly the
    // real canonical runtime; neither arbitrary extras nor a missing or
@@ -611,6 +625,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
    t.Fatal("different actual executable target, dependency or build script")
   }
   required:=[]string{"src/main.rs"}
+  if fixture.canonicalRecover{required=append(required,"src/go_recover.rs")}
   for _,row:=range manifest.Files{required=append(required,row.Rust)}
   required=append(required,wrappers...)
   for _,profile:=range []string{"debug","release"}{
