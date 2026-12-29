@@ -37,6 +37,9 @@ func TestStringByteDecoderViewBounds(t *testing.T) {
 		{name: "both directions and immutable copies", want: true},
 		{name: "explicit zero low bound", old: "b[:top]", new: "b[0:top]", want: true},
 		{name: "existing reverse cursor", old: "for end :=", new: "var end int; for end =", want: true},
+		{name: "parenthesized reverse cursor", old: "for end :=", new: "var end int; for ((end)) =", want: true},
+		{name: "last reverse initializer is length", old: "for end := len(s)", new: "var end int; for end, (end) = n, len(s)", want: true},
+		{name: "last reverse initializer is unbounded", old: "for end := len(s)", new: "var end int; for end, (end) = len(s), n"},
 		{name: "conditional continue", old: "top := end", new: "if n == 0 { continue }; top := end", want: true},
 		{name: "changed header", old: "header := b", new: "header := b; if n != 0 { header = []byte(other) }"},
 		{name: "write through a copy", old: "header := b", new: "header := b; if n != 0 { header[0] = 0 }"},
@@ -77,6 +80,76 @@ func TestStringByteDecoderViewBounds(t *testing.T) {
 	}
 }
 
+func TestStringByteDecoderViewSourceReceiver(t *testing.T) {
+	source := strings.Replace(stringByteDecoderViewSource, "func scan(s, other string, n int)", `type text string
+func (s *text) grow() { *s += "x" }
+func (s text) size() int { return len(s) }
+func scan(s text, other string, n int)`, 1)
+	for _, tc := range []struct {
+		name string
+		use  string
+		want bool
+	}{
+		{name: "direct pointer receiver", use: "((s)).grow()"},
+		{name: "bound pointer receiver", use: "grow := s.grow; grow()"},
+		{name: "direct value receiver", use: "_ = s.size()", want: true},
+		{name: "bound value receiver", use: "size := s.size; _ = size()", want: true},
+		{name: "pointer method expression", use: "_ = (*text).grow", want: true},
+		{name: "unrelated pointer receiver", use: "{ s := text(other); s.grow() }", want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := strings.Replace(source, "b := []byte(s)", "b := []byte(s)\n\t"+tc.use, 1)
+			c, p, conversion, parents := stringByteDecoderViewFixture(t, source)
+			if got := c.byteCapacityDecoderViews(p, conversion, parents); got != tc.want {
+				t.Fatalf("admission %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestStringByteDecoderViewCursorReceiver(t *testing.T) {
+	// Go cannot assign the nonconstant int from len(s) to a defined cursor
+	// type. Check the write scan directly, with naturally checked selections.
+	_, p, _, parents := stringByteDecoderViewFixture(t, `package example
+type cursor int
+func (n *cursor) grow() { *n++ }
+func (n cursor) size() int { return int(n) }
+func scan(s string) {
+	b := []byte(s)
+	_ = b
+	var end cursor
+	end.grow()
+	increase := ((end)).grow
+	increase()
+	_ = end.size()
+	_ = (*cursor).grow
+}
+`)
+	fn := parents[1].(*ast.FuncDecl)
+	b := byteDecoderViewBounds{info: p.Info, parent: parentNodes(fn.Body)}
+	writes := 0
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		selector, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		id, _ := ast.Unparen(selector.X).(*ast.Ident)
+		if id == nil {
+			return true
+		}
+		if b.write(id) == selector {
+			writes++
+			if selector.Sel.Name != "grow" {
+				t.Errorf("unexpected receiver write through %s", selector.Sel.Name)
+			}
+		}
+		return true
+	})
+	if writes != 2 {
+		t.Fatalf("found %d cursor receiver writes, want 2", writes)
+	}
+}
+
 func TestStringByteDecoderViewRejectsPackageCursor(t *testing.T) {
 	source := strings.Replace(stringByteDecoderViewSource, "func scan", "var end int\nfunc scan", 1)
 	source = strings.Replace(source, "for end :=", "for end =", 1)
@@ -113,9 +186,10 @@ func stringByteDecoderViewFixture(t *testing.T, source string) (*Compiler, *Pack
 		t.Fatal(err)
 	}
 	info := &types.Info{
-		Defs:  map[*ast.Ident]types.Object{},
-		Uses:  map[*ast.Ident]types.Object{},
-		Types: map[ast.Expr]types.TypeAndValue{},
+		Defs:       map[*ast.Ident]types.Object{},
+		Uses:       map[*ast.Ident]types.Object{},
+		Types:      map[ast.Expr]types.TypeAndValue{},
+		Selections: map[*ast.SelectorExpr]*types.Selection{},
 	}
 	config := types.Config{Importer: importer.Default()}
 	checked, err := config.Check("example.test/views", fs, []*ast.File{file}, info)
