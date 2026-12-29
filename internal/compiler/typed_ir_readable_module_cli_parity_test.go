@@ -63,6 +63,13 @@ type typedIRReadableNamingSourceRefusal struct{
  Line,Column int
 }
 
+// A whole checked-program proof can refuse before assigning a physical AST
+// location. Require either a complete positive source location or an exact
+// all-absent global location, never a partial or contradictory coordinate.
+func(r *typedIRReadableNamingSourceRefusal) exactLocation()bool{
+ return r!=nil&&(r.Path==""&&r.Line==0&&r.Column==0||r.Path!=""&&r.Line>0&&r.Column>0)
+}
+
 // An independently reviewed, exact earlier native outcome. The original
 // native program is not executed by this retained-native continuation.
 // No native binary or separately archived transcript digest is claimed.
@@ -85,6 +92,14 @@ func typedIRReadableNamingFixtureSource(t *testing.T,fixture typedIRReadableNami
 }
 
 func TestTypedIRReadableNamingFixtureSourceControls(t *testing.T){
+ for _,row:=range []struct{r typedIRReadableNamingSourceRefusal;want bool}{
+  {typedIRReadableNamingSourceRefusal{Path:"main.go",Line:1,Column:2},true},
+  {typedIRReadableNamingSourceRefusal{},true},
+  {typedIRReadableNamingSourceRefusal{Path:"main.go"},false},
+  {typedIRReadableNamingSourceRefusal{Line:1,Column:2},false},
+  {typedIRReadableNamingSourceRefusal{Path:"main.go",Line:1},false},
+  {typedIRReadableNamingSourceRefusal{Line:-1},false},
+ }{if row.r.exactLocation()!=row.want{t.Fatal("different exact source refusal location contract",row.r)}}
  static:=map[string]string{"go.mod":"module example.test/fixture\n","main.go":"package main\n"}
  packages:=map[string]string{"main.go":"example.test/fixture"}
  got:=typedIRReadableNamingFixtureSource(t,typedIRReadableNamingParityFixture{source:static,packages:packages})
@@ -215,7 +230,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
  t.Helper()
  if fixture.expectedExit!=0&&fixture.expectedExit!=2{t.Fatal("different ordinary runtime exit contract")}
  if refusal:=fixture.expectedSourceRefusal;refusal!=nil{
-  if fixture.expectedExit!=0||fixture.expectedStderr!=""||fixture.retainedNative!=nil||fixture.verifySources!=nil||refusal.Code==""||refusal.Path==""||refusal.Detail==""||refusal.Line<=0||refusal.Column<=0{
+  if fixture.expectedExit!=0||fixture.expectedStderr!=""||fixture.retainedNative!=nil||fixture.verifySources!=nil||refusal.Code==""||refusal.Detail==""||!refusal.exactLocation(){
    t.Fatal("different exact source-only refusal contract")
   }
  }

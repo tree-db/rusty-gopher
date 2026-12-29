@@ -184,6 +184,19 @@ func main(){fmt.Println(1); f:=os.Exit; f(2)}`, false},
 			translate(t, dir, c.ok)
 		})
 	}
+	t.Run("test-only main does not own production imports", func(t *testing.T) {
+		for _, production := range []bool{false, true} {
+			files := map[string]string{
+				"go.mod":         "module example.org/helper\n\ngo 1.26.3\n",
+				"helper_test.go": "package main\nimport \"fmt\"\nfunc main(){ fmt.Println(\"helper\") }\n",
+				"unit_test.go":   "package main\nimport \"testing\"\nfunc TestHelper(t *testing.T){}\n",
+			}
+			if production {
+				files["ordinary.go"] = "package main\nconst C = 1\n"
+			}
+			translate(t, module(t, files), false)
+		}
+	})
 	t.Run("test selection precedes command proof", func(t *testing.T) {
 		dir := module(t, map[string]string{
 			"go.mod":       "module example.org/unit\n\ngo 1.26.3\n",
