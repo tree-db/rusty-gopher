@@ -67,6 +67,25 @@ func TestTypedIRUnitInitialization(t *testing.T) {
 		}
 		return dir
 	}
+	t.Run("constant siblings require no executable task graph", func(t *testing.T) {
+		dir := module(t, map[string]string{
+			"go.mod":       "module example.org/constorder\n\ngo 1.23\n",
+			"a/a.go":       "package a\nvar X = 1\n",
+			"b/b.go":       "package b\nvar Y = 1+1\n",
+			"main.go":      "package main\nimport (\"example.org/constorder/a\"; \"example.org/constorder/b\")\nfunc result() int { return a.X*10+b.Y }\nfunc main(){ println(result()) }\n",
+			"main_test.go": "package main\nimport \"testing\"\nfunc TestValues(t *testing.T){ if result()!=12 { t.Fatal(result()) } }\n",
+		})
+		for _, mode := range []string{"omit", "unit"} {
+			p, err := loadTypedIR(dir, ".", mode)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.ordinaryStartup != nil || p.needsExecutableStartup() || len(p.InitPackages) != 3 {
+				t.Fatalf("%s: inspected executable for independent constant assignments", mode)
+			}
+		}
+		runHarness(t, translate(t, dir, true))
+	})
 	t.Run("stock task delays sibling", func(t *testing.T) {
 		files := map[string]string{
 			"go.mod":         "module example.org/order\n\ngo 1.23\n",
