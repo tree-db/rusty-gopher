@@ -783,7 +783,35 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
  stage="whole named callback source/registration contexts"
  if !typedIRRecoverNamedContexts(p,q,s,frames,pendingErrorProjections){return nil}
  stage="closed named runtime-error owner/projection grants"
- if !typedIRRecoverGrantErrorProjections(p,s,frames,pendingErrorProjections){return nil}
+ // The existing named error-projection grant must not be weakened.
+ // The distinct known missing-method marker has no projection at all:
+ // it is observed only through an independently proved direct literal
+ // recovery on the finite nonnil callable owner. Every old interface
+ // trap kind still travels through its original named projection gate.
+ missingLiteralOnly:=func()bool{
+    if s.formals==nil||len(pendingErrorProjections)!=0||len(s.named)!=0||len(s.namedRegistrations)!=0||
+       len(s.errorProjections)!=0||len(s.interfaceFrames)==0||len(s.interfaceTrapSites)!=len(s.interfaceFrames){return false}
+    for target,data:=range s.interfaceFrames{
+       if data==nil||data.owner!=target||frames[target]==nil||len(data.traps)!=1{return false}
+       for site,trap:=range data.traps{
+          if site.owner!=target||trap==nil||trap.kind!=typedIRRecoverInterfaceMissingMethod||trap.missing==nil||s.interfaceTrapSites[site]!=trap{return false}
+       }
+       selected:=false
+       for owner,targets:=range s.formals.targets{for _,actual:=range targets{
+          if actual!=target{continue}
+          selected=true
+          frame:=frames[owner]
+          if frame==nil||frame.defers!=1||len(frame.callbacks)!=0||len(frame.literals)!=1{return false}
+          literal:=frame.literals[0]
+          bound,ok:=s.literals[literal]
+          if !ok||bound.target!=literal||bound.registration.owner!=owner||
+             s.registrations[bound.registration]!=bound||frames[literal]==nil||len(frames[literal].recoverSites)!=1{return false}
+       }}
+       if !selected{return false}
+    }
+    return true
+ }()
+ if !missingLiteralOnly&&!typedIRRecoverGrantErrorProjections(p,s,frames,pendingErrorProjections){return nil}
  // All closure shells belong to one exact nonescaping literal formation;
  // all ordinary directly deferred/formed nil-capable targets are verified
  // trap-free and have no recover access or their own defer queue.
