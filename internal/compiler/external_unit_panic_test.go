@@ -123,7 +123,7 @@ func TestExternalUnitPanicPublicationSource(t *testing.T) {
 		stockArithmetic:          &stockArithmeticPlan{pkg: prod, packageSource: map[string][]byte{prodPath: []byte(prodSource)}},
 		externalUnitSizeofInputs: map[string][]byte{testPath: []byte(externalUnitPanicTestSource)},
 	}
-	c.planExternalUnitCallables(tests)
+	c.planExternalUnitProofs(tests, c.externalUnitSizeofUses(tests))
 	plan := tests.externalUnitCallables
 	if plan == nil || len(plan.panicRoots) != 1 || len(plan.formals) != 0 {
 		t.Fatal("the unit panic proof did not register its own publication sources")

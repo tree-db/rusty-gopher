@@ -133,6 +133,34 @@ def main():
         rust_env = rust_environment(work, env)
         run_rust(product, rust_env)
 
+        # These are ordinary parser inputs, never layout proof inputs.
+        # Each must work alongside the checked unsafe import and alias.
+        extra = pkg / "spare_test.go"
+        spare = "package bits_test\n"
+        extra.write_text(spare + "//" + "x" * (1 << 20))
+        for case in ("large", "linked"):
+            if case == "linked":
+                extra.unlink()
+                (pkg / "spare.txt").write_text(spare)
+                extra.symlink_to("spare.txt")
+            result = run([*native, "math/bits"], native_env)
+            assert Counter(re.findall(r"^--- PASS: (\w+) ", result.stdout, re.MULTILINE)) == ROOTS, result
+            output = work / case
+            translate(args.compiler, private / "src", output, native_env)
+            run_rust(output, rust_env)
+        extra.unlink()
+        (pkg / "spare.txt").unlink()
+
+        # A file that uses the layout exception must itself pass capture.
+        test.write_text(fixture + "//" + "x" * (1 << 20))
+        translate(args.compiler, private / "src", work / "large-proof", native_env, refusal=FIXTURE_REFUSAL)
+        test.rename(pkg / "layout.txt")
+        (pkg / "layout.txt").write_text(fixture)
+        test.symlink_to("layout.txt")
+        translate(args.compiler, private / "src", work / "linked-proof", native_env, refusal=FIXTURE_REFUSAL)
+        test.unlink()
+        (pkg / "layout.txt").rename(test)
+
         wrong = "word width = 64; sizeof predicts 56"
         test.write_text(replace(fixture, "derived := width * 8", "derived := width * 7"))
         result = run([*native, "math/bits"], native_env, status=1)
