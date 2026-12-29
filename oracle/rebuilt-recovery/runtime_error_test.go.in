@@ -1,0 +1,62 @@
+package bits_test
+
+import (
+	"fmt"
+	. "math/bits"
+	sys "runtime"
+	"testing"
+)
+
+func Example() {
+	fmt.Println(7)
+	// Output: 7
+}
+
+func TestExternalRuntimeErrorZero(test *testing.T) {
+	defer func() {
+		if caught := recover(); caught == nil {
+			test.Error("division completed")
+		} else if failure, matches := caught.(sys.Error); !matches || failure.Error() != "runtime error: integer divide by zero" {
+			test.Errorf("wrong divide-by-zero panic: %q", failure.Error())
+		}
+	}()
+	a, b := Div32(0, 1, 0)
+	test.Errorf("division returned %v and %v", a, b)
+}
+
+func TestExternalRuntimeErrorOverflow(test *testing.T) {
+	defer func() {
+		if caught := recover(); caught == nil {
+			test.Error("division completed")
+		} else if failure, matches := caught.(sys.Error); !matches || failure.Error() != "runtime error: integer overflow" {
+			test.Errorf("wrong overflow panic: %q", failure.Error())
+		}
+	}()
+	a, b := Div64(1, 0, 1)
+	test.Errorf("division returned %v and %v", a, b)
+}
+
+func TestExternalRuntimeErrorNoPanic(test *testing.T) {
+	defer func() {
+		if caught := recover(); caught != nil {
+			test.Error("division panicked")
+		} else if failure, matches := caught.(sys.Error); matches && failure.Error() == failure.Error() {
+			test.Error("nil asserted as a runtime error")
+		}
+	}()
+	a, b := Div64(0, 7, 3)
+	if a != 2 || b != 1 {
+		test.Errorf("division returned %v and %v", a, b)
+	}
+}
+
+func TestExternalRuntimeErrorString(test *testing.T) {
+	defer func() {
+		if caught := recover(); caught == nil {
+			test.Error("string panic escaped recovery")
+		} else if failure, matches := caught.(sys.Error); matches && failure.Error() == failure.Error() {
+			test.Error("string asserted as a runtime error")
+		}
+	}()
+	panic("runtime error: integer overflow")
+}

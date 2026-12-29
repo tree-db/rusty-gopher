@@ -25,6 +25,13 @@ type rebuiltTestExport struct {
 	archive []byte
 }
 
+// Keep the selection command so publication sees newly active files as
+// well as mutations to previously selected inputs. No archives are built.
+type rebuiltTestSources struct {
+	list                                      *exec.Cmd
+	digest, closure, exportFile, exportDigest string
+}
+
 // Extend only the already certified stock augmentation. Production and
 // internal test imports, other external importers and the generated launcher
 // continue to use their existing graph rules.
@@ -55,7 +62,8 @@ func (c *Compiler) certifyRebuiltRuntimeTesting(p *Package, x GoPackage, listed 
 		(c.heapGoRoot != "" && c.heapGoRoot != selected.GOROOT) {
 		reject("the rebuilt export graph requires the selected stock SDK")
 	}
-	ordinary := listOrdinaryRebuiltInputs(c.root, rebuiltRuntimeTestingFeature, "runtime", "testing")
+	list := externalUnitList(selected.GOROOT, "runtime", "testing")
+	ordinary := listOrdinaryRebuiltInputs(list, rebuiltRuntimeTestingFeature, "runtime/testing")
 	if digest, ok := fmtStockInputsDigest(c.root, ordinary); !ok || digest != rebuiltRuntimeTestingInputDigest {
 		reject("active runtime/testing dependency sources differ from the pinned stock closure")
 	}
@@ -122,6 +130,10 @@ func (c *Compiler) certifyRebuiltRuntimeTesting(p *Package, x GoPackage, listed 
 			reject("missing or mismatched Go build ID for rebuilt export: " + id)
 		}
 		edges[path] = rebuiltTestExport{id: id, archive: want.archive}
+	}
+	c.externalUnitSDK = &rebuiltTestSources{
+		list: list, digest: rebuiltRuntimeTestingInputDigest, closure: "runtime/testing",
+		exportFile: filepath.Join(p.Dir, "export_test.go"), exportDigest: rebuiltTestExportDigest,
 	}
 	return edges
 }

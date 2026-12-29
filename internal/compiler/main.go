@@ -61,6 +61,8 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 
 	rebuiltRuntimeTesting map[string]rebuiltTestExport
+	runtimeErrorImports   map[*ast.ImportSpec]bool
+	runtimeErrorRoots     map[*ast.FuncDecl]*externalRuntimeErrorPlan
 }
 type Compiler struct {
 	selectedLibrary *Package
@@ -189,6 +191,12 @@ type Compiler struct {
 	boundedAtomicImports map[*ast.ImportSpec]bool
 	stockSync, stockAtomic bool
 	plainStringRecover *plainStringRecoverPlan
+	externalRuntimeStringPanic bool
+	externalUnitCandidates map[string][]byte
+	externalUnitSelection *externalUnitSelection
+	externalUnitDecls map[types.Object]ast.Node
+	externalUnitInputs map[string][]byte
+	externalUnitSDK *rebuiltTestSources
 	usesStringSplitSeq bool
 	stringSplitSeqSites map[*ast.RangeStmt]*ast.CallExpr
 	boundedChannelCode map[*ast.FuncDecl]string
@@ -1860,6 +1868,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	if primary != nil && primary.Name != "main" && len(primary.GoFiles) > 0 && standard == nil && entry == nil {
 		c.selectedLibrary = primary
 	}
+	if tests == unitExamplesMode {
+		c.captureExternalUnitInputs(primary)
+	}
 	external := c.addExternalTests(primary, variants, ordinary, listed, standard != nil)
 	if c.markerSource != nil && (c.markerSource.owned == nil || external == nil) {
 		fail("closed-marker-map-source", "expected one authentic ordinary dependency and external Example package")
@@ -1919,6 +1930,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	if external != nil {
 		c.checkExternalTests(external, externalBenchmarks, rootSelectionMode(tests))
 		c.checkRebuiltFmtCalls(external)
+		if tests == unitExamplesMode {
+			c.planExternalRuntimeErrors(external)
+		}
 	}
 	if external != nil || rootSelectionMode(tests) || tests == closedSharedValueUnitLoadMode || externalBenchmarks && primary != nil && primary.Name == "main" && len(primary.GoFiles) == 0 {
 		if (tests == unitExamplesMode || externalBenchmarks) && external == nil && primary != nil && primary.Name == "main" &&
@@ -1941,10 +1955,8 @@ func (c *Compiler) parseGoFile(path string) (*ast.File, error) {
 	if raw := c.stockStringliteSource(path); raw != nil {
 		return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 	}
-	if c.stockArithmetic != nil {
-		if raw, ok := c.stockArithmetic.packageSource[path]; ok {
-			return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
-		}
+	if raw, ok := c.arithmeticParserSource(path); ok {
+		return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 	}
 	if c.requiresStrictOriginalInput(path) {
 		raw, err := c.captureParsedOriginalSource(path)
@@ -1968,6 +1980,14 @@ func (c *Compiler) parseGoFile(path string) (*ast.File, error) {
 		return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 	}
 	if c.parsedByteCapInputs == nil {
+		if sel := c.externalUnitSelection; sel != nil && sel.fallback[path] {
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return nil, err
+			}
+			sel.parsed[path] = externalParsedDigest{sum: sha256.Sum256(raw), size: int64(len(raw))}
+			return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
+		}
 		return parser.ParseFile(c.fs, path, nil, parser.ParseComments|parser.SkipObjectResolution)
 	}
 	raw, err := os.ReadFile(path)
@@ -2125,6 +2145,7 @@ type Emitter struct {
 	externalFixtureEmpty map[ast.Expr]bool
 
 	typedRecover     *typedRecoverPlan
+	externalRuntimeError *externalRuntimeErrorPlan
 	staticDefers     bool
 	exampleStreamClosePlan *exampleStreamClosePlan
 	benchmark        *types.Var
@@ -3833,6 +3854,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return code
 		}
 		if code := e.emitBorrowedRuneCount(n); code != "" {
+			return code
+		}
+		if code := e.emitExternalRuntimeErrorCall(n); code != "" {
 			return code
 		}
 		if p := e.c.plainStringRecover; p != nil && p.panics[n] {
@@ -6877,6 +6901,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		}
 		e.testHandles = map[*types.Var]bool{sig.Params().At(0): true}
 	}
+	e.externalRuntimeError = e.p.runtimeErrorRoots[f]
 	e.formatReporters = e.findFormatReporters(f)
 	e.scopedHashes = e.planScopedHashes(f)
 	e.ownedBuffers, e.ownedBufferCalls = e.planOwnedBuffers(f)
@@ -6897,7 +6922,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		}
 	}
 	liveReceiverDefer := e.liveReceiverDeferPlan(f)
-	if namedResultDefer == nil && e.namedErrorDefer == nil && liveReceiverDefer == nil && e.exampleStreamClosePlan == nil && (e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
+	if e.externalRuntimeError == nil && namedResultDefer == nil && e.namedErrorDefer == nil && liveReceiverDefer == nil && e.exampleStreamClosePlan == nil && (e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
 		e.staticDefers = e.planStaticDefers(f, sig)
 		if !e.staticDefers {
 			e.typedRecover = e.planTypedRecover(f, sig)
@@ -7132,7 +7157,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.checkDefaultIntPackageOperands(f.Body)
 	e.pathDotReturn, e.pathDotParam = e.planPathDotReturn(f, fn, sig)
 	var code string
-	if namedResultDefer != nil {
+	if p := e.externalRuntimeError; p != nil {
+		e.useTestCell = true
+		code = e.emitExternalRuntimeErrorBody(f, p)
+	} else if namedResultDefer != nil {
 		code = e.emitNamedResultDefer(namedResultDefer)
 	} else if e.namedErrorDefer != nil {
 		code = e.emitNamedErrorDefer(f, e.namedErrorDefer, rt)
@@ -7935,6 +7963,9 @@ func (c *Compiler) emit() {
 							if p := c.stockTestShuffle; p != nil && p.imports[im] {
 								continue
 							}
+							if test && p.runtimeErrorImports[im] {
+								continue
+							}
 							if c.stockArithmetic.aliasImport(f, im) {
 								continue
 							}
@@ -8253,8 +8284,8 @@ func (c *Compiler) emit() {
 					c.bad(f.Pos(), stockExternalUnitMode, "selected strings output lacks its original frozen source")
 				}
 			}
-			if !captured && c.stockArithmetic != nil {
-				raw, captured = c.stockArithmetic.packageSource[abs]
+			if !captured {
+				raw, captured = c.arithmeticParserSource(abs)
 			}
 			if !captured && c.markerSource != nil {
 				raw, captured = c.markerSource.logical[abs]
@@ -8267,14 +8298,10 @@ func (c *Compiler) emit() {
 			if !captured && c.requiresStrictOriginalInput(abs) {
 				fail("original-source", "missing captured Go input: "+abs)
 			}
-			if !captured {
-				var err error
-				raw, err = os.ReadFile(abs)
-				if err != nil {
-					fail("source", err.Error())
-				}
+			sum, err := c.manifestSourceDigest(abs, raw, captured)
+			if err != nil {
+				fail("source", err.Error())
 			}
-			sum := sha256.Sum256(raw)
 			c.manifest = append(c.manifest, Entry{rel, dst, k, role, hex.EncodeToString(sum[:])})
 		}
 		c.files["src/"+groupPath] = []byte(group.String())
@@ -8457,7 +8484,7 @@ func (c *Compiler) emit() {
 		}
 		top.WriteString("pub mod go_typed_panic;\n")
 		runtime := typedPanicRuntime
-		if c.plainStringRecover != nil || c.recursiveIntExample != nil && c.recursiveIntExample.outer != nil || c.closedSharedValueUnit != nil && c.closedSharedValueUnit.panicsText {
+		if c.plainStringRecover != nil || c.externalRuntimeStringPanic || c.recursiveIntExample != nil && c.recursiveIntExample.outer != nil || c.closedSharedValueUnit != nil && c.closedSharedValueUnit.panicsText {
 			runtime += plainStringRecoverRuntime
 		}
 		if c.typedPanicTests {
@@ -8879,6 +8906,9 @@ func (c *Compiler) publish(out, mode string) error {
 	if err := c.checkParsedOriginalSources(); err != nil {
 		return err
 	}
+	if err := c.checkExternalUnitInputs(); err != nil {
+		return err
+	}
 	if q := c.recursiveIntExample; q != nil {
 		owner := q.impl
 		if q.outer != nil {
@@ -8909,6 +8939,9 @@ func (c *Compiler) publish(out, mode string) error {
 	}
 	if err := c.carryPinnedOrdinaryZyedidiaNotice(); err != nil {
 		return err
+	}
+	if c.externalUnitSDK != nil || len(c.externalUnitInputs) != 0 {
+		return c.publishFilesChecked(out, mode, c.checkExternalUnitInputs)
 	}
 	return c.publishFiles(out,mode)
 }

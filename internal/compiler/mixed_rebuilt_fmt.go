@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/importer"
@@ -32,6 +33,46 @@ type rebuiltFmtEdge struct {
 // The external run reuses those same inputs; the only permitted augmentation,
 // export_test.go, is pinned separately.
 const rebuiltFmtStockInputDigest = "745f09fb2849f2a2eabafa811fc9cda86de6d4b6bb7278edccadf8a4e736cea1"
+const rebuiltTestExportDigest = "40e377c07dd9c975b201cc99c6873abe75fb3b286127db8a84725d911b19c2f7"
+
+// Hash exactly the inspected regular file. Limit even a concurrently
+// growing input to one byte beyond the expected length.
+func rebuiltFileDigest(path string, st os.FileInfo, buf []byte) ([sha256.Size]byte, bool) {
+	var sum [sha256.Size]byte
+	if !st.Mode().IsRegular() || st.Size() < 0 {
+		return sum, false
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return sum, false
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(st, opened) || opened.Size() != st.Size() {
+		return sum, false
+	}
+	h := sha256.New()
+	n, err := io.CopyBuffer(h, io.LimitReader(file, st.Size()+1), buf)
+	if err != nil || n != st.Size() {
+		return sum, false
+	}
+	h.Sum(sum[:0])
+	return sum, true
+}
+
+func matchesRebuiltStockFile(path, expected string) bool {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil || resolved != path {
+		return false
+	}
+	st, err := os.Lstat(path)
+	if err != nil || !st.Mode().IsRegular() {
+		return false
+	}
+	var buf [32 << 10]byte
+	sum, ok := rebuiltFileDigest(path, st, buf[:])
+	return ok && hex.EncodeToString(sum[:]) == expected
+}
 
 func (c *Compiler) certifyRebuiltFmt(p *Package, x GoPackage, listed map[string]GoPackage) *rebuiltFmtEdge {
 	const target = "math/bits"
@@ -71,30 +112,30 @@ func (c *Compiler) certifyRebuiltFmt(p *Package, x GoPackage, listed map[string]
 	if value, ok := v.Values[0].(*ast.Ident); !ok || value.Name != "deBruijn64" {
 		reject("expected the original private constant alias")
 	}
-	pin := func(file, expected string) {
-		resolved, pathErr := filepath.EvalSymlinks(file)
-		body, err := os.ReadFile(file)
-		sum := sha256.Sum256(body)
-		if pathErr != nil || resolved != file || err != nil || hex.EncodeToString(sum[:]) != expected {
-			reject("unexpected stock source identity: " + filepath.Base(file))
-		}
+	exportFile := filepath.Join(p.Dir, "export_test.go")
+	if !matchesRebuiltStockFile(exportFile, rebuiltTestExportDigest) {
+		reject("unexpected stock source identity: export_test.go")
 	}
-	pin(filepath.Join(p.Dir, "export_test.go"), "40e377c07dd9c975b201cc99c6873abe75fb3b286127db8a84725d911b19c2f7")
 	fmtRow, ok := listed[id]
 	if !ok || fmtRow.Export == "" || fmtRow.ForTest != target {
 		reject("missing exact rebuilt fmt export archive")
 	}
-	env := exec.Command("go", "env", "CGO_ENABLED")
+	env := exec.Command("go", "env", "-json", "CGO_ENABLED", "GOROOT")
 	env.Dir = c.root
 	env.Env = append(os.Environ(), "GOWORK=off")
-	if raw, err := env.Output(); err != nil || strings.TrimSpace(string(raw)) != "0" {
+	var selected struct{ CGO_ENABLED, GOROOT string }
+	if raw, err := env.Output(); err != nil || json.Unmarshal(raw, &selected) != nil || selected.CGO_ENABLED != "0" {
 		reject("the pinned fmt source graph requires CGO_ENABLED=0")
+	}
+	if !filepath.IsAbs(selected.GOROOT) || filepath.Join(selected.GOROOT, "src") != c.root {
+		reject("the rebuilt fmt graph requires the selected stock SDK")
 	}
 
 	// Some ordinary exports do not exist in the mixed go-list graph.
 	// An independent ordinary metadata listing requires no compilation
 	// and is used only for comparison; it never supplies the fmt export.
-	ordinary := listOrdinaryRebuiltInputs(c.root, "external-rebuilt-fmt", "fmt")
+	list := externalUnitList(selected.GOROOT, "fmt")
+	ordinary := listOrdinaryRebuiltInputs(list, "external-rebuilt-fmt", "fmt")
 	seen := map[string]bool{}
 	var visit func(string)
 	visit = func(key string) {
@@ -139,18 +180,31 @@ func (c *Compiler) certifyRebuiltFmt(p *Package, x GoPackage, listed map[string]
 	if err != nil || len(archive) == 0 {
 		reject("could not pin the context's exact exported fmt archive")
 	}
+	// The fmt proof also applies in include and examples modes. In those
+	// modes capture the parser manifest without granting recovery proof authority.
+	if c.externalUnitSelection == nil {
+		c.captureExternalUnitSelection(p, false)
+	}
+	c.retainExternalUnitInputs(nil)
+	c.externalUnitSDK = &rebuiltTestSources{
+		list: list, digest: rebuiltFmtStockInputDigest, closure: "fmt",
+		exportFile: exportFile, exportDigest: rebuiltTestExportDigest,
+	}
 	return &rebuiltFmtEdge{id: id, archive: archive}
 }
 
-func listOrdinaryRebuiltInputs(root, feature string, paths ...string) map[string]GoPackage {
-	args := append([]string{"list", "-buildvcs=false", "-deps", "-json"}, paths...)
-	cmd := exec.Command("go", args...)
-	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "GOWORK=off")
-	data, err := cmd.Output()
-	label := strings.Join(paths, "/")
+func listOrdinaryRebuiltInputs(cmd *exec.Cmd, feature, label string) map[string]GoPackage {
+	ordinary, err := readOrdinaryRebuiltInputs(cmd, label)
 	if err != nil {
-		fail(feature, "could not establish ordinary "+label+" dependency metadata")
+		fail(feature, err.Error())
+	}
+	return ordinary
+}
+
+func readOrdinaryRebuiltInputs(cmd *exec.Cmd, label string) (map[string]GoPackage, error) {
+	data, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("could not establish ordinary %s dependency metadata", label)
 	}
 	ordinary := map[string]GoPackage{}
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -158,10 +212,10 @@ func listOrdinaryRebuiltInputs(root, feature string, paths ...string) map[string
 		var row GoPackage
 		err := dec.Decode(&row)
 		if err == io.EOF {
-			return ordinary
+			return ordinary, nil
 		}
 		if err != nil || row.ImportPath == "" || ordinary[row.ImportPath].ImportPath != "" {
-			fail(feature, "malformed ordinary "+label+" dependency listing")
+			return nil, fmt.Errorf("malformed ordinary %s dependency listing", label)
 		}
 		ordinary[row.ImportPath] = row
 	}
@@ -171,7 +225,7 @@ func listOrdinaryRebuiltInputs(root, feature string, paths ...string) map[string
 // source identity and does not supply any of the rebuilt exports.
 func fmtStockInputsDigest(src string, packages map[string]GoPackage) (string, bool) {
 	root := filepath.Dir(src)
-	files := map[string]bool{}
+	files := map[string]os.FileInfo{}
 	add := func(file string) bool {
 		local, err := filepath.Rel(root, file)
 		resolved, pathErr := filepath.EvalSymlinks(file)
@@ -179,7 +233,7 @@ func fmtStockInputsDigest(src string, packages map[string]GoPackage) (string, bo
 		if err != nil || pathErr != nil || statErr != nil || !in(root, file) || file != resolved || !st.Mode().IsRegular() {
 			return false
 		}
-		files[filepath.ToSlash(local)] = true
+		files[filepath.ToSlash(local)] = st
 		return true
 	}
 	for key, pkg := range packages {
@@ -214,12 +268,12 @@ func fmtStockInputsDigest(src string, packages map[string]GoPackage) (string, bo
 		return "", false
 	}
 	sum := sha256.New()
+	var buf [32 << 10]byte
 	for _, rel := range slices.Sorted(maps.Keys(files)) {
-		body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
-		if err != nil {
+		hash, ok := rebuiltFileDigest(filepath.Join(root, filepath.FromSlash(rel)), files[rel], buf[:])
+		if !ok {
 			return "", false
 		}
-		hash := sha256.Sum256(body)
 		sum.Write([]byte(rel))
 		sum.Write([]byte{0})
 		sum.Write(hash[:])
@@ -228,13 +282,17 @@ func fmtStockInputsDigest(src string, packages map[string]GoPackage) (string, bo
 }
 
 func sameRebuiltFmtInputFiles(a, b GoPackage) bool {
+	return sameRebuiltActiveInputFiles(a, b) &&
+		slices.Equal(a.IgnoredGoFiles, b.IgnoredGoFiles) && slices.Equal(a.IgnoredOtherFiles, b.IgnoredOtherFiles)
+}
+
+func sameRebuiltActiveInputFiles(a, b GoPackage) bool {
 	return slices.Equal(a.GoFiles, b.GoFiles) && slices.Equal(a.CgoFiles, b.CgoFiles) &&
-		slices.Equal(a.IgnoredGoFiles, b.IgnoredGoFiles) && slices.Equal(a.SFiles, b.SFiles) &&
+		slices.Equal(a.SFiles, b.SFiles) &&
 		slices.Equal(a.CFiles, b.CFiles) && slices.Equal(a.CXXFiles, b.CXXFiles) &&
 		slices.Equal(a.MFiles, b.MFiles) && slices.Equal(a.HFiles, b.HFiles) &&
 		slices.Equal(a.FFiles, b.FFiles) && slices.Equal(a.SysoFiles, b.SysoFiles) &&
 		slices.Equal(a.SwigFiles, b.SwigFiles) && slices.Equal(a.SwigCXXFiles, b.SwigCXXFiles) &&
-		slices.Equal(a.IgnoredOtherFiles, b.IgnoredOtherFiles) &&
 		slices.Equal(a.EmbedFiles, b.EmbedFiles) && slices.Equal(a.EmbedPatterns, b.EmbedPatterns)
 }
 
