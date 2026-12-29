@@ -10,6 +10,7 @@ from pathlib import Path
 import platform
 from runpy import run_path
 import re
+import selectors
 import shutil
 import signal
 import stat
@@ -31,6 +32,7 @@ ARTIFACT_PROFILES = {
     "release": dict(test=True, opt_level="3", debuginfo=0, debug_assertions=False, overflow_checks=False),
 }
 TIMEOUT = 180
+STREAM_BYTES = 8 * 1024 * 1024
 REAP_GRACE = 0.5
 # The readers include shared native and Cargo verifiers. Malformed
 # collections there can fail field, attribute or positional lookups.
@@ -155,48 +157,81 @@ def check_generated(directory, result):
         verify_tree(directory / name, result["generated_files"], "generated-mutated", generated_inventory)
 
 
+def capture(child, outputs, deadline):
+    # Drain both pipes fairly. A writer can fill either one, close both
+    # before exiting or leave a descriptor with an escaped descendant.
+    with selectors.DefaultSelector() as ready:
+        for pipe, name in ((child.stdout, "stdout"), (child.stderr, "stderr")):
+            ready.register(pipe, selectors.EVENT_READ, name)
+        while ready.get_map():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise subprocess.TimeoutExpired(child.args, TIMEOUT)
+            for key, _ in ready.select(left):
+                data, log = outputs[key.data]
+                available = STREAM_BYTES - len(data)
+                chunk = os.read(key.fd, min(65536, available + 1))
+                if not chunk:
+                    ready.unregister(key.fd)
+                    continue
+                chunk_to_save = chunk[:available]
+                data.extend(chunk_to_save)
+                log.write(chunk_to_save)
+                log.flush()
+                if len(chunk) > available:
+                    return key.data
+    child.wait(timeout=max(0, deadline - time.monotonic()))
+    return None
+
+
 def run(argv, cwd, env, logs, label, steps):
     argv = [str(x) for x in argv]
     started = time.monotonic()
     timed_out = False
-    try:
-        child = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                 start_new_session=True)
-        # Popen.__exit__ waits without a deadline. An escaped descendant
-        # may keep a pipe open even after the original process group exits.
+    overflow = status = None
+    stdout, stderr = bytearray(), bytearray()
+    with (logs / f"{label}.stdout").open("wb") as out, (logs / f"{label}.stderr").open("wb") as err:
         try:
+            child = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     start_new_session=True)
+        except OSError as exc:
+            stderr.extend(str(exc).encode()[:STREAM_BYTES])
+            err.write(stderr)
+        else:
+            # Popen.__exit__ waits without a deadline. Kill the group even
+            # if its leader exited while a descendant still holds the pipes.
+            completed = False
             try:
-                stdout, stderr = child.communicate(timeout=TIMEOUT)
-            except subprocess.TimeoutExpired as deadline:
+                overflow = capture(child, {"stdout": (stdout, out), "stderr": (stderr, err)},
+                                   started + TIMEOUT)
+                completed = overflow is None
+            except subprocess.TimeoutExpired:
                 timed_out = True
+            finally:
+                if not completed:
+                    try:
+                        os.killpg(child.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    except PermissionError:
+                        # Darwin can report EPERM for a group containing
+                        # only the already exited, unreaped leader.
+                        if child.poll() is None:
+                            child.kill()
+                child.stdout.close()
+                child.stderr.close()
                 try:
-                    os.killpg(child.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                try:
-                    stdout, stderr = child.communicate(timeout=REAP_GRACE)
-                except subprocess.TimeoutExpired as drain:
-                    stdout = drain.output or deadline.output or b""
-                    stderr = drain.stderr or deadline.stderr or b""
-        finally:
-            child.stdout.close()
-            child.stderr.close()
-            if child.poll() is None:
-                child.kill()
-                try:
-                    child.wait(timeout=REAP_GRACE)
+                    status = child.wait(timeout=REAP_GRACE)
                 except subprocess.TimeoutExpired:
                     timed_out = True
-            status = child.returncode
-    except OSError as exc:
-        stdout, stderr, status = b"", str(exc).encode(), None
-    (logs / f"{label}.stdout").write_bytes(stdout)
-    (logs / f"{label}.stderr").write_bytes(stderr)
     step = {"argv": argv, "cwd": str(cwd), "exit": status, "timed_out": timed_out,
             "seconds": round(time.monotonic() - started, 3)}
     steps[label] = step
-    return step, stdout, stderr
+    if overflow:
+        step["output_limit"] = overflow
+        raise Failure("output-limit", f"{label} {overflow} exceeded {STREAM_BYTES} bytes")
+    return step, bytes(stdout), bytes(stderr)
 
 
 def require_success(step):

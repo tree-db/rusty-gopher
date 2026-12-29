@@ -533,6 +533,49 @@ class BuildEvidence(NegativeChecks):
             (crate / "alias").symlink_to(hidden, target_is_directory=True)
             self.failure("invalid-output", m["generated_inventory"], crate)
 
+    def test_per_stream_output_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            logs = Path(tmp)
+            limit = 16384
+            with mock.patch.dict(m["run"].__globals__, STREAM_BYTES=limit, TIMEOUT=5):
+                def invoke(label, script, steps):
+                    return m["run"]([sys.executable, "-IB", "-c", "import os;" + script],
+                                    logs, os.environ, logs, label, steps)
+
+                step, out, err = invoke("full", f"os.write(1,b'x'*{limit});os.write(2,b'y'*{limit})", {})
+                m["require_success"](step)
+                self.assertEqual((out, err), (b"x" * limit, b"y" * limit))
+                for fd, name in [(1, "stdout"), (2, "stderr")]:
+                    steps = {}
+                    self.failure("output-limit", invoke, name,
+                                 f"os.write({fd},b'x'*{limit + 1});os._exit(2)", steps)
+                    self.assertEqual(steps[name]["output_limit"], name)
+                    self.assertFalse(steps[name]["timed_out"])
+                    self.assertEqual((logs / f"{name}.{name}").read_bytes(), b"x" * limit)
+
+    def test_noisy_child_preserves_failure_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "report"
+
+            def probe(directory, env, steps, go, pinned):
+                script = "import os,time;os.write(2,b'z'*65536);time.sleep(20)"
+                m["successful"]([sys.executable, "-IB", "-c", script], directory, os.environ,
+                                directory, "probe", steps)
+
+            with mock.patch.dict(m["main"].__globals__, STREAM_BYTES=8192, TIMEOUT=4,
+                                 select_go=lambda env: sys.executable, native_tools=probe), \
+                    mock.patch("sys.argv", ["runner", "--out", str(out), "--compiler", sys.executable]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(m["main"](), 1)
+            report = json.loads((out / "report.json").read_bytes())
+            self.assertFalse(report["baseline_match"])
+            self.assertEqual(report["error"]["kind"], "output-limit")
+            step = report["steps"]["probe"]
+            self.assertEqual(step["output_limit"], "stderr")
+            self.assertEqual(step["exit"], -9)
+            self.assertFalse(step["timed_out"])
+            self.assertEqual((out / "probe.stderr").read_bytes(), b"z" * 8192)
+
     def test_deadline_preserves_partial_logs_with_open_descendant_pipes(self):
         with tempfile.TemporaryDirectory() as tmp:
             logs = Path(tmp)
