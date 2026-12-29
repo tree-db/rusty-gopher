@@ -322,7 +322,7 @@ class BuildEvidence(NegativeChecks):
                                  successful=metadata):
                 rows = {out.name: dict(native={}, source={"files": files}, products={"legacy": product})}
                 collect(product, "cli", source, files, {}, {"package": "a"}, [], {},
-                        {"CARGO": "cargo"}, mock.Mock(), directory, rows)
+                        {"CARGO": "cargo", "PATH": str(out)}, m["RunTools"]({}), directory, rows)
             m["check_generated"](directory, product)
             self.assertEqual(product["error"]["kind"], "generated-mutated")
             self.assertEqual(release["error"]["kind"], "generated-mutated")
@@ -564,6 +564,27 @@ class BuildEvidence(NegativeChecks):
                     self.assertFalse(steps[name]["timed_out"])
                     self.assertEqual((logs / f"{name}.{name}").read_bytes(), b"x" * limit)
 
+    def test_profile_timeout_after_leader_exit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            logs = Path(tmp)
+            script = ("import subprocess,sys; "
+                      "subprocess.Popen([sys.executable,'-c','import time;time.sleep(5)']); "
+                      "sys.exit(2)")
+
+            def finished(child, streams, deadline):
+                child.wait(timeout=4)
+                return m["capture"](child, streams, deadline)
+
+            stage = dict(built=True, executed=False, full_suite=False)
+            for code in (0, 2):
+                with mock.patch.dict(m["run"].__globals__, TIMEOUT=0.4, capture=finished):
+                    cmd = [sys.executable, "-IB", "-c", script.replace("exit(2)", f"exit({code})")]
+                    step, _, _ = m["run_profile"](stage, cmd, logs, os.environ, logs, "debug-run", {})
+                self.failure("timeout", m["require_success"], step)
+                self.assertEqual(step["exit"], code)
+                self.assertTrue(stage["executed"])
+                self.assertFalse(stage["full_suite"])
+
     def test_profile_overflow_counts_only_already_finished_children(self):
         with tempfile.TemporaryDirectory() as tmp:
             logs = Path(tmp)
@@ -692,6 +713,19 @@ class BuildEvidence(NegativeChecks):
                 rust = m["native_tools"](out, isolated, {}, "/sdk/bin/go", tools)
             m["verify_tools"](tools)
             self.assertEqual(set(tools), {"rustc", "cargo"})
+            guard = m["RunTools"](tools)
+            guard.verify()
+            go = Path(rust["PATH"]) / "go"
+            go.touch(mode=0o600)
+            guard.verify()
+            with self.assertRaisesRegex(Failure, "Go visible"):
+                with guard.rust_process(rust):
+                    go.chmod(0o700)
+                    raise RuntimeError("failed child")
+            self.failure("invalid-environment", m["verify_tools"], tools)
+            go.unlink()
+            m["verify_tools"](tools)
+            self.failure("invalid-environment", guard.verify)
             self.assertEqual(len(calls), 5)
             self.assertEqual(calls[0], (["/sdk/bin/go", "telemetry", "off"], isolated))
             for (cmd, env), name in zip(calls[-2:], ("cargo", "rustc")):
