@@ -81,9 +81,9 @@ func TestCompute(t *testing.T) {
 }
 
 func TestExternalRuntimeErrorPublication(t *testing.T) {
-	for _, phase := range []string{"before", "format", "unchanged"} {
+	for _, phase := range []string{"before", "format", "unchanged", "missing-root", "missing-constant", "changed-constant"} {
 		t.Run(phase, func(t *testing.T) {
-			const source = `package sample_test
+			source := `package sample_test
 import (
  "runtime"
  "testing"
@@ -96,30 +96,56 @@ func TestRecovery(t *testing.T) {
 }`
 			root := t.TempDir()
 			name := filepath.Join(root, "only_test.go")
-			if err := os.WriteFile(name, []byte(source), 0600); err != nil {
-				t.Fatal(err)
-			}
 			fs := token.NewFileSet()
-			file, err := parser.ParseFile(fs, name, source, parser.SkipObjectResolution)
-			if err != nil {
-				t.Fatal(err)
+			inputs := map[string][]byte{}
+			files := []*ast.File{}
+			add := func(path, body string, captured bool) {
+				raw := []byte(body)
+				if err := os.WriteFile(path, raw, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if captured {
+					inputs[path] = raw
+				}
+				file, err := parser.ParseFile(fs, path, raw, parser.SkipObjectResolution)
+				if err != nil {
+					t.Fatal(err)
+				}
+				files = append(files, file)
 			}
+			constant := filepath.Join(root, "message_test.go")
+			if strings.HasSuffix(phase, "constant") {
+				source = strings.ReplaceAll(source, `"division"`, "expected")
+				add(filepath.Join(root, "alias_test.go"), "package sample_test\nconst expected string = message", true)
+				add(constant, "package sample_test\nconst message = \"division\"", phase != "missing-constant")
+			}
+			add(name, source, phase != "missing-root")
+			add(filepath.Join(root, "irrelevant_test.go"), "package sample_test\nconst extra = 1", false)
 			info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}, Implicits: map[ast.Node]types.Object{}}
 			cfg := types.Config{Importer: importer.Default()}
-			pkg, err := cfg.Check("sample_test", fs, []*ast.File{file}, info)
+			pkg, err := cfg.Check("sample_test", fs, files, info)
 			if err != nil {
 				t.Fatal(err)
 			}
 			owner := &Package{Type: types.NewPackage("sample", "sample")}
-			p := &Package{Type: pkg, Info: info, Files: []*ast.File{file}, externalOwner: owner, rebuiltRuntimeTesting: map[string]rebuiltTestExport{"runtime": {id: "fixture"}}}
+			p := &Package{Type: pkg, Info: info, Files: files, externalOwner: owner, rebuiltRuntimeTesting: map[string]rebuiltTestExport{"runtime": {id: "fixture"}}}
 			c := &Compiler{fs: fs, root: root, stockArithmetic: &stockArithmeticPlan{pkg: owner}, files: map[string][]byte{"Cargo.toml": []byte("[workspace]\n")}}
-			c.externalUnitCandidates = map[string][]byte{name: []byte(source)}
+			c.externalUnitCandidates = inputs
 			c.planExternalRuntimeErrors(p)
+			if strings.HasPrefix(phase, "missing-") {
+				if len(p.runtimeErrorRoots) != 0 || len(p.runtimeErrorImports) != 0 || len(c.externalUnitInputs) != 0 {
+					t.Fatal("proof survived a missing required file")
+				}
+				return
+			}
 			if len(p.runtimeErrorRoots) != 1 {
 				t.Fatal("no checked recovery plan")
 			}
 			mode := "none"
 			switch phase {
+			case "changed-constant":
+				name = constant
+				fallthrough
 			case "before":
 				if err := os.WriteFile(name, []byte("package changed_test\n"), 0600); err != nil {
 					t.Fatal(err)
@@ -158,7 +184,7 @@ fi
 			if raw, e := os.ReadFile(name); e != nil || string(raw) != "package changed_test\n" {
 				t.Fatalf("missing edit: %s %v", raw, e)
 			}
-			if err == nil || !strings.Contains(err.Error(), "input changed after capture: only_test.go") {
+			if err == nil || !strings.Contains(err.Error(), "input changed after capture: "+filepath.Base(name)) {
 				t.Fatalf("stale recovery-only file reached publication: %v", err)
 			}
 			if _, err = os.Lstat(out); !os.IsNotExist(err) {
