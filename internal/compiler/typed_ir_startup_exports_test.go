@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -68,18 +69,60 @@ func startupCacheProgram(dir string) int {
 	}
 }
 
-func TestTypedIRStartupCacheProgram(t *testing.T) {
-	const marker = "GO2RUST_TEST_STARTUP_CACHE_DIR"
-	if dir := os.Getenv(marker); dir != "" {
-		os.Exit(startupCacheProgram(dir))
+// Use the real cache helper for acquisition. Fail only the repeat export
+// list with the helper removed, after a successful initial acquisition.
+func stopStartupReplay(t *testing.T) func() string {
+	t.Helper()
+	driver, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
 	}
-	typedIRMathPureTestProfile(t)
+	driver, err = filepath.Abs(driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	trace := filepath.Join(dir, "trace")
+	t.Setenv("STARTUP_DRIVER", driver)
+	t.Setenv("STARTUP_TRACE", trace)
+	shim := `#!/bin/sh
+if [ "$1" = list ]; then
+    for arg in "$@"; do
+        if [ "$arg" = -export ]; then
+            if [ -z "$GOCACHEPROG" ] && [ "$GOENV" != "$STARTUP_CONFIG" ]; then
+                echo replay >> "$STARTUP_TRACE"
+                echo startup-replay-unavailable >&2
+                exit 19
+            fi
+            echo selected >> "$STARTUP_TRACE"
+        fi
+    done
+fi
+exec "$STARTUP_DRIVER" "$@"
+`
+	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(shim), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("STARTUP_CONFIG", os.Getenv("GOENV"))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return func() string {
+		t.Helper()
+		data, err := os.ReadFile(trace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+}
+
+func setupStartupCache(t *testing.T) (string, string, string) {
+	t.Helper()
 	helper, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache, dir := t.TempDir(), t.TempDir()
-	t.Setenv(marker, cache)
+	cache := t.TempDir()
+	t.Setenv("GO2RUST_TEST_STARTUP_CACHE_DIR", cache)
 	t.Setenv("GOCACHEPROG", "")
 	config := filepath.Join(t.TempDir(), "goenv")
 	body := "GOAMD64=v1\nGOCACHEPROG=\"" + helper + "\" -test.run=^TestTypedIRStartupCacheProgram$\n"
@@ -87,6 +130,17 @@ func TestTypedIRStartupCacheProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("GOENV", config)
+	return cache, config, body
+}
+
+func TestTypedIRStartupCacheProgram(t *testing.T) {
+	const marker = "GO2RUST_TEST_STARTUP_CACHE_DIR"
+	if dir := os.Getenv(marker); dir != "" {
+		os.Exit(startupCacheProgram(dir))
+	}
+	typedIRMathPureTestProfile(t)
+	cache, config, body := setupStartupCache(t)
+	dir := t.TempDir()
 	for name, src := range map[string]string{
 		"go.mod":         "module example.org/cached\n\ngo 1.23\n",
 		"state/state.go": "package state\nvar N int\n",
@@ -102,6 +156,13 @@ func TestTypedIRStartupCacheProgram(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	t.Run("stock requires replay", func(t *testing.T) {
+		trace := stopStartupReplay(t)
+		p, err := loadTypedIR(dir, ".", "omit")
+		if p != nil || err == nil || !strings.Contains(err.Error(), "startup-replay-unavailable") || trace() != "selected\nreplay\n" {
+			t.Fatalf("stock replay: %v, commands %q", err, trace())
+		}
+	})
 	p, err := loadTypedIR(dir, ".", "omit")
 	if err != nil {
 		t.Fatal(err)
@@ -119,6 +180,59 @@ func TestTypedIRStartupCacheProgram(t *testing.T) {
 	}
 	if raw, err := os.ReadFile(config); err != nil || string(raw) != body {
 		t.Fatal("changed original GOENV")
+	}
+}
+
+func TestTypedIRStartupChangedAfterList(t *testing.T) {
+	typedIRMathPureTestProfile(t)
+	t.Setenv("GOCACHEPROG", "")
+	dir := t.TempDir()
+	for name, src := range map[string]string{
+		"go.mod":         "module example.org/replace\n\ngo 1.26.3\n",
+		"state/state.go": "package state\nvar N int\n",
+		"a/a.go":         "package a\nimport (\"fmt\"; \"example.org/replace/state\")\nfunc init(){fmt.Println(17);state.N=state.N*10+1}\n",
+		"b/b.go":         "package b\nimport \"example.org/replace/state\"\nfunc init(){state.N=state.N*10+2}\n",
+		"main.go":        "package main\nimport (_ \"example.org/replace/a\";_ \"example.org/replace/b\";\"example.org/replace/state\")\nfunc main(){println(state.N)}\n",
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	driver, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	name := filepath.Join(dir, "state", "state.go")
+	const changed = "package state\nvar N int\nfunc init(){N=3}\n"
+	t.Setenv("STARTUP_DRIVER", driver)
+	t.Setenv("STARTUP_CHANGED", changed)
+	t.Setenv("STARTUP_FILE", name)
+	t.Setenv("STARTUP_ONCE", filepath.Join(bin, "listed"))
+	shim := `#!/bin/sh
+"$STARTUP_DRIVER" "$@" || exit $?
+if [ "$1" = list ] && [ ! -f "$STARTUP_ONCE" ]; then
+    printf '%s' "$STARTUP_CHANGED" > "$STARTUP_FILE"
+    echo listed > "$STARTUP_ONCE"
+fi
+`
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(shim), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	p, err := loadTypedIR(dir, ".", "omit")
+	if raw, readErr := os.ReadFile(name); readErr != nil || string(raw) != changed {
+		t.Fatal("initializer not installed after export selection")
+	}
+	if p != nil || err == nil || !strings.Contains(err.Error(), "different selected startup export") {
+		t.Fatalf("accepted stale initializer export: %v", err)
+	}
+	if _, err := loadTypedIR(dir, ".", "omit"); err != nil {
+		t.Fatalf("stable edited source: %v", err)
 	}
 }
 

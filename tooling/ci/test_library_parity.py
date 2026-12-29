@@ -80,7 +80,8 @@ class BuildEvidence(NegativeChecks):
             exe.parent.mkdir(parents=True)
             exe.touch(mode=0o700)
             spec = {"kind": ["test"], "name": "original_go", "src_path": str(harness)}
-            artifact = {"reason": "compiler-artifact", "target": spec, "profile": {"test": True},
+            debug = dict(test=True, opt_level="0", debuginfo=2, debug_assertions=True, overflow_checks=True)
+            artifact = {"reason": "compiler-artifact", "target": spec, "profile": debug,
                         "manifest_path": str(crate / "Cargo.toml"), "package_id": "local",
                         "executable": str(exe)}
 
@@ -94,6 +95,39 @@ class BuildEvidence(NegativeChecks):
                            {"manifest_path": "other"}, {"target": {**spec, "kind": "test"}}):
                 self.failure("invalid-test-executable", select, change)
             self.failure("invalid-test-executable", select, {}, 1)
+
+    def test_effective_cargo_profile(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            crate = Path(tmp).resolve()
+            target = crate / "target"
+            for mode, level, info, checks in (("debug", "0", 2, True), ("release", "3", 0, False)):
+                exe = target / mode / "deps/library-1"
+                exe.parent.mkdir(parents=True)
+                exe.touch(mode=0o700)
+                expected = dict(test=True, opt_level=level, debuginfo=info,
+                                debug_assertions=checks, overflow_checks=checks)
+
+                def select(profile):
+                    artifact = {"reason": "compiler-artifact", "package_id": "local",
+                                "manifest_path": str(crate / "Cargo.toml"), "profile": profile,
+                                "target": {"kind": ["lib"], "src_path": str(crate / "src/lib.rs")},
+                                "executable": str(exe)}
+                    raw = (json.dumps(artifact) + '\n{"reason":"build-finished","success":true}').encode()
+                    return m["test_executable"](raw, crate, target, mode, "local", None)
+
+                self.assertEqual(select(expected), exe)
+                for key, different in (("opt_level", "0" if mode == "release" else "3"),
+                                       ("debug_assertions", not checks), ("overflow_checks", not checks),
+                                       ("debuginfo", 2 - info), ("test", False)):
+                    wrong_type = float(info) if key == "debuginfo" else int(expected[key])
+                    for value in (different, wrong_type, None):
+                        with self.subTest(mode=mode, key=key, value=value):
+                            bad = expected.copy()
+                            if value is None:
+                                bad.pop(key)
+                            else:
+                                bad[key] = value
+                            self.failure("invalid-test-executable", select, bad)
 
     def test_baseline_structure(self):
         base = m["load_baseline"]()
