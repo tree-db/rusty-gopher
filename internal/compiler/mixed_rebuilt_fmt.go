@@ -87,24 +87,30 @@ func (c *Compiler) certifyRebuiltFmt(p *Package, x GoPackage, listed map[string]
 	if value, ok := v.Values[0].(*ast.Ident); !ok || value.Name != "deBruijn64" {
 		reject("expected the original private constant alias")
 	}
-	if !matchesRebuiltStockFile(filepath.Join(p.Dir, "export_test.go"), rebuiltTestExportDigest) {
+	exportFile := filepath.Join(p.Dir, "export_test.go")
+	if !matchesRebuiltStockFile(exportFile, rebuiltTestExportDigest) {
 		reject("unexpected stock source identity: export_test.go")
 	}
 	fmtRow, ok := listed[id]
 	if !ok || fmtRow.Export == "" || fmtRow.ForTest != target {
 		reject("missing exact rebuilt fmt export archive")
 	}
-	env := exec.Command("go", "env", "CGO_ENABLED")
+	env := exec.Command("go", "env", "-json", "CGO_ENABLED", "GOROOT")
 	env.Dir = c.root
 	env.Env = append(os.Environ(), "GOWORK=off")
-	if raw, err := env.Output(); err != nil || strings.TrimSpace(string(raw)) != "0" {
+	var selected struct{ CGO_ENABLED, GOROOT string }
+	if raw, err := env.Output(); err != nil || json.Unmarshal(raw, &selected) != nil || selected.CGO_ENABLED != "0" {
 		reject("the pinned fmt source graph requires CGO_ENABLED=0")
+	}
+	if !filepath.IsAbs(selected.GOROOT) || filepath.Join(selected.GOROOT, "src") != c.root {
+		reject("the rebuilt fmt graph requires the selected stock SDK")
 	}
 
 	// Some ordinary exports do not exist in the mixed go-list graph.
 	// An independent ordinary metadata listing requires no compilation
 	// and is used only for comparison; it never supplies the fmt export.
-	ordinary := listOrdinaryRebuiltInputs(c.root, "external-rebuilt-fmt", "fmt")
+	list := externalUnitList(selected.GOROOT, "fmt")
+	ordinary := listOrdinaryRebuiltInputs(list, "external-rebuilt-fmt", "fmt")
 	seen := map[string]bool{}
 	var visit func(string)
 	visit = func(key string) {
@@ -149,15 +155,21 @@ func (c *Compiler) certifyRebuiltFmt(p *Package, x GoPackage, listed map[string]
 	if err != nil || len(archive) == 0 {
 		reject("could not pin the context's exact exported fmt archive")
 	}
+	// The fmt proof also applies in include and examples modes. In those
+	// modes capture the parser manifest without granting recovery proof authority.
+	if c.externalUnitSelection == nil {
+		c.captureExternalUnitSelection(p, false)
+	}
+	c.retainExternalUnitInputs(nil)
+	c.externalUnitSDK = &rebuiltTestSources{
+		list: list, digest: rebuiltFmtStockInputDigest, closure: "fmt",
+		exportFile: exportFile, exportDigest: rebuiltTestExportDigest,
+	}
 	return &rebuiltFmtEdge{id: id, archive: archive}
 }
 
-func listOrdinaryRebuiltInputs(root, feature string, paths ...string) map[string]GoPackage {
-	args := append([]string{"list", "-buildvcs=false", "-deps", "-json"}, paths...)
-	cmd := exec.Command("go", args...)
-	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "GOWORK=off")
-	ordinary, err := readOrdinaryRebuiltInputs(cmd, strings.Join(paths, "/"))
+func listOrdinaryRebuiltInputs(cmd *exec.Cmd, feature, label string) map[string]GoPackage {
+	ordinary, err := readOrdinaryRebuiltInputs(cmd, label)
 	if err != nil {
 		fail(feature, err.Error())
 	}
@@ -245,13 +257,17 @@ func fmtStockInputsDigest(src string, packages map[string]GoPackage) (string, bo
 }
 
 func sameRebuiltFmtInputFiles(a, b GoPackage) bool {
+	return sameRebuiltActiveInputFiles(a, b) &&
+		slices.Equal(a.IgnoredGoFiles, b.IgnoredGoFiles) && slices.Equal(a.IgnoredOtherFiles, b.IgnoredOtherFiles)
+}
+
+func sameRebuiltActiveInputFiles(a, b GoPackage) bool {
 	return slices.Equal(a.GoFiles, b.GoFiles) && slices.Equal(a.CgoFiles, b.CgoFiles) &&
-		slices.Equal(a.IgnoredGoFiles, b.IgnoredGoFiles) && slices.Equal(a.SFiles, b.SFiles) &&
+		slices.Equal(a.SFiles, b.SFiles) &&
 		slices.Equal(a.CFiles, b.CFiles) && slices.Equal(a.CXXFiles, b.CXXFiles) &&
 		slices.Equal(a.MFiles, b.MFiles) && slices.Equal(a.HFiles, b.HFiles) &&
 		slices.Equal(a.FFiles, b.FFiles) && slices.Equal(a.SysoFiles, b.SysoFiles) &&
 		slices.Equal(a.SwigFiles, b.SwigFiles) && slices.Equal(a.SwigCXXFiles, b.SwigCXXFiles) &&
-		slices.Equal(a.IgnoredOtherFiles, b.IgnoredOtherFiles) &&
 		slices.Equal(a.EmbedFiles, b.EmbedFiles) && slices.Equal(a.EmbedPatterns, b.EmbedPatterns)
 }
 

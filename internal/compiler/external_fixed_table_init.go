@@ -15,7 +15,7 @@ type externalFixedTableInit struct {
 	alias  *types.Alias
 	record *types.Struct
 	values []uint64
-	reads  map[*ast.SelectorExpr]*ast.IndexExpr
+	reads  map[*ast.IndexExpr]*ast.SelectorExpr
 }
 
 func externalFixedTableTarget(p *Package, expr ast.Expr) (*ast.IndexExpr, *types.Var) {
@@ -191,7 +191,7 @@ func (c *Compiler) planExternalFixedTableInit(p *Package, f *ast.File, fn *ast.F
 		return nil, nil, "fixed table loop must count from one to builtin len with its own int index"
 	}
 
-	fixed := &externalFixedTableInit{alias: alias, record: row, reads: map[*ast.SelectorExpr]*ast.IndexExpr{}}
+	fixed := &externalFixedTableInit{alias: alias, record: row, reads: map[*ast.IndexExpr]*ast.SelectorExpr{}}
 	plan := &externalTableInit{decl: fn, spec: spec, fixed: fixed}
 	if reason := c.proveExternalInitUses(p, table, plan); reason != "" {
 		return nil, nil, reason
@@ -304,6 +304,14 @@ func (e Emitter) externalFixedTableDecl(v *types.Var, p *externalTableInit) (str
 	return out.String(), symbol + " as " + name(v.Name()), true
 }
 
+func (e Emitter) admittedExternalFixedTableIndex(index *ast.IndexExpr) bool {
+	if len(e.p.externalTables) == 0 {
+		return false
+	}
+	plan := e.p.externalTables[e.globalVar(index.X)]
+	return plan != nil && plan.fixed != nil && plan.fixed.reads[index] != nil
+}
+
 func (e Emitter) emitExternalFixedTableRead(s *ast.SelectorExpr) string {
 	if len(e.p.externalTables) == 0 {
 		return ""
@@ -314,7 +322,7 @@ func (e Emitter) emitExternalFixedTableRead(s *ast.SelectorExpr) string {
 	}
 	v := e.globalVar(index.X)
 	plan := e.p.externalTables[v]
-	if plan == nil || plan.fixed == nil || plan.fixed.reads[s] != index {
+	if plan == nil || plan.fixed == nil || plan.fixed.reads[index] != s {
 		return ""
 	}
 	return "{ let _g_fixed_index = usize::try_from(" + e.eval(index.Index, nil) + ").expect(\"array index out of range\"); " +

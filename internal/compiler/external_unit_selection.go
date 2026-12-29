@@ -20,7 +20,7 @@ type externalUnitSelection struct {
 
 func newExternalUnitSelection(root string, owner GoPackage) *externalUnitSelection {
 	return &externalUnitSelection{
-		owner: owner, list: externalUnitList(root, owner.ImportPath),
+		owner: owner, list: externalUnitList(filepath.Dir(root), owner.ImportPath),
 		fallback: map[string]bool{}, parsed: map[string][sha256.Size]byte{},
 	}
 }
@@ -46,15 +46,21 @@ func (c *Compiler) manifestSourceDigest(path string, raw []byte, captured bool) 
 // Only the selected arithmetic profile reaches this path. Use metadata
 // alone under that SDK to reselect active files, including newly created
 // files and existing ignored inputs whose build constraints changed.
-func externalUnitList(root string, paths ...string) *exec.Cmd {
+func externalUnitList(sdk string, paths ...string) *exec.Cmd {
 	// Request only identity and source lists. Asking for Stale (as the
 	// default -json does) can invoke compile even without -export.
-	const fields = "Name,ImportPath,Dir,Goroot,Standard,ForTest,Module,GoFiles,CgoFiles," +
+	const fields = "Name,ImportPath,Imports,Dir,Goroot,Standard,ForTest,Module,GoFiles,CgoFiles," +
 		"TestGoFiles,XTestGoFiles,SFiles,CFiles,CXXFiles,HFiles,MFiles,FFiles,SwigFiles," +
 		"SwigCXXFiles,SysoFiles,EmbedFiles,EmbedPatterns,IgnoredGoFiles,IgnoredOtherFiles"
-	cmd := typedIRGoCommand(root, append([]string{"list", "-buildvcs=false", "-deps", "-json=" + fields}, paths...)...)
-	cmd.Env = append(cmd.Env, "GOROOT="+filepath.Dir(root), "GOENV=off", "GOFLAGS=", "GOEXPERIMENT=",
-		"GOOS=linux", "GOARCH=amd64", "GOAMD64=v1", "CGO_ENABLED=0")
+	args := append([]string{"list", "-buildvcs=false", "-deps", "-json=" + fields}, paths...)
+	cmd := exec.Command(filepath.Join(sdk, "bin", "go"), args...)
+	cmd.Dir = filepath.Join(sdk, "src")
+	// Metadata-only selection needs neither a build cache nor an ambient
+	// Go configuration. Use the selected SDK directly even if the caller's
+	// PATH launcher was replaced after the exports were read.
+	cmd.Env = []string{"GOROOT=" + sdk, "GOENV=off", "GOFLAGS=", "GOEXPERIMENT=",
+		"GOTOOLCHAIN=local", "GO111MODULE=off", "GOWORK=off", "GOCACHE=off", "GOCACHEPROG=",
+		"GOOS=linux", "GOARCH=amd64", "GOAMD64=v1", "CGO_ENABLED=0"}
 	return cmd
 }
 
@@ -80,7 +86,7 @@ func (c *Compiler) recheckExternalUnitSelection() error {
 	}
 	if sdk != nil {
 		if digest, ok := fmtStockInputsDigest(c.root, rows); !ok || digest != sdk.digest {
-			return fmt.Errorf("rebuilt test source changed after capture: runtime/testing dependency closure")
+			return fmt.Errorf("rebuilt test source changed after capture: %s dependency closure", sdk.closure)
 		}
 	}
 	if sel == nil {
@@ -89,7 +95,7 @@ func (c *Compiler) recheckExternalUnitSelection() error {
 	owner := sel.owner
 	row, ok := rows[owner.ImportPath]
 	if !ok || row.Dir != owner.Dir || !row.Goroot || !row.Standard || row.Module != nil || row.Name != owner.Name ||
-		!sameRebuiltFmtInputFiles(row, owner) || !slices.Equal(row.TestGoFiles, owner.TestGoFiles) ||
+		!sameRebuiltActiveInputFiles(row, owner) || !slices.Equal(row.TestGoFiles, owner.TestGoFiles) ||
 		!slices.Equal(row.XTestGoFiles, owner.XTestGoFiles) {
 		return fmt.Errorf("external unit selection changed after capture: %s", owner.ImportPath)
 	}

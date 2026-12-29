@@ -103,6 +103,69 @@ func TestExternalUnitPanicProof(t *testing.T) {
 	}
 }
 
+func TestExternalUnitPanicOrdinaryClosureUses(t *testing.T) {
+	const captured = "m := map[int]int{1: 1}\n"
+	const read = "read := func() int { return len(m) }\n"
+	const recurse = `var visit func(int)
+	visit = func(limit int) {
+		if limit > len(m) { visit(limit-1) }
+	}
+	`
+	const otherRead = "other := 1\nread := func() int { return other }\n"
+	for _, tc := range []struct {
+		name, prefix, loop, detail string
+		recursive                  bool
+	}{
+		{name: "direct call", prefix: captured + read, loop: "_ = (read)()"},
+		{name: "escaping reference", prefix: captured + read, loop: "_ = read", detail: "local inline closure can only be called directly"},
+		{name: "shared capture in one range", prefix: captured + read + recurse, loop: "_ = read(); visit(2)", recursive: true,
+			detail: "ordinary closure may overlap an exclusive recursive capture borrow"},
+		{name: "disjoint captures in one range", prefix: captured + otherRead + recurse, loop: "_ = read(); visit(2)", recursive: true},
+		{name: "earlier use of a shared capture", prefix: captured + read + recurse + "_ = read()\n", loop: "visit(2)", recursive: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Retain just the row which panics for the observer's input.
+			source := strings.Replace(externalUnitPanicTestSource, "\t\tfunc(a, b uint64) uint64 { return a+b },\n", "", 1)
+			source = strings.Replace(source, "rows :=", tc.prefix+"rows :=", 1)
+			source = strings.Replace(source, "_ = op(1, 2)", "_ = op(1, 2)\n"+tc.loop, 1)
+			fs := token.NewFileSet()
+			file, info, pkg := checkedExternalUnitPanicSource(t, fs, "pilot_test.go", source)
+			root := file.Decls[len(file.Decls)-1].(*ast.FuncDecl)
+			panicPlan := proveExternalUnitPanicRoot(info, file, root, nil, nil)
+			if panicPlan == nil || panicPlan.table == nil {
+				t.Fatal("expected a certified panic table")
+			}
+			e := Emitter{c: &Compiler{fs: fs}, p: &Package{Type: pkg, Info: info}, externalUnitPanic: panicPlan}
+			if tc.recursive {
+				// Exercise the shared borrow analysis directly. The public
+				// test entry point still refuses recursive local declarations.
+				e.recursiveLocal = e.planRecursiveLocal(root)
+				if e.recursiveLocal == nil || len(e.recursiveLocal.captures) != 1 || e.recursiveLocal.sharedCaptures[e.recursiveLocal.captures[0]] {
+					t.Fatal("expected one exclusive recursive capture")
+				}
+			}
+			e.test = true
+			if tc.detail != "" {
+				needle, offset := "_ = read", len("_ = ")
+				if tc.recursive {
+					needle, offset = "len(m)", len("len(")
+				}
+				at := fs.File(root.Pos()).Position(fs.File(root.Pos()).Pos(strings.Index(source, needle) + offset))
+				want := Reject{"unsupported", at.Filename, at.Line, at.Column, tc.detail}
+				defer func() {
+					if got := recover(); got != want {
+						t.Fatalf("closure validation: got %#v, want %#v", got, want)
+					}
+				}()
+			}
+			found := e.findClosures(root)
+			if len(found) != 1 {
+				t.Fatalf("expected only the ordinary closure, found %d", len(found))
+			}
+		})
+	}
+}
+
 func plannedExternalUnitPanic(t *testing.T) (*Compiler, map[string]string) {
 	t.Helper()
 	dir := t.TempDir()

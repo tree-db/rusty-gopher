@@ -15,12 +15,18 @@ import (
 // only disqualifies that file from this proof. The ordinary parser still
 // owns its diagnostics and the loader may apply other input policies.
 func (c *Compiler) captureExternalUnitInputs(owner *Package) {
+	c.captureExternalUnitSelection(owner, true)
+}
+
+func (c *Compiler) captureExternalUnitSelection(owner *Package, strict bool) {
 	stock := c.stockArithmetic
 	if stock == nil || owner == nil || !owner.Goroot || !owner.Standard ||
 		len(owner.XTestGoFiles) == 0 || stock.packageSource[filepath.Join(owner.Dir, "bits.go")] == nil {
 		return
 	}
-	c.externalUnitCandidates = make(map[string][]byte, len(owner.XTestGoFiles))
+	if strict {
+		c.externalUnitCandidates = make(map[string][]byte, len(owner.XTestGoFiles))
+	}
 	c.externalUnitSelection = newExternalUnitSelection(c.root, owner.GoPackage)
 	for _, name := range owner.XTestGoFiles {
 		// The external loader owns the diagnostic for invalid file lists.
@@ -28,6 +34,10 @@ func (c *Compiler) captureExternalUnitInputs(owner *Package) {
 			continue
 		}
 		path := filepath.Join(owner.Dir, name)
+		if !strict {
+			c.externalUnitSelection.fallback[path] = true
+			continue
+		}
 		raw, err := readParsedOriginalSource(c.root, path)
 		if err != nil {
 			c.externalUnitSelection.fallback[path] = true
