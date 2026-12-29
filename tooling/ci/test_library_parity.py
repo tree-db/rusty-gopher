@@ -754,10 +754,70 @@ class Collectors(NegativeChecks):
 
 
 class TypedReceipt(NegativeChecks):
+    def test_retained_receipt_drift_stays_revoked_after_restore(self):
+        for change in ("missing", "overwrite", "symlink", "fifo"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp).resolve()
+                base = out / "earlier"
+                src = base / "source"
+                src.mkdir(parents=True)
+                (src / "a.go").write_text("package a")
+                crate = base / "typed-ir/crate"
+                crate.mkdir(parents=True)
+                (crate / "lib.rs").write_text("fn main() {}")
+                path = crate.parent / "debug-original-tests.json"
+                path.write_bytes(b"original")
+                stage = dict(full_suite=True, built=True, executed=True, roots=["done"],
+                             receipt_sha256=hashlib.sha256(b"original").hexdigest())
+                product = dict(backend="typed-ir", status="passed", baseline_match=True,
+                               input_copies=["crate"], generated_files=m["generated_inventory"](crate)[0],
+                               profiles={"debug": stage})
+                rows = {"earlier": dict(native={"status": "passed"},
+                                        source={"files": m["source_inventory"](src)[0]},
+                                        products={"typed-ir": product, "legacy": {"baseline_match": True}})}
+                m["recheck_inputs"](out, rows)
+                self.assertTrue(product["baseline_match"])
+                with m["checkpoint"](base, rows):
+                    path.unlink()
+                    if change == "symlink":
+                        (base / "target").write_bytes(b"original")
+                        path.symlink_to(base / "target")
+                    elif change == "overwrite":
+                        path.write_bytes(b"{}")
+                    elif change == "fifo":
+                        os.mkfifo(path)
+                path.unlink(missing_ok=True)
+                path.write_bytes(b"original")
+                m["recheck_inputs"](out, rows)
+                self.assertEqual(product["error"]["kind"], "stale-receipt")
+                self.assertFalse(product["baseline_match"])
+                self.assertFalse(stage["full_suite"])
+                self.assertTrue(stage["built"] and stage["executed"])
+                self.assertEqual(stage["roots"], ["done"])
+                self.assertTrue(rows["earlier"]["products"]["legacy"]["baseline_match"])
+
+    def test_post_run_executable_kind_and_open_race(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp).resolve() / "binary"
+            path.write_bytes(b"binary")
+            path.chmod(0o700)
+            self.assertEqual(m["executable_sha"](path), m["sha"](path))
+            original_open = os.open
+
+            def change_to_fifo(name, flags):
+                self.assertTrue(flags & os.O_NONBLOCK and flags & os.O_NOFOLLOW)
+                path.unlink()
+                os.mkfifo(path)
+                return original_open(name, flags)
+
+            with mock.patch("os.open", side_effect=change_to_fifo):
+                self.failure("invalid-test-executable", m["executable_sha"], path)
+            self.failure("invalid-test-executable", m["executable_sha"], path)
+
     def test_missing_receipt(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.failure("missing-receipt", m["collect_typed"],
-                         Path(tmp).resolve() / "receipt.json", [], {})
+                         Path(tmp).resolve() / "receipt.json", [], {}, {})
 
     def test_root_pass_requires_executed_children(self):
         for status, expected_kind in (("pass", None), ("fail", "test-not-passed"),
@@ -793,10 +853,22 @@ class TypedReceipt(NegativeChecks):
                                     "events": [{"name_hex": name.encode().hex(), "action": action}
                                                for name, action in events]}))
         if error:
-            self.failure(error, m["collect_typed"], path, declared, native)
+            self.failure(error, m["collect_typed"], path, declared, native, {})
         else:
-            self.assertEqual(m["collect_typed"](path, declared, native),
-                             {(package, source, root_name): "pass"})
+            stage = {}
+            expected = hashlib.sha256(path.read_bytes()).hexdigest()
+            parse = m["TYPED"]["rust_test_events_bytes"]
+
+            def replace_after_validation(raw, declarations):
+                result = parse(raw, declarations)
+                path.write_bytes(b"{}")
+                return result
+
+            with mock.patch.dict(m["TYPED"], rust_test_events_bytes=replace_after_validation):
+                self.assertEqual(m["collect_typed"](path, declared, native, stage),
+                                 {(package, source, root_name): "pass"})
+            self.assertEqual(stage["receipt_sha256"], expected)
+            self.assertNotEqual(stage["receipt_sha256"], m["sha"](path))
 
 
 if __name__ == "__main__":

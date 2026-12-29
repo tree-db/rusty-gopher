@@ -69,6 +69,44 @@ def sha(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+@contextmanager
+def retained_file(path, kind):
+    """Read the same regular file observed on disk, including after a child exits."""
+    def identity(entry):
+        return (entry.st_dev, entry.st_ino, entry.st_mode, entry.st_size,
+                entry.st_mtime_ns, entry.st_ctime_ns)
+
+    try:
+        before = path.lstat()
+        require(stat.S_ISREG(before.st_mode) and path.resolve(strict=True) == path,
+                kind, f"expected physical evidence file: {path}")
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as stream:
+            expected = identity(before)
+            require(identity(os.fstat(fd)) == expected, kind, f"changed while opening: {path}")
+            yield stream
+            require(identity(os.fstat(fd)) == expected == identity(path.lstat()) and
+                    path.resolve(strict=True) == path, kind, f"changed while reading: {path}")
+    except Failure:
+        raise
+    except (OSError, RuntimeError) as exc:
+        raise Failure(kind, f"cannot read evidence {path}: {exc}") from exc
+
+
+def executable_sha(path):
+    with retained_file(path, "invalid-test-executable") as stream:
+        require(os.access(path, os.X_OK), "invalid-test-executable", "test artifact is not executable")
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def typed_receipt_bytes(path, kind):
+    limit = TYPED["TEST_RECEIPT_LIMIT"]
+    with retained_file(path, kind) as stream:
+        raw = stream.read(limit + 1)
+    require(len(raw) <= limit, kind, "original Test receipt exceeds fixed proof bound")
+    return raw
+
+
 def tool_identity(path):
     path = Path(path)
     resolved = path.resolve(strict=True)
@@ -155,6 +193,12 @@ def verify_tree(path, expected, kind, inventory=source_inventory):
 def check_generated(directory, result):
     for name in result["input_copies"]:
         verify_tree(directory / name, result["generated_files"], "generated-mutated", generated_inventory)
+    if result.get("backend") == "typed-ir":
+        for mode, stage in result["profiles"].items():
+            if stage["full_suite"]:
+                raw = typed_receipt_bytes(directory / f"{mode}-original-tests.json", "stale-receipt")
+                require(hashlib.sha256(raw).hexdigest() == stage.get("receipt_sha256"),
+                        "stale-receipt", f"typed execution receipt changed for {mode}")
 
 
 def capture(child, outputs, deadline):
@@ -404,17 +448,17 @@ def typed_roots(crate, mapped, events, native, metadata):
     return roots
 
 
-def collect_typed(receipt, declared, native_events):
-    require(receipt.is_file() and not receipt.is_symlink(), "missing-receipt",
-            "typed execution did not create a fresh physical receipt")
+def collect_typed(receipt, declared, native_events, stage):
+    raw = typed_receipt_bytes(receipt, "missing-receipt")
     try:
-        observed = TYPED["rust_test_events"](receipt, declared)
+        observed = TYPED["rust_test_events_bytes"](raw, declared)
     except (ValueError, RuntimeError) as exc:
         raise Failure("invalid-receipt", str(exc)) from exc
     require(all(status == "pass" for _, status in observed["completions"]),
             "test-not-passed", "a generated typed root or child failed or skipped")
     require(observed == native_events, "root-mismatch",
             "typed run or terminal root/child events differ from native Go")
+    stage["receipt_sha256"] = hashlib.sha256(raw).hexdigest()
     return {key(root): "pass" for root in declared}
 
 
@@ -622,7 +666,7 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
             check_generated(directory, result)
             executable = test_executable(raw, crate, target, mode, package_id, harness)
             record_dependencies(executable, crate, mapped, harness, directory / f"{mode}-sources.d")
-            stage.update(built=True, executable_sha256=sha(executable), stage="run")
+            stage.update(built=True, executable_sha256=executable_sha(executable), stage="run")
             receipt = directory / f"{mode}-original-tests.json"
             require(not receipt.exists() and not receipt.is_symlink(), "stale-receipt",
                     "typed execution receipt path was already occupied")
@@ -633,8 +677,10 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
             with checkpoint(directory.parent, rows, result):
                 step, stdout, _ = run_profile(stage, command, crate, child_env, directory, f"{mode}-run", histories)
             require_success(step)
+            require(executable_sha(executable) == stage["executable_sha256"],
+                    "invalid-test-executable", "executed test binary changed during the run")
             if backend == "typed-ir":
-                outcomes = collect_typed(receipt, declarations, events)
+                outcomes = collect_typed(receipt, declarations, events, stage)
             else:
                 outcomes = collect_legacy(stdout, declarations)
             require(outcomes == native, "root-mismatch", "normalized Rust and Go outcomes differ")
