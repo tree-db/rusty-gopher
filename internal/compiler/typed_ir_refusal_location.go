@@ -1,0 +1,161 @@
+package compiler
+
+import (
+	"go/ast"
+	"go/types"
+	"slices"
+)
+
+// The bytes admission check works on interned types, which have no
+// location. Find selected lowered uses of those same types (including
+// containing storage), then recover their original checked syntax.
+func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
+	p := q.program
+	if p.Compiler == nil || len(p.Files) < 2 {
+		return IRSpan{}
+	}
+	parents := make([][]IRTypeID, len(p.Types))
+	var queue []IRTypeID
+	for _, row := range p.Types[1:] {
+		if q.rejectsStockType(row.Go) {
+			queue = append(queue, row.ID)
+		}
+		children := []IRTypeID{row.Underlying, row.Elem, row.Key}
+		children = append(children, row.Params...)
+		children = append(children, row.Results...)
+		for _, field := range row.Fields {
+			children = append(children, field.Type)
+		}
+		for _, child := range children {
+			if child != 0 {
+				parents[child] = append(parents[child], row.ID)
+			}
+		}
+	}
+	blocked := make([]bool, len(p.Types))
+	for i := 0; i < len(queue); i++ {
+		id := queue[i]
+		if !blocked[id] {
+			blocked[id] = true
+			queue = append(queue, parents[id]...)
+		}
+	}
+
+	uses := make(map[IRSpan][]types.Type)
+	observe := func(span IRSpan, id IRTypeID) {
+		if span.File != 0 && span.Start < span.End && blocked[id] {
+			uses[span] = append(uses[span], p.Types[id].Go)
+		}
+	}
+	for _, fn := range p.Functions {
+		for _, value := range fn.Values {
+			observe(value.Span, value.Type)
+		}
+		for _, place := range fn.Places {
+			observe(place.Span, place.Type)
+		}
+	}
+
+	declarations := make(map[types.Object][]types.Type)
+	observeDeclaration := func(object types.Object, id IRTypeID, typ types.Type) {
+		if object != nil && blocked[id] {
+			declarations[object] = append(declarations[object], typ)
+		}
+	}
+	for _, symbol := range p.Symbols {
+		if symbol.Kind == IRSymbolVar && !symbol.External {
+			observeDeclaration(symbol.Object, symbol.Type, p.Types[symbol.Type].Go)
+		}
+	}
+	for _, row := range p.Types[1:] {
+		if named, ok := row.Go.(*types.Named); ok {
+			observeDeclaration(named.Obj(), row.ID, named.Underlying())
+		}
+		for _, field := range row.Fields {
+			if field.Go != nil {
+				observeDeclaration(field.Go, field.Type, p.Types[field.Type].Go)
+			}
+		}
+	}
+	var first IRSpan
+	for _, file := range p.Files[1:] {
+		owner := p.SourcePackage(file.Package)
+		if file.AST == nil || file.Source == nil || owner == nil || owner.Info == nil {
+			continue
+		}
+		info := owner.Info
+		record := func(span IRSpan) {
+			if p.earlierRefusalLocation(span, first) {
+				first = span
+			}
+		}
+		declaredType := func(names []*ast.Ident, expr ast.Expr, typeDefinition bool) {
+			if expr == nil {
+				return
+			}
+			checked := info.TypeOf(expr)
+			if checked == nil {
+				return
+			}
+			if typeDefinition {
+				checked = checked.Underlying()
+			}
+			for _, name := range names {
+				if slices.ContainsFunc(declarations[info.Defs[name]], func(selected types.Type) bool {
+					return types.Identical(checked, selected)
+				}) {
+					record(p.Span(file.ID, expr))
+					return
+				}
+			}
+		}
+		ast.Inspect(file.AST, func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.ValueSpec:
+				declaredType(node.Names, node.Type, false)
+			case *ast.Field:
+				declaredType(node.Names, node.Type, false)
+			case *ast.TypeSpec:
+				declaredType([]*ast.Ident{node.Name}, node.Type, true)
+			case ast.Expr:
+				// A synthesized declaration or assignment may share a
+				// span with the left-hand identifier. Use the checked
+				// type annotation or actual value expression instead.
+				if id, ok := node.(*ast.Ident); ok && info.Defs[id] != nil {
+					break
+				}
+				span := p.Span(file.ID, node)
+				if got := info.TypeOf(node); got != nil && slices.ContainsFunc(uses[span], func(want types.Type) bool {
+					return types.Identical(got, want)
+				}) {
+					record(span)
+				}
+			}
+			return true
+		})
+	}
+	return first
+}
+
+// The variadic pack supplies the rejected argument's value ID. An
+// implicit box can be located at the whole call; its sampled input
+// still has the checked operand's physical span.
+func (d *typedIRFmtDomain) locateOperandRefusal(call IRSpan, v IRValueID, err error) error {
+	for remaining := len(d.fn.Values); remaining > 0 && v != 0 && int(v) < len(d.fn.Values); remaining-- {
+		span := d.fn.Values[v].Span
+		if span != call && typedIRCheckedSourceSpanContains(call, span) {
+			switch err.(type) {
+			case *irRustError, irLowerFailure:
+				return err
+			default:
+				return irUnsupported(span, "%s", err)
+			}
+		}
+		op := d.defs[v]
+		if (op.Op != IRBox && op.Op != IRConvert) || len(op.Inputs) != 1 {
+			break
+		}
+		v = op.Inputs[0]
+	}
+	return err
+}

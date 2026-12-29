@@ -1246,6 +1246,29 @@ func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,t
 	return 0
 }
 
+// Order equivalent refusal witnesses by the physical checked file path
+// and then by source position, independent of graph or loader order.
+func (p *IRProgram) earlierRefusalLocation(candidate, current IRSpan) bool {
+	if candidate.File == 0 || int(candidate.File) >= len(p.Files) || candidate.Start < 0 || candidate.Start >= candidate.End {
+		return false
+	}
+	file := p.Files[candidate.File]
+	if file.Path == "" || candidate.End > len(file.Source) {
+		return false
+	}
+	if current.File == 0 {
+		return true
+	}
+	path := p.Files[current.File].Path
+	if file.Path != path {
+		return file.Path < path
+	}
+	if candidate.Start != current.Start {
+		return candidate.Start < current.Start
+	}
+	return candidate.End < current.End
+}
+
 func typedIRReport(p *IRProgram,err error){
 	if x,ok:=err.(irLowerFailure);ok{
 		pos:=x.source

@@ -1327,7 +1327,9 @@ func(q *typedIRInterfacePlanner) proveNativeFmtDomainWithSprintPhase(fn *IRFunct
             // has the explicit provisional singleton cause proof.
             // Final resource use/static/native roots rejoin separately.
             if err:=proof.nativeErrorFmt();err!=nil{return err}
-        }else if err:=proof.value(args[piece.index]);err!=nil{return err}
+        } else if err := proof.value(args[piece.index]); err != nil {
+            return proof.locateOperandRefusal(i.Span, args[piece.index], err)
+        }
     }
     proof.spec=nil
     key:=typedIRFmtSite{fn:fn,format:i.Inputs[0],pack:i.Inputs[1],symbol:i.Symbol}

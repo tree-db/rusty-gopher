@@ -335,7 +335,9 @@ func prepareTypedIRBytesProvider(p *IRProgram,profile *typedIRBytesSourceProfile
         return nil,fmt.Errorf("bytes comparison needs the verified Go source and linux/amd64 int width")
     }
     for _,t:=range p.Types[1:]{
-        if q.rejectsStockType(t.Go){return nil,fmt.Errorf("native bytes comparison does not own stock named storage type")}
+        if q.rejectsStockType(t.Go) {
+            return nil, irUnsupported(q.stockStorageUse(), "native bytes comparison does not own stock named storage type")
+        }
     }
     for _,f:=range p.Functions{
         source:=p.SourcePackage(f.Package)

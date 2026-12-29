@@ -1,9 +1,17 @@
 # Batch function diagnostics (experimental typed IR)
 
-The ordinary translation path still stops at the original compiler
-diagnostic. To collect independently checkable function failures in a
-single investigation, request a fresh report path outside both the input
-module and fresh output directory:
+Ordinary typed IR translation stops at the first compiler diagnostic.
+When the stock `bytes` storage check can trace its refusal to a selected
+checked type expression or value, the diagnostic gives its original file,
+line, and column. Equivalent uses are ordered by checked file path and
+source position. A formatted argument that fails the native operand proof
+can report the position of that argument, including in original unit tests.
+The coordinates come from the physical Go source. Package-wide checks and
+refusals without a checked source span have an empty path and zero coordinates.
+
+To collect independently checkable function failures in a single investigation,
+request a fresh report path outside both the input module and fresh output
+directory:
 
 ```sh
 go2rust translate --backend typed-ir --source ./consumer --package . \

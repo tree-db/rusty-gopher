@@ -1,0 +1,177 @@
+package compiler
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+const typedIRRefusalLocationBytes = "native bytes comparison does not own stock named storage type"
+
+func TestTypedIRRefusalLocationBytes(t *testing.T) {
+	const source = "package a\nimport \"bytes\"\nfunc Size() int {\n\tbuffer := bytes.NewBuffer(nil)\n\treturn buffer.Len()\n}\n"
+	const other = "package z\nimport \"bytes\"\nfunc Size() int { return bytes.NewReader(nil).Len() }\n"
+	for _, redirect := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reverse=%t", redirect), func(t *testing.T) {
+			module := "example.test/storage"
+			call := "a.Size() + z.Size()"
+			line := 4
+			contents := source
+			if redirect {
+				module = "example.test/moved"
+				call = "z.Size() + a.Size()"
+				contents = "\n//line misleading.go:100\n" + source
+				line += 2
+			}
+			files := []refusalLocationFile{
+				{"go.mod", "module " + module + "\n\ngo 1.23\n"},
+				{"case.go", fmt.Sprintf(`package main
+import (
+	"bytes"
+	%q
+	%q
+)
+func unused() int { return bytes.NewBuffer(nil).Len() }
+func main() { println(%s) }
+`, module+"/a", module+"/z", call)},
+				{"a/case.go", contents},
+				{"z/case.go", other},
+			}
+			if redirect {
+				slices.Reverse(files)
+			}
+			checkTypedIRRefusalLocation(t, files, "omit", Reject{
+				Code: "typed-ir-unsupported", Path: "a/case.go", Line: line, Column: 12,
+				Detail: typedIRRefusalLocationBytes,
+			})
+		})
+	}
+}
+
+func TestTypedIRRefusalLocationBytesAnnotation(t *testing.T) {
+	checkTypedIRRefusalLocation(t, []refusalLocationFile{
+		{"go.mod", "module example.test/annotation\n\ngo 1.23\n"},
+		{"binding.go", `package main
+import "bytes"
+func main() {
+	var buffer bytes.Buffer
+	println(buffer.Len())
+}
+`},
+	}, "omit", Reject{
+		Code: "typed-ir-unsupported", Path: "binding.go", Line: 4, Column: 13,
+		Detail: typedIRRefusalLocationBytes,
+	})
+}
+
+func TestTypedIRRefusalLocationFmt(t *testing.T) {
+	const source = `package operand
+import "testing"
+func TestOperand(t *testing.T) {
+	var value any
+	if t != nil {
+		value = 7
+	}
+	t.Errorf("%d", value)
+}
+`
+	for _, test := range []struct {
+		name   string
+		prefix string
+		line   int
+	}{
+		{"original", "", 8},
+		{"moved", "\n\n", 10},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			checkTypedIRRefusalLocation(t, []refusalLocationFile{
+				{"go.mod", "module example.test/operand\n\ngo 1.23\n"},
+				{"operand.go", "package operand\n"},
+				{"operand_test.go", test.prefix + source},
+			}, "unit", Reject{
+				Code: "typed-ir-unsupported", Path: "operand_test.go", Line: test.line, Column: 17,
+				Detail: "typed fmt possibly nil local argument is not yet proved",
+			})
+		})
+	}
+}
+
+func TestTypedIRRefusalLocationFmtNil(t *testing.T) {
+	checkTypedIRRefusalLocation(t, []refusalLocationFile{
+		{"go.mod", "module example.test/niloperand\n\ngo 1.23\n"},
+		{"operand.go", "package operand\n"},
+		{"operand_test.go", `package operand
+import "testing"
+func TestOperand(t *testing.T) {
+	t.Errorf("%d", nil)
+}
+`},
+	}, "unit", Reject{
+		Code: "typed-ir-unsupported", Path: "operand_test.go", Line: 4, Column: 17,
+		Detail: "typed fmt nil directive is not yet implemented",
+	})
+}
+
+type refusalLocationFile struct {
+	name string
+	body string
+}
+
+func checkTypedIRRefusalLocation(t *testing.T, files []refusalLocationFile, mode string, want Reject) {
+	t.Helper()
+	root := t.TempDir()
+	source, output := filepath.Join(root, "source"), filepath.Join(root, "output")
+	for _, file := range files {
+		name := filepath.Join(source, filepath.FromSlash(file.name))
+		if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(file.body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(binary, "-test.run=^TestTypedIRRefusalLocationCLIChild$", "--",
+		"translate", "--source", source, "--package", ".", "--postprocess", "none", "--out", output,
+		"--backend", "typed-ir", "--tests", mode)
+	cmd.Env = append(os.Environ(), "RG_REFUSAL_LOCATION_CHILD=1")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 2 || stdout.Len() != 0 {
+		t.Fatalf("expected one refusal: %v\nstdout: %s\nstderr: %s", err, &stdout, &stderr)
+	}
+	var got Reject
+	if err := json.Unmarshal(stderr.Bytes(), &got); err != nil {
+		t.Fatalf("expected JSON refusal: %v\n%s", err, &stderr)
+	}
+	if got != want {
+		t.Errorf("refusal = %+v, want %+v", got, want)
+	}
+	if _, err := os.Stat(output); !os.IsNotExist(err) {
+		t.Errorf("refusal published output: %v", err)
+	}
+}
+
+func TestTypedIRRefusalLocationCLIChild(t *testing.T) {
+	if os.Getenv("RG_REFUSAL_LOCATION_CHILD") != "1" {
+		return
+	}
+	for i, arg := range os.Args {
+		if arg == "--" {
+			os.Args = append([]string{"go2rust"}, os.Args[i+1:]...)
+			if status := Run(); status != 0 {
+				os.Exit(status)
+			}
+			return
+		}
+	}
+	t.Fatal("missing CLI arguments")
+}
