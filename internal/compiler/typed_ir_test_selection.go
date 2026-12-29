@@ -166,9 +166,20 @@ func (q *typedIRInterfacePlanner) ownsDormantCommandImport(source, dep *types.Pa
 	}
 	var body *ast.BlockStmt
 	for _, id := range p.Packages[p.packageIDs[source]].Files {
-		for _, raw := range p.Files[id].AST.Decls {
+		file := p.Files[id]
+		// The augmented roster was proved to be the union of GoFiles
+		// and TestGoFiles. A test helper need not contain a Test root.
+		if strings.HasSuffix(file.Physical, "_test.go") {
+			continue
+		}
+		for _, raw := range file.AST.Decls {
 			if fn, ok := raw.(*ast.FuncDecl); ok && src.Info.Defs[fn.Name] == main {
-				body = fn.Body
+				for _, name := range src.GoFiles {
+					if filepath.Join(src.Dir, name) == file.Physical {
+						body = fn.Body
+						break
+					}
+				}
 			}
 		}
 	}
