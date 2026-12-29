@@ -564,6 +564,34 @@ class BuildEvidence(NegativeChecks):
                     self.assertFalse(steps[name]["timed_out"])
                     self.assertEqual((logs / f"{name}.{name}").read_bytes(), b"x" * limit)
 
+    def test_profile_capture_error_retains_completion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            logs = Path(tmp)
+            for code in (0, 2, None):
+                def fail_capture(child, streams, deadline):
+                    if code is not None:
+                        child.wait(timeout=4)
+                    _, log = streams["stdout"]
+                    with mock.patch.object(log, "flush", side_effect=OSError("log unavailable")):
+                        return m["capture"](child, streams, deadline)
+
+                stage, steps = dict(full_suite=False), {}
+                script = "import time; time.sleep(20)" if code is None else f"raise SystemExit({code})"
+                cmd = [sys.executable, "-IB", "-c", "print('out', flush=True); " + script]
+                with self.subTest(code=code), mock.patch.dict(m["run"].__globals__, capture=fail_capture):
+                    with self.assertRaisesRegex(OSError, "log unavailable"):
+                        m["run_profile"](stage, cmd, logs, os.environ, logs, "run", steps)
+                    self.assertEqual(steps["run"]["argv"], cmd)
+                    self.assertEqual(steps["run"]["exit"], code if code is not None else -9)
+                    self.assertEqual(stage["executed"], code is not None)
+                    self.assertFalse(stage["full_suite"])
+
+            steps = {}
+            with self.assertRaises(FileNotFoundError):
+                m["run_profile"](stage, cmd, logs, os.environ, logs / "missing", "run", steps)
+            self.assertFalse(stage["executed"])
+            self.assertIsNone(steps["run"]["exit"])
+
     def test_profile_timeout_after_leader_exit(self):
         with tempfile.TemporaryDirectory() as tmp:
             logs = Path(tmp)
@@ -891,14 +919,14 @@ class TypedReceipt(NegativeChecks):
         else:
             stage = {}
             expected = hashlib.sha256(path.read_bytes()).hexdigest()
-            parse = m["TYPED"]["rust_test_events_bytes"]
+            parse = m["TYPED"]["rust_test_events"]
 
-            def replace_after_validation(raw, declarations):
-                result = parse(raw, declarations)
+            def replace_before_validation(snapshot, declarations):
+                self.assertNotEqual(snapshot, path)
                 path.write_bytes(b"{}")
-                return result
+                return parse(snapshot, declarations)
 
-            with mock.patch.dict(m["TYPED"], rust_test_events_bytes=replace_after_validation):
+            with mock.patch.dict(m["TYPED"], rust_test_events=replace_before_validation):
                 self.assertEqual(m["collect_typed"](path, declared, native, stage),
                                  {(package, source, root_name): "pass"})
             self.assertEqual(stage["receipt_sha256"], expected)

@@ -15,6 +15,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import tempfile
 import time
 import tomllib
 
@@ -100,7 +101,7 @@ def executable_sha(path):
 
 
 def typed_receipt_bytes(path, kind):
-    limit = TYPED["TEST_RECEIPT_LIMIT"]
+    limit = 16 * 1024 * 1024  # Same bound as the pinned typed verifier.
     with retained_file(path, kind) as stream:
         raw = stream.read(limit + 1)
     require(len(raw) <= limit, kind, "original Test receipt exceeds fixed proof bound")
@@ -250,46 +251,56 @@ def run(argv, cwd, env, logs, label, steps):
     timed_out = completed = False
     overflow = status = None
     stdout, stderr = bytearray(), bytearray()
-    with (logs / f"{label}.stdout").open("wb") as out, (logs / f"{label}.stderr").open("wb") as err:
-        try:
-            child = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
-                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                     start_new_session=True)
-        except OSError as exc:
-            stderr.extend(str(exc).encode()[:STREAM_BYTES])
-            err.write(stderr)
-        else:
-            # Popen.__exit__ waits without a deadline. Kill the group even
-            # if its leader exited while a descendant still holds the pipes.
+    try:
+        with (logs / f"{label}.stdout").open("wb") as out, (logs / f"{label}.stderr").open("wb") as err:
             try:
-                overflow = capture(child, {"stdout": (stdout, out), "stderr": (stderr, err)},
-                                   started + TIMEOUT)
-                # Buffered output can cross the cap after the process
-                # finished. Sample before cleanup can supply a kill status.
-                completed = overflow is None or child.poll() is not None
-            except subprocess.TimeoutExpired:
-                timed_out = True
-                completed = child.poll() is not None
-            finally:
-                if timed_out or not completed or overflow:
-                    try:
-                        os.killpg(child.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    except PermissionError:
-                        # Darwin can report EPERM for a group containing
-                        # only the already exited, unreaped leader.
-                        if child.poll() is None:
-                            child.kill()
-                child.stdout.close()
-                child.stderr.close()
+                child = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                         start_new_session=True)
+            except OSError as exc:
+                stderr.extend(str(exc).encode()[:STREAM_BYTES])
+                err.write(stderr)
+            else:
+                # Popen.__exit__ waits without a deadline. Kill the group even
+                # if its leader exited while a descendant still holds the pipes.
+                capture_failed = False
                 try:
-                    status = child.wait(timeout=REAP_GRACE)
+                    overflow = capture(child, {"stdout": (stdout, out), "stderr": (stderr, err)},
+                                       started + TIMEOUT)
+                    # Buffered output can cross the cap after the process
+                    # finished. Sample before cleanup can supply a kill status.
+                    completed = overflow is None or child.poll() is not None
                 except subprocess.TimeoutExpired:
                     timed_out = True
-    step = {"argv": argv, "cwd": str(cwd), "exit": status, "timed_out": timed_out, "completed": completed,
-            "seconds": round(time.monotonic() - started, 3)}
-    steps[label] = step
+                    completed = child.poll() is not None
+                except OSError:
+                    status = child.poll()
+                    completed = status is not None
+                    capture_failed = True
+                    raise
+                finally:
+                    if capture_failed or timed_out or not completed or overflow:
+                        try:
+                            os.killpg(child.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        except PermissionError:
+                            # Darwin can report EPERM for a group containing
+                            # only the already exited, unreaped leader.
+                            if child.poll() is None:
+                                child.kill()
+                    try:
+                        with child.stdout, child.stderr:
+                            pass
+                    finally:
+                        try:
+                            status = child.wait(timeout=REAP_GRACE)
+                        except subprocess.TimeoutExpired:
+                            timed_out = True
+    finally:
+        step = {"argv": argv, "cwd": str(cwd), "exit": status, "timed_out": timed_out, "completed": completed,
+                "seconds": round(time.monotonic() - started, 3)}
+        steps[label] = step
     if overflow:
         step["output_limit"] = overflow
         raise Failure("output-limit", f"{label} {overflow} exceeded {STREAM_BYTES} bytes")
@@ -470,7 +481,12 @@ def typed_roots(crate, mapped, events, native, metadata):
 def collect_typed(receipt, declared, native_events, stage):
     raw = typed_receipt_bytes(receipt, "missing-receipt")
     try:
-        observed = TYPED["rust_test_events_bytes"](raw, declared)
+        # The pinned verifier accepts a physical path. Parse a private
+        # snapshot of exactly the bytes used for the retained digest.
+        with tempfile.TemporaryDirectory(dir=receipt.parent.resolve(strict=True)) as tmp:
+            snapshot = Path(tmp) / "receipt.json"
+            snapshot.write_bytes(raw)
+            observed = TYPED["rust_test_events"](snapshot, declared)
     except (ValueError, RuntimeError) as exc:
         raise Failure("invalid-receipt", str(exc)) from exc
     require(all(status == "pass" for _, status in observed["completions"]),
