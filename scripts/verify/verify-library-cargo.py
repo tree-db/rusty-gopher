@@ -226,10 +226,13 @@ func main() {
     fmt.Println(i.Pop(), s.Pop())
 }
 """)
-    want = run(["go", "run", "-trimpath", "-buildvcs=false", "."], caller, env)
+    native_argv = ["go", "run", "-trimpath", "-buildvcs=false",
+                   "-gcflags=all=-d=variablemakethreshold=0", "."]
+    append_profile = "go1.26.3-linux-amd64-v1-heap"
+    want = run(native_argv, caller, env)
     require(want == b"42 hello\n", want)
     run([cli, "translate", "--source", source, "--package", "./stack",
-         "--append-profile", "go1.26.3-linux-amd64-v1-heap", "--postprocess", "none",
+         "--append-profile", append_profile, "--postprocess", "none",
          "--crate-name", "stack", "--out", work / "stack"], work, env)
     (caller / "Cargo.toml").write_text("""[package]
 name = "stack-client"
@@ -258,7 +261,7 @@ fn main() {
         require(got == want, f"{profile} generic client mismatch: {got!r} != {want!r}")
         matches[profile] = got.decode().split()
         print(f"{profile}: generic int and string clients matched Go")
-    return matches
+    return matches, {"native_argv": native_argv, "append_profile": append_profile}
 
 
 def verify(cli, work, *, env=None, rust=None, heap_stack=False, staged=None, inventory=None):
@@ -337,13 +340,14 @@ fn main() {{
         print(f"{profile}: 8 original tests, 16 matching results from two dependencies")
     refused, regenerated = check_regeneration(cli, work, env, rust, profiles)
     members = check_members(cli, work, env, rust, profiles)
-    stack = check_specializations(cli, work, env, rust, profiles) if heap_stack else {}
+    stack, stack_oracle = check_specializations(cli, work, env, rust, profiles) if heap_stack else ({}, None)
     if inventory is not None:
         for alias, (folder, _, _) in LIBRARIES.items():
             require(inventory(work / ("source-" + alias))[1] == sources[folder] ==
                     inventory(staged / folder / "source")[1], f"changed consumer sources: {folder}")
     return {"profiles": observed, "roots": original_roots,
             "source_sha256": sources, "regeneration": regenerated, "heap_stack": stack,
+            "heap_stack_oracle": stack_oracle,
             "lock_sha256": hashlib.sha256(lock).hexdigest(), "private_imports_refused": refused,
             "private_members_refused": members}
 

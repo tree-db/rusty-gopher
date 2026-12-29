@@ -3,12 +3,15 @@ import copy
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 from runpy import run_path
+import shutil
 import tempfile
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 p = Path(__file__).with_name("check.py")
 spec = importlib.util.spec_from_file_location("rg_ci", p)
@@ -17,6 +20,159 @@ spec.loader.exec_module(ci)
 
 
 class Harness(unittest.TestCase):
+    def test_parity_uses_private_compiler_after_caller_rebuild(self):
+        class ReachedCompiler(Exception):
+            pass
+
+        with tempfile.TemporaryDirectory() as temp:
+            cli = Path(temp) / "compiler"
+            cli.write_bytes(b"original compiler")
+            cli.chmod(0o700)
+
+            def step(*args, **kwargs):
+                if args[:2] == ("cargo", "--version"):
+                    replacement = cli.with_name("replacement")
+                    replacement.write_bytes(b"replacement compiler")
+                    replacement.chmod(0o700)
+                    replacement.replace(cli)
+                    return b"cargo 1.93.1"
+                if args[:2] == ("rustc", "--version"):
+                    return b"rustc 1.93.1"
+                if args[:2] == ("rustfmt", "--version"):
+                    return b"rustfmt version"
+                if args[:2] == ("go", "test"):
+                    return b'{"Test":"TestPrimes","Action":"pass"}\n{"Test":"TestComposite","Action":"pass"}'
+                if args[:2] == ("go", "build"):
+                    return b""
+                if args[1] == "translate":
+                    self.assertNotEqual(args[0], cli)
+                    self.assertEqual(args[0].read_bytes(), b"original compiler")
+                    raise ReachedCompiler
+                self.fail(f"unexpected command {args}")
+
+            # These fake tools stop at the first ordinary translator call.
+            real_output = subprocess.check_output
+            real_run = subprocess.run
+
+            def toolchains(args, **kwargs):
+                return "tool version\n" if args[0] in {"go", "cargo", "rustc"} else real_output(args, **kwargs)
+
+            def native(args, **kwargs):
+                if Path(args[0]).name == "go-bin":
+                    return subprocess.CompletedProcess(args, 0, b"native 42\n", b"")
+                return real_run(args, **kwargs)
+
+            with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "false"}), \
+                    mock.patch.object(ci, "run", side_effect=step), \
+                    mock.patch.object(subprocess, "check_output", side_effect=toolchains), \
+                    mock.patch.object(subprocess, "run", side_effect=native):
+                with self.assertRaises(ReachedCompiler):
+                    ci.parity(cli)
+
+    def test_native_stack_compiler_argv_matches_translation_profile(self):
+        verify = run_path(str(ci.ROOT / "scripts/verify/verify-library-cargo.py"))
+        specialize = verify["check_specializations"]
+        with tempfile.TemporaryDirectory() as temp, \
+                mock.patch.dict(specialize.__globals__, {"run": mock.Mock(return_value=b"42 hello\n")}):
+            calls = specialize.__globals__["run"]
+            work = Path(temp)
+            cli = work / "compiler"
+            matches, oracle = specialize(cli, work, {}, {}, (("debug", []), ("release", ["--release"])))
+            native, translated = (call.args[0] for call in calls.call_args_list[:2])
+            self.assertEqual(native, ["go", "run", "-trimpath", "-buildvcs=false",
+                                      "-gcflags=all=-d=variablemakethreshold=0", "."])
+            self.assertEqual(translated[translated.index("--append-profile") + 1],
+                             "go1.26.3-linux-amd64-v1-heap")
+            self.assertEqual(oracle, {"native_argv": native, "append_profile": "go1.26.3-linux-amd64-v1-heap"})
+            self.assertEqual(matches, {"debug": ["42", "hello"], "release": ["42", "hello"]})
+
+    def test_hosted_build_receipt_checked_before_any_smoke(self):
+        score = run_path(str(p.with_name("scorecard.py")))
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            cli = root / "compiler"
+            cli.write_bytes(b"old compiler")
+            cli.chmod(0o700)
+            source = score["checkout"]()
+            env = {"GITHUB_ACTIONS": "true", "GITHUB_SHA": source["commit"], "GITHUB_RUN_ID": "42",
+                   "GITHUB_RUN_ATTEMPT": "1", "GITHUB_REPOSITORY": "tree-db/rusty-gopher"}
+            with mock.patch.dict(os.environ, env), \
+                    mock.patch.dict(score["identity"].__globals__, {"toolchains": lambda _: {}}), \
+                    mock.patch.object(ci, "run_path", return_value=score), \
+                    mock.patch.object(ci, "run") as commands:
+                with self.assertRaisesRegex(ValueError, "missing or stale Core compiler"):
+                    ci.parity(cli, root / "missing")
+                score["write_core_build"](cli, source, os.environ)
+                cli.write_bytes(b"replacement compiler")
+                with self.assertRaisesRegex(ValueError, "missing or stale Core compiler"):
+                    ci.parity(cli, root / "stale")
+                commands.assert_not_called()
+                self.assertFalse((root / "missing").exists())
+                self.assertFalse((root / "stale").exists())
+
+    def test_core_refuses_replacement_during_copy(self):
+        score = run_path(str(p.with_name("scorecard.py")))
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            cli = root / "caller"
+            cli.write_bytes(b"original compiler")
+            cli.chmod(0o700)
+
+            def changed_copy(source, dest):
+                dest.write(b"different compiler")
+
+            with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "false"}), \
+                    mock.patch.dict(score["identity"].__globals__, {"toolchains": lambda _: {}}), \
+                    mock.patch.object(shutil, "copyfileobj", side_effect=changed_copy):
+                with self.assertRaisesRegex(ValueError, "private Core compiler snapshot changed"):
+                    score["snapshot_core"](cli, os.environ, root, root / "report")
+            self.assertFalse((root / "report").exists())
+
+    def test_partial_core_artifact_on_success_and_failure(self):
+        topology = run_path(str(p.with_name("check_core_shard_topology.py")))
+        workflow = (ci.ROOT / topology["INSTALLED_WORKFLOW"]).read_bytes()
+        step = topology["split_installed"](workflow)[1]["core_a"][1][6]
+        shell = "\n".join(line[10:] for line in step.split("run: |\n")[1].splitlines())
+        fake_replay = """
+from pathlib import Path
+import os, sys
+out = Path(sys.argv[sys.argv.index('--scorecard-out') + 1])
+library = out / 'library'
+library.mkdir(parents=True)
+(library / 'report.json').write_text('{}')
+for name in ('report.json.pending', 'compiler', 'sources.go', 'generated.rs'):
+    (library / name).write_text('must stay in scratch')
+tree = library / 'go-varint/legacy/debug-crate/src'
+tree.mkdir(parents=True)
+(tree / 'main.rs').write_text('must stay in scratch')
+if os.environ.get('ALTERED_EVIDENCE') == '1':
+    (library / 'cargo-version.stdout').symlink_to(library / 'compiler')
+(library / 'rustc-version.stdout').write_bytes(b'raw\\x00\\xff')
+print('observed replay log')
+raise SystemExit(int(os.environ['REPLAY_STATUS']))
+"""
+        for replay, altered, status in ((0, 0, 0), (23, 0, 23), (0, 1, 1), (23, 1, 23)):
+            with self.subTest(replay=replay, altered=altered), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                tooling = root / "tooling/ci"
+                tooling.mkdir(parents=True)
+                (tooling / "check.py").write_text(fake_replay)
+                for name in ("core_evidence.py", "library_parity_baseline.json"):
+                    shutil.copyfile(p.with_name(name), tooling / name)
+                tools = root / "bin"
+                tools.mkdir()
+                (tools / "python3").symlink_to(sys.executable)
+                env = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+                       "RUNNER_TEMP": str(root), "REPLAY_STATUS": str(replay), "ALTERED_EVIDENCE": str(altered)}
+                result = subprocess.run(["bash", "-c", shell], cwd=root, env=env, capture_output=True)
+                self.assertEqual(result.returncode, status, result.stderr)
+                artifact = root / "core-parity"
+                self.assertEqual({str(f.relative_to(artifact)) for f in artifact.rglob("*") if f.is_file()},
+                                 {"parity.log", "report/library/report.json", "report/library/rustc-version.stdout"})
+                self.assertEqual((artifact / "parity.log").read_text(), "observed replay log\n")
+                self.assertEqual((artifact / "report/library/rustc-version.stdout").read_bytes(), b"raw\x00\xff")
+                self.assertEqual(list(root.glob("core-parity-work.*")), [])
+
     def test_relative_scorecard_from_another_directory(self):
         with tempfile.TemporaryDirectory() as work:
             result = subprocess.run([sys.executable, "-IB", "-c", """
@@ -40,18 +196,19 @@ main()
         manifest = json.loads((root / top["PLAN_FILE"]).read_text())
         verify = top["verify_installed"]
         profile = dict(paired_custody=True, mirror_custody=True, scorecard_custody=True)
-        self.assertTrue(b'--scorecard-out "$evidence/report"' in raw)
         verify(raw, manifest, **profile)
         steps = top["split_installed"](raw)[1]["core_a"][1]
         parity, archive = steps[6:8]
         self.assertIn('check.py parity "$RUNNER_TEMP/go2rust"', parity)
-        self.assertIn('tee "$evidence/parity.log"', parity)
+        self.assertIn('--scorecard-out "$scratch/report"', parity)
+        self.assertIn('tee "$scratch/parity.log"', parity)
+        self.assertIn('core_evidence.py "$scratch" "$evidence"', parity)
         self.assertIn("if: always() && (steps.core_parity.outcome", archive)
         for before, after in (
             (archive, ""),
             (archive, archive + archive),
             (archive, archive.replace("always()", "success()")),
-            (parity, parity.replace('--scorecard-out "$evidence/report"', "")),
+            (parity, parity.replace('--scorecard-out "$scratch/report"', "")),
             (parity, parity.replace("pipefail", "noclobber")),
         ):
             with self.subTest(replacement=after):
@@ -139,6 +296,75 @@ class Scorecard(unittest.TestCase):
     def validate(self):
         return self.score["library_rows"](self.report, self.identity, self.library)
 
+    def test_core_publication_rechecks_same_snapshot_after_consumer(self):
+        for mutate in (False, True):
+            with self.subTest(mutate=mutate), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                cli = root / "caller"
+                cli.write_bytes(b"original compiler")
+                cli.chmod(0o700)
+                directory = root / "report"
+                consumer = root / "consumer"
+                consumer.mkdir()
+
+                def library(*args, **kwargs):
+                    self.assertEqual(args[args.index("--compiler") + 1], snapshot)
+                    self.assertEqual(snapshot.read_bytes(), b"original compiler")
+                    (directory / "library").mkdir()
+                    (directory / "library/report.json").write_text("{}")
+                    # Rebuilding the caller during the library row must leave the consumer pinned.
+                    replacement = root / "replacement"
+                    replacement.write_bytes(b"replacement compiler")
+                    replacement.chmod(0o700)
+                    replacement.replace(cli)
+
+                def client(compiler, work, **kwargs):
+                    self.assertEqual(compiler, snapshot)
+                    self.assertEqual(compiler.read_bytes(), b"original compiler")
+                    if mutate:
+                        snapshot.chmod(0o700)
+                        snapshot.write_bytes(b"tampered private copy")
+                    return {"finished": True}
+
+                def load(path):
+                    if Path(path).name == "library_parity.py":
+                        return {"PROFILES": {}, "source_inventory": None}
+                    return {"verify": client}
+
+                support = self.score["run_core"].__globals__
+                with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "false", "GITHUB_STEP_SUMMARY": ""}), \
+                        mock.patch.dict(support, {"toolchains": lambda _: {}, "run_path": load,
+                                                  "library_rows": lambda *_: [], "consumer_rows": lambda *_: []}):
+                    snapshot, observed = self.score["snapshot_core"](cli, os.environ, root, directory)
+                    args = (snapshot, os.environ, {"PATH": "", "RUSTC": "rustc"}, directory, consumer, library, observed)
+                    if mutate:
+                        with self.assertRaisesRegex(ValueError, "private Core compiler snapshot changed"):
+                            self.score["run_core"](*args)
+                    else:
+                        self.score["run_core"](*args)
+                    self.assertTrue((directory / "consumer.json").is_file())
+                    self.assertEqual((directory / "scorecard.json").exists(), not mutate)
+
+    def test_core_export_refuses_fifo_symlink_and_byte_budget(self):
+        export = run_path(str(p.with_name("core_evidence.py")))["collect"]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "scratch"
+            library = source / "report/library"
+            library.mkdir(parents=True)
+            (source / "parity.log").write_bytes(b"logs")
+            (library / "go-env.stdout").write_bytes(b"123456789")
+            (library / "go-version.stdout").write_bytes(b"12345")
+            os.mkfifo(library / "cargo-version.stdout")
+            (library / "go-varint").symlink_to(root, target_is_directory=True)
+            dest = root / "export"
+            with mock.patch.dict(export.__globals__, {"FILE_BYTES": 8, "TOTAL_BYTES": 8}):
+                with self.assertRaisesRegex(ValueError, "incomplete Core evidence export") as raised:
+                    export(source, dest)
+            for invalid in ("go-env.stdout", "go-version.stdout", "cargo-version.stdout", "go-varint/go/list.stdout"):
+                self.assertIn(invalid, str(raised.exception))
+            self.assertEqual(list(dest.iterdir()), [dest / "parity.log"])
+
     def test_extended_tracks_shared_scorecard_inputs(self):
         path = p.resolve().parents[2] / ".github/workflows/qualification.yml"
         text = path.read_text()
@@ -165,6 +391,11 @@ class Scorecard(unittest.TestCase):
             "profiles": {k: {"matched": 16} for k in profiles},
             "regeneration": {k: [1, 2] for k in profiles},
             "heap_stack": {k: ["42", "hello"] for k in profiles},
+            "heap_stack_oracle": {
+                "native_argv": ["go", "run", "-trimpath", "-buildvcs=false",
+                                "-gcflags=all=-d=variablemakethreshold=0", "."],
+                "append_profile": "go1.26.3-linux-amd64-v1-heap",
+            },
         }
         rows = self.score["consumer_rows"](proof, self.report, profiles)
         self.assertEqual([(r["name"], r["profile"]) for r in rows if r["status"] == "executed"],
@@ -174,7 +405,7 @@ class Scorecard(unittest.TestCase):
                           if row["status"] == "refused"],
                          [("private imports", "debug", "4 expected unresolved imports")] +
                          [(name, "debug", code) for name, code in sorted(proof["private_members_refused"].items())])
-        for key in ("private_members_refused", "private_imports_refused"):
+        for key in ("private_members_refused", "private_imports_refused", "heap_stack_oracle"):
             changed = copy.deepcopy(proof)
             del changed[key]
             with self.subTest(missing=key), self.assertRaises(ValueError):
@@ -189,6 +420,8 @@ class Scorecard(unittest.TestCase):
                                  ("regeneration", "debug", [1]), ("heap_stack", "release", ["42"]),
                                  ("source_sha256", "go-varint", "9" * 64),
                                  ("source_sha256", "strictjson", "9" * 64),
+                                 ("heap_stack_oracle", "native_argv", ["go", "run", "-trimpath", "-buildvcs=false", "."]),
+                                 ("heap_stack_oracle", "append_profile", "go1.26.3-linux-amd64-v1"),
                                  ("profiles", "debug", {"matched": 15})):
             changed = copy.deepcopy(proof)
             changed[kind][key] = value

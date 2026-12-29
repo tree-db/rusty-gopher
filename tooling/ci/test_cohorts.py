@@ -3,6 +3,7 @@ import csv
 import runpy
 import importlib.util
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -17,6 +18,69 @@ s.loader.exec_module(m)
 
 
 class Reports(unittest.TestCase):
+    def test_direct_publication_refuses_changed_tracked_checkout(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+
+            git("init", "-q")
+            tracked = root / "fixture.go"
+            tracked.write_text("package original\n")
+            git("add", "fixture.go")
+            git("-c", "user.email=fixture@example.test", "-c", "user.name=Fixture",
+                "-c", "commit.gpgsign=false", "commit", "-qm", "Fixture")
+            source = {"commit": git("rev-parse", "HEAD"), "tree": git("rev-parse", "HEAD^{tree}")}
+            compiler = root / "compiler"
+            compiler.write_bytes(b"original compiler")
+            reports = root / "reports"
+            reports.mkdir()
+            for name in ("admission.tsv", "native.tsv", "original-roots.tsv", "metadata.json", "counts.json"):
+                (reports / name).write_text("{}")
+            env = {"GITHUB_ACTIONS": "true", "GITHUB_SHA": source["commit"], "GITHUB_RUN_ID": "42",
+                   "GITHUB_RUN_ATTEMPT": "1", "GITHUB_REPOSITORY": "tree-db/rusty-gopher"}
+            identity_globals = m.SCORE["identity"].__globals__
+            with mock.patch.dict(os.environ, env), \
+                    mock.patch.dict(identity_globals, {"ROOT": root, "toolchains": lambda _: {}}), \
+                    mock.patch.object(m, "ROOT", root), \
+                    mock.patch.object(m, "fixed", return_value={}), \
+                    mock.patch.object(m, "fixed_score_rows", return_value=[]), \
+                    mock.patch.dict(m.SCORE, {"publish": mock.Mock()}):
+                identity = m.SCORE["identity"](compiler, os.environ)
+                for name, value in {"compiler-commit": source["commit"], "compiler-tree": source["tree"],
+                                    "compiler-sha256": identity["compiler_sha256"]}.items():
+                    (reports / name).write_text(value + "\n")
+                receipt = reports / "compiler-build.json"
+                receipt.write_text(json.dumps({"lane": "fixed-27", "identity": identity}))
+                m.publish_extended("fixed-27", reports, compiler)
+                m.SCORE["publish"].assert_called_once()
+                m.SCORE["publish"].reset_mock()
+                # Git metadata, raw reports and the compiler build receipt all remain valid.
+                git("update-index", "--assume-unchanged", "fixture.go")
+                tracked.write_text("package changed\n")
+                self.assertEqual(git("rev-parse", "HEAD"), source["commit"])
+                self.assertEqual(git("diff", "--name-only", "HEAD"), "")
+                with self.assertRaisesRegex(ValueError, "tracked qualification.*fixture.go"):
+                    m.publish_extended("fixed-27", reports, compiler)
+                tracked.write_text("package original\n")
+                tracked.chmod(0o755)
+                with self.assertRaisesRegex(ValueError, "tracked qualification.*mode differs"):
+                    m.publish_extended("fixed-27", reports, compiler)
+                tracked.chmod(0o644)
+                before = git("rev-parse", "HEAD")
+
+                def changed_after_rows(*args):
+                    tracked.write_text("package changed\n")
+                    return []
+
+                with mock.patch.object(m, "fixed_score_rows", side_effect=changed_after_rows):
+                    with self.assertRaisesRegex(ValueError, "tracked qualification.*fixture.go"):
+                        m.publish_extended("fixed-27", reports, compiler)
+                self.assertEqual(git("rev-parse", "HEAD"), before)
+                m.SCORE["publish"].assert_not_called()
+                self.assertEqual((reports / "native.tsv").read_text(), "{}")
+
     def test_tutorial_census_requires_same_binary_and_both_ledgers(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

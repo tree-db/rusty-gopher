@@ -6,6 +6,7 @@ from pathlib import Path
 import platform
 import re
 from runpy import run_path
+import shutil
 import subprocess
 import sys
 import time
@@ -92,11 +93,32 @@ def write_core_build(compiler, source, env):
 def core_identity(compiler, env):
     observed = identity(compiler, env)
     receipt = build_receipt(compiler)
-    if observed["run"]["kind"] == "actions" or receipt.exists():
-        require(receipt.is_file() and read_json(receipt) == observed,
+    if observed["run"]["kind"] == "actions" or receipt.exists() or receipt.is_symlink():
+        require(receipt.is_file() and not receipt.is_symlink() and read_json(receipt) == observed,
                 "missing or stale Core compiler build identity")
         return {**observed, "compiler_source": "core-build"}
     return {**observed, "compiler_source": "caller-supplied checkout"}
+
+
+def verify_core_snapshot(compiler, observed):
+    require(compiler.is_file() and compiler.resolve() == compiler
+            and os.access(compiler, os.X_OK) and digest(compiler) == observed["compiler_sha256"],
+            "private Core compiler snapshot changed")
+
+
+def snapshot_core(compiler, env, work, directory):
+    require(compiler.is_file() and os.access(compiler, os.X_OK), f"missing built CLI: {compiler}")
+    observed = core_identity(compiler, env)
+    snapshot = work / "compiler"
+    with compiler.open("rb") as source, snapshot.open("xb") as dest:
+        shutil.copyfileobj(source, dest)
+    snapshot.chmod(0o500)
+    verify_core_snapshot(snapshot, observed)
+    directory.mkdir()
+    if observed["compiler_source"] == "core-build":
+        build = {key: value for key, value in observed.items() if key != "compiler_source"}
+        write_json(directory / "compiler-build.json", build)
+    return snapshot, observed
 
 
 def root_set(rows):
@@ -184,6 +206,11 @@ def consumer_rows(receipt, library_report, profiles):
     require(receipt["source_sha256"] == pins, "consumer source inventory differs from paired library")
     for kind in ("profiles", "regeneration", "heap_stack"):
         require(receipt[kind].keys() == profiles.keys(), f"missing or unexpected consumer profile: {kind}")
+    require(receipt.get("heap_stack_oracle") == {
+        "native_argv": ["go", "run", "-trimpath", "-buildvcs=false",
+                        "-gcflags=all=-d=variablemakethreshold=0", "."],
+        "append_profile": "go1.26.3-linux-amd64-v1-heap",
+    }, "missing or mismatched native heap stack command and translation profile")
     require(hex_digest(receipt["lock_sha256"], 64)
             and type(receipt.get("private_imports_refused")) is int
             and receipt["private_imports_refused"] == 4,
@@ -267,10 +294,9 @@ def publish(directory, scorecard):
             stream.write(markdown)
 
 
-def run_core(compiler, env, rust, directory, consumer, run):
+def run_core(compiler, env, rust, directory, consumer, run, observed):
     started = time.monotonic()
-    observed = core_identity(compiler, env)
-    directory.mkdir()
+    verify_core_snapshot(compiler, observed)
     b = run_path(str(CI / "library_parity.py"))
     run(sys.executable, "-IB", CI / "library_parity.py", "--compiler", compiler,
         "--out", directory / "library", "--compiler-ref", observed["source"]["commit"], env=env)
@@ -278,6 +304,7 @@ def run_core(compiler, env, rust, directory, consumer, run):
     report = read_json(report_path)
     library_evidence = stamp(directory, ("library/report.json",), observed)
     rows = library_rows(report, observed, b)
+    verify_core_snapshot(compiler, observed)
     scripts = run_path(str(ROOT / "scripts/verify/verify-library-cargo.py"))
     rust_home = consumer / "home"
     rust_home.mkdir()
@@ -291,8 +318,14 @@ def run_core(compiler, env, rust, directory, consumer, run):
     rows.append(entry_row("manual smoke", "imported library regeneration", "typed-ir", "debug+release",
                           "manual", detail="mixed-source runtime comparison passed"))
     write_json(directory / "consumer.json", {"identity": observed, "result": receipt})
-    verify_stamp(directory, library_evidence, ("library/report.json",), core_identity(compiler, env))
+    current = {**observed, "source": checkout(), "toolchains": toolchains(env), "run": run_identity()}
+    verify_core_snapshot(compiler, observed)
+    verify_stamp(directory, library_evidence, ("library/report.json",), current)
     filenames = ("library/report.json", "consumer.json")
+    if observed["compiler_source"] == "core-build":
+        build = {key: value for key, value in observed.items() if key != "compiler_source"}
+        require(read_json(directory / "compiler-build.json") == build, "stale archived Core build receipt")
+        filenames += ("compiler-build.json",)
     evidence = stamp(directory, filenames, observed)
     publish(directory, {"schema": "rusty-gopher-scorecard/v1", "lane": "core",
                         "evidence": evidence, "rows": rows})

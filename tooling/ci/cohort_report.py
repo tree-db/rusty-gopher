@@ -261,7 +261,9 @@ def publish_extended(lane, out, compiler):
     counts = (fixed if lane == "fixed-27" else tutorial)(out)
     require(counts == SCORE["read_json"](out / "counts.json"), "stale or incorrect extended coverage counts")
     rows = score_rows(out, identity)
-    SCORE["verify_stamp"](out, evidence, files, SCORE["identity"](compiler, os.environ))
+    verify_tracked = runpy.run_path(str(Path(__file__).with_name("compiler_tree_inputs.py")))["verify_tracked_tree"]
+    verify_tracked(ROOT, identity["source"]["commit"])
+    SCORE["verify_stamp"](out, evidence, files, extended_identity(out, compiler))
     SCORE["publish"](out, {"schema": "rusty-gopher-scorecard/v1", "lane": lane,
                            "evidence": evidence, "rows": rows})
 
