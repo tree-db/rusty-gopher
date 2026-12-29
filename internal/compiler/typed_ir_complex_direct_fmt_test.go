@@ -133,7 +133,11 @@ func main(){
   {"flags",`fmt.Printf("%+f",complex128(1+2i))`},
   {"width",`fmt.Printf("%8f",complex128(1+2i))`},
   {"precision",`fmt.Printf("%.1f",complex128(1+2i))`},
-  {"default",`fmt.Printf("%v",complex128(1+2i))`},
+  {"default-flags",`fmt.Printf("%+v",complex128(1+2i))`},
+  {"default-syntax",`fmt.Printf("%#v",complex128(1+2i))`},
+  {"default-width",`fmt.Printf("%8v",complex128(1+2i))`},
+  {"default-precision",`fmt.Printf("%.1v",complex128(1+2i))`},
+  {"default-stored-box",`var x any=complex128(1+2i);fmt.Printf("%v",x)`},
   {"stored-box",`var x any=complex128(1+2i);fmt.Printf("%f",x)`},
  }{t.Run(row.name,func(t *testing.T){
   p:=readableStraightActualSource(t,"package main\nimport \"fmt\"\nfunc main(){"+row.body+"}\n")
@@ -143,4 +147,57 @@ func main(){
  })}
  const stdout="(-1.500000+2.250000i)|(3.000000-4.000000i)\n(1.000000-0.000000i)\n(1.250000e+00-2.500000e+00i)\n(1.000000E+00-2.000000E+00i)\n(-0+Infi)\n(-Inf+NaNi)\n(1.25E-07-2E+08i)\n"
  typedIRNumericProductionParityExactSourceFirst(t,"example.invalid/complex-direct-scalar-fmt",func(t *testing.T)string{return source},stdout,"")
+}
+
+// Bare default formatting is an additional exact direct scalar verb,
+// not an aggregate, stored interface, syntax or custom formatter grant.
+// Exercise the existing checked box roster and actual ordinary output
+// with finite, shortest, signed-zero, and exceptional components.
+func TestTypedIRComplexDirectDefaultFmtActual(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ const source=`package main
+import ("fmt";"math")
+func main(){
+ x32:=complex(float32(-1.5),float32(2.25))
+ y32:=complex(float32(3),float32(-4))
+ fmt.Printf("%v|%v\n",x32,y32)
+ fmt.Printf("%v\n",complex(math.Float64frombits(1<<63),math.Inf(1)))
+ fmt.Printf("%v\n",complex(math.Inf(-1),math.NaN()))
+ fmt.Printf("%v\n",complex(float32(1.25e-7),float32(-2e8)))
+ fmt.Printf("%v\n",complex(math.Float64frombits(1<<63),math.Float64frombits(1<<63)))
+ println(fmt.Sprintf("%v|%v",x32,complex128(1.25-2.5i)))
+}
+`
+ p:=readableStraightActualSource(t,source)
+ q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+ if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual default complex fmt source preparation",err)}
+ f:=readableStraightActualFunction(t,p,"main")
+ var boxes typedIRComplexFmtBoxes
+ selected,err:=prepareTypedIRComplexScalarsWithFmtBoxes(p,nil,nil,q,&boxes)
+ if err!=nil||!selected||len(boxes)!=1||len(boxes[f])!=8{t.Fatal("different actual bare default complex box roster",len(boxes),len(boxes[f]),err)}
+ if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual bare default complex fmt emission",err)}
+ generated:=readableStraightFunctionText(t,p,f)
+ if strings.Count(generated,"ScalarAtom::Complex64(")!=4||strings.Count(generated,"ScalarAtom::Complex128(")!=4{t.Fatal("different width-specific default complex scalar atoms")}
+ const stdout="(-1.5+2.25i)|(3-4i)\n(-0+Infi)\n(-Inf+NaNi)\n(1.25e-07-2e+08i)\n(-0-0i)\n"
+ const stderr="(-1.5+2.25i)|(1.25-2.5i)\n"
+ typedIRNumericProductionParityExactSourceFirst(t,"example.invalid/complex-direct-default-fmt",func(*testing.T)string{return source},stdout,stderr)
+}
+
+// Observable fatal message, unlike a silent success-only self-check.
+// The existing checked plain-panic complex-only formatter owner remains
+// responsible for no-unwind scope; no callbacks or defer are introduced.
+func TestTypedIRComplexDirectDefaultFmtPlainPanicActual(t *testing.T){
+ const source=`package main
+import "fmt"
+func main(){
+ first:=complex64(1.25+2.5i)
+ second:=complex128(-3.5-4.25i)
+ panic(fmt.Sprintf("%v|%v",first,second))
+}
+`
+ stderr:="panic: (1.25+2.5i)|(-3.5-4.25i)\n"
+ typedIRNumericProductionParityCheckedSourceMode(t,"example.invalid/complex-direct-default-fmt-panic",source,nil,1,"",&stderr,true,
+  typedIRNumericFatalObservation{markers:[]string{
+   "ScalarAtom::Complex64(","ScalarAtom::Complex128(","crate::typed_ir_runtime::write_bytes(&go_panic_message)",
+  }})
 }
