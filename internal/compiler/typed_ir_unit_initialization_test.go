@@ -8,6 +8,20 @@ import (
 	"testing"
 )
 
+// Call only in a generated runtime subtest, after checking the Go
+// translation. Qualification must always exercise the Rust side.
+func requireTypedIRUnitRust(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"cargo", "rustc"} {
+		if err := exec.Command(name, "--version").Run(); err != nil {
+			if os.Getenv("CI") == "true" || os.Getenv("GITHUB_ACTIONS") == "true" {
+				t.Fatalf("required Rust tool %s unavailable: %v", name, err)
+			}
+			t.Skipf("local Rust tool %s unavailable: %v", name, err)
+		}
+	}
+}
+
 func TestTypedIRUnitInitialization(t *testing.T) {
 	typedIRMathPureTestProfile(t)
 	original := os.Args
@@ -30,11 +44,14 @@ func TestTypedIRUnitInitialization(t *testing.T) {
 	}
 	runHarness := func(t *testing.T, out string) {
 		t.Helper()
-		cmd := exec.Command("cargo", "test", "--locked", "--offline", "--test", "original_go")
-		cmd.Dir = out
-		if data, err := cmd.CombinedOutput(); err != nil || strings.Contains(string(data), "usage from main") {
-			t.Fatalf("generated unit harness: %v\n%s", err, data)
-		}
+		t.Run("runtime", func(t *testing.T) {
+			requireTypedIRUnitRust(t)
+			cmd := exec.Command("cargo", "test", "--locked", "--offline", "--test", "original_go")
+			cmd.Dir = out
+			if data, err := cmd.CombinedOutput(); err != nil || strings.Contains(string(data), "usage from main") {
+				t.Fatalf("generated unit harness: %v\n%s", err, data)
+			}
+		})
 	}
 	module := func(t *testing.T, files map[string]string) string {
 		t.Helper()
@@ -167,6 +184,19 @@ func main(){fmt.Println(1); f:=os.Exit; f(2)}`, false},
 			translate(t, dir, c.ok)
 		})
 	}
+	t.Run("test-only main does not own production imports", func(t *testing.T) {
+		for _, production := range []bool{false, true} {
+			files := map[string]string{
+				"go.mod":         "module example.org/helper\n\ngo 1.26.3\n",
+				"helper_test.go": "package main\nimport \"fmt\"\nfunc main(){ fmt.Println(\"helper\") }\n",
+				"unit_test.go":   "package main\nimport \"testing\"\nfunc TestHelper(t *testing.T){}\n",
+			}
+			if production {
+				files["ordinary.go"] = "package main\nconst C = 1\n"
+			}
+			translate(t, module(t, files), false)
+		}
+	})
 	t.Run("test selection precedes command proof", func(t *testing.T) {
 		dir := module(t, map[string]string{
 			"go.mod":       "module example.org/unit\n\ngo 1.26.3\n",
