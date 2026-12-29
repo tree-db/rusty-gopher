@@ -82,3 +82,36 @@ oracle and reference output for self-contained testing without Go.
 See [the ordered sort replay](docs/qualification/SLICES-SORT-ORDERED-REPLAY.md) for the
 original Go `Ints` and `Strings` wrappers, their generated Rust, and
 reproducible tests that run without Go.
+
+## Use two translated libraries in one Cargo project
+
+Select each library with `--package` and give each translation a Cargo package
+name. Run from this checkout with a built translator and fresh output paths.
+
+    mkdir -p out
+    ./go2rust translate --source upstream/strictjson --package . --crate-name auto --out out/json
+    ./go2rust translate --source upstream/go-varint --package . --crate-name auto --out out/varint
+    python3 -IB scripts/verify/verify-library-cargo.py ./go2rust
+
+The verifier creates a separate Cargo caller, runs the original tests and
+compares both libraries to a native Go client in debug and release. For a
+short import such as `varint`, use the package name from `out/varint/Cargo.toml`
+in the caller’s manifest. For example, choosing `--crate-name my-varint`
+instead of `auto` lets a sibling project declare the following dependency.
+
+```toml
+[dependencies]
+varint = { package = "my-varint", path = "../out/varint" }
+```
+
+With `auto`, the
+translator uses a readable prefix and the first 128 bits of the SHA-256 digest
+of the selected Go import path. Moving the checkout or editing the library
+keeps that identity. Supply distinct explicit names when importing two
+versions of the same Go path. Use 1–64 lowercase ASCII letters, digits,
+hyphens or underscores, starting with a letter. Rust keywords, device names
+and reserved Cargo or built-in crate names are unavailable.
+
+This option applies to one selected legacy library with an ordinary
+dependency-free manifest. Commands, typed IR and provider-owned manifests
+are refused. Without the option the package remains `go2rust-output`.
