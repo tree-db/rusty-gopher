@@ -127,6 +127,27 @@ func TestSecond(t *testing.T){if n.Read()!=112 || n.Count([]byte("ab"))!=2 {t.Fa
 		if runTypedIRProduct(&unit, p.Compiler.root, ".", out, "none", "", "unit", "", "", "", typedIRMaintenanceOptions{}, typedIRDiagnosticOptions{}, false, "", "", false, false) != 0 {
 			t.Fatal("missing original unit graph")
 		}
+		for _, graph := range []struct {
+			mode    string
+			program *IRProgram
+		}{{"omit", p}, {"unit", unit}} {
+			t.Run(graph.mode+" toolchain", func(t *testing.T) {
+				original := graph.program.StockProfile
+				t.Cleanup(func() { graph.program.StockProfile = original })
+				for _, mutate := range []func(*typedIRStockProfile){
+					func(s *typedIRStockProfile) { s.GoVersion += "-different" },
+					func(s *typedIRStockProfile) { s.GoRoot += "-different" },
+					func(s *typedIRStockProfile) { s.GoFlags = "-tags=unrelated" },
+				} {
+					changed := *original
+					mutate(&changed)
+					graph.program.StockProfile = &changed
+					if err := recheckLibrarySelection(graph.program, ".", graph.mode); err == nil || !strings.Contains(err.Error(), "toolchain") {
+						t.Errorf("accepted different %s toolchain with identical sources: %v", graph.mode, err)
+					}
+				}
+			})
+		}
 		t.Run("added production file", func(t *testing.T) {
 			write("late.go", "package numbers\nfunc init(){state++}\n")
 			defer os.Remove(filepath.Join(mod, "late.go"))

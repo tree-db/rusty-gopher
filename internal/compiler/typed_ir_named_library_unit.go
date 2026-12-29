@@ -20,6 +20,9 @@ func (plan *typedIRInitializedLibraryPlan) attachOriginalTests(unit *IRProgram) 
 		unit.Entry != 0 || len(unit.TestRoots) == 0 || len(p.TestRoots) != 0 || plan.resource != nil {
 		return fmt.Errorf("different initialized library and original unit graph")
 	}
+	if !sameLibraryToolchain(p, unit) {
+		return fmt.Errorf("different initialized library and original unit toolchains")
+	}
 	files, tests := p.Compiler.files, unit.Compiler.files
 	manifest, lock := ordinaryCargoPair("go2rust-output")
 	if !bytes.Equal(tests["Cargo.toml"], append(manifest, originalTestTarget("")...)) ||
@@ -97,6 +100,16 @@ func loadOrdinaryLibrarySources(src, selector string, modules *typedIRMaintenanc
 	return p, typedIRRecheckMaintenanceModules(root, modules)
 }
 
+// Test variants can add packages and files. Their effective Go driver
+// profile and target must still match the production graph.
+func sameLibraryToolchain(first, second *IRProgram) bool {
+	a, b := first.StockProfile, second.StockProfile
+	return a != nil && b != nil && first.IntBits == second.IntBits &&
+		a.GoRoot == b.GoRoot && a.GoVersion == b.GoVersion &&
+		a.GoOS == b.GoOS && a.GoArch == b.GoArch && a.GoAMD64 == b.GoAMD64 &&
+		a.GoFlags == b.GoFlags && a.GoExperiment == b.GoExperiment
+}
+
 // A byte recheck alone misses newly selected files. Use the same Go tool
 // selection (including build constraints and external test variants) and
 // compare the complete ordered package and file identities before rename.
@@ -104,6 +117,9 @@ func recheckLibrarySelection(p *IRProgram, selector, mode string) error {
 	fresh, err := loadTypedIR(p.Compiler.root, selector, mode)
 	if err != nil {
 		return err
+	}
+	if !sameLibraryToolchain(p, fresh) {
+		return fmt.Errorf("changed initialized library %s toolchain", mode)
 	}
 	if len(fresh.Packages) != len(p.Packages) || len(fresh.Files) != len(p.Files) {
 		return fmt.Errorf("changed initialized library %s source selection", mode)
