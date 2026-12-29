@@ -15,6 +15,13 @@ import (
 
 const externalStringInitMax = 256 << 10
 
+// Keep the accepted source with the folded bytes. The initializer can
+// depend on constants outside the global's declaration file.
+type externalStringInit struct {
+	decl    *ast.FuncDecl
+	payload []byte
+}
+
 // Certify the active package from the same export graph that supplied
 // Builder's methods, not just from hashes of selected physical files.
 func (c *Compiler) externalStringInitStock() bool {

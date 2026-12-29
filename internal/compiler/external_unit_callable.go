@@ -117,18 +117,26 @@ func (c *Compiler) planExternalUnitCallables(p *Package, captured map[string][]b
 		aliases:   map[*types.TypeName]types.Type{},
 	}
 	admitted := map[string][]byte{}
-	accept := func(helper *ast.FuncLit, args map[*ast.CallExpr]externalUnitCallableArgument) bool {
+	checked := map[*ast.FuncDecl]bool{}
+	accept := func(root *ast.FuncDecl, helper *ast.FuncLit, args map[*ast.CallExpr]externalUnitCallableArgument) bool {
 		proof := declarations.proof()
 		proof.requireSyntax(p.Type, helper.Type)
-		bodies := []ast.Node{helper}
-		for call, arg := range args {
+		for _, arg := range args {
 			proof.requireObject(arg.target)
 			if arg.wrapper != nil {
 				proof.requireSyntax(p.Type, arg.wrapper.Type)
 			}
-			bodies = append(bodies, call)
 		}
-		if !proof.ok || !c.externalUnitBodySources(p, declarations.uses[p.Type], proof.files, bodies...) {
+		if !proof.ok {
+			return false
+		}
+		// A scalar argument may be initialized or reassigned outside the
+		// invocation. Follow the original checked uses of the enclosing
+		// test once. Only a successful walk publishes its files below.
+		if _, seen := checked[root]; !seen {
+			checked[root] = c.externalUnitBodySources(p, declarations.uses[p.Type], proof.files, root.Body)
+		}
+		if !checked[root] {
 			return false
 		}
 		// Keep the declaration identity until the proof succeeds. Only
@@ -177,7 +185,7 @@ func (c *Compiler) planExternalUnitCallables(p *Package, captured map[string][]b
 }
 
 func (p *externalUnitCallablePlan) addRoot(info *types.Info, root *ast.FuncDecl, targets map[*types.Func]bool,
-	uses externalUnitCallableUses, accept func(*ast.FuncLit, map[*ast.CallExpr]externalUnitCallableArgument) bool) {
+	uses externalUnitCallableUses, accept func(*ast.FuncDecl, *ast.FuncLit, map[*ast.CallExpr]externalUnitCallableArgument) bool) {
 	if root.Body == nil {
 		return
 	}
@@ -229,7 +237,7 @@ func (p *externalUnitCallablePlan) addRoot(info *types.Info, root *ast.FuncDecl,
 			arg.ordinal = helper.ordinal
 			args[use] = arg
 		}
-		if len(args) == 0 || !accept(helper.literal, args) {
+		if len(args) == 0 || !accept(root, helper.literal, args) {
 			continue
 		}
 		p.formals[helper.param] = helper.literal

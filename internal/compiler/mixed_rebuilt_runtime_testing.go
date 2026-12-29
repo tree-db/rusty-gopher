@@ -25,10 +25,10 @@ type rebuiltTestExport struct {
 	archive []byte
 }
 
-// The ordinary roster is private to this certification. Re-hash it and
-// the separately pinned test augmentation without rebuilding archives.
+// Keep the selection command so publication sees newly active files as
+// well as mutations to previously selected inputs. No archives are built.
 type rebuiltTestSources struct {
-	ordinary                         map[string]GoPackage
+	list                             *exec.Cmd
 	digest, exportFile, exportDigest string
 }
 
@@ -131,7 +131,7 @@ func (c *Compiler) certifyRebuiltRuntimeTesting(p *Package, x GoPackage, listed 
 		edges[path] = rebuiltTestExport{id: id, archive: want.archive}
 	}
 	c.externalUnitSDK = &rebuiltTestSources{
-		ordinary: ordinary, digest: rebuiltRuntimeTestingInputDigest,
+		list: externalUnitList(c.root, "runtime", "testing"), digest: rebuiltRuntimeTestingInputDigest,
 		exportFile: filepath.Join(p.Dir, "export_test.go"), exportDigest: rebuiltTestExportDigest,
 	}
 	return edges
