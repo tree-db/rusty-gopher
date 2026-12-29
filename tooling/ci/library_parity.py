@@ -402,6 +402,23 @@ def verify_test_links(crate, mapped, linked, harness):
     require(not missing, "invalid-source-map", f"test executable missing required sources: {missing}")
 
 
+def record_dependencies(executable, crate, mapped, harness, evidence):
+    dep = executable.with_suffix(".d")
+    require(dep.parent.resolve(strict=True) == dep.parent and stat.S_ISREG(dep.lstat().st_mode),
+            "invalid-depfile", "expected a physical rustc dependency file")
+    # Check the opened descriptor as well. A replaced FIFO must not block
+    # evidence collection outside the Cargo deadline.
+    fd = os.open(dep, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and os.path.samestat(info, dep.lstat()),
+                "invalid-depfile", "rustc dependency file changed before reading")
+        raw = stream.read()
+    linked = TYPED["direct_rustc_test_sources"](raw, dep, executable, crate)
+    verify_test_links(crate, mapped, linked, harness)
+    evidence.write_bytes(raw)
+
+
 def check_cargo_config(crate, env):
     home = Path(env["CARGO_HOME"])
     for base in [home, *(parent / ".cargo" for parent in (crate, *crate.parents))]:
@@ -452,6 +469,8 @@ def collect_product(result, *args):
     try:
         qualify_product(*args, result)
     except EVIDENCE_ERRORS as exc:
+        if isinstance(exc, Failure) and exc.kind == "source-mutated":
+            raise  # The staged Go inputs are shared by the whole row.
         revoke_product(result)
         result["error"] = failure(exc)
 
@@ -523,11 +542,7 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
             check_generated(directory, result)
             harness = TYPED["original_test_harness"](crate) if backend == "typed-ir" else None
             executable = test_executable(raw, crate, target, mode, package_id, harness)
-            dep = executable.with_suffix(".d")
-            raw_dep = dep.read_bytes()
-            (directory / f"{mode}-sources.d").write_bytes(raw_dep)
-            linked = TYPED["direct_rustc_test_sources"](raw_dep, dep, executable, crate)
-            verify_test_links(crate, mapped, linked, harness)
+            record_dependencies(executable, crate, mapped, harness, directory / f"{mode}-sources.d")
             stage.update(built=True, executable_sha256=sha(executable), stage="run")
             receipt = directory / f"{mode}-original-tests.json"
             require(not receipt.exists() and not receipt.is_symlink(), "stale-receipt",
@@ -547,6 +562,8 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
             stage.update(full_suite=True, roots=record(outcomes), status="passed")
         except EVIDENCE_ERRORS as exc:
             stage.update(status="failed", error=failure(exc))
+            if isinstance(exc, Failure) and exc.kind == "generated-mutated":
+                raise  # Both profiles share the same original emission.
         # A changed profile input invalidates both profiles, even on a failed run.
         check_generated(directory, result)
     result["status"] = "passed" if all(p["full_suite"] for p in result["profiles"].values()) else "failed"
@@ -588,6 +605,7 @@ def go_environment(tmp):
     # Keep tool and cache locations, not arbitrary build settings. Resolve PATH
     # entries here, before subprocesses change into different source directories.
     env = {**PROFILE, "TMPDIR": str(tmp), "GOTMPDIR": str(tmp), "LANG": "C"}
+    env["XDG_CONFIG_HOME"] = str(tmp / "go-config")
     for name in ("HOME", "XDG_CACHE_HOME", "GOCACHE", "GOMODCACHE", "RUSTUP_HOME", "CARGO_HOME"):
         if value := os.environ.get(name):
             require(Path(value).is_absolute(), "invalid-environment", f"{name} must be absolute")
@@ -619,13 +637,12 @@ def stage_compiler(original, out):
 
 
 def check_go_profile(effective, env, go):
-    # Go reports an empty GOENV path for "off" and reports its stored
-    # telemetry mode separately from the build inputs.
+    # Go reports an empty GOENV path for "off".
     require(effective["GOVERSION"] == "go1.26.3" and effective["GOROOT"] and
             Path(effective["GOROOT"]).resolve() == Path(go).parent.parent and
             not effective["GOCACHEPROG"] and not effective["GOENV"] and
             all(effective[k] == v for k, v in PROFILE.items()
-                if (k.startswith("GO") or k == "CGO_ENABLED") and k not in ("GOENV", "GOTELEMETRY")),
+                if (k.startswith("GO") or k == "CGO_ENABLED") and k != "GOENV"),
             "invalid-environment", "effective Go environment differs from the pinned profile")
     for key in ("GOCACHE", "GOMODCACHE"):
         require(Path(effective[key]).is_absolute() and env.get(key, effective[key]) == effective[key],
@@ -634,6 +651,10 @@ def check_go_profile(effective, env, go):
 
 
 def native_tools(out, env, steps, go, identities):
+    # Go reads telemetry mode from its config directory. Establish it in
+    # this run's private directory before the first version or build probe.
+    Path(env["XDG_CONFIG_HOME"]).mkdir(mode=0o700)
+    successful([go, "telemetry", "off"], out, env, out, "go-telemetry", steps)
     version = successful([go, "version"], out, env, out, "go-version", steps).decode().strip()
     require(version == "go version go1.26.3 linux/amd64", "wrong-toolchain", f"version mismatch: {version}")
     rust = Path(successful(["rustc", "--print", "sysroot"], out, env, out,

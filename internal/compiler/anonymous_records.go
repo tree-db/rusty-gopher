@@ -118,7 +118,7 @@ func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {
 			typeKey = types.TypeString(ft, func(p *types.Package) string { return p.Path() })
 		}
 		keys = append(keys, fieldSig{types.Id(f.Pkg(), f.Name()), typeKey})
-		fmt.Fprintf(&body, "pub %s: %s,\n", name(f.Name()), rt)
+		fmt.Fprintf(&body, "%s %s: %s,\n", e.c.libraryMemberVisibility(f.Name()), name(f.Name()), rt)
 	}
 	key, err := json.Marshal(keys)
 	if err != nil {
