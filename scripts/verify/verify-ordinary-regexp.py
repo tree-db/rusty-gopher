@@ -132,10 +132,28 @@ def checked(args,env,cwd,timeout=60):
     return run,elapsed
 
 
-def go_profile():
-    env={**os.environ,"GOENV":"off","GOWORK":"off","GOFLAGS":"","GOEXPERIMENT":"","GOTOOLCHAIN":"local",
+def go_profile(environ=None):
+    env={**(os.environ if environ is None else environ),"GOENV":"off","GOWORK":"off","GOFLAGS":"","GOEXPERIMENT":"","GOTOOLCHAIN":"local",
          "GOTELEMETRY":"off","GOOS":"linux","GOARCH":"amd64","GOAMD64":"v1","CGO_ENABLED":"0","GOPROXY":"off","GOSUMDB":"off","GOCOMPILEDEBUG":""}
-    run,_=checked(["go","version"],env,repo)
+    inherited=env.pop("GOROOT",None)
+    selected=shutil.which("go",path=env["PATH"])
+    require(selected is not None,"missing actual selected Go tool")
+    tool=Path(selected).resolve(strict=True)
+    require(tool.is_file() and os.access(tool,os.X_OK),"different actual selected Go tool")
+    run,_=checked([tool,"env","GOROOT"],env,repo)
+    reported=run.stdout.decode("utf-8").strip()
+    require(reported and "\n" not in reported and Path(reported).is_absolute() and not run.stderr,
+            "different actual selected Go root")
+    root=Path(reported).resolve(strict=True)
+    require(root.is_dir() and (root/"bin/go").resolve(strict=True)==tool,"different actual selected Go SDK root")
+    if inherited is not None:
+        require(bool(inherited) and Path(inherited).is_absolute() and Path(inherited).resolve()==root,
+                "inherited GOROOT differs from the actual selected Go SDK root")
+    # The normal CLI is built with -trimpath. Give that actual process
+    # runtime.GOROOT through the independently selected pinned Go tool,
+    # not a guessed path or a skipped compiler source-authentication gate.
+    env["GOROOT"]=str(root)
+    run,_=checked([tool,"version"],env,repo)
     require(run.stdout.strip()==b"go version go1.26.3 linux/amd64","different pinned actual Go toolchain")
     return env
 
@@ -262,6 +280,10 @@ def main():
     require(root.is_absolute() and not os.path.lexists(root),"regexp verifier output must be fresh absolute")
     root.mkdir(mode=0o700)
     go_env=go_profile()
+    # The copied ambient root must not silently select another SDK.
+    try:go_profile({**os.environ,"GOROOT":str(root)})
+    except ValueError as err:require("inherited GOROOT differs" in str(err),"different copied Go root refusal")
+    else:raise RuntimeError("copied wrong GOROOT admitted")
     first,want,count=first_program()
     second,want2,count2=second_program()
     pattern_count=len({row[1] for row in ROWS})
