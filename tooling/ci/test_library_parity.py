@@ -4,6 +4,7 @@ from pathlib import Path
 import runpy
 import tempfile
 import unittest
+from unittest import mock
 
 
 m = runpy.run_path(str(Path(__file__).with_name("library_parity.py")))
@@ -23,6 +24,59 @@ class NegativeChecks(unittest.TestCase):
         with self.assertRaises(Failure) as ctx:
             collect(*args)
         self.assertEqual(ctx.exception.kind, kind)
+
+
+class BuildEvidence(NegativeChecks):
+    def test_inherited_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp).resolve()
+            crate, home = out / "row/crate", out / "home"
+            crate.mkdir(parents=True)
+            home.mkdir()
+            env = {"CARGO_HOME": str(home)}
+            m["check_cargo_config"](crate, env)
+            for base in (crate / ".cargo", out / ".cargo", home):
+                base.mkdir(exist_ok=True)
+                for name in ("config", "config.toml"):
+                    config = base / name
+                    config.touch()
+                    self.failure("cargo-config", m["check_cargo_config"], crate, env)
+                    config.unlink()
+                    config.symlink_to("missing")
+                    self.failure("cargo-config", m["check_cargo_config"], crate, env)
+                    config.unlink()
+
+    def test_verified_sysroot_tools(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp).resolve()
+            calls = []
+
+            def probe(cmd, cwd, env, *_):
+                calls.append((cmd, env))
+                if cmd[0] == "go":
+                    return b"go version go1.26.3 linux/amd64"
+                if "--print" in cmd:
+                    return str(out).encode()
+                return (Path(cmd[0]).name + " 1.93.1 (test)").encode()
+
+            with mock.patch.dict(m["native_tools"].__globals__, successful=probe):
+                rust = m["native_tools"](out, {"PATH": "", "TMPDIR": tmp}, {})
+            self.assertEqual(len(calls), 4)
+            for (cmd, env), name in zip(calls[-2:], ("cargo", "rustc")):
+                self.assertEqual(cmd, [str(out / "rust-tools" / name), "--version"])
+                self.assertEqual(env, rust)
+
+    def test_cleanup_failure_revokes_success(self):
+        result = {"baseline_match": False}
+
+        def late_error(*args):
+            result.update(status="passed", baseline_match=True)
+            raise OSError("target cleanup failed")
+
+        with mock.patch.dict(m["collect_product"].__globals__, qualify_product=late_error):
+            m["collect_product"](result)
+        self.assertEqual(result["status"], "failed")
+        self.assertFalse(result["baseline_match"])
 
 
 class Collectors(NegativeChecks):
