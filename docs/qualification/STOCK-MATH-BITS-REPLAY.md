@@ -129,6 +129,13 @@ text reaches the assertion with `ok == false`. Calling `Error` on
 the resulting nil interface fails, and a foreign native unwind
 escapes with its original payload.
 
+Each emitted arithmetic test hashes the bytes used by the parser, including
+examples outside the recovery proof. Immediately before publication, the
+compiler rechecks the recovery observers, their referenced declarations,
+the arithmetic implementation, the certified runtime and testing source
+roster (including assembly headers), and the separate test export. This
+reuses the selected source list and leaves the frozen export archives alone.
+
     python3 -IB scripts/verify/verify-external-runtime-error.py "$compiler"
 
 This verifier runs an independent external fixture using actual stock
@@ -174,8 +181,13 @@ noncapturing literal that forwards its typed parameters to one such
 function. The helper may capture its root's testing handle, including
 for ordinary error reporting. The compiler rejects other captures,
 escaping or mutated bindings, asynchronous helper calls, and
-unproved function arguments. It rechecks both participating sources
-before publishing.
+unproved function arguments. A true Go alias in a proved signature
+uses the same representation as its target. A defined word type remains
+outside this rule. The compiler retains parser bytes for the helper,
+arguments, target, signature aliases and referenced package declarations,
+including called bodies and typed initializers. It checks these files
+again before publication. An unrelated file that exceeds the capture
+limit can stay outside the proof.
 
     python3 -IB scripts/verify/verify-external-unit-callable.py "$compiler"
 

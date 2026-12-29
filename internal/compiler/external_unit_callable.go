@@ -14,6 +14,7 @@ type externalUnitCallablePlan struct {
 	formals    map[*types.Var]*ast.FuncLit
 	calls      map[*ast.CallExpr]*types.Var
 	arguments  map[*ast.CallExpr]externalUnitCallableArgument
+	aliases    map[*types.TypeName]types.Type
 }
 
 type externalUnitCallableHelper struct {
@@ -32,7 +33,7 @@ func indexExternalUnitCallableUses(info *types.Info) externalUnitCallableUses {
 	uses := make(externalUnitCallableUses)
 	for id, obj := range info.Uses {
 		if v, ok := obj.(*types.Var); ok && !v.IsField() {
-			if _, ok := v.Type().(*types.Signature); ok {
+			if _, ok := types.Unalias(v.Type()).(*types.Signature); ok {
 				uses[v] = append(uses[v], id)
 			}
 		}
@@ -48,7 +49,7 @@ type externalUnitCallableArgument struct {
 }
 
 func externalUnitCallableSignature(t types.Type) *types.Signature {
-	sig, ok := t.(*types.Signature)
+	sig, ok := types.Unalias(t).(*types.Signature)
 	if !ok || sig.Recv() != nil || sig.TypeParams().Len() != 0 || sig.Variadic() ||
 		sig.Results().Len() != 2 {
 		return nil
@@ -57,7 +58,7 @@ func externalUnitCallableSignature(t types.Type) *types.Signature {
 	if arity != 2 && arity != 3 {
 		return nil
 	}
-	word := sig.Params().At(0).Type()
+	word := types.Unalias(sig.Params().At(0).Type())
 	if word != types.Typ[types.Uint] && word != types.Typ[types.Uint32] && word != types.Typ[types.Uint64] {
 		return nil
 	}
@@ -127,23 +128,39 @@ func (c *Compiler) planExternalUnitCallables(p *Package, captured map[string][]b
 	plan := &externalUnitCallablePlan{
 		formals: map[*types.Var]*ast.FuncLit{}, calls: map[*ast.CallExpr]*types.Var{},
 		arguments: map[*ast.CallExpr]externalUnitCallableArgument{},
+		aliases:   map[*types.TypeName]types.Type{},
 	}
 	admitted := map[string][]byte{}
 	accept := func(helper *ast.FuncLit, args map[*ast.CallExpr]externalUnitCallableArgument) bool {
 		proof := declarations.proof()
 		proof.requireSyntax(p.Type, helper.Type)
+		bodies := []ast.Node{helper}
 		for call, arg := range args {
 			proof.requireObject(arg.target)
 			if arg.wrapper != nil {
 				proof.requireSyntax(p.Type, arg.wrapper.Type)
 			}
-			path := c.fs.File(call.Pos()).Name()
-			proof.files[path] = captured[path]
+			bodies = append(bodies, call)
 		}
-		if proof.ok {
-			maps.Copy(admitted, proof.files)
+		if !proof.ok || !c.externalUnitBodySources(p, declarations.uses[p.Type], proof.files, bodies...) {
+			return false
 		}
-		return proof.ok
+		// Keep the declaration identity until the proof succeeds. Only
+		// aliases actually used in these signatures share the canonical
+		// scalar or function representation in the external test package.
+		for obj := range proof.seen {
+			name, ok := obj.(*types.TypeName)
+			if !ok || !name.IsAlias() || name.Pkg() != p.Type {
+				continue
+			}
+			t := types.Unalias(name.Type())
+			if t == types.Typ[types.String] || t == types.Typ[types.Uint] || t == types.Typ[types.Uint32] ||
+				t == types.Typ[types.Uint64] || externalUnitCallableSignature(t) != nil {
+				plan.aliases[name] = t
+			}
+		}
+		maps.Copy(admitted, proof.files)
+		return true
 	}
 	for _, file := range p.Files {
 		if captured[c.fs.File(file.Pos()).Name()] == nil {
@@ -200,7 +217,7 @@ func (p *externalUnitCallablePlan) addRoot(info *types.Info, root *ast.FuncDecl,
 		case *ast.CallExpr:
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
 				if v, ok := info.Uses[id].(*types.Var); ok {
-					if _, ok := v.Type().(*types.Signature); ok {
+					if _, ok := types.Unalias(v.Type()).(*types.Signature); ok {
 						directCalls[id] = n
 					}
 				}
@@ -209,7 +226,7 @@ func (p *externalUnitCallablePlan) addRoot(info *types.Info, root *ast.FuncDecl,
 		return true
 	})
 	for _, helper := range helpers {
-		sig := helper.param.Type().(*types.Signature)
+		sig := externalUnitCallableSignature(helper.param.Type())
 		arity := helper.binding.Type().(*types.Signature).Params().Len()
 		args := map[*ast.CallExpr]externalUnitCallableArgument{}
 		for _, id := range uses[helper.binding] {
@@ -261,8 +278,8 @@ func proveExternalUnitCallableHelper(info *types.Info, bind *ast.AssignStmt, han
 				return nil
 			}
 			param, callable, ordinal = v, checked, i
-		} else if v.Type() != types.Typ[types.String] && v.Type() != types.Typ[types.Uint] &&
-			v.Type() != types.Typ[types.Uint32] && v.Type() != types.Typ[types.Uint64] {
+		} else if t := types.Unalias(v.Type()); t != types.Typ[types.String] && t != types.Typ[types.Uint] &&
+			t != types.Typ[types.Uint32] && t != types.Typ[types.Uint64] {
 			return nil
 		}
 	}
@@ -361,14 +378,29 @@ func proveExternalUnitCallableArgument(info *types.Info, arg ast.Expr, want *typ
 	return out, targets[out.target] && types.Identical(out.target.Type(), want)
 }
 
+func (e Emitter) unitCallableAlias(t types.Type) types.Type {
+	alias, ok := t.(*types.Alias)
+	if !ok || e.p == nil || e.p.externalUnitCallables == nil || !e.test || e.example {
+		return nil
+	}
+	return e.p.externalUnitCallables.aliases[alias.Obj()]
+}
+
 func (e Emitter) unitCallableParameter(lit *ast.FuncLit, v *types.Var) string {
 	p := e.p.externalUnitCallables
 	if !e.test || e.example || p == nil || p.formals[v] != lit {
 		return ""
 	}
-	params := v.Type().(*types.Signature).Params()
-	word := e.valueType(params.At(0).Type(), lit)
-	return "fn(" + strings.Repeat(word+", ", params.Len()-1) + word + ") -> (" + word + ", " + word + ")"
+	return e.unitCallableType(v.Type(), lit)
+}
+
+func (e Emitter) unitCallableType(t types.Type, site ast.Node) string {
+	sig := externalUnitCallableSignature(t)
+	if sig == nil {
+		return e.basic(types.Unalias(t), site)
+	}
+	word := e.valueType(types.Unalias(sig.Params().At(0).Type()), site)
+	return "fn(" + strings.Repeat(word+", ", sig.Params().Len()-1) + word + ") -> (" + word + ", " + word + ")"
 }
 
 func (e Emitter) unitCallableArgument(call *ast.CallExpr, i int) string {
@@ -402,11 +434,11 @@ func (e Emitter) unitCallableCall(call *ast.CallExpr) string {
 		return ""
 	}
 	v := p.calls[call]
-	sig := v.Type().(*types.Signature)
+	sig := externalUnitCallableSignature(v.Type())
 	e.checkSiblingTrapOrder(call.Args, "test callback arguments mix calls with potentially trapping operands")
 	args := make([]string, sig.Params().Len())
 	for i, x := range call.Args {
-		args[i] = e.eval(x, sig.Params().At(i).Type())
+		args[i] = e.eval(x, types.Unalias(sig.Params().At(i).Type()))
 	}
 	return e.object(v, v.Name()) + "(" + strings.Join(args, ", ") + ")"
 }

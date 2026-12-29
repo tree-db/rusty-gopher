@@ -1,6 +1,8 @@
 package compiler
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"go/ast"
 	"go/importer"
 	"go/parser"
@@ -11,6 +13,69 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestExternalRuntimeErrorManifestSnapshot(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "example_test.go")
+	const original = "package api_test\n"
+	c := &Compiler{fs: token.NewFileSet(), externalUnitCandidates: map[string][]byte{path: []byte(original)}}
+	file, err := c.parseGoFile(path)
+	if err != nil || file.Name.Name != "api_test" {
+		t.Fatalf("missing parser snapshot: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("package changed_test\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if raw, ok := c.arithmeticParserSource(path); !ok || string(raw) != original || len(c.externalUnitInputs) != 0 {
+		t.Fatalf("manifest lost the independent parser snapshot: %q", raw)
+	}
+}
+
+func TestExternalRuntimeErrorSDKPublication(t *testing.T) {
+	for _, edit := range []string{"", "runtime/error.go", "runtime/panic.go", "math/bits/export_test.go", "runtime/cgo/abi_amd64.h", "../pkg/include/asm.h"} {
+		t.Run(edit, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), "src")
+			const original = "original\n"
+			for _, rel := range []string{"runtime/error.go", "runtime/panic.go", "math/bits/export_test.go", "runtime/cgo/abi_amd64.h", "../pkg/include/asm.h", "x_test.go"} {
+				path := filepath.Join(root, rel)
+				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ordinary := map[string]GoPackage{"runtime": {Goroot: true, Standard: true, Dir: filepath.Join(root, "runtime"), GoFiles: []string{"error.go", "panic.go"}}}
+			digest, ok := fmtStockInputsDigest(root, ordinary)
+			if !ok {
+				t.Fatal("invalid synthetic SDK")
+			}
+			c := &Compiler{root: root, files: map[string][]byte{"Cargo.toml": []byte("[workspace]\n")},
+				externalUnitInputs: map[string][]byte{filepath.Join(root, "x_test.go"): []byte(original)},
+				externalUnitSDK: &rebuiltTestSources{ordinary: ordinary, digest: digest,
+					exportFile: filepath.Join(root, "math/bits/export_test.go"), exportDigest: fmt.Sprintf("%x", sha256.Sum256([]byte(original)))},
+			}
+			if edit != "" {
+				if err := os.WriteFile(filepath.Join(root, edit), []byte("changed\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out := filepath.Join(root, "output")
+			err := c.publish(out, "none")
+			if edit == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "rebuilt test source changed") {
+				t.Fatalf("missed %s change: %v", edit, err)
+			}
+			if _, err := os.Lstat(out); !os.IsNotExist(err) {
+				t.Fatalf("published stale recovery: %v", err)
+			}
+		})
+	}
+}
 
 func TestExternalRuntimeErrorImportAndRootProof(t *testing.T) {
 	const original = `package sample_test

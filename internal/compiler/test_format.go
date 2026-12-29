@@ -588,6 +588,9 @@ func (e Emitter) formatOutputChecked(n *ast.CallExpr, diagnostics, wrapping, log
 			}
 		}
 		ty, ok := typ.(*types.Basic)
+		if !ok && diagnostics {
+			ty, ok = e.unitCallableAlias(typ).(*types.Basic)
+		}
 		if !ok {
 			e.reject(x, "format supports exact builtin scalars")
 		}

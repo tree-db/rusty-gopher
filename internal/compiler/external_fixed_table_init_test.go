@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"go/ast"
+	"go/types"
 	"math/bits"
 	"strings"
 	"testing"
@@ -96,6 +97,73 @@ func TestExternalFixedTableInit(t *testing.T) {
 				return
 			}
 			t.Fatal("missing fixture init")
+		})
+	}
+}
+
+func TestExternalFixedTableReadOrder(t *testing.T) {
+	const source = externalFixedTableSource + `
+var observed int
+func mark() int { observed++; return observed }
+func markValue(value int) int { return value + mark() }
+func sum(a, b int) int { return a + b }
+`
+	for _, tt := range []struct {
+		name, body string
+		refuse     bool
+	}{
+		{"call after read", "return readings[i].leading + mark()", true},
+		{"call before read", "return mark() + readings[i].leading", true},
+		{"sibling arguments", "return sum(readings[i].leading, mark())", true},
+		{"read alone", "return readings[i].leading + 1", false},
+		{"sequenced statements", "value := readings[i].leading; return value + mark()", false},
+		{"call owns the read", "return markValue(readings[i].leading)", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c, p := lexicalTestRecordProbe(t, map[string][]byte{
+				"fixture_test.go": []byte(source + "func probe(i int) int { " + tt.body + " }\n"),
+			})
+			file := p.Files[0]
+			var probe *ast.FuncDecl
+			var fixed *externalFixedTableInit
+			for _, decl := range file.Decls {
+				fn, ok := decl.(*ast.FuncDecl)
+				if !ok {
+					continue
+				}
+				switch fn.Name.Name {
+				case "init":
+					table, plan, reason := c.planExternalTableInit(p, file, fn)
+					if table == nil || plan == nil || plan.fixed == nil || reason != "" {
+						t.Fatalf("fixed table refused: %q", reason)
+					}
+					p.externalTables = map[*types.Var]*externalTableInit{table: plan}
+					fixed = plan.fixed
+				case "probe":
+					probe = fn
+				}
+			}
+			var read *ast.IndexExpr
+			for _, index := range fixed.reads {
+				if probe.Pos() <= index.Pos() && index.End() <= probe.End() {
+					read = index
+				}
+			}
+			if read == nil {
+				t.Fatal("probe does not read the proved fixed table")
+			}
+			defer func() {
+				got := recover()
+				if !tt.refuse && got == nil {
+					return
+				}
+				at := c.fs.Position(read.Pos())
+				want := Reject{"unsupported", at.Filename, at.Line, at.Column, "fixed record table graph mixes calls with potentially trapping operands"}
+				if !tt.refuse || got != want {
+					t.Fatalf("sibling trap check: got %#v, want refusal=%v at %v", got, tt.refuse, at)
+				}
+			}()
+			(Emitter{c: c, p: p}).checkMapOrder(probe.Body)
 		})
 	}
 }

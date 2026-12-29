@@ -96,7 +96,7 @@ def translate(compiler, stock, out, env, refusal=None, *, fixture=FIXTURE):
                   "--append-profile", PROFILE, "--postprocess", "none", "--out", out],
                  env, status=2 if refusal else 0)
     if refusal:
-        assert not out.exists() and not result.stdout, result
+        assert not out.exists() and not out.is_symlink() and not result.stdout, result
         assert json.loads(result.stderr) == refusal, result
         print(result.stderr.strip())
     else:
@@ -155,6 +155,18 @@ def qualify_pair(compiler, baseline, private, work, go, env, rust_env):
         translate(baseline, private / "src", work / "pair-red", env, PAIR_RED)
     translate(compiler, private / "src", work / "pair", env, fixture=PAIR_FIXTURE)
     runs_rust(work / "pair", rust_env, **options)
+
+    # Check the generated alias uses the two-input ABI at every width.
+    aliased = source
+    for name, word in PAIR_WIDTHS:
+        formal = f"func({word}, {word}) ({word}, {word})"
+        aliased = aliased.replace("f " + formal, "f Operation" + name)
+        aliased += f"\ntype Scalar{name} = {word}\n"
+        aliased += f"type Operation{name} = " + formal.replace(word, "Scalar" + name) + "\n"
+    test.write_text(aliased)
+    runs_native(go, env, **options)
+    translate(compiler, private / "src", work / "pair-alias", env, fixture=PAIR_FIXTURE)
+    runs_rust(work / "pair-alias", rust_env, **options)
 
     check = 'check("direct", pairUint32, 17, 4, 13, 4)'
     test.write_text(replace(source, check, check.replace("13, 4)", "12, 4)")))
@@ -264,6 +276,25 @@ def main():
         rust_env = rust_environment(work, env)
         runs_rust(work / "good", rust_env)
 
+        # Exercise the first and subsequent slots, pair assignment, label,
+        # wrapper, target, and a function alias through actual Rust emission.
+        widths = {"uint": "Word", "uint32": "Word32", "uint64": "Word64"}
+        aliases = re.sub(r"\buint(?:32|64)?\b(?!\()", lambda m: widths[m[0]], original)
+        aliases = aliases.replace("msg string", "msg Label")
+        aliases = replace(aliases, "f func(Word, Word, Word) (z, cout Word)", "f Operation")
+        aliases += """
+type Label = string
+type Width = uint
+type Word = Width
+type Word32 = uint32
+type Word64 = uint64
+type Operation = func(Word, Word, Word) (Word, Word)
+"""
+        test.write_text(aliases)
+        runs_native(go, native_env)
+        translate(args.compiler, private / "src", work / "aliases", native_env)
+        runs_rust(work / "aliases", rust_env)
+
         # No Sizeof expression is needed to authenticate either external
         # file. Split the target from its consumer and keep an unrelated
         # test file outside the strict proof limit.
@@ -277,6 +308,14 @@ def main():
         runs_native(go, native_env)
         translate(args.compiler, private / "src", work / "split", native_env)
         runs_rust(work / "split", rust_env)
+        # The same oversized file becomes mandatory when the target
+        # depends on a value from it, even without a signature reference.
+        spare.write_text("package bits_test\nfunc delta() uint { return 0 }\n//" + "x" * (1 << 20))
+        other.write_text(replace(other.read_text(), "Add(x, y, c)", "Add(x + delta(), y, c)"))
+        runs_native(go, native_env)
+        # Splitting out observedAdd removed five lines from this file.
+        translate(args.compiler, private / "src", work / "missing-body", native_env,
+                  dict(PILOT_RED, line=PILOT_RED["line"] - original[start:end].count("\n")))
         other.unlink()
         spare.unlink()
 
