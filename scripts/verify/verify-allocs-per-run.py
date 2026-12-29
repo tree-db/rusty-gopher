@@ -418,18 +418,20 @@ def verify_isolated_extent(replay):
     # Build the entire selected package here. Copying the explicit-cap fixture
     # would make an unrelated conversion supply a native capacity fact.
     for name, body, want in [
+            ("isolated-direct", "return int(([]byte(s))[0])", 97),
             ("isolated-index", "return int((b)[0])", 97),
+            ("isolated-mutation", "(b)[0]++; return int(b[0])", 98),
             ("isolated-length", "return len(b)", 1),
             ("isolated-extent", "b[0]++; return int(b[:2][1])", 0)]:
         source = replay.scratch / (name + "-source")
         source.mkdir()
         (source / "go.mod").write_text("module example.test/extent\n\ngo 1.26.3\n")
+        local = "" if name == "isolated-direct" else "b := []byte(s)\n    "
         (source / "probe.go").write_text("""package extent
 
 //go:noinline
 func probe(s string) int {
-    b := []byte(s)
-    """ + body + """
+    """ + local + body + """
 }
 """)
         (source / "probe_test.go").write_text("""package extent
