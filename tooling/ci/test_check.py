@@ -139,6 +139,18 @@ class Scorecard(unittest.TestCase):
     def validate(self):
         return self.score["library_rows"](self.report, self.identity, self.library)
 
+    def test_extended_tracks_shared_scorecard_inputs(self):
+        path = p.resolve().parents[2] / ".github/workflows/qualification.yml"
+        text = path.read_text()
+        pr, push = text.split("\n  push:\n")
+        events = {"pull_request": pr.split("\n  pull_request:\n")[1],
+                  "main push": push.split("\n  schedule:\n")[0]}
+        for event, config in events.items():
+            paths = config.split("    paths:\n")[1].splitlines()
+            for module in ("scorecard.py", "compiler_tree_inputs.py", "cohort_report.py"):
+                with self.subTest(event=event, module=module):
+                    self.assertIn(f"      - 'tooling/ci/{module}'", paths)
+
     def test_consumer_separate_profiles_and_custody(self):
         profiles = self.library["PROFILES"]
         selected = {name: self.report["rows"][name] for name in ("strictjson", "go-varint")}
@@ -147,6 +159,9 @@ class Scorecard(unittest.TestCase):
                       for name, row in selected.items()},
             "source_sha256": {k: v["source"]["sha256"] for k, v in selected.items()},
             "lock_sha256": "1" * 64, "private_imports_refused": 4,
+            "private_members_refused": {"box_lib::g_Box.g_size": "E0616",
+                                        "box_lib::g_Box.g_hidden": "E0624",
+                                        "circle_lib::g_Buffer.g_size": "E0616"},
             "profiles": {k: {"matched": 16} for k in profiles},
             "regeneration": {k: [1, 2] for k in profiles},
             "heap_stack": {k: ["42", "hello"] for k in profiles},
@@ -155,7 +170,23 @@ class Scorecard(unittest.TestCase):
         self.assertEqual([(r["name"], r["profile"]) for r in rows if r["status"] == "executed"],
                          [(n, k) for k in sorted(profiles)
                           for n in ("strictjson + go-varint", "regeneration", "heap stack")])
-        for kind, key, value in (("regeneration", "debug", [1]), ("heap_stack", "release", ["42"]),
+        self.assertEqual([(row["name"], row["profile"], row["detail"]) for row in rows
+                          if row["status"] == "refused"],
+                         [("private imports", "debug", "4 expected unresolved imports")] +
+                         [(name, "debug", code) for name, code in sorted(proof["private_members_refused"].items())])
+        for key in ("private_members_refused", "private_imports_refused"):
+            changed = copy.deepcopy(proof)
+            del changed[key]
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                self.score["consumer_rows"](changed, self.report, profiles)
+        for key in proof["private_members_refused"]:
+            changed = copy.deepcopy(proof)
+            del changed["private_members_refused"][key]
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                self.score["consumer_rows"](changed, self.report, profiles)
+        for kind, key, value in (("private_members_refused", "box_lib::g_Box.g_size", "E0624"),
+                                 ("private_members_refused", "other::g_Box.g_size", "E0616"),
+                                 ("regeneration", "debug", [1]), ("heap_stack", "release", ["42"]),
                                  ("source_sha256", "go-varint", "9" * 64),
                                  ("source_sha256", "strictjson", "9" * 64),
                                  ("profiles", "debug", {"matched": 15})):
