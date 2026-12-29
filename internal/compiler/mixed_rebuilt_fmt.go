@@ -94,26 +94,7 @@ func (c *Compiler) certifyRebuiltFmt(p *Package, x GoPackage, listed map[string]
 	// Some ordinary exports do not exist in the mixed go-list graph.
 	// An independent ordinary metadata listing requires no compilation
 	// and is used only for comparison; it never supplies the fmt export.
-	cmd := exec.Command("go", "list", "-buildvcs=false", "-deps", "-json", "fmt")
-	cmd.Dir = c.root
-	cmd.Env = append(os.Environ(), "GOWORK=off")
-	data, err := cmd.Output()
-	if err != nil {
-		reject("could not establish ordinary fmt dependency metadata")
-	}
-	ordinary := map[string]GoPackage{}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	for {
-		var row GoPackage
-		err := dec.Decode(&row)
-		if err == io.EOF {
-			break
-		}
-		if err != nil || row.ImportPath == "" || ordinary[row.ImportPath].ImportPath != "" {
-			reject("malformed ordinary fmt dependency listing")
-		}
-		ordinary[row.ImportPath] = row
-	}
+	ordinary := listOrdinaryRebuiltInputs(c.root, "external-rebuilt-fmt", "fmt")
 	seen := map[string]bool{}
 	var visit func(string)
 	visit = func(key string) {
@@ -161,8 +142,33 @@ func (c *Compiler) certifyRebuiltFmt(p *Package, x GoPackage, listed map[string]
 	return &rebuiltFmtEdge{id: id, archive: archive}
 }
 
-// Include active sources and assembly inputs, not just filenames or graph
-// metadata: fmt's behavior also depends on packages like os and its Write.
+func listOrdinaryRebuiltInputs(root, feature string, paths ...string) map[string]GoPackage {
+	args := append([]string{"list", "-buildvcs=false", "-deps", "-json"}, paths...)
+	cmd := exec.Command("go", args...)
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "GOWORK=off")
+	data, err := cmd.Output()
+	label := strings.Join(paths, "/")
+	if err != nil {
+		fail(feature, "could not establish ordinary "+label+" dependency metadata")
+	}
+	ordinary := map[string]GoPackage{}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	for {
+		var row GoPackage
+		err := dec.Decode(&row)
+		if err == io.EOF {
+			return ordinary
+		}
+		if err != nil || row.ImportPath == "" || ordinary[row.ImportPath].ImportPath != "" {
+			fail(feature, "malformed ordinary "+label+" dependency listing")
+		}
+		ordinary[row.ImportPath] = row
+	}
+}
+
+// Include active sources and assembly inputs. The ordinary graph describes
+// source identity and does not supply any of the rebuilt exports.
 func fmtStockInputsDigest(src string, packages map[string]GoPackage) (string, bool) {
 	root := filepath.Dir(src)
 	files := map[string]bool{}
@@ -246,28 +252,37 @@ func (c *Compiler) sourceImporter(p *Package) types.Importer {
 		})
 	}
 
-	edge := p.rebuiltFmt
-	if edge == nil {
+	fmtEdge := p.rebuiltFmt
+	if fmtEdge == nil && len(p.rebuiltRuntimeTesting) == 0 {
 		return c
 	}
 	local := importer.ForCompiler(c.fs, "gc", func(path string) (io.ReadCloser, error) {
-		if path != "fmt" {
-			return nil, os.ErrNotExist
+		if path == "fmt" && fmtEdge != nil {
+			return io.NopCloser(bytes.NewReader(fmtEdge.archive)), nil
 		}
-		return io.NopCloser(bytes.NewReader(edge.archive)), nil
+		if edge, ok := p.rebuiltRuntimeTesting[path]; ok {
+			return io.NopCloser(bytes.NewReader(edge.archive)), nil
+		}
+		return nil, os.ErrNotExist
 	})
 	return sourceOwnerImporter(func(path string) (*types.Package, error) {
-		if path != "fmt" {
+		isFmt := path == "fmt" && fmtEdge != nil
+		if _, ok := p.rebuiltRuntimeTesting[path]; !isFmt && !ok {
 			return c.Import(path)
 		}
 		pkg, err := local.Import(path)
-		if err == nil {
+		if err != nil {
+			return nil, err
+		}
+		if isFmt {
 			if pkg == nil || pkg.Path() != "fmt" {
 				fail("external-rebuilt-fmt", "rebuilt export does not identify as canonical fmt")
 			}
-			edge.typed = pkg
+			fmtEdge.typed = pkg
+		} else {
+			checkRebuiltTestExportType(path, pkg)
 		}
-		return pkg, err
+		return pkg, nil
 	})
 }
 

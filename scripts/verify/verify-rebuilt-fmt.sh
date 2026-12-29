@@ -41,7 +41,7 @@ if [[ $# == 0 ]]; then
 fi
 if "$compiler" translate --source "$gr/src" --package ./math/bits --stock-stdlib --tests include --postprocess none --out "$w/older-full" >"$w/older-full.log" 2>&1; then exit 1; else test "$?" = 2; fi
 test ! -e "$w/older-full"
-grep -Fq 'unsupported rebuilt Go test dependency: runtime [math/bits.test]' "$w/older-full.log"
+grep -Fxq '{"code":"external-test-root","path":"math/bits/bits_test.go","line":5,"column":1,"detail":"external benchmark requires explicit --bench-replay: BenchmarkLeadingZeros"}' "$w/older-full.log"
 
 # CoW-copy if supported, otherwise a private copy. Do not hard-link or
 # chmod toolchain files. The copied tree may contain read-only directories.
@@ -179,4 +179,4 @@ if [[ -n ${REBUILT_FMT_ARCHIVE:-} ]]; then
  cp "$w/"*.log "$w/"transitive-*-graph.json "$REBUILT_FMT_ARCHIVE/receipts/"
  cp "$gr/src/math/bits/example_test.go" "$REBUILT_FMT_ARCHIVE/"
 fi
-echo 'PASS: exact rebuilt fmt owner import; 28 unchanged original Examples and independent control in both Go-free modes; unchanged full suite still refuses runtime remap'
+echo 'PASS: exact rebuilt fmt owner import, 28 unchanged original Examples and independent control in both Go-free modes, full include mode requires explicit benchmark replay'
