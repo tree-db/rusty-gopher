@@ -23,6 +23,7 @@ type typedIRArchiveRootCutLoopSource struct{
     breakGuard *ast.IfStmt
     breakNext ast.Stmt
     structured bool
+    structuredContinue bool
     breakParentGuard *ast.IfStmt
     breaks map[*ast.BranchStmt]*ast.AssignStmt
     init *ast.AssignStmt
@@ -88,8 +89,9 @@ func typedIRArchiveRootCutLoopSources(decl *ast.FuncDecl,info *types.Info,struct
     origin,ok:=info.Defs[decl.Name].(*types.Func);if !ok{return fail("checked root loop function")};sig,ok:=origin.Type().(*types.Signature)
     if !ok{return fail("checked root loop function signature")}
     tupleMode:=typedIRFocusedRootCutCountedTupleSignature(sig)
-    structured:=len(structuredProfile)==1&&structuredProfile[0]
-    if len(structuredProfile)>1||structured&&!tupleMode{return fail("exact separate checked structured counted tuple profile")}
+    structured:=len(structuredProfile)>=1&&structuredProfile[0]
+    continueMode:=len(structuredProfile)==2&&structuredProfile[1]
+    if len(structuredProfile)>2||structured&&!tupleMode||continueMode&&!structured{return fail("exact separate checked structured counted tuple profile")}
     out:=map[ast.Stmt]*typedIRArchiveRootCutLoopSource{}
     problem:=""
     ident:=func(expr ast.Expr,def bool)(*ast.Ident,*types.Var){
@@ -142,7 +144,7 @@ func typedIRArchiveRootCutLoopSources(decl *ast.FuncDecl,info *types.Info,struct
                     one.Value==nil||one.Value.Kind()!=constant.Int||one.Value.ExactString()!="1"||!types.AssignableTo(one.Type,row.key.Type()){
                     problem="exact checked uint16 lexical start and unit sample";return false
                 }
-                row.kind="unsigned_count_tuple";row.structured=structured;row.startBinary=start;row.breaks=map[*ast.BranchStmt]*ast.AssignStmt{}
+                row.kind="unsigned_count_tuple";row.structured=structured;row.structuredContinue=continueMode;row.startBinary=start;row.breaks=map[*ast.BranchStmt]*ast.AssignStmt{}
             }else if !ok||basic.Info()&types.IsUnsigned==0||basic.Info()&types.IsUntyped!=0||tv.Value==nil||tv.Value.Kind()!=constant.Int||tv.Value.ExactString()!="0"||!types.Identical(tv.Type,row.key.Type()){
                 problem="exact checked unsigned zero and unit induction";return false
             }
@@ -166,6 +168,13 @@ func typedIRArchiveRootCutLoopSources(decl *ast.FuncDecl,info *types.Info,struct
         }
         if br,ok:=n.(*ast.BranchStmt);ok{
             if owner==nil||br.Label!=nil||br.Pos()<owner.body.Pos()||br.End()>owner.body.End()||(br.Tok!=token.CONTINUE&&(br.Tok!=token.BREAK||owner.kind!="unsigned_count_tuple")){problem="only checked unlabeled loop continue";return false}
+            if owner.structuredContinue&&br.Tok==token.CONTINUE{
+                // The independently checked structured cursor owns the
+                // nested statement region and exact source jump. The
+                // loop proof owns only its latch destination and closed
+                // predecessor roster in this explicit continuation mode.
+                owner.continues[br]=true;return true
+            }
             block,ok:=parents[br].(*ast.BlockStmt)
             guard,gOK:=parents[block].(*ast.IfStmt)
             if !ok||!gOK||guard.Body!=block||guard.Init!=nil||guard.Else!=nil||parents[guard]!=owner.body{problem="exact singly guarded continue lexical block";return false}
@@ -203,6 +212,9 @@ func typedIRArchiveRootCutLoopSources(decl *ast.FuncDecl,info *types.Info,struct
     if problem!=""{return fail(problem)}
     if tupleMode{
         for _,row:=range out{
+            if row.structuredContinue{
+                if len(row.continues)==0||len(row.breaks)!=0||row.breakFlag!=nil{return fail("exact structured continue-only loop source roster")};continue
+            }
             if len(row.breaks)!=1||row.breakFlag==nil{return fail("exact one checked counted tuple guarded break")}
             block,ok:=parents[row.stmt].(*ast.BlockStmt);if !ok{return fail("exact enclosing counted tuple loop block")}
             var after ast.Stmt
@@ -433,7 +445,7 @@ func typedIRArchiveRootCutLoopsPhysical(p *IRProgram,b *typedIRInstanceBindings,
         exitPred:=map[IRBlockID]bool{row.Header:true};seenBreak:=map[*ast.BranchStmt]bool{}
         breakBySpan:=map[IRSpan]*ast.BranchStmt{};for br:=range s.breaks{breakBySpan[p.SpanNode(br)]=br}
         var flag IRSymbolID;flagOps:=map[typedIRRootCutLoopPoint]bool{};flagPlaces:=map[IRPlaceID]bool{}
-        if s.kind=="unsigned_count_tuple"{var ok bool;flag,ok=slot(s.breakFlag);if !ok||flag==key||readonly[flag]||!types.Identical(s.breakFlag.Type(),types.Typ[types.Bool]){return fail("exact checked counted tuple break flag slot")};row.BreakFlagSymbol=flag}
+        if s.kind=="unsigned_count_tuple"&&!s.structuredContinue{var ok bool;flag,ok=slot(s.breakFlag);if !ok||flag==key||readonly[flag]||!types.Identical(s.breakFlag.Type(),types.Typ[types.Bool]){return fail("exact checked counted tuple break flag slot")};row.BreakFlagSymbol=flag}
         boolConst:=func(op IRInstr,span IRSpan,want bool)(IRValueID,bool){
             if !plain(op)||op.Op!=IRConst||op.Symbol!=0||op.Token!=token.ILLEGAL||op.Constant==nil||op.Constant.Kind()!=constant.Bool||constant.BoolVal(op.Constant)!=want||op.Span!=span||!same(op.Type,types.Typ[types.Bool])||len(op.Inputs)+len(op.Places)!=0||len(op.Results)!=1||!value(op.Results[0],types.Typ[types.Bool],span){return 0,false};return op.Results[0],true
         }
@@ -516,7 +528,7 @@ func typedIRArchiveRootCutLoopsPhysical(p *IRProgram,b *typedIRInstanceBindings,
                 if to==row.Latch{
                     if term.Span==span{
                         if row.NaturalTail!=0{return false};row.NaturalTail=id
-                    }else if br:=continueBySpan[term.Span];br!=nil&&!seenContinue[br]&&checkedGuardedBranch(id,br,nil){
+                    }else if br:=continueBySpan[term.Span];br!=nil&&!seenContinue[br]&&(s.structuredContinue||checkedGuardedBranch(id,br,nil)){
                         seenContinue[br]=true;row.ContinueBlocks=append(row.ContinueBlocks,id)
                     }else{return false}
                     tailPred[id]=true
@@ -532,14 +544,16 @@ func typedIRArchiveRootCutLoopsPhysical(p *IRProgram,b *typedIRInstanceBindings,
             }
             delete(visiting,id);region[id]=true;return true
         }
-        if !walk(row.Body)||row.NaturalTail==0||len(seenContinue)!=len(s.continues)||len(seenBreak)!=len(s.breaks){
+        if !walk(row.Body)||row.NaturalTail==0&&!s.structuredContinue||len(seenContinue)!=len(s.continues)||len(seenBreak)!=len(s.breaks){
             if continueSampleMismatch{return fail("exact continue guard checked scalar token/operand sample")}
             return fail("exact source continue and natural loop tail/closed region")
         }
         for id:=range region{for _,from:=range pred[id]{if id==row.Body&&from==row.Header{continue};if !region[from]{return fail("unproved external loop body predecessor")}}}
         if s.kind=="slice_pair"{tailPred[row.Preheader]=true}
         if !exactPred(row.Latch,tailPred){return fail("exact loop latch/backedge predecessor roster")}
-        if s.kind=="unsigned_count_tuple"{
+        if s.structuredContinue{
+            if s.kind!="unsigned_count_tuple"||len(row.ContinueBlocks)==0||len(row.BreakBlocks)!=0||row.BreakFlagSymbol!=0||!exactPred(row.Exit,exitPred){return fail("exact structured terminal-or-open continue loop exit and latch roster")}
+        }else if s.kind=="unsigned_count_tuple"{
             if !exactPred(row.Exit,exitPred)||len(row.BreakBlocks)!=1||s.breakInit==nil||s.breakGuard==nil||s.breakNext==nil&&(!s.structured||s.breakParentGuard==nil){return fail("exact counted tuple guarded break exit roster")}
             // Authenticate the unique original true flag initialization
             // before the actual preheader and the exact post-loop flag

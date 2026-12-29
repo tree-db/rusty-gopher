@@ -18,9 +18,19 @@ func typedIRRootStructuredScalar(t types.Type)bool{
 func typedIRRootStructuredLocalType(t types.Type)bool{
     return typedIRRootStructuredScalar(t)||t!=nil&&types.Identical(t,types.NewSlice(types.Typ[types.Uint8]))
 }
-func typedIRRootStructuredSource(decl *ast.FuncDecl,info *types.Info,sig *types.Signature)error{
+func typedIRRootStructuredContinueIntent(decl *ast.FuncDecl)bool{
+    if decl==nil||decl.Body==nil{return false}
+    continues,breaks:=0,0
+    ast.Inspect(decl.Body,func(n ast.Node)bool{if br,ok:=n.(*ast.BranchStmt);ok{
+        if br.Tok==token.CONTINUE&&br.Label==nil{continues++}else if br.Tok==token.BREAK{breaks++}
+    };return true})
+    return continues>0&&breaks==0
+}
+func typedIRRootStructuredSource(decl *ast.FuncDecl,info *types.Info,sig *types.Signature,continuationProfile ...bool)error{
     fail:=func(why string)error{return fmt.Errorf("unproved checked structured counted tuple source: %s",why)}
     if decl==nil||decl.Body==nil||info==nil||!typedIRFocusedRootCutCountedTupleSignature(sig){return fail("exact checked unnamed tuple method root")}
+    continuation:=len(continuationProfile)==1&&continuationProfile[0]
+    if len(continuationProfile)>1||continuation&&!typedIRRootStructuredContinueIntent(decl){return fail("exact separate structured continue-only source")}
     for j:=0;j<sig.Params().Len();j++{if !typedIRRootStructuredLocalType(sig.Params().At(j).Type()){return fail("only checked scalar and byte descriptor parameters")}}
     count,loops:=0,0
     var list func([]ast.Stmt,int,bool)error
@@ -43,7 +53,7 @@ func typedIRRootStructuredSource(decl *ast.FuncDecl,info *types.Info,sig *types.
                 loops++;if inLoop||loops!=1||x.Init==nil||x.Cond==nil||x.Post==nil||x.Body==nil{return fail("one independently checked counted loop")}
                 if e:=list(x.Body.List,depth+1,true);e!=nil{return e}
             case *ast.BranchStmt:
-                if !inLoop||x.Tok!=token.BREAK||x.Label!=nil{return fail("only exact checked unlabeled loop break")}
+                if !inLoop||x.Label!=nil||(!continuation&&x.Tok!=token.BREAK)||(continuation&&x.Tok!=token.CONTINUE){return fail("only exact checked unlabeled loop branch in declared profile")}
             case *ast.ReturnStmt:
                 if len(x.Results)==1{if _,ok:=ast.Unparen(x.Results[0]).(*ast.CallExpr);!ok{return fail("one checked expanded direct tuple cut result")}}else if len(x.Results)!=3{return fail("exact checked explicit tuple result")}
             default:return fail("unproved checked structured statement")
@@ -90,9 +100,11 @@ func typedIRRootStructuredPhysical(p *IRProgram,b *typedIRInstanceBindings,f *IR
     local *typedIRArchiveRootCutIRReport,budget *typedIRArchiveFocusBudget)(*typedIRRootStructuredReceipt,error){
     fail:=func(why string)(*typedIRRootStructuredReceipt,error){return nil,fmt.Errorf("unproved checked structured counted tuple frame: %s",why)}
     if p==nil||b==nil||b.Program!=p||f==nil||f.Decl==nil||f.Body==nil||plan==nil||!plan.structured||plan.root==nil||plan.root.owner==nil||plan.root.owner.Info==nil||
-        local==nil||len(local.Loops)!=1||len(plan.loops)!=1||len(local.BytesEqualCalls)!=1||budget==nil||len(f.Results)!=3{return fail("exact bounded checked root receipts")}
+        local==nil||len(local.Loops)!=1||len(plan.loops)!=1||budget==nil||len(f.Results)!=3{return fail("exact bounded checked root receipts")}
+    wantStock:=1;if plan.structuredContinue{wantStock=0}
+    if len(local.BytesEqualCalls)!=wantStock||len(plan.bytesEqual)!=wantStock{return fail("exact declared structured stock occurrence roster")}
     info:=plan.root.owner.Info;sig,ok:=plan.root.origin.Type().(*types.Signature);if !ok{return fail("checked actual root signature")}
-    if e:=typedIRRootStructuredSource(f.Decl,info,sig);e!=nil{return nil,e}
+    if e:=typedIRRootStructuredSource(f.Decl,info,sig,plan.structuredContinue);e!=nil{return nil,e}
     points:=map[IRValueID]typedIRArchiveRootCutProducer{}
     for _,block:=range f.Blocks[1:]{for at,op:=range block.Instrs{for _,id:=range op.Results{
         if id==0||int(id)>=len(f.Values)||points[id].block!=0{return fail("unique actual typed producer")};points[id]=typedIRArchiveRootCutProducer{op:op,block:block.ID,index:at}
@@ -214,7 +226,13 @@ func(r *typedIRRootStructuredProof)list(stmts []ast.Stmt,start typedIRRootBoolea
         case *ast.ForStmt:end,e=r.countedLoop(x,end,depth+1)
         case *ast.ReturnStmt:end,e=r.returnTuple(x,end)
         case *ast.BranchStmt:
-            if !r.loopActive||x.Tok!=token.BREAK||x.Label!=nil||end.index!=len(r.q.f.Blocks[end.block].Instrs)||!r.jump(end.block,r.loop.Exit,r.q.p.SpanNode(x)){return typedIRRootBooleanPoint{},r.fail("exact checked loop break terminator")}
+            if !r.loopActive||x.Label!=nil||r.loop==nil||r.loopSource==nil||!r.q.block(end.block)||end.index!=len(r.q.f.Blocks[end.block].Instrs){return typedIRRootBooleanPoint{},r.fail("exact checked lexical loop branch entry")}
+            var target IRBlockID;var roster []IRBlockID
+            if x.Tok==token.CONTINUE&&r.loopSource.structuredContinue{target,roster=r.loop.Latch,r.loop.ContinueBlocks
+            }else if x.Tok==token.BREAK&&!r.loopSource.structuredContinue{target,roster=r.loop.Exit,r.loop.BreakBlocks
+            }else{return typedIRRootBooleanPoint{},r.fail("exact checked loop branch profile")}
+            found:=false;for _,id:=range roster{if id==end.block{found=true}}
+            if !found||!r.jump(end.block,target,r.q.p.SpanNode(x)){return typedIRRootBooleanPoint{},r.fail("exact checked loop branch terminator and destination")}
             end=typedIRRootBooleanPoint{}
         default:return typedIRRootBooleanPoint{},r.fail("unproved checked structured source statement")
         }
@@ -361,7 +379,9 @@ func(r *typedIRRootStructuredProof)countedLoop(x *ast.ForStmt,start typedIRRootB
     body,e:=r.list(x.Body.List,typedIRRootBooleanPoint{row.Body,0},depth)
     r.loopActive=false
     if e!=nil{return typedIRRootBooleanPoint{},e}
-    if body.block!=row.NaturalTail||body.block==0||body.index!=len(f.Blocks[body.block].Instrs)||!r.jump(body.block,row.Latch,span){return fail("exact actual natural loop body continuation")}
+    if body.block==0{
+        if !src.structuredContinue||row.NaturalTail!=0{return fail("exact independently proved terminal counted continue body")}
+    }else if body.block!=row.NaturalTail||body.index!=len(f.Blocks[body.block].Instrs)||!r.jump(body.block,row.Latch,span){return fail("exact actual natural loop body continuation")}
     return typedIRRootBooleanPoint{row.Exit,0},nil
 }
 

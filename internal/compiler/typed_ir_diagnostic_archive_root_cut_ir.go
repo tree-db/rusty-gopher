@@ -48,6 +48,7 @@ type typedIRArchiveFocusRootCutPlan struct{
     callbacks map[*ast.CallExpr]*typedIRArchiveRootCutCallbackSource // exact caller-owned function formal, local IR only
     loops map[ast.Stmt]*typedIRArchiveRootCutLoopSource // checked loop-control source/IR only
     structured bool // independently checked bounded structured counted tuple root
+    structuredContinue bool // explicit continue-only nested terminal region, no stock grant
 }
 
 // Bound the actual represented checked Go type graph before the
@@ -184,10 +185,14 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
     }
     if seenCallbacks!=len(callbackSpans){return fail("incomplete exact caller callback source site census")}
     if seenBytes!=len(bytesSpans){return fail("incomplete exact canonical bytes.Equal source site census")}
-    if len(plan.bytesEqual)==1&&typedIRFocusedRootCutCountedTupleSignature(sig){
-        if e:=typedIRRootStructuredSource(root.decl,root.owner.Info,sig);e!=nil{return fail(e.Error())};plan.structured=true
+    if typedIRFocusedRootCutCountedTupleSignature(sig){
+        continuation:=len(plan.bytesEqual)==0&&typedIRRootStructuredContinueIntent(root.decl)
+        if len(plan.bytesEqual)==1||continuation{
+            if e:=typedIRRootStructuredSource(root.decl,root.owner.Info,sig,continuation);e!=nil{return fail(e.Error())}
+            plan.structured=true;plan.structuredContinue=continuation
+        }
     }
-    loops,e:=typedIRArchiveRootCutLoopSources(root.decl,root.owner.Info,plan.structured)
+    loops,e:=typedIRArchiveRootCutLoopSources(root.decl,root.owner.Info,plan.structured,plan.structuredContinue)
     if e!=nil{return fail("unproved root source control or callback: "+e.Error())}
     if len(loops)!=0{
         tails:=map[ast.Stmt]bool{}

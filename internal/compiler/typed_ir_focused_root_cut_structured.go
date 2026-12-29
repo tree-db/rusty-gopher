@@ -18,9 +18,15 @@ type typedIRFocusedRootCutStructuredProof struct{
     returns map[IRBlockID]IRValueID
 }
 func typedIRFocusedRootCutStructuredCandidate(plan *typedIRArchiveFocusRootCutPlan,local *typedIRArchiveRootCutIRReport)bool{
-    return plan!=nil&&plan.structured&&local!=nil&&local.Structured!=nil&&len(plan.bytesEqual)==1&&len(local.BytesEqualCalls)==1&&
-        local.BytesEqualCalls[0].ResultUse=="compound_structured_guard"&&local.BytesEqualCalls[0].CompoundGuard!=nil&&local.BytesEqualCalls[0].CompoundGuard.Join!=0&&
-        len(plan.loops)==1&&len(local.Loops)==1&&len(plan.callbacks)==0&&len(local.CallbackCalls)==0&&len(plan.sameOwnerErrorReads)>0&&len(local.SameOwnerErrorReads)>0
+    if plan==nil||!plan.structured||local==nil||local.Structured==nil||len(plan.loops)!=1||len(local.Loops)!=1||len(plan.callbacks)!=0||len(local.CallbackCalls)!=0||
+        len(plan.sameOwnerErrorReads)==0||len(local.SameOwnerErrorReads)==0{return false}
+    if plan.structuredContinue{
+        row:=local.Loops[0]
+        return len(plan.bytesEqual)==0&&len(local.BytesEqualCalls)==0&&local.Structured.StockCalls==0&&row.Kind=="unsigned_count_tuple"&&
+            len(row.ContinueBlocks)>0&&len(row.BreakBlocks)==0&&row.BreakFlagSymbol==0
+    }
+    return len(plan.bytesEqual)==1&&len(local.BytesEqualCalls)==1&&local.BytesEqualCalls[0].ResultUse=="compound_structured_guard"&&
+        local.BytesEqualCalls[0].CompoundGuard!=nil&&local.BytesEqualCalls[0].CompoundGuard.Join!=0
 }
 func typedIRFocusedRootCutStructuredRejoin(l *typedIRLoader,selectedRows []map[string]typedIRSelectedListPackage,
     entries map[string]*typedIRArchiveDiagnosticSourcePackage,physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,
@@ -32,12 +38,15 @@ func typedIRFocusedRootCutStructuredRejoin(l *typedIRLoader,selectedRows []map[s
         typedIRArchiveRootCutSliceArgumentCount(plan)!=0{return fail("exact isolated checked structured counted tuple authority")}
     sig,ok:=plan.root.origin.Type().(*types.Signature)
     if !ok||!typedIRFocusedRootCutCountedTupleSignature(sig){return fail("canonical unnamed tuple source signature")}
-    if e:=typedIRRootStructuredSource(f.Decl,plan.root.owner.Info,sig);e!=nil{return nil,e}
-    loops,e:=typedIRArchiveRootCutLoopSources(f.Decl,plan.root.owner.Info,true)
+    if e:=typedIRRootStructuredSource(f.Decl,plan.root.owner.Info,sig,plan.structuredContinue);e!=nil{return nil,e}
+    loops,e:=typedIRArchiveRootCutLoopSources(f.Decl,plan.root.owner.Info,true,plan.structuredContinue)
     if e!=nil||!reflect.DeepEqual(loops,plan.loops){return fail("exact reauthenticated checked structured loop source")}
-    stock,e:=typedIRArchiveRootCutBytesEqualSourceFor(l,selectedRows[0],entries,plan.root,plan.focus,sig,budget)
-    if e!=nil{return nil,e}
-    if !reflect.DeepEqual(stock,plan.bytesEqual){return fail("exact reauthenticated canonical structured Equal source")}
+    var stock map[*ast.CallExpr]*typedIRArchiveRootCutBytesEqualSource
+    if !plan.structuredContinue{
+        stock,e=typedIRArchiveRootCutBytesEqualSourceFor(l,selectedRows[0],entries,plan.root,plan.focus,sig,budget)
+        if e!=nil{return nil,e}
+        if !reflect.DeepEqual(stock,plan.bytesEqual){return fail("exact reauthenticated canonical structured Equal source")}
+    }else if len(plan.bytesEqual)!=0{return fail("exact continue-only structured source without a stock grant")}
     parents:=typedIRArchiveRootCutParents(f.Body);cached:=map[*types.Var]typedIRArchiveRootCutErrorDeclaration{}
     for expr,old:=range plan.sameOwnerErrorReads{
         now,e:=typedIRArchiveRootCutSameOwnerErrorSourceFor(l,entries,physical,plan.root,expr,parents,budget,cached)
@@ -45,10 +54,14 @@ func typedIRFocusedRootCutStructuredRejoin(l *typedIRLoader,selectedRows []map[s
     }
     exact,e:=plan.verifiedIR(p,b,f,budget);if e!=nil{return nil,e}
     if exact==nil||!reflect.DeepEqual(exact,local){return fail("exact independently rejoined structured source and ordinary frame")}
-    var src *typedIRArchiveRootCutBytesEqualSource;for _,row:=range stock{src=row}
-    if src==nil||src.fn==nil{return fail("exact canonical structured stock source")}
-    target,present:=plan.targets[src.fn];if !present||target!=nil{return fail("exact canonical opaque stock target")}
-    r:=&typedIRFocusedRootCutStructuredProof{receipt:*local.Structured,stock:local.BytesEqualCalls[0],source:src,
+    var src *typedIRArchiveRootCutBytesEqualSource;var stockRow typedIRArchiveRootCutBytesEqualRow
+    if !plan.structuredContinue{
+        for _,row:=range stock{src=row}
+        if src==nil||src.fn==nil{return fail("exact canonical structured stock source")}
+        target,present:=plan.targets[src.fn];if !present||target!=nil{return fail("exact canonical opaque stock target")}
+        stockRow=local.BytesEqualCalls[0]
+    }
+    r:=&typedIRFocusedRootCutStructuredProof{receipt:*local.Structured,stock:stockRow,source:src,
         produces:map[typedIRFocusedRootCutSite]IRValueID{},returns:map[IRBlockID]IRValueID{}}
     errorType:=types.Universe.Lookup("error").Type()
     isError:=func(v IRValueID)bool{return v!=0&&int(v)<len(f.Values)&&f.Values[v].Type!=0&&int(f.Values[v].Type)<len(p.Types)&&types.Identical(p.Types[f.Values[v].Type].Go,errorType)}

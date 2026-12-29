@@ -124,7 +124,7 @@ func (r *typedIRFocusedRootCutFragment) matches(e irRustEmitter)bool{
 func (r *typedIRFocusedRootCutFragment) realErrorCarrier()bool{return r!=nil&&(r.callerState!=nil||r.iteration!=nil||r.countedTuple!=nil||r.structured!=nil)}
 func (r *typedIRFocusedRootCutFragment) expectedRendered()int{
     callbacks:=0;if r.iteration!=nil{callbacks=len(r.iteration.callbacks)}
-    stock:=0;if r.compoundBoolean!=nil||r.structured!=nil{stock=1}
+    stock:=0;if r.compoundBoolean!=nil||r.structured!=nil&&r.structured.source!=nil{stock=1}
     return len(r.cutCalls)+len(r.methodRefs)+len(r.panicSites)+len(r.errorNilSites)+len(r.errorReadSites)+len(r.scalarReadSites)+callbacks+stock
 }
 func (r *typedIRFocusedRootCutFragment) errorType(e irRustEmitter,id IRTypeID)bool{
@@ -140,7 +140,7 @@ func (r *typedIRFocusedRootCutFragment) instruction(e irRustEmitter,i IRInstr)(s
     scalar,isScalar:=r.scalarReadSites[site]
     isStock:=false
     if r.compoundBoolean!=nil{row:=r.compoundBoolean.receipt.Stock;isStock=site.block==row.Block&&site.index==row.Instruction}
-    if r.structured!=nil{row:=r.structured.stock;isStock=site.block==row.Block&&site.index==row.Instruction}
+    if r.structured!=nil&&r.structured.source!=nil{row:=r.structured.stock;isStock=site.block==row.Block&&site.index==row.Instruction}
     var callback typedIRArchiveRootCutCallbackRow;isCallback:=false
     if r.iteration!=nil{callback,isCallback=r.iteration.callbacks[site]}
     if !isCall&&!isMethod&&!panicEdge&&!isErrorNil&&!isErrorRead&&!isScalar&&!isCallback&&!isStock{return "",false,nil}
@@ -672,7 +672,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
         if i.FieldPath!=nil&&len(i.FieldPath)==0{x.FieldPath=[]int{}}
         return x
     }
-    if compoundBoolean!=nil||structured!=nil{
+    if compoundBoolean!=nil||structured!=nil&&structured.source!=nil{
         var row typedIRArchiveRootCutBytesEqualRow
         if compoundBoolean!=nil{row=compoundBoolean.receipt.Stock}else{row=structured.stock}
         site:=typedIRFocusedRootCutSite{row.Block,row.Instruction}
@@ -742,7 +742,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
         distinct[row.Symbol]=cut
     }
     stockCount:=0
-    if compoundBoolean!=nil||structured!=nil{
+    if compoundBoolean!=nil||structured!=nil&&structured.source!=nil{
         var src *typedIRArchiveRootCutBytesEqualSource
         if compoundBoolean!=nil{src=compoundBoolean.source}else{src=structured.source}
         if src==nil||src.fn==nil{return fail("exact canonical stock target roster")}
