@@ -82,12 +82,12 @@ func TestTypedIRFmtFloatMapNestedCallbackParity(t *testing.T){
  const source=`package main
 import "fmt"
 type Tag string
-func(t Tag)String()string{return string(t)}
+func(t Tag)String()string{return "<tag>"}
 func main(){
  fmt.Printf("%v\n",map[float64]Tag{2:"two",-1:"minus"})
 }
 `
- typedIRNumericProductionParityExactSourceFirst(t,"example.test/ordinary-fmt-float-map-named-string-callback",func(*testing.T)string{return source},"map[-1:minus 2:two]\n","")
+ typedIRNumericProductionParityExactSourceFirst(t,"example.test/ordinary-fmt-float-map-named-string-callback",func(*testing.T)string{return source},"map[-1:<tag> 2:<tag>]\n","")
 }
 
 // The adjacent struct-value method has not proved the fmt recovery boundary.
