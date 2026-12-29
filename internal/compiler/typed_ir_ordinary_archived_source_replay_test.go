@@ -483,7 +483,12 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 				}
 				for i, listed := range exports {
 					original := selected[i]
+					// Only -export requests the archive and its build ID.
+					// Keep any build ID the first list did supply binding.
 					original.Export = listed.Export
+					if original.BuildID == "" {
+						original.BuildID = listed.BuildID
+					}
 					if !reflect.DeepEqual(original, listed) {
 						t.Fatalf("export selection changed for %s", listed.ImportPath)
 					}

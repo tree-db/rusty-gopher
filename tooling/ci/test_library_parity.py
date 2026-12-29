@@ -43,6 +43,47 @@ class BuildEvidence(NegativeChecks):
                 manifest.write_text(json.dumps(bad))
                 self.failure("invalid-evidence", m["read_manifest"], crate, {}, {}, "legacy")
 
+    def test_emitter_counterpart_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            crate = Path(tmp).resolve()
+            (crate / "go2rust-typed-ir.json").touch()
+            files = {f"{stem}_test.go": {"sha256": stem} for stem in ("counter", "outer")}
+            metadata = {"package": "example.test/p", "files": {
+                name: {"package": "example.test/p"} for name in files}}
+            rows = [dict(go=name, rust="src/go/" + name[:-3] + ".rs", role="test",
+                         package="example.test/p", **info) for name, info in files.items()]
+            manifest = crate / "go2rust-manifest.json"
+
+            def write():
+                manifest.write_text(json.dumps({"schema": "go2rust-manifest/v1",
+                                               "backend": "typed-ir", "files": rows}))
+
+            (crate / "src/go").mkdir(parents=True)
+            for path in ("src/go_test_main.rs", "src/runtime.rs", *(row["rust"] for row in rows)):
+                (crate / path).touch()
+            write()
+            args = crate, files, metadata, "typed-ir"
+            self.assertEqual(set(m["read_manifest"](*args)), set(files))
+            original = rows[1]["rust"]
+            for path in ("src/go_test_main.rs", "src/runtime.rs", "src/go/../go/outer_test.rs"):
+                with self.subTest(path=path):
+                    rows[1]["rust"] = path
+                    write()
+                    self.failure("invalid-source-map", m["read_manifest"], *args)
+            rows[0]["rust"], rows[1]["rust"] = original, rows[0]["rust"]
+            write()
+            self.failure("invalid-source-map", m["read_manifest"], *args)
+
+    def test_profile_overrides_outside_artifact_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = Path(tmp) / "Cargo.toml"
+            manifest.write_text('[package.metadata.profile]\nname = "test"\n')
+            m["check_default_profiles"](manifest)
+            for override in ('[profile.test]\nstrip="debuginfo"', '[profile.release.build-override]\ndebug=true',
+                             '"profile".dev.incremental = true'):
+                manifest.write_text(override)
+                self.failure("invalid-test-executable", m["check_default_profiles"], manifest)
+
     def test_product_error_is_local(self):
         def qualify(result):
             if "malformed" in result:
@@ -176,6 +217,41 @@ class BuildEvidence(NegativeChecks):
             source.rmdir()
             self.failure("source-mutated", m["verify_tree"], source, {}, "source-mutated")
 
+    def test_checkpoint_revokes_restored_inputs_even_on_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp).resolve()
+            rows = {}
+            for name in ("prior", "current", "other"):
+                source = out / name / "source"
+                source.mkdir(parents=True)
+                (source / "a.go").write_text("package a")
+                crate = out / name / "legacy/crate"
+                crate.mkdir(parents=True)
+                (crate / "lib.rs").write_text("fn f() {}")
+                product = dict(status="passed", baseline_match=True, input_copies=["crate"],
+                               generated_files=m["generated_inventory"](crate)[0],
+                               profiles={mode: dict(full_suite=True, executed=True) for mode in m["PROFILES"]})
+                rows[name] = dict(native={"status": "passed"}, products={"legacy": product},
+                                  source={"files": m["source_inventory"](source)[0]})
+            current = rows["current"]["products"]["legacy"]
+            with self.assertRaises(Failure) as ctx:
+                with m["checkpoint"](out / "current", rows, current):
+                    (out / "prior/legacy/crate/lib.rs").write_text("fn g() {}")
+                    (out / "current/source/a.go").write_text("package b")
+                    raise Failure("child-failed", "exit 1")
+            self.assertEqual(ctx.exception.kind, "source-mutated")
+            (out / "current/source/a.go").write_text("package a")
+            (out / "prior/legacy/crate/lib.rs").write_text("fn f() {}")
+            m["recheck_inputs"](out, rows)
+            self.assertEqual(rows["prior"]["products"]["legacy"]["error"]["kind"], "generated-mutated")
+            self.assertEqual(rows["current"]["error"]["kind"], "source-mutated")
+            for name in rows:
+                product = rows[name]["products"]["legacy"]
+                self.assertEqual(product["baseline_match"], name == "other")
+                for stage in product["profiles"].values():
+                    self.assertTrue(stage["executed"])
+                    self.assertEqual(stage["full_suite"], name == "other")
+
     def test_source_change_revokes_all_suite_credit(self):
         product = {"backend": "legacy", "status": "passed", "baseline_match": True, "emitted": True,
                    "profiles": {mode: {"status": "passed", "full_suite": True, "built": True,
@@ -216,7 +292,7 @@ class BuildEvidence(NegativeChecks):
             def emit(*args):
                 crate = directory / "crate"
                 crate.mkdir()
-                (crate / "Cargo.toml").write_text("original")
+                (crate / "Cargo.toml").write_text("[package]")
                 (crate / "Cargo.lock").touch()
                 return {}, b"", b""
 
@@ -226,15 +302,16 @@ class BuildEvidence(NegativeChecks):
                     file.write_text("changed")
                     m["check_generated"](directory, product)
                 finally:
-                    file.write_text("original")
+                    file.write_text("[package]")
 
             collect = m["collect_product"]
             with mock.patch.dict(collect.__globals__, PROFILES={"release": []}, run=emit,
                                  translation_refusal=lambda *a: None, read_manifest=mock.Mock(),
                                  legacy_roots=mock.Mock(), check_cargo_config=mock.Mock(),
                                  successful=metadata):
+                rows = {out.name: dict(native={}, source={"files": files}, products={"legacy": product})}
                 collect(product, "cli", source, files, {}, {"package": "a"}, [], {},
-                        {"CARGO": "cargo"}, mock.Mock(), directory)
+                        {"CARGO": "cargo"}, mock.Mock(), directory, rows)
             m["check_generated"](directory, product)
             self.assertEqual(product["error"]["kind"], "generated-mutated")
             self.assertEqual(release["error"]["kind"], "generated-mutated")
@@ -455,6 +532,49 @@ class BuildEvidence(NegativeChecks):
             vcs.unlink()
             (crate / "alias").symlink_to(hidden, target_is_directory=True)
             self.failure("invalid-output", m["generated_inventory"], crate)
+
+    def test_per_stream_output_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            logs = Path(tmp)
+            limit = 16384
+            with mock.patch.dict(m["run"].__globals__, STREAM_BYTES=limit, TIMEOUT=5):
+                def invoke(label, script, steps):
+                    return m["run"]([sys.executable, "-IB", "-c", "import os;" + script],
+                                    logs, os.environ, logs, label, steps)
+
+                step, out, err = invoke("full", f"os.write(1,b'x'*{limit});os.write(2,b'y'*{limit})", {})
+                m["require_success"](step)
+                self.assertEqual((out, err), (b"x" * limit, b"y" * limit))
+                for fd, name in [(1, "stdout"), (2, "stderr")]:
+                    steps = {}
+                    self.failure("output-limit", invoke, name,
+                                 f"os.write({fd},b'x'*{limit + 1});os._exit(2)", steps)
+                    self.assertEqual(steps[name]["output_limit"], name)
+                    self.assertFalse(steps[name]["timed_out"])
+                    self.assertEqual((logs / f"{name}.{name}").read_bytes(), b"x" * limit)
+
+    def test_noisy_child_preserves_failure_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "report"
+
+            def probe(directory, env, steps, go, pinned):
+                script = "import os,time;os.write(2,b'z'*65536);time.sleep(20)"
+                m["successful"]([sys.executable, "-IB", "-c", script], directory, os.environ,
+                                directory, "probe", steps)
+
+            with mock.patch.dict(m["main"].__globals__, STREAM_BYTES=8192, TIMEOUT=4,
+                                 select_go=lambda env: sys.executable, native_tools=probe), \
+                    mock.patch("sys.argv", ["runner", "--out", str(out), "--compiler", sys.executable]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(m["main"](), 1)
+            report = json.loads((out / "report.json").read_bytes())
+            self.assertFalse(report["baseline_match"])
+            self.assertEqual(report["error"]["kind"], "output-limit")
+            step = report["steps"]["probe"]
+            self.assertEqual(step["output_limit"], "stderr")
+            self.assertEqual(step["exit"], -9)
+            self.assertFalse(step["timed_out"])
+            self.assertEqual((out / "probe.stderr").read_bytes(), b"z" * 8192)
 
     def test_deadline_preserves_partial_logs_with_open_descendant_pipes(self):
         with tempfile.TemporaryDirectory() as tmp:
