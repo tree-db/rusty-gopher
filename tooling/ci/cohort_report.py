@@ -198,7 +198,17 @@ def tutorial_batch_rows(out, profile, identity):
     return results
 
 
+def verify_census(out, identity):
+    provenance = SCORE["read_json"](ROOT / "audits/go-by-example/provenance.json")["input"]
+    expected = {"schema": "rusty-gopher-gbe-census-v1", "compiler_sha256": identity["compiler_sha256"],
+                "compiler_commit": identity["source"]["commit"], "compiler_tree": identity["source"]["tree"],
+                "upstream_commit": provenance["commit"], "upstream_tree": provenance["tree"],
+                "ledgers": {name: SCORE["digest"](out / name) for name in ("admission.jsonl", "native.jsonl")}}
+    require(SCORE["read_json"](out / "census.json") == expected, "stale tutorial census identity or ledger")
+
+
 def tutorial_score_rows(out, identity):
+    verify_census(out, identity)
     native = {row["id"]: row for row in jsonl(out / "native.jsonl")}
     entry = SCORE["entry_row"]
     rows = []
@@ -244,7 +254,7 @@ def publish_extended(lane, out, compiler):
         files += ("admission.tsv", "native.tsv", "original-roots.tsv", "metadata.json")
         score_rows = fixed_score_rows
     else:
-        files += ("admission.jsonl", "native.jsonl", "default/summary.json", "default/results.jsonl",
+        files += ("admission.jsonl", "native.jsonl", "census.json", "default/summary.json", "default/results.jsonl",
                   "heap/summary.json", "heap/results.jsonl")
         score_rows = tutorial_score_rows
     evidence = SCORE["stamp"](out, files, identity)

@@ -84,7 +84,12 @@ case "$lane" in
     go build -p 2 -buildvcs=false -trimpath -ldflags='-s -w' std
     go build -p 2 -buildvcs=false -trimpath -ldflags='-s -w' -gcflags='all=-d=variablemakethreshold=0' std
     tutorial_rc=0
-    python3 -IB audits/go-by-example/replay.py "$upstream" "$work/go2rust" "$work/all" || tutorial_rc=$?
+    compiler_checkout=()
+    if [[ -n $tested_tree ]]; then
+      compiler_checkout=(--compiler-commit "$sha" --compiler-tree "$tested_tree")
+    fi
+    python3 -IB audits/go-by-example/replay.py "$upstream" "$work/go2rust" "$work/all" \
+      --expect-compiler-sha "$digest" "${compiler_checkout[@]}" || tutorial_rc=$?
     collect_rc=0
     python3 -IB tooling/ci/collect_tutorial.py all "$work/all" "$work/reports" || collect_rc=$?
     (( tutorial_rc == 0 )) && tutorial_rc=$collect_rc
@@ -96,10 +101,6 @@ case "$lane" in
     fi
     # Each pure batch is independent: preserve both reports and the first
     # real failing status instead of losing evidence when a replay fails.
-    compiler_checkout=()
-    if [[ -n $tested_tree ]]; then
-      compiler_checkout=(--compiler-commit "$sha" --compiler-tree "$tested_tree")
-    fi
     for profile in default heap; do
       batch_rc=0
       python3 -IB audits/go-by-example/replay.py "$upstream" "$work/go2rust" "$work/batch-$profile" \

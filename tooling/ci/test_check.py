@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from runpy import run_path
 import tempfile
+import subprocess
+import sys
 import unittest
 
 p = Path(__file__).with_name("check.py")
@@ -15,6 +17,22 @@ spec.loader.exec_module(ci)
 
 
 class Harness(unittest.TestCase):
+    def test_relative_scorecard_from_another_directory(self):
+        with tempfile.TemporaryDirectory() as work:
+            result = subprocess.run([sys.executable, "-IB", "-c", """
+import runpy, sys
+from pathlib import Path
+main = runpy.run_path(sys.argv[1])["main"]
+def observe(cli, directory):
+    assert cli == Path.cwd() / "compiler"
+    assert directory == Path.cwd() / "outputs" / "proof"
+    print("resolved")
+main.__globals__["parity"] = observe
+sys.argv = [sys.argv[1], "parity", "compiler", "--scorecard-out", "outputs/proof"]
+main()
+""", str(p.resolve())], cwd=work, check=True, text=True, capture_output=True)
+            self.assertEqual(result.stdout.strip(), "resolved")
+
     def test_core_preserves_scorecard_and_failure_logs(self):
         top = run_path(str(p.with_name("check_core_shard_topology.py")))
         root = p.parents[2]
@@ -120,6 +138,36 @@ class Scorecard(unittest.TestCase):
 
     def validate(self):
         return self.score["library_rows"](self.report, self.identity, self.library)
+
+    def test_consumer_separate_profiles_and_custody(self):
+        profiles = self.library["PROFILES"]
+        selected = {name: self.report["rows"][name] for name in ("strictjson", "go-varint")}
+        proof = {
+            "roots": {name: sorted(r["declaration"] for r in row["native"]["roots"])
+                      for name, row in selected.items()},
+            "source_sha256": {k: v["source"]["sha256"] for k, v in selected.items()},
+            "lock_sha256": "1" * 64, "private_imports_refused": 4,
+            "profiles": {k: {"matched": 16} for k in profiles},
+            "regeneration": {k: [1, 2] for k in profiles},
+            "heap_stack": {k: ["42", "hello"] for k in profiles},
+        }
+        rows = self.score["consumer_rows"](proof, self.report, profiles)
+        self.assertEqual([(r["name"], r["profile"]) for r in rows if r["status"] == "executed"],
+                         [(n, k) for k in sorted(profiles)
+                          for n in ("strictjson + go-varint", "regeneration", "heap stack")])
+        for kind, key, value in (("regeneration", "debug", [1]), ("heap_stack", "release", ["42"]),
+                                 ("source_sha256", "go-varint", "9" * 64),
+                                 ("source_sha256", "strictjson", "9" * 64),
+                                 ("profiles", "debug", {"matched": 15})):
+            changed = copy.deepcopy(proof)
+            changed[kind][key] = value
+            with self.subTest(kind=kind, key=key), self.assertRaises(ValueError):
+                self.score["consumer_rows"](changed, self.report, profiles)
+        for kind in ("regeneration", "heap_stack", "profiles"):
+            changed = copy.deepcopy(proof)
+            del changed[kind]["release"]
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                self.score["consumer_rows"](changed, self.report, profiles)
 
     def test_preserves_original_roots_and_unrun_refusal_profiles(self):
         rows = self.validate()

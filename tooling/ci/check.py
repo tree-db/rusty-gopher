@@ -1269,7 +1269,7 @@ def main():
         parser.error("--scorecard-out requires parity")
     cli = a.compiler.resolve()
     if a.command == "parity":
-        parity(cli, a.scorecard_out)
+        parity(cli, a.scorecard_out.resolve() if a.scorecard_out is not None else None)
     else:
         go_checks(cli, race=a.command == "race")
 

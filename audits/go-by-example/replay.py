@@ -11,9 +11,9 @@ p.add_argument("output", type=Path, help="new scratch directory only")
 p.add_argument("--batch", metavar="ID,ID|all", help="replay checked-in pure exact-transcript commands")
 p.add_argument("--profile", choices=("default","heap"), default="default")
 p.add_argument("--shard", default="1/1", metavar="I/N", help="divide sorted batch cases into stable one-based shards")
-p.add_argument("--expect-compiler-sha", help="require this already-qualified executable digest in batch")
-p.add_argument("--compiler-commit", help="confirmed compiler checkout commit (batch receipt)")
-p.add_argument("--compiler-tree", help="confirmed compiler checkout tree (batch receipt)")
+p.add_argument("--expect-compiler-sha", help="require this already-qualified executable digest")
+p.add_argument("--compiler-commit", help="confirmed compiler checkout commit")
+p.add_argument("--compiler-tree", help="confirmed compiler checkout tree")
 p.add_argument("--retain-generated", action="store_true", help="preserve full emitted Rust for batch admissions")
 p.add_argument("--pinned-snapshot", action="store_true",
     help="batch only: first input is a pre-materialized 85-lesson indexed snapshot, not a Git checkout")
@@ -21,16 +21,15 @@ p.add_argument("--batch-plan", action="store_true", help="inspect selection only
 a = p.parse_args()
 if not __debug__:
     p.error("run without optimization: replay checks require Python assertions")
-if not a.batch and (a.profile != "default" or a.shard != "1/1" or a.expect_compiler_sha or
-                    a.retain_generated or a.batch_plan or a.pinned_snapshot or
-                    a.compiler_commit is not None or a.compiler_tree is not None):
+if not a.batch and (a.profile != "default" or a.shard != "1/1" or
+                    a.retain_generated or a.batch_plan or a.pinned_snapshot):
     p.error("batch options require --batch")
 compiler_checkout = {}
+if a.compiler_commit is not None or a.compiler_tree is not None:
+    if not all(re.fullmatch(r"[0-9a-f]{40}", x or "") for x in (a.compiler_commit, a.compiler_tree)):
+        p.error("compiler commit and tree require two full Git object IDs")
+    compiler_checkout = {"compiler_commit":a.compiler_commit,"compiler_tree":a.compiler_tree}
 if a.batch:
-    if a.compiler_commit is not None or a.compiler_tree is not None:
-        if not all(re.fullmatch(r"[0-9a-f]{40}", x or "") for x in (a.compiler_commit, a.compiler_tree)):
-            p.error("compiler commit and tree require two full Git object IDs")
-        compiler_checkout = {"compiler_commit":a.compiler_commit,"compiler_tree":a.compiler_tree}
     safe = [tuple(line.split()) for line in (HERE / "batch-safe-run.txt").read_text().splitlines()
             if line.strip() and not line.lstrip().startswith("#")]
     assert len(safe) == len(set(safe))
@@ -122,6 +121,8 @@ if not a.batch:
 assert subprocess.check_output(["go","version"],text=True,env={**os.environ,"GOENV":"off","GOTOOLCHAIN":"local","GOPROXY":"off","GOSUMDB":"off"}).strip() == P["go"]
 assert subprocess.check_output(["rustc","--version"],text=True,env={**os.environ,"RUSTUP_AUTO_INSTALL":"0"}).split()[1] == P["rust"]
 actual = hashlib.sha256(cli.read_bytes()).hexdigest()
+if a.expect_compiler_sha is not None and actual != a.expect_compiler_sha:
+    p.error("qualified compiler SHA-256 does not match executable")
 def setup_tools(directory):
     p = directory/"native-tools"
     p.mkdir()
@@ -143,8 +144,6 @@ def read_one(path, stage, slug):
         raise ValueError(f"{slug}: expected one {stage} record")
     return records[0]
 def batch():
-    if actual!=a.expect_compiler_sha:
-        p.error("qualified compiler SHA-256 does not match executable")
     go_env={**os.environ,"GOENV":"off","GOTOOLCHAIN":"local","GOPROXY":"off","GOSUMDB":"off","GOFLAGS":""}
     binary_version=subprocess.check_output(["go","version","-m",cli],text=True,env=go_env)
     if binary_version.splitlines()[0].split()[-1]!="go1.26.3":
@@ -224,5 +223,19 @@ if actual != P["compiler"]["binary_sha256"]:
 env=replay_environment(os.environ)
 out.mkdir()
 materialize(out,payload)
+suite = out/"replay-default"
+ledgers = {}
 for mode in ("admit","verify"):
+    if hashlib.sha256(cli.read_bytes()).hexdigest() != actual:
+        p.error("qualified compiler changed before census stage")
     subprocess.run([sys.executable,"-I",str(out/"audit.py"),mode,str(cli),"replay"],check=True,env=env)
+    if hashlib.sha256(cli.read_bytes()).hexdigest() != actual:
+        p.error("qualified compiler changed during census stage")
+    name = "admission.jsonl" if mode == "admit" else "native.jsonl"
+    ledgers[name] = hashlib.sha256((suite/name).read_bytes()).hexdigest()
+    for saved, digest in ledgers.items():
+        if hashlib.sha256((suite/saved).read_bytes()).hexdigest() != digest:
+            p.error("census ledger changed between stages")
+receipt = {"schema":"rusty-gopher-gbe-census-v1", "compiler_sha256":actual, **compiler_checkout,
+           "upstream_commit":s, "upstream_tree":P["input"]["tree"], "ledgers":ledgers}
+(suite/"census.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")

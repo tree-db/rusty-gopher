@@ -180,15 +180,24 @@ def consumer_rows(receipt, library_report, profiles):
     roots = {name: sorted(row["declaration"] for row in library_report["rows"][name]["native"]["roots"])
              for name in ("strictjson", "go-varint")}
     require(receipt["roots"] == roots, "stable consumer has missing or different original roots")
-    require(receipt["profiles"].keys() == profiles.keys(), "missing or unexpected consumer profile")
+    pins = {name: library_report["rows"][name]["source"]["sha256"] for name in roots}
+    require(receipt["source_sha256"] == pins, "consumer source inventory differs from paired library")
+    for kind in ("profiles", "regeneration", "heap_stack"):
+        require(receipt[kind].keys() == profiles.keys(), f"missing or unexpected consumer profile: {kind}")
     require(hex_digest(receipt["lock_sha256"], 64) and receipt["private_imports_refused"] == 4,
             "incomplete locked consumer or private import evidence")
     rows = []
     for profile, result in sorted(receipt["profiles"].items()):
-        require(type(result["matched"]) is int and result["matched"] == 16
-                and result["regenerated"] is True, "missing consumer observations or regeneration")
+        require(type(result["matched"]) is int and result["matched"] == 16, "missing consumer observations")
+        revisions = receipt["regeneration"][profile]
+        require(revisions == [1, 2] and all(type(r) is int for r in revisions), "incomplete regeneration")
+        require(receipt["heap_stack"][profile] == ["42", "hello"], "different heap stack results")
         rows.append(entry_row("stable consumer", "strictjson + go-varint", "legacy", profile, "executed",
-                              detail=f"{result['matched']} matched calls, regenerated client passed"))
+                              detail=f"{result['matched']} matched calls"))
+        rows.append(entry_row("stable consumer", "regeneration", "legacy", profile, "executed",
+                              detail="unchanged client matched Go across both revisions"))
+        rows.append(entry_row("stable consumer", "heap stack", "legacy", profile, "executed",
+                              detail="int and string clients matched Go"))
     rows.append(entry_row("stable consumer", "private imports", "legacy", "debug", "refused",
                           detail=f"{receipt['private_imports_refused']} expected unresolved imports"))
     return rows
@@ -267,7 +276,8 @@ def run_core(compiler, env, rust, directory, consumer, run):
     isolated = {"PATH": rust["PATH"], "RUSTC": rust["RUSTC"],
                 "HOME": str(rust_home), "CARGO_HOME": str(rust_home), "TMPDIR": str(consumer),
                 **{name: value for name, value in rust.items() if name.startswith("CARGO_")}}
-    receipt = scripts["verify"](compiler, consumer, env=env, rust=isolated, heap_stack=True)
+    receipt = scripts["verify"](compiler, consumer, env=env, rust=isolated, heap_stack=True,
+                                staged=directory / "library", inventory=b["source_inventory"])
     rows += consumer_rows(receipt, report, b["PROFILES"])
     # Reached only after the existing manual smoke completed in check.py parity.
     rows.append(entry_row("manual smoke", "imported library regeneration", "typed-ir", "debug+release",

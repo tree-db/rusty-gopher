@@ -17,6 +17,35 @@ s.loader.exec_module(m)
 
 
 class Reports(unittest.TestCase):
+    def test_tutorial_census_requires_same_binary_and_both_ledgers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw, dest = root / "raw", root / "reports"
+            source = raw / "replay-default"
+            source.mkdir(parents=True)
+            pins = m.SCORE["read_json"](m.ROOT / "audits/go-by-example/provenance.json")["input"]
+            identity = {"compiler_sha256": "1" * 64, "source": {"commit": "2" * 40, "tree": "3" * 40}}
+            digests = {}
+            for name in ("admission.jsonl", "native.jsonl"):
+                (source / name).write_text(name)
+                digests[name] = m.SCORE["digest"](source / name)
+            proof = {"schema": "rusty-gopher-gbe-census-v1", "compiler_sha256": identity["compiler_sha256"],
+                     "compiler_commit": "2" * 40, "compiler_tree": "3" * 40, "upstream_commit": pins["commit"],
+                     "upstream_tree": pins["tree"], "ledgers": digests}
+            (source / "census.json").write_text(json.dumps(proof))
+            runpy.run_path(str(p.with_name("collect_tutorial.py")))["collect"]("all", raw, dest)
+            m.verify_census(dest, identity)
+            for key in ("compiler_tree", "compiler_sha256", "compiler_commit", "upstream_tree", "upstream_commit"):
+                (dest / "census.json").write_text(json.dumps({**proof, key: "0" * len(proof[key])}))
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, "stale tutorial census"):
+                    m.verify_census(dest, identity)
+            (dest / "census.json").write_text(json.dumps(proof))
+            for name in digests:
+                (dest / name).write_text("changed")
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "stale tutorial census"):
+                    m.verify_census(dest, identity)
+                (dest / name).write_text(name)
+
     def test_tutorial_compiler_tree_sidecar_requires_same_tracked_checkout(self):
         producer = p.with_name("extended.sh").read_text()
         functions = producer[producer.index("compiler_tree_candidate() {"):producer.index("\nsha=$(git --no-replace-objects rev-parse HEAD)")]

@@ -61,6 +61,8 @@ python3 -IB tooling/ci/test_library_parity.py
 python3 -IB tooling/ci/library_parity.py --compiler "$tmp/go2rust" --out "$tmp/library-parity"
 ```
 
+The first Go command disables telemetry in the run's private configuration directory. The runner checks the effective mode before starting any suite. It reads only physical regular Rust dependency files and retains them after verifying the linked sources. Once the runner detects a changed Go input, it revokes the whole row's suite credit. A changed generated input revokes both profiles for that backend. Restoring the file does not restore credit. Build and execution observations remain in the report.
+
 The runner checks the staged source hashes and copies them into the report directory. It runs the original Go tests and translates each library through the default backend with `--tests include` and through `--backend typed-ir --tests unit`. Both paths use `--postprocess none`. Rust builds use locked, offline Cargo in debug and release, with a Go-free tool path for both the build and the separately invoked test executable. This check covers the ordinary profiles. Any explicit heap-profile measurements belong in separate rows with their own Go oracle flags.
 
 The four staged libraries contain 17 original test roots. Legacy results must link the mapped original test files and match the named libtest outcomes. Typed results must also bind a fresh `GO2RUST_TEST_RECEIPT` from each profile to the original package, file and declaration and match the native root and child events. The independent `test_variants` typed control must pass two original roots, including the external-package root and its child. Its counts are reported separately.
@@ -76,6 +78,8 @@ The runner copies the selected compiler into the fresh evidence directory before
 For a baseline refresh, run the changed compiler into a fresh directory and review the new report and raw logs against the pinned originals. Update `tooling/ci/library_parity_baseline.json` in the same change, record the tested compiler source commit in `reviewed_compiler_source`, and rerun the check. Replace a refusal with `null` after both Rust profiles have passed the unchanged Go roots, and retain that requirement on later runs. For a reviewed change in refusal, record the observed normalized diagnostic and its evidence. Update source pins and the root inventory only with a deliberate reviewed change to the staged originals.
 
 ## Coverage scorecards
+
+The consumer builds from copies of the verified strictjson and go-varint staging directories. It records their source hashes and checks them again after execution. The 16 call comparisons, two regeneration revisions and heap stack int and string clients each have a row per profile. For all 85 lessons, `census.json` binds the replay compiler and tracked revision to both the admission and native ledgers. The publisher checks this receipt independently of both pure batches.
 
 Core runs staged library parity and the stable two-crate Cargo consumer from the ordinary `check.py parity` step, after the existing default CLI replay. The combined scorecard appears in that job's Actions summary. Core A archives `core-parity-<run>-<attempt>-<sha>` for 14 days on success and failure. The artifact contains `parity.log` and all evidence collected under `report/`, including the library report and raw logs, consumer receipt and both scorecard formats when complete. A failed run may have only a partial log. A local run can retain the Markdown, JSON and library logs in a fresh directory.
 
