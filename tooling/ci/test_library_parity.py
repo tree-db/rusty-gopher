@@ -1,9 +1,12 @@
 """Negative controls for staged library proof collection. Run with python3 -IB."""
 import contextlib
+import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import runpy
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -29,6 +32,116 @@ class NegativeChecks(unittest.TestCase):
 
 
 class BuildEvidence(NegativeChecks):
+    def test_manifest_structure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            crate = Path(tmp).resolve()
+            manifest = crate / "go2rust-manifest.json"
+            header = {"schema": "go2rust-manifest/v1"}
+            row = {"go": "x.go", "rust": "x.rs", "role": "production", "sha256": "hash", "package": None}
+            for bad in (None, [], {**header, "files": {}}, {**header, "files": [None]},
+                        {**header, "files": [row]}):
+                manifest.write_text(json.dumps(bad))
+                self.failure("invalid-evidence", m["read_manifest"], crate, {}, {}, "legacy")
+
+    def test_product_error_is_local(self):
+        def qualify(result):
+            if "malformed" in result:
+                raise AttributeError("invalid nested receipt")
+            result["status"] = "passed"
+
+        first, second = {"malformed": True}, {}
+        collect = m["collect_product"]
+        with mock.patch.dict(collect.__globals__, qualify_product=qualify):
+            collect(first)
+            collect(second)
+        self.assertEqual(first["status"], "failed")
+        self.assertFalse(first["baseline_match"])
+        self.assertEqual(second["status"], "passed")
+
+    def test_direct_links_include_test_entry_and_runtime(self):
+        crate = Path("crate")
+        harness = crate / "src/go_test_main.rs"
+        mapped = {"test.go": {"rust": "src/test.rs"}}
+        typed = {harness, crate / "src/go_testing.rs", crate / "src/go_test_report.rs",
+                 crate / "src/go_exit.rs"}
+        for entry, required in ((harness, typed), (None, {crate / "src/lib.rs"})):
+            linked = required | {crate / "src/test.rs"}
+            m["verify_test_links"](crate, mapped, linked, entry)
+            for path in linked:
+                self.failure("invalid-source-map", m["verify_test_links"],
+                             crate, mapped, linked - {path}, entry)
+
+    def test_artifact_owned_by_selected_test(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            crate = Path(tmp).resolve()
+            harness = crate / "src/go_test_main.rs"
+            target = crate / "target"
+            exe = target / "debug/deps/original_go-1"
+            exe.parent.mkdir(parents=True)
+            exe.touch(mode=0o700)
+            spec = {"kind": ["test"], "name": "original_go", "src_path": str(harness)}
+            artifact = {"reason": "compiler-artifact", "target": spec, "profile": {"test": True},
+                        "manifest_path": str(crate / "Cargo.toml"), "package_id": "local",
+                        "executable": str(exe)}
+
+            def select(change, success=True):
+                finished = {"reason": "build-finished", "success": success}
+                raw = (json.dumps({**artifact, **change}) + "\n" + json.dumps(finished)).encode()
+                return m["test_executable"](raw, crate, target, "debug", "local", harness)
+
+            self.assertEqual(select({}), exe)
+            for change in ({"package_id": "other"}, {"profile": {"test": 1}},
+                           {"manifest_path": "other"}, {"target": {**spec, "kind": "test"}}):
+                self.failure("invalid-test-executable", select, change)
+            self.failure("invalid-test-executable", select, {}, 1)
+
+    def test_baseline_structure(self):
+        base = m["load_baseline"]()
+        entry = base["rows"]["go-wordwrap"]
+        for bad in (None, {**entry, "roots": []}, {**entry, "expect": []},
+                    {**entry, "roots": {"bad": "x"}}):
+            base["rows"]["go-wordwrap"] = bad
+            self.failure("invalid-baseline", m["load_baseline"], json.dumps(base).encode())
+
+    def test_changes_between_profiles_and_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp).resolve()
+            directory = out / "first"
+            generated = directory / "legacy"
+            source = directory / "source"
+            source.mkdir(parents=True)
+            (source / "a.go").write_text("package a")
+            copies = ["crate", "debug-crate", "release-crate"]
+            for name in copies:
+                crate = generated / name
+                crate.mkdir(parents=True)
+                (crate / "lib.rs").write_text("fn main() {}")
+            product = {"status": "passed", "baseline_match": True, "input_copies": copies,
+                       "generated_files": m["source_inventory"](generated / "crate")[0],
+                       "profiles": {mode: {"full_suite": True, "executed": True}
+                                    for mode in m["PROFILES"]}}
+            row = {"native": {"status": "passed"},
+                   "source": {"files": m["source_inventory"](source)[0]},
+                   "products": {"legacy": product, "typed-ir": {"baseline_match": True}}}
+            rows = {"first": row}
+            m["recheck_inputs"](out, rows)
+            self.assertTrue(product["baseline_match"])
+            (generated / "debug-crate/lib.rs").write_text("fn main() { panic!() }")
+            self.failure("generated-mutated", m["check_generated"], generated, product)
+            m["recheck_inputs"](out, rows)
+            self.assertEqual(product["error"]["kind"], "generated-mutated")
+            self.assertFalse(product["baseline_match"])
+            self.assertTrue(row["products"]["typed-ir"]["baseline_match"])
+            for stage in product["profiles"].values():
+                self.assertTrue(stage["executed"])
+                self.assertFalse(stage["full_suite"])
+            (source / "a.go").unlink()
+            m["recheck_inputs"](out, rows)
+            self.assertEqual(row["error"]["kind"], "source-mutated")
+            self.assertFalse(row["products"]["typed-ir"]["baseline_match"])
+            source.rmdir()
+            self.failure("source-mutated", m["verify_tree"], source, {}, "source-mutated")
+
     def test_source_change_revokes_all_suite_credit(self):
         product = {"backend": "legacy", "status": "passed", "baseline_match": True, "emitted": True,
                    "profiles": {mode: {"status": "passed", "full_suite": True, "built": True,
@@ -94,6 +207,89 @@ class BuildEvidence(NegativeChecks):
                                  b"selected\n")
                 self.assertEqual(m["successful"]([cli], cwd, env, cwd, "nested", {}),
                                  b"original\nselected\n")
+            m["bind_go_path"](env, go)
+            self.assertEqual(env["PATH"], str(sdk))
+            sdk_go = sdk / "go"
+            pinned = {"go": m["tool_identity"](sdk_go)}
+            sdk_go.chmod(0o600)
+            self.failure("tool-mutated", m["verify_tools"], pinned)
+            self.failure("child-failed", m["successful"], [cli], fixture, env, fixture, "missing", {})
+
+    def test_failed_identity_is_fatal_even_after_recovery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tool = Path(tmp) / "rustc"
+            tool.write_bytes(b"unchanged")
+            tool.chmod(0o700)
+            pinned = {"rustc": m["tool_identity"](tool)}
+            check = m["RunTools"](pinned)
+            check.verify()
+            for error in (OSError("temporarily unavailable"), Failure("tool-mutated", "changed")):
+                with self.subTest(error=error):
+                    check = m["RunTools"](pinned)
+                    with mock.patch.dict(m["verify_tools"].__globals__,
+                                         tool_identity=mock.Mock(side_effect=error)):
+                        self.failure("tool-mutated", check.verify)
+                    m["verify_tools"](pinned)  # the file is readable again
+                    self.failure("tool-mutated", check.verify)
+                    self.assertIn(str(error), check.error["reason"])
+
+    def test_baseline_digest_describes_checked_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "baseline.json"
+            data = m["BASELINE"].read_bytes()
+            path.write_bytes(data)
+            out = Path(tmp) / "report"
+
+            def refresh(*args, **kwargs):
+                parsed = m["load_baseline"](*args, **kwargs)
+                path.write_bytes(data + b"\n")
+                return parsed
+
+            with mock.patch.dict(m["main"].__globals__, BASELINE=path, load_baseline=refresh,
+                                 go_environment=mock.Mock(side_effect=OSError("end of probe"))), \
+                    mock.patch("sys.argv", ["runner", "--out", str(out), "--compiler", sys.executable]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(m["main"](), 1)
+            report = json.loads((out / "report.json").read_bytes())
+            self.assertEqual(report["baseline_sha256"], hashlib.sha256(data).hexdigest())
+            self.assertNotEqual(report["baseline_sha256"], m["sha"](path))
+
+    def test_executable_replacement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            tool = root / "rustc"
+            tool.write_bytes(b"pinned")
+            tool.chmod(0o700)
+            link = root / "link"
+            link.symlink_to(tool)
+            pinned = {"rustc": m["tool_identity"](link)}
+            m["verify_tools"](pinned)
+            replacement = root / "next"
+            replacement.write_bytes(b"pinned")
+            replacement.chmod(0o700)
+            replacement.replace(tool)
+            self.failure("tool-mutated", m["verify_tools"], pinned)
+            pinned = {"rustc": m["tool_identity"](link)}
+            tool.write_bytes(b"drift!")
+            self.failure("tool-mutated", m["verify_tools"], pinned)
+
+    def test_crate_owns_its_workspace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            crate = Path(tmp).resolve() / "crate"
+            crate.mkdir()
+            manifest = crate / "Cargo.toml"
+            manifest.touch()
+            metadata = {"workspace_root": str(crate), "workspace_members": ["local"],
+                        "packages": [{"id": "local", "manifest_path": str(manifest)}]}
+            m["check_workspace"](crate, metadata)
+            for change in ({"workspace_root": str(crate.parent)},
+                           {"packages": [None]}, {"packages": {}},
+                           {"workspace_members": [None],
+                            "packages": [{"id": None, "manifest_path": str(manifest)}]},
+                           {"workspace_members": ["local", "other"]},
+                           {"packages": [{"id": "local", "manifest_path": str(crate.parent / "Cargo.toml")}]},
+                           {"workspace_members": ["other"]}):
+                self.failure("cargo-workspace", m["check_workspace"], crate, {**metadata, **change})
 
     def test_effective_profile_mismatch(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -132,6 +328,10 @@ class BuildEvidence(NegativeChecks):
     def test_verified_sysroot_tools(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp).resolve()
+            (out / "bin").mkdir()
+            for name in ("rustc", "cargo"):
+                tool = out / "bin" / name
+                tool.touch(mode=0o700)
             calls = []
 
             def probe(cmd, cwd, env, *_):
@@ -143,10 +343,13 @@ class BuildEvidence(NegativeChecks):
                 return (Path(cmd[0]).name + " 1.93.1 (test)").encode()
 
             with mock.patch.dict(m["native_tools"].__globals__, successful=probe):
-                rust = m["native_tools"](out, {"PATH": "", "TMPDIR": tmp}, {}, "/sdk/bin/go")
+                tools = {}
+                rust = m["native_tools"](out, {"PATH": "", "TMPDIR": tmp}, {}, "/sdk/bin/go", tools)
+            m["verify_tools"](tools)
+            self.assertEqual(set(tools), {"rustc", "cargo"})
             self.assertEqual(len(calls), 4)
             for (cmd, env), name in zip(calls[-2:], ("cargo", "rustc")):
-                self.assertEqual(cmd, [str(out / "rust-tools" / name), "--version"])
+                self.assertEqual(cmd, [str(out / "bin" / name), "--version"])
                 self.assertEqual(env, rust)
 
     def test_cleanup_failure_revokes_success(self):

@@ -6,6 +6,17 @@ import (
 	"slices"
 )
 
+// A synthetic initializer can collect expressions from multiple files.
+// Its first file identifies the owner, not necessarily the expression.
+func (p *IRProgram) ownsRefusalSpan(fn *IRFunction, span IRSpan) bool {
+	if span.File == 0 || int(span.File) >= len(p.Files) || (!fn.InitOwner && span.File != fn.File) {
+		return false
+	}
+	file := &p.Files[span.File]
+	return file.Package == fn.Package && file.ID == span.File &&
+		span.Start >= 0 && span.Start < span.End && span.End <= len(file.Source)
+}
+
 // The bytes admission check works on interned types, which have no
 // location. Find selected lowered uses of those same types (including
 // containing storage), then recover their original checked syntax.
@@ -42,36 +53,44 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 	}
 
 	uses := make(map[IRSpan][]types.Type)
-	discarded := make(map[IRSpan][]types.Type)
-	observe := func(span IRSpan, id IRTypeID) {
-		if span.File != 0 && span.Start < span.End && blocked[id] {
-			uses[span] = append(uses[span], p.Types[id].Go)
-		}
-	}
+	calls := make(map[IRSpan][]types.Type)
 	for _, fn := range p.Functions {
+		observe := func(span IRSpan, id IRTypeID) {
+			if blocked[id] && p.ownsRefusalSpan(fn, span) {
+				uses[span] = append(uses[span], p.Types[id].Go)
+			}
+		}
 		for _, value := range fn.Values {
 			observe(value.Span, value.Type)
 		}
 		for _, place := range fn.Places {
 			observe(place.Span, place.Type)
 		}
-		// Calls used as statements (including go and defer) discard
-		// results without allocating value IDs. A signature on a
-		// non-invocation instruction is not evidence of a call.
+		// The checker gives a multi-result call a tuple type. Lowering
+		// retains one value per result, or none for a discarded call.
+		// Match the selected invocation and the exact checked signature.
 		for _, block := range fn.Blocks {
+		instructions:
 			for _, call := range block.Instrs {
 				switch call.Op {
 				case IRCall, IRCallInterface, IRGo, IRGoMethod, IRGoClosure, IRGoIndirect, IRDefer:
 				default:
 					continue
 				}
-				if call.Span.File != fn.File || len(call.Results) != 0 || call.Type == 0 || !blocked[call.Type] {
+				if call.Type == 0 || !blocked[call.Type] || !p.ownsRefusalSpan(fn, call.Span) {
 					continue
 				}
 				sig := p.Types[call.Type]
-				if slices.ContainsFunc(sig.Results, func(id IRTypeID) bool { return blocked[id] }) {
-					discarded[call.Span] = append(discarded[call.Span], sig.Go)
+				if !slices.ContainsFunc(sig.Results, func(id IRTypeID) bool { return blocked[id] }) ||
+					(len(call.Results) != 0 && len(call.Results) != len(sig.Results)) {
+					continue
 				}
+				for i, id := range call.Results {
+					if id == 0 || int(id) >= len(fn.Values) || fn.Values[id].Type != sig.Results[i] {
+						continue instructions
+					}
+				}
+				calls[call.Span] = append(calls[call.Span], sig.Go)
 			}
 		}
 	}
@@ -175,7 +194,7 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 					break
 				}
 				span := p.Span(file.ID, node)
-				if call, ok := node.(*ast.CallExpr); ok && slices.ContainsFunc(discarded[span], func(sig types.Type) bool {
+				if call, ok := node.(*ast.CallExpr); ok && slices.ContainsFunc(calls[span], func(sig types.Type) bool {
 					got := info.TypeOf(call.Fun)
 					return got != nil && types.Identical(got.Underlying(), sig)
 				}) {
@@ -203,12 +222,12 @@ func (d *typedIRFmtDomain) locateOperandRefusal(i IRInstr, args []IRValueID, ind
 	}
 	call := i.Span
 	p := d.q.program
-	if i.Ellipsis || call.File == 0 || call.File != d.fn.File || int(call.File) >= len(p.Files) || index < 0 || index >= len(args) {
+	if i.Ellipsis || !p.ownsRefusalSpan(d.fn, call) || index < 0 || index >= len(args) {
 		return err
 	}
 	file := p.Files[call.File]
 	owner := p.SourcePackage(file.Package)
-	if file.AST == nil || owner == nil || owner.Info == nil || file.Package != d.fn.Package {
+	if file.AST == nil || owner == nil || owner.Info == nil {
 		return err
 	}
 	var operand IRSpan
