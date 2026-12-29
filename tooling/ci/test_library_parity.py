@@ -1,4 +1,5 @@
 """Negative controls for staged library proof collection. Run with python3 -IB."""
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -51,14 +52,63 @@ class BuildEvidence(NegativeChecks):
 
     def test_isolated_go_profile(self):
         inherited = {"GOROOT": "/bad/root", "GOCACHEPROG": "unexpected",
-                     "GOFLAGS": "-race", "GO111MODULE": "off", "GOCACHE": "/shared/cache"}
+                     "GOFLAGS": "-race", "GO111MODULE": "off", "GOCACHE": "/shared/cache",
+                     "GOFIPS140": "latest", "GOMODCACHE": "/shared/modules",
+                     "GOAUTH": "bad", "GODEBUG": "invalid", "OTHER_SETTING": "discard"}
         with mock.patch.dict(os.environ, inherited):
             env = m["go_environment"](Path("/tmp/runner"))
-        self.assertNotIn("GOROOT", env)
-        self.assertNotIn("GOCACHEPROG", env)
+        for key in ("GOROOT", "GOCACHEPROG", "GOAUTH", "GODEBUG", "OTHER_SETTING"):
+            self.assertNotIn(key, env)
         self.assertEqual(env["GOFLAGS"], "")
         self.assertEqual(env["GO111MODULE"], "on")
+        self.assertEqual(env["GOFIPS140"], "off")
         self.assertEqual(env["GOCACHE"], "/shared/cache")
+        self.assertEqual(env["GOMODCACHE"], "/shared/modules")
+
+    def test_frozen_cli_and_go_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp).resolve()
+            fixture = out / "fixture"
+            sdk = out / "sdk/bin"
+            for base, value in ((out, "selected"), (fixture, "other")):
+                path = base / "sdk/bin/go"
+                path.parent.mkdir(parents=True)
+                path.write_text(f"#!/bin/sh\necho {value}\n")
+                path.chmod(0o700)
+            original = out / "cli"
+            original.write_text("#!/bin/sh\necho original\ngo version\n")
+            original.chmod(0o700)
+            before = m["sha"](original)
+            with mock.patch.dict(os.environ, PATH=":sdk/bin:"), contextlib.chdir(out):
+                env = m["go_environment"](out)
+            go = m["select_go"](env)
+            self.assertEqual(go, str(sdk / "go"))
+            cli = m["stage_compiler"](original, out)
+            replacement = out / "rebuilt"
+            replacement.write_text("#!/bin/sh\necho rebuilt\n")
+            replacement.chmod(0o700)
+            replacement.replace(original)
+            self.assertEqual(m["sha"](cli), before)
+            for cwd in (out, fixture):
+                self.assertEqual(m["successful"]([go, "version"], cwd, env, cwd, "probe", {}),
+                                 b"selected\n")
+                self.assertEqual(m["successful"]([cli], cwd, env, cwd, "nested", {}),
+                                 b"original\nselected\n")
+
+    def test_effective_profile_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            go = root / "bin" / "go"
+            env = m["go_environment"](root)
+            reported = {**env, "GOROOT": str(root), "GOVERSION": "go1.26.3",
+                        "GOCACHEPROG": "", "GOENV": "", "GOCACHE": str(root / "build"),
+                        "GOMODCACHE": str(root / "mod")}
+            env.update(GOCACHE=reported["GOCACHE"], GOMODCACHE=reported["GOMODCACHE"])
+            m["check_go_profile"](reported, env, str(go))
+            for key, bad in (("GOFIPS140", "latest"), ("GOCACHE", "/other"),
+                             ("GOROOT", str(root / "other")), ("GOFLAGS", "-tags=other")):
+                self.failure("invalid-environment", m["check_go_profile"],
+                             {**reported, key: bad}, env, str(go))
 
     def test_inherited_config(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -86,14 +136,14 @@ class BuildEvidence(NegativeChecks):
 
             def probe(cmd, cwd, env, *_):
                 calls.append((cmd, env))
-                if cmd[0] == "go":
+                if cmd[0] == "/sdk/bin/go":
                     return b"go version go1.26.3 linux/amd64"
                 if "--print" in cmd:
                     return str(out).encode()
                 return (Path(cmd[0]).name + " 1.93.1 (test)").encode()
 
             with mock.patch.dict(m["native_tools"].__globals__, successful=probe):
-                rust = m["native_tools"](out, {"PATH": "", "TMPDIR": tmp}, {})
+                rust = m["native_tools"](out, {"PATH": "", "TMPDIR": tmp}, {}, "/sdk/bin/go")
             self.assertEqual(len(calls), 4)
             for (cmd, env), name in zip(calls[-2:], ("cargo", "rustc")):
                 self.assertEqual(cmd, [str(out / "rust-tools" / name), "--version"])
