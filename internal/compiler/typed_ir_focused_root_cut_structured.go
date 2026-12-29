@@ -34,7 +34,7 @@ func typedIRFocusedRootCutStructuredRejoin(l *typedIRLoader,selectedRows []map[s
     fail:=func(why string)(*typedIRFocusedRootCutStructuredProof,error){return nil,fmt.Errorf("unproved private structured counted tuple fragment: %s",why)}
     if l==nil||len(selectedRows)!=1||p==nil||b==nil||b.Program!=p||f==nil||budget==nil||!typedIRFocusedRootCutStructuredCandidate(plan,local)||
         plan.root==nil||plan.root.owner==nil||plan.root.owner.Info==nil||f.Decl!=plan.root.decl||f.Body!=plan.root.decl.Body||len(f.Results)!=3||local.Fragment!=nil||
-        len(plan.errorReads)+len(plan.readIndexes)+len(plan.scalarReads)+len(plan.fields)!=0||plan.alias!=nil||plan.descriptor!=nil||plan.metadata!=nil||
+        len(plan.errorReads)+len(plan.scalarReads)+len(plan.fields)!=0||plan.alias!=nil||plan.descriptor!=nil||plan.metadata!=nil||
         typedIRArchiveRootCutSliceArgumentCount(plan)!=0{return fail("exact isolated checked structured counted tuple authority")}
     sig,ok:=plan.root.origin.Type().(*types.Signature)
     if !ok||!typedIRFocusedRootCutCountedTupleSignature(sig){return fail("canonical unnamed tuple source signature")}
@@ -47,7 +47,11 @@ func typedIRFocusedRootCutStructuredRejoin(l *typedIRLoader,selectedRows []map[s
         if e!=nil{return nil,e}
         if !reflect.DeepEqual(stock,plan.bytesEqual){return fail("exact reauthenticated canonical structured Equal source")}
     }else if len(plan.bytesEqual)!=0{return fail("exact continue-only structured source without a stock grant")}
-    parents:=typedIRArchiveRootCutParents(f.Body);cached:=map[*types.Var]typedIRArchiveRootCutErrorDeclaration{}
+    parents:=typedIRArchiveRootCutParents(f.Body)
+    if len(plan.readIndexes)!=len(local.ReadIndexes)||len(plan.readIndexes)!=local.Structured.ByteIndexes||
+        len(plan.readIndexes)!=0&&!plan.structuredContinue{return fail("exact bounded structured continue readonly byte index roster")}
+    for expr:=range plan.readIndexes{if !typedIRRootStructuredByteIndexSource(plan.root.owner.Info,expr,parents){return fail("exact reauthenticated lexical byte comparison source")}}
+    cached:=map[*types.Var]typedIRArchiveRootCutErrorDeclaration{}
     for expr,old:=range plan.sameOwnerErrorReads{
         now,e:=typedIRArchiveRootCutSameOwnerErrorSourceFor(l,entries,physical,plan.root,expr,parents,budget,cached)
         if e!=nil||now!=old{return fail("exact reauthenticated live same-owner error declaration")}

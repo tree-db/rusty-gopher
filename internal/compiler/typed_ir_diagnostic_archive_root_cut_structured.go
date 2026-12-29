@@ -18,6 +18,35 @@ func typedIRRootStructuredScalar(t types.Type)bool{
 func typedIRRootStructuredLocalType(t types.Type)bool{
     return typedIRRootStructuredScalar(t)||t!=nil&&types.Identical(t,types.NewSlice(types.Typ[types.Uint8]))
 }
+// Read-only direct byte comparison operands in the explicit
+// structured continue-only root. This is a narrow source role, not
+// permission to write elements, address them, or admit a new container.
+func typedIRRootStructuredByteIndexSource(info *types.Info,expr *ast.IndexExpr,parents map[ast.Node]ast.Node)bool{
+    if info==nil||expr==nil||!types.Identical(info.TypeOf(expr),types.Typ[types.Uint8])||!types.Identical(info.TypeOf(expr.X),types.NewSlice(types.Typ[types.Uint8]))||
+        !typedIRArchiveRootCutInteger(info.TypeOf(expr.Index))||!typedIRRootStructuredScalar(info.TypeOf(expr.Index)){return false}
+    lexical:=func(raw ast.Expr)bool{
+        id,ok:=ast.Unparen(raw).(*ast.Ident);if !ok{return false}
+        obj,ok:=info.Uses[id].(*types.Var)
+        return ok&&obj!=nil&&obj.Pkg()!=nil&&!obj.IsField()&&obj.Parent()!=obj.Pkg().Scope()&&types.Identical(info.TypeOf(id),obj.Type())
+    }
+    if !lexical(expr.X)||!lexical(expr.Index){return false}
+    var child ast.Node=expr
+    unparenParent:=func(){
+        for{p,ok:=parents[child].(*ast.ParenExpr);if !ok||p.X!=child{break};child=p}
+    }
+    unparenParent()
+    cmp,ok:=parents[child].(*ast.BinaryExpr)
+    if !ok||(cmp.X!=child&&cmp.Y!=child){return false}
+    switch cmp.Op{case token.EQL,token.NEQ,token.LSS,token.LEQ,token.GTR,token.GEQ:default:return false}
+    if !types.Identical(info.TypeOf(cmp.X),types.Typ[types.Uint8])||!types.Identical(info.TypeOf(cmp.Y),types.Typ[types.Uint8])||!typedIRRootBooleanBool(info.TypeOf(cmp)){return false}
+    child=cmp;unparenParent()
+    for{outer,ok:=parents[child].(*ast.BinaryExpr);if !ok{break}
+        if outer.Op!=token.LAND&&outer.Op!=token.LOR||outer.X!=child&&outer.Y!=child||!typedIRRootBooleanBool(info.TypeOf(outer)){return false}
+        child=outer;unparenParent()
+    }
+    guard,ok:=parents[child].(*ast.IfStmt)
+    return ok&&guard.Cond==child&&guard.Init==nil&&guard.Else==nil
+}
 func typedIRRootStructuredContinueIntent(decl *ast.FuncDecl)bool{
     if decl==nil||decl.Body==nil{return false}
     continues,breaks:=0,0
@@ -72,6 +101,7 @@ type typedIRRootStructuredReceipt struct{
     Terminators int `json:"terminators"`
     DirectCuts int `json:"direct_cuts"`
     StockCalls int `json:"stock_calls"`
+    ByteIndexes int `json:"byte_indexes,omitempty"`
     LiveErrorReads int `json:"live_error_reads"`
     ReturnBlocks []IRBlockID `json:"return_blocks"`
     ExecutionAuthority bool `json:"execution_authority"`
@@ -130,6 +160,21 @@ func typedIRRootStructuredPhysical(p *IRProgram,b *typedIRInstanceBindings,f *IR
     }
     q,e:=typedIRNewRootBooleanProof(p,b,f,info,points,func(expr ast.Expr,id IRValueID)(typedIRRootBooleanExtent,bool){return r.scalarCut(expr,id)})
     if e!=nil{return nil,e};r.q=q
+    if len(plan.readIndexes)!=0||len(local.ReadIndexes)!=0{
+        if !plan.structuredContinue||len(plan.readIndexes)!=len(local.ReadIndexes){return fail("exact declared structured continue readonly index roster")}
+        parents:=typedIRArchiveRootCutParents(f.Body)
+        source:=map[IRSpan]bool{}
+        for expr:=range plan.readIndexes{
+            if !typedIRRootStructuredByteIndexSource(info,expr,parents){return fail("exact checked byte index comparison source")}
+            sp:=p.SpanNode(expr);if source[sp]{return fail("unique checked byte index source occurrence")};source[sp]=true
+        }
+        q.indexRows=map[IRSpan]typedIRArchiveRootCutReadIndexRow{}
+        for _,row:=range local.ReadIndexes{
+            if !q.block(row.Block)||row.Instruction<0||row.Instruction>=len(f.Blocks[row.Block].Instrs){return fail("actual structured readonly byte index coordinate")}
+            sp:=f.Blocks[row.Block].Instrs[row.Instruction].Span
+            if !source[sp]||q.indexRows[sp].Block!=0{return fail("exact checked byte index source/physical correspondence")};q.indexRows[sp]=row
+        }
+    }
     for j,id:=range f.Results{
         if id==0||int(id)>=len(p.Symbols){return fail("canonical unnamed result slot")}
         sym:=p.Symbols[id];obj:=sig.Results().At(j)
@@ -138,13 +183,14 @@ func typedIRRootStructuredPhysical(p *IRProgram,b *typedIRInstanceBindings,f *IR
     end,e:=r.list(f.Body.List,typedIRRootBooleanPoint{f.Entry,0},0);if e!=nil{return nil,e}
     if end.block!=0{return fail("terminal complete root source continuation")}
     if len(r.consumedCalls)!=len(r.calls)||len(r.consumedCalls)!=len(r.sourceCalls)||len(r.consumedStock)!=len(r.stock)||len(r.consumedReads)!=len(r.reads){return fail("complete actual direct/stock/live-error occurrence census")}
+    if len(q.seenIndexes)!=len(q.indexRows){return fail("complete exact ordered structured byte index comparison census")}
     if len(q.marked)!=local.Instructions||len(r.terms)!=local.Blocks{return fail("complete actual operation and terminator inverse census")}
     for _,block:=range f.Blocks[1:]{for j,op:=range block.Instrs{
         if !q.marked[typedIRRootBooleanPoint{block.ID,j}]{return fail("unowned actual structured operation")}
         for _,pl:=range op.Places{if pl==0||int(pl)>=len(f.Places){return fail("actual structured storage place")};r.placeUses[pl]=true}
     };if !r.terms[block.ID]{return fail("unowned actual structured terminator")}}
     for _,pl:=range f.Places[1:]{if !r.placeUses[pl.ID]{return fail("complete actual structured place inverse census")}}
-    r.receipt.Instructions=len(q.marked);r.receipt.Terminators=len(r.terms);r.receipt.DirectCuts=len(r.calls);r.receipt.StockCalls=len(r.stock);r.receipt.LiveErrorReads=len(r.reads)
+    r.receipt.Instructions=len(q.marked);r.receipt.Terminators=len(r.terms);r.receipt.DirectCuts=len(r.calls);r.receipt.StockCalls=len(r.stock);r.receipt.LiveErrorReads=len(r.reads);r.receipt.ByteIndexes=len(q.seenIndexes)
     if e=budget.spendReceipt(r.receipt.Statements+r.receipt.Instructions+r.receipt.Terminators,"checked_structured_counted_tuple");e!=nil{return nil,e}
     return &r.receipt,nil
 }

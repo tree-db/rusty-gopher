@@ -36,6 +36,8 @@ type typedIRRootBooleanProof struct{
     seen map[IRValueID]bool
     marked map[typedIRRootBooleanPoint]bool
     logical []typedIRRootBooleanLogicalRow
+    indexRows map[IRSpan]typedIRArchiveRootCutReadIndexRow // exact prior structured continue readonly comparison rows only
+    seenIndexes map[IRSpan]bool
     leaf func(ast.Expr,IRValueID)(typedIRRootBooleanExtent,bool)
 }
 func typedIRNewRootBooleanProof(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,info *types.Info,
@@ -44,7 +46,7 @@ func typedIRNewRootBooleanProof(p *IRProgram,b *typedIRInstanceBindings,f *IRFun
         return nil,fmt.Errorf("unproved bounded ordinary boolean frame")
     }
     q:=&typedIRRootBooleanProof{p:p,b:b,f:f,info:info,points:points,uses:typedIRArchiveRootCutCallbackValueUses(f),pred:map[IRBlockID][]IRBlockID{},
-        seen:map[IRValueID]bool{},marked:map[typedIRRootBooleanPoint]bool{},leaf:leaf}
+        seen:map[IRValueID]bool{},marked:map[typedIRRootBooleanPoint]bool{},seenIndexes:map[IRSpan]bool{},leaf:leaf}
     for _,block:=range f.Blocks[1:]{for _,to:=range block.Term.Targets{q.pred[to]=append(q.pred[to],block.ID)}}
     return q,nil
 }
@@ -132,6 +134,24 @@ func(q *typedIRRootBooleanProof)expression(raw ast.Expr,id IRValueID,wantUses,de
         c,ok:=q.expression(x.Y,op.Inputs[1],1,depth+1)
         if !ok||a.last.block!=pt.block||c.first.block!=pt.block||c.last.block!=pt.block||a.last.index+1!=c.first.index||c.last.index+1!=pt.index{return fail()}
         return typedIRRootBooleanExtent{a.first,typedIRRootBooleanPoint{pt.block,pt.index}},true
+    case *ast.IndexExpr:
+        // Explicit structured continue-only source comparison reads
+        // must already have an exact ordinary checked physical read
+        // receipt. The generic cursor joins the actual ordered lexical
+        // descriptor/index samples and sole value use; no address,
+        // write, map, or unproved slice/index provider is admitted.
+        row:=q.indexRows[sp]
+        if row.Block==0||q.seenIndexes[sp]||row.Block!=pt.block||row.Instruction!=pt.index||row.Value!=id||
+            !types.Identical(want,types.Typ[types.Uint8])||op.Op!=IRLoad||!typedIRRootBooleanPlain(op)||op.Token!=token.ILLEGAL||op.Constant!=nil||len(op.Inputs)!=0||
+            len(op.Places)!=1||op.Places[0]!=row.Place||row.Place==0||int(row.Place)>=len(q.f.Places){return fail()}
+        pl:=q.f.Places[row.Place]
+        if pl.ID!=row.Place||pl.Kind!=IRPlaceIndex||pl.Symbol!=0||pl.Parent!=0||len(pl.Field)!=0||pl.Span!=sp||pl.Type!=op.Type||
+            pl.Base!=row.Base||pl.Index!=row.Index||pl.Base==0||pl.Index==0{return fail()}
+        base,ok:=q.expression(x.X,pl.Base,1,depth+1);if !ok{return fail()}
+        idx,ok:=q.expression(x.Index,pl.Index,1,depth+1)
+        if !ok||base.last.block!=pt.block||idx.first.block!=pt.block||idx.last.block!=pt.block||base.last.index+1!=idx.first.index||idx.last.index+1!=pt.index{return fail()}
+        q.seenIndexes[sp]=true
+        return typedIRRootBooleanExtent{base.first,typedIRRootBooleanPoint{pt.block,pt.index}},true
     case *ast.SliceExpr:
         if x.Slice3||x.Max!=nil||!types.Identical(want,types.NewSlice(types.Typ[types.Uint8]))||!types.Identical(q.info.TypeOf(x.X),want)||
             op.Op!=IRSliceView||op.Token!=token.ILLEGAL||op.Constant!=nil||len(op.Places)!=0||len(op.Inputs)==0{return fail()}

@@ -356,7 +356,9 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
         if n==nil||problem!=""{return problem==""}
         if a,ok:=n.(*ast.UnaryExpr);ok&&a.Op==token.AND&&(plan.alias==nil||a!=plan.alias.address){problem="unproved root address use";return false}
         if x,ok:=n.(*ast.IndexExpr);ok&&(plan.alias==nil||x!=plan.alias.index){
-            if !typedIRArchiveRootCutReadIndexSource(info,x,parents){problem="unproved root index use";return false}
+            if plan.structuredContinue{
+                if !typedIRRootStructuredByteIndexSource(info,x,parents){problem="unproved structured direct byte index comparison source";return false}
+            }else if !typedIRArchiveRootCutReadIndexSource(info,x,parents){problem="unproved root index use";return false}
             plan.readIndexes[x]=true
         }
         if x,ok:=n.(*ast.SelectorExpr);ok&&info.Selections[x]==nil{
@@ -977,7 +979,12 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
                     pl:=f.Places[id]
                     if e:=typedIRArchiveRootCutReadIndexPhysical(p,f,s.root.owner.Info,expr,pl,op,block.ID,at,points,verifiedFields);e!=nil{return fail(e.Error())}
                     sig,ok:=s.root.origin.Type().(*types.Signature);if !ok{return fail("different actual checked root result signature")}
-                    if e:=typedIRArchiveRootCutReadIndexConsumer(p,f,s.root.owner.Info,sig,expr,block.ID,at,op.Results[0],readValueUses,errorReturnParents);e!=nil{return fail(e.Error())}
+                    if s.structuredContinue{
+                        if !typedIRRootStructuredByteIndexSource(s.root.owner.Info,expr,errorReturnParents)||readValueUses[op.Results[0]]!=1{return fail("exact structured byte comparison readonly occurrence and sole use")}
+                        // The full independently checked structured cursor
+                        // rebinds this read to its exact comparison operand
+                        // before a local report can become positive.
+                    }else if e:=typedIRArchiveRootCutReadIndexConsumer(p,f,s.root.owner.Info,sig,expr,block.ID,at,op.Results[0],readValueUses,errorReturnParents);e!=nil{return fail(e.Error())}
                     sp,e:=spanRow(pl.Span);if e!=nil{return fail(e.Error())}
                     if e=budget.spendReceipt(4);e!=nil{return fail(e.Error())}
                     out.ReadIndexes=append(out.ReadIndexes,typedIRArchiveRootCutReadIndexRow{Span:sp,Place:id,Base:pl.Base,Index:pl.Index,Value:op.Results[0],Block:block.ID,Instruction:at})
