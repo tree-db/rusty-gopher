@@ -137,6 +137,14 @@ func TestUnit(t *testing.T){ main() }
 		ok           bool
 	}{
 		{"renamed", "import printpkg \"fmt\"\nfunc main(){ printpkg.Println(1) }", true},
+		{"dot import", `import . "fmt"
+func main(){ Println(1) }`, true},
+		{"dot import exit", `import (. "fmt"; . "os")
+func main(){ (Println)(1); (Exit)(2) }`, true},
+		{"dot value", `import . "fmt"
+func main(){ f:=Println; f(1) }`, false},
+		{"dot indirect exit", `import (. "fmt"; . "os")
+func main(){ Println(1); f:=Exit; f(2) }`, false},
 		{"blank", "import _ \"fmt\"\nfunc main(){}", false},
 		{"exit only", `import "os"
 func main(){ os.Exit(2) }`, false},
