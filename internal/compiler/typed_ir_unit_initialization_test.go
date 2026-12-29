@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,7 +12,7 @@ func TestTypedIRUnitInitialization(t *testing.T) {
 	typedIRMathPureTestProfile(t)
 	original := os.Args
 	t.Cleanup(func() { os.Args = original })
-	translate := func(t *testing.T, dir string, want bool) {
+	translate := func(t *testing.T, dir string, want bool) string {
 		t.Helper()
 		out := filepath.Join(t.TempDir(), "crate")
 		os.Args = []string{"go2rust", "translate", "--backend", "typed-ir", "--source", dir,
@@ -24,6 +25,15 @@ func TestTypedIRUnitInitialization(t *testing.T) {
 			}
 		} else if status != 2 || !os.IsNotExist(err) {
 			t.Fatalf("expected refusal before publication: status %d, stat %v", status, err)
+		}
+		return out
+	}
+	runHarness := func(t *testing.T, out string) {
+		t.Helper()
+		cmd := exec.Command("cargo", "test", "--locked", "--offline", "--test", "original_go")
+		cmd.Dir = out
+		if data, err := cmd.CombinedOutput(); err != nil || strings.Contains(string(data), "usage from main") {
+			t.Fatalf("generated unit harness: %v\n%s", err, data)
 		}
 	}
 	module := func(t *testing.T, files map[string]string) string {
@@ -85,7 +95,7 @@ func TestAfter(t *testing.T) {
 }
 `,
 		})
-		translate(t, dir, true)
+		runHarness(t, translate(t, dir, true))
 		p, err := loadTypedIR(dir, ".", "unit")
 		if err != nil {
 			t.Fatal(err)
@@ -104,12 +114,36 @@ func TestAfter(t *testing.T) {
 			}
 		}
 	})
+	t.Run("dormant command", func(t *testing.T) {
+		dir := module(t, map[string]string{
+			"go.mod": "module example.org/dormant\n\ngo 1.26.3\n",
+			"main.go": `package main
+import ("fmt"; "os")
+func main(){ fmt.Println("usage from main"); os.Exit(2) }
+`,
+			"main_test.go": "package main\nimport \"testing\"\nfunc TestUnit(t *testing.T){}\n",
+		})
+		runHarness(t, translate(t, dir, true))
+		if err := os.WriteFile(filepath.Join(dir, "main_test.go"), []byte(`package main
+import "testing"
+func TestUnit(t *testing.T){ main() }
+`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		translate(t, dir, false)
+	})
 	for _, c := range []struct {
 		name, source string
 		ok           bool
 	}{
 		{"renamed", "import printpkg \"fmt\"\nfunc main(){ printpkg.Println(1) }", true},
 		{"blank", "import _ \"fmt\"\nfunc main(){}", false},
+		{"exit only", `import "os"
+func main(){ os.Exit(2) }`, false},
+		{"unused os", `import ("fmt"; _ "os")
+func main(){fmt.Println(1)}`, false},
+		{"indirect exit", `import ("fmt"; "os")
+func main(){fmt.Println(1); f:=os.Exit; f(2)}`, false},
 		{"other", "import _ \"os\"\nfunc main(){}", false},
 		{"dynamic", "import \"fmt\"\nfunc main(){ f:=fmt.Println; f(1) }", false},
 		{"dynamic startup", "import \"fmt\"\nvar f = fmt.Println\nfunc init(){f(1)}\nfunc main(){}", false},
