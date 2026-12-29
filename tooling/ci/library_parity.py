@@ -66,8 +66,29 @@ def tool_identity(path):
 
 def verify_tools(tools):
     for name, saved in tools.items():
-        require(tool_identity(saved["path"]) == saved, "tool-mutated",
+        try:
+            observed = tool_identity(saved["path"])
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise Failure("tool-mutated", f"{name} identity unavailable: {exc}") from exc
+        require(observed == saved, "tool-mutated",
                 f"{name} executable changed during qualification")
+
+
+class RunTools:
+    """Keep the first failed check even when a product records and handles it."""
+
+    def __init__(self, identities):
+        self.identities = identities
+        self.error = None
+
+    def verify(self):
+        if self.error is not None:
+            raise Failure(self.error["kind"], self.error["reason"])
+        try:
+            verify_tools(self.identities)
+        except Failure as exc:
+            self.error = failure(exc)
+            raise
 
 
 def bind_go_path(env, go):
@@ -366,7 +387,7 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
         stage = result["profiles"][mode]
         stage["stage"] = "build"
         try:
-            verify_tools(tools)
+            tools.verify()
             check_cargo_config(crate, rust_env)
             pinned = ["--manifest-path", manifest, "--locked", "--offline"]
             workspace = successful([rust_env["CARGO"], "metadata", *pinned, "--format-version", "1", "--no-deps"],
@@ -375,7 +396,7 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
             raw = successful([rust_env["CARGO"], "test", "--no-run", *pinned, *flags,
                               *cargo_target, "--message-format=json", "--target-dir", target],
                              crate, rust_env, directory, f"{mode}-build", histories)
-            verify_tools(tools)
+            tools.verify()
             require(all(not file.is_symlink() and sha(file) == digest for file, digest in generated.items()),
                     "invalid-output", "generated manifest or lock changed during qualification")
             if backend == "typed-ir":
@@ -417,8 +438,8 @@ def failure(exc):
     return {"kind": exc.kind if isinstance(exc, Failure) else "invalid-evidence", "reason": str(exc)}
 
 
-def load_baseline():
-    baseline = decode(BASELINE.read_bytes())
+def load_baseline(raw=None):
+    baseline = decode(BASELINE.read_bytes() if raw is None else raw)
     rows = baseline["rows"]
     require(baseline["schema"] == "rusty-gopher-library-parity-baseline/v1" and
             re.fullmatch(r"[0-9a-f]{40}", baseline["reviewed_compiler_source"]) and
@@ -583,7 +604,8 @@ def main():
     if args.compiler_ref and not re.fullmatch(r"[0-9a-f]{40}", args.compiler_ref):
         parser.error("--compiler-ref needs a full commit SHA")
     try:
-        baseline = load_baseline()
+        raw_baseline = BASELINE.read_bytes()
+        baseline = load_baseline(raw_baseline)
     except (OSError, ValueError, KeyError, TypeError, Failure) as exc:
         parser.error(f"invalid baseline: {exc}")
     out = args.out.absolute()
@@ -602,16 +624,19 @@ def main():
     steps = {}
     report = {"schema": "rusty-gopher-library-parity/v1", "compiler": str(cli),
               "compiler_ref_supplied": args.compiler_ref,
-              "baseline_sha256": sha(BASELINE), "reviewed_compiler_source": baseline["reviewed_compiler_source"],
+              "baseline_sha256": hashlib.sha256(raw_baseline).hexdigest(),
+              "reviewed_compiler_source": baseline["reviewed_compiler_source"],
               "steps": steps, "rows": rows, "scope": "default", "environment": PROFILE}
+    tools = None
     try:
         env = go_environment(tmp)
         cli = stage_compiler(cli, out)
         go = select_go(env)
-        tools = {"compiler": tool_identity(cli), "go": tool_identity(go)}
-        report.update(executed_compiler=str(cli), compiler_sha256=tools["compiler"]["sha256"],
-                      go_executable=go, go_sha256=tools["go"]["sha256"], tool_identities=tools)
-        rust_env = native_tools(out, env, steps, go, tools)
+        pinned = {"compiler": tool_identity(cli), "go": tool_identity(go)}
+        report.update(executed_compiler=str(cli), compiler_sha256=pinned["compiler"]["sha256"],
+                      go_executable=go, go_sha256=pinned["go"]["sha256"], tool_identities=pinned)
+        rust_env = native_tools(out, env, steps, go, pinned)
+        tools = RunTools(pinned)
         # Direct probes and nested invocations by the translator use one SDK.
         bind_go_path(env, go)
         go_keys = [k for k in PROFILE if k.startswith("GO") or k == "CGO_ENABLED"]
@@ -624,6 +649,7 @@ def main():
                                 for tool in ("go", "cargo", "rustc")}
         report["toolchains"]["python"] = platform.python_version()
         for name, entry in baseline["rows"].items():
+            tools.verify()
             row = {"kind": "control" if name == CONTROL else "staged-library",
                    "native": {"status": "failed", "steps": {}, "roots": []}, "products": {}}
             rows[name] = row
@@ -634,11 +660,13 @@ def main():
                     "profiles": {mode: {"status": "unrun", "built": False, "executed": False,
                                         "full_suite": False, "roots": []} for mode in PROFILES},
                 }
-            verify_tools(tools)
             collect_row(row, cli, entry, env, rust_env, tools, out / name, go)
-        verify_tools(tools)
+        tools.verify()
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         report["error"] = failure(exc)
+    if tools is not None and tools.error is not None:
+        report["error"] = tools.error
+    if "error" in report:
         for row in rows.values():
             for product in row["products"].values():
                 revoke_product(product)
