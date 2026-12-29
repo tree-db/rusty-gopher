@@ -415,6 +415,28 @@ func TestOverCapacity(t *testing.T) {
     require(result["code"] == "unsupported" and result["detail"] == explicit_cap and
             result["path"] == "capacity.go" and result["line"] == 18, result)
 
+    # No cap call. The independent temporary can still grow within spare capacity.
+    extent = replay.scratch / "capacity-extent-src"
+    shutil.copytree(source, extent)
+    (extent / "capacity.go").write_text(text + '''
+//go:noinline
+func independentExtent(s string) int {
+    b := []byte(s)
+    b[0] = 'x'
+    return len(b[:32])
+}
+''')
+    test = extent / "capacity_test.go"
+    test.write_text(test.read_text() + '''
+func TestExtent(t *testing.T) {
+    if independentExtent("abc") != 32 { t.Fatal("wrong extent") }
+}
+''')
+    replay.run("capacity-extent-native", native_args, extent, native_env)
+    result = replay.translate("capacity-extent", extent, expected=2)
+    require(result["code"] == "unsupported" and result["path"] == "capacity.go" and
+            result["line"] == 24 and "may expose unmodeled slice capacity" in result["detail"], result)
+
     for name, helper, detail in [
         ("capacity-inline", 'func produce(s string) []byte { return []byte(s) }', explicit_cap),
         ("capacity-escape-conflict", '//go:noinline\nfunc produce(s string) []byte { b := []byte(s); return b }',

@@ -15,6 +15,7 @@ import (
 func (c *Compiler) checkDynamicByteCapacity() {
 	var feature string
 	var planned *plannedFrontendFeature
+	var ordinaryLengthOnly bool
 	switch {
 	case c.localSwitchClock != nil:
 		feature = localSwitchClockFeature
@@ -213,9 +214,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "an escaped projected test byte fixture"
 	case c.usesExternalBenchmarks:
 		feature = "an external benchmark workload"
-	// The opt-in mode checks the whole selection. Ordinary facts
-	// certify individual sites only. Let independent feature guards
-	// and the explicit cap flow check handle the remaining conversions.
+	// Keep opt-in mode strict. Ordinary facts are handled below after
+	// independent feature guards and explicit cap diagnostics.
 	case len(c.testByteCapFacts) != 0 && !c.ordinaryTestByteCapacity:
 		feature = "checked native test byte conversions"
 	case c.stringScans&stringUnicodeIsSpace != 0:
@@ -350,11 +350,18 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		planned = c.plannedFrontendFeatureFor(plannedByteCapacity, nil)
 		if planned == nil {
 			c.checkExplicitByteCapacity()
-			return
+			if !c.ordinaryTestByteCapacity || len(c.testByteCapFacts) == 0 {
+				return
+			}
+			// A reslice can expose capacity without ever calling cap.
+			// Exempt only locals proved to flow exclusively to len.
+			feature = "checked native test byte conversions"
+			ordinaryLengthOnly = true
+		} else {
+			feature = planned.diagnostic(plannedByteCapacity)
 		}
-		feature = planned.diagnostic(plannedByteCapacity)
 	}
-	lengthOnlyProof := c.callbackLiteralRangeOrder || planned != nil && planned.allowLocalByteLengthOnly
+	lengthOnlyProof := ordinaryLengthOnly || c.callbackLiteralRangeOrder || planned != nil && planned.allowLocalByteLengthOnly
 	for _, path := range c.keys() {
 		p := c.pkgs[path]
 		for _, f := range p.Files {
