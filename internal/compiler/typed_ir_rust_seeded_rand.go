@@ -16,6 +16,41 @@ type typedSeededRandOwner struct {
 	newSource, newRand *types.Func
 }
 
+// Demand filters are classification only, never a native/provider or
+// startup grant. Use actual checked Go objects/types and retain the full
+// original stock authenticator for any potential Rand use. The path is
+// only a cheap candidate discriminator; identity is rejoined below.
+func seededRandDemandPackage(p *IRProgram,pkg *types.Package)*types.Package{
+ if p==nil||pkg==nil||!p.StockPaths["math/rand"]||pkg.Path()!="math/rand"||p.packageIDs[pkg]!=0{return nil}
+ return pkg
+}
+func seededRandDemandType(p *IRProgram,t types.Type)*types.Package{
+ if t==nil{return nil}
+ t=types.Unalias(t)
+ if ptr,ok:=t.(*types.Pointer);ok{t=types.Unalias(ptr.Elem())}
+ n,ok:=t.(*types.Named)
+ if !ok||n.Obj()==nil||n.Obj().Name()!="Rand"{return nil}
+ return seededRandDemandPackage(p,n.Obj().Pkg())
+}
+func seededRandCallDemand(p *IRProgram,i IRInstr)*types.Package{
+ if i.Op!=IRCall{return nil}
+ fn:=seededRandFunction(p,i.Symbol)
+ if fn==nil{return nil}
+ return seededRandDemandPackage(p,fn.Pkg())
+}
+func seededRandJoinDemand(a,b *types.Package)(*types.Package,error){
+ if a!=nil&&b!=nil&&a!=b{return nil,fmt.Errorf("typed seeded rand: conflicting actual demanded stock identities")}
+ if a!=nil{return a,nil}
+ return b,nil
+}
+func checkedSeededRandDemand(p *IRProgram,demand *types.Package)(*typedSeededRandOwner,error){
+ if demand==nil{return nil,nil}
+ o,err:=checkedSeededRandOwner(p)
+ if err!=nil{return nil,err}
+ if o==nil||o.pkg!=demand{return nil,fmt.Errorf("typed seeded rand: different actual demanded stock package identity")}
+ return o,nil
+}
+
 func checkedSeededRandOwner(p *IRProgram) (*typedSeededRandOwner, error) {
 	if p == nil || !p.StockPaths["math/rand"] { return nil, nil }
 	seen := map[*types.Package]bool{}
@@ -107,10 +142,26 @@ func (o *typedSeededRandOwner) method(fn *types.Func) *types.Selection {
 // F adds this native-provider owner to the common dispatcher after v5.
 // Direct calls sample the actual original *Rand, not private Go fields.
 func seededRandNativeReceiver(p *IRProgram, ref typedIRCallableRef) (types.Type, bool, error) {
-	o, err := checkedSeededRandOwner(p)
+    demand,err:=seededRandJoinDemand(seededRandDemandType(p,ref.ReceiverType),seededRandDemandType(p,ref.DeclaredReceiver))
+    if err!=nil{return nil,true,err}
+    if ref.Origin!=nil{
+        if sig,ok:=ref.Origin.Type().(*types.Signature);ok&&sig.Recv()!=nil{
+            demand,err=seededRandJoinDemand(demand,seededRandDemandType(p,sig.Recv().Type()))
+            if err!=nil{return nil,true,err}
+        }
+    }
+    if demand==nil{return nil,false,nil}
+    o, err := checkedSeededRandDemand(p,demand)
 	if err != nil { return nil, true, err }
-	if o == nil || !o.actualPointer(ref.ReceiverType) || ref.DynamicInterface ||
-		ref.Selection == nil || o.method(ref.Origin) == nil { return nil, false, nil }
+	if o==nil{return nil,true,fmt.Errorf("typed seeded rand: missing actual demanded receiver owner")}
+    if seededRandDemandType(p,ref.ReceiverType)!=nil&&!o.actualPointer(ref.ReceiverType)&&!o.actualValue(ref.ReceiverType)||
+        seededRandDemandType(p,ref.DeclaredReceiver)!=nil&&!o.actualPointer(ref.DeclaredReceiver)&&!o.actualValue(ref.DeclaredReceiver){
+        return nil,true,fmt.Errorf("typed seeded rand: different actual demanded receiver type")
+    }
+    if ref.Origin==nil||ref.Origin.Pkg()!=o.pkg||o.method(ref.Origin)==nil{
+        return nil,true,fmt.Errorf("typed seeded rand: different actual demanded method identity")
+    }
+    if !o.actualPointer(ref.ReceiverType)||ref.DynamicInterface||ref.Selection==nil{return nil,false,nil}
 	actual, _ := ref.Selection.Obj().(*types.Func)
 	if actual == nil || actual.Origin() != ref.Origin.Origin() || len(ref.ReceiverPath) != 0 {
 		return nil, true, fmt.Errorf("typed seeded rand: actual native receiver selection differs")
@@ -120,20 +171,23 @@ func seededRandNativeReceiver(p *IRProgram, ref typedIRCallableRef) (types.Type,
 
 func (e irRustEmitter) seededRandOpaqueType(id IRTypeID) bool {
 	if e.p == nil || id == 0 || int(id) >= len(e.p.Types) { return false }
-	o, err := checkedSeededRandOwner(e.p)
-	if err != nil || o == nil { return false }
 	t := e.p.Types[id].Go
+    demand:=seededRandDemandType(e.p,t)
+    if demand==nil{return false}
+    o, err := checkedSeededRandDemand(e.p,demand)
+	if err != nil || o == nil { return false }
 	return o.actualPointer(t) || o.actualValue(t)
 }
 func (e irRustEmitter) seededRandType(id IRTypeID) (string, bool, error) {
 	if e.p == nil || id == 0 || int(id) >= len(e.p.Types) { return "", false, nil }
-	o, err := checkedSeededRandOwner(e.p)
-	if err != nil { return "", true, err }
-	if o == nil { return "", false, nil }
 	t := e.p.Types[id].Go
-	if o.actualPointer(t) { return "crate::go_seeded_rand::RandHandle", true, nil }
-	if o.actualValue(t) { return "", true, fmt.Errorf("typed seeded rand: Rand value storage is opaque") }
-	return "", false, nil
+    demand:=seededRandDemandType(e.p,t)
+    if demand==nil{return "",false,nil}
+    o,err:=checkedSeededRandDemand(e.p,demand)
+    if err!=nil{return "",true,err}
+    if o!=nil&&o.actualPointer(t){return "crate::go_seeded_rand::RandHandle",true,nil}
+    if o!=nil&&o.actualValue(t){return "",true,fmt.Errorf("typed seeded rand: Rand value storage is opaque")}
+    return "",true,fmt.Errorf("typed seeded rand: different actual demanded storage type")
 }
 func (e irRustEmitter) seededRandZero(id IRTypeID) (string, bool, error) {
 	t, handled, err := e.seededRandType(id)
@@ -425,7 +479,9 @@ func seededRandCall(p *IRProgram, fn *IRFunction, i IRInstr, o *typedSeededRandO
 // D interface operations consume the same InterfaceValue normally.
 func seededRandNativePlan(q *typedIRInterfacePlanner, fn *IRFunction, i IRInstr) (bool,error) {
 	if q==nil||fn==nil{return false,nil}
-	o,err:=checkedSeededRandOwner(q.program)
+	demand:=seededRandCallDemand(q.program,i)
+    if demand==nil{return false,nil}
+    o,err:=checkedSeededRandDemand(q.program,demand)
 	if err!=nil{return true,err}
 	kind,handled,err:=seededRandCall(q.program,fn,i,o)
 	if !handled||err!=nil{return handled,err}
@@ -446,7 +502,15 @@ func seededRandNativePlan(q *typedIRInterfacePlanner, fn *IRFunction, i IRInstr)
 
 func seededRandRuntimeNeeded(q *typedIRInterfacePlanner) bool {
 	if q==nil{return false}
-	o,err:=checkedSeededRandOwner(q.program)
+	var demand *types.Package
+    for _,deps:=range q.standardUses{for pkg,used:=range deps{
+        if !used{continue}
+        var err error
+        demand,err=seededRandJoinDemand(demand,seededRandDemandPackage(q.program,pkg))
+        if err!=nil{return false}
+    }}
+    if demand==nil{return false}
+    o,err:=checkedSeededRandDemand(q.program,demand)
 	if err!=nil||o==nil{return false}
 	for _,deps:=range q.standardUses{if deps[o.pkg]{return true}}
 	return false
@@ -465,20 +529,67 @@ func (e irRustEmitter) seededRandPrivatePlace(o *typedSeededRandOwner,id IRPlace
 	return false
 }
 
+// Actual storage candidates are derived only from the physical Place
+// chain and its evaluated dereference base. The full private-place
+// prohibition remains the original authenticated owner check below.
+func (e irRustEmitter) seededRandPlaceDemand(id IRPlaceID,owner *typedSeededRandOwner)(*types.Package,error){
+ var demand *types.Package
+ for id!=0&&e.fn!=nil&&int(id)<len(e.fn.Places){
+  pl:=e.fn.Places[id]
+  var err error
+  if pl.Type!=0&&int(pl.Type)<len(e.p.Types){
+   t:=e.p.Types[pl.Type].Go;pkg:=seededRandDemandType(e.p,t)
+   if owner!=nil&&pkg!=nil&&(owner.pkg!=pkg||!owner.actualValue(t)&&!owner.actualPointer(t)){return nil,fmt.Errorf("typed seeded rand: different actual demanded place type")}
+   demand,err=seededRandJoinDemand(demand,pkg)
+   if err!=nil{return nil,err}
+  }
+  if pl.Kind==IRPlaceDeref{
+   t:=seededRandValueType(e.p,e.fn,pl.Base);pkg:=seededRandDemandType(e.p,t)
+   if owner!=nil&&pkg!=nil&&(owner.pkg!=pkg||!owner.actualValue(t)&&!owner.actualPointer(t)){return nil,fmt.Errorf("typed seeded rand: different actual demanded base type")}
+   demand,err=seededRandJoinDemand(demand,pkg)
+   if err!=nil{return nil,err}
+  }
+  if pl.Parent>=id{
+   if demand!=nil{return nil,fmt.Errorf("typed seeded rand: malformed demanded private place")}
+   return nil,nil
+  }
+  id=pl.Parent
+ }
+ if id!=0&&demand!=nil{return nil,fmt.Errorf("typed seeded rand: malformed demanded private place")}
+ return demand,nil
+}
+
 func (e irRustEmitter) seededRandInstruction(i IRInstr)(string,bool,error) {
-	o,err:=checkedSeededRandOwner(e.p)
-	if err!=nil{return "",true,err}
-	if o==nil{return "",false,nil}
+    if e.p==nil{return "",false,nil}
+    demand:=seededRandCallDemand(e.p,i)
+    switch i.Op{
+    case IRAddress,IRLoad,IRStore:
+        for _,place:=range i.Places{
+            pkg,err:=e.seededRandPlaceDemand(place,nil)
+            if err!=nil{return "",true,err}
+            demand,err=seededRandJoinDemand(demand,pkg)
+            if err!=nil{return "",true,err}
+        }
+    case IRNew,IRComposite:
+        if i.Type!=0&&int(i.Type)<len(e.p.Types){demand=seededRandDemandType(e.p,e.p.Types[i.Type].Go)}
+    }
+    if demand==nil{return "",false,nil}
+    o,err:=checkedSeededRandDemand(e.p,demand)
+    if err!=nil{return "",true,err}
+    if o==nil{return "",true,fmt.Errorf("typed seeded rand: missing demanded instruction owner")}
 	switch i.Op {
 	case IRAddress,IRLoad,IRStore:
-		for _,place:=range i.Places{if e.seededRandPrivatePlace(o,place){
+		for _,place:=range i.Places{
+            if _,err:=e.seededRandPlaceDemand(place,o);err!=nil{return "",true,err}
+            if e.seededRandPrivatePlace(o,place){
 			return "",true,fmt.Errorf("typed seeded rand: opaque Rand private storage cannot be directly addressed or accessed")
 		}}
 		return "",false,nil
 	case IRNew,IRComposite:
 		if i.Type!=0&&int(i.Type)<len(e.p.Types){
 			t:=e.p.Types[i.Type].Go
-			if o.actualPointer(t)||o.actualValue(t){return "",true,fmt.Errorf("typed seeded rand: Rand state is created by actual stock New")}
+			if !o.actualPointer(t)&&!o.actualValue(t){return "",true,fmt.Errorf("typed seeded rand: different actual demanded construction type")}
+            return "",true,fmt.Errorf("typed seeded rand: Rand state is created by actual stock New")
 		}
 		return "",false,nil
 	}
