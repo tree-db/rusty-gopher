@@ -261,6 +261,8 @@ func(s *typedIRRecoverFormalPlan) parameters(p *IRProgram,pkg *Package,f *IRFunc
 // on every entry-to-transfer path, including same-block instruction order.
 func(s *typedIRRecoverFormalPlan) deferOrder(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,site typedIRRecoverSite,call *ast.CallExpr)bool{
  wanted:=map[IRSpan]*ast.DeferStmt{}
+ ordered:=[]IRSpan{}
+ registrations:=map[IRSpan]typedIRRecoverSite{}
  all:=map[*ast.DeferStmt]bool{}
  for _,stmt:=range f.Body.List{if d,ok:=stmt.(*ast.DeferStmt);ok{all[d]=true}}
  valid:=true
@@ -269,7 +271,7 @@ func(s *typedIRRecoverFormalPlan) deferOrder(p *IRProgram,q *typedIRInterfacePla
   d,ok:=n.(*ast.DeferStmt);if !ok{return true}
   span:=p.SpanNode(d.Call)
   if !all[d]||d.End()>call.Pos()||span.File==0||wanted[span]!=nil{valid=false;return false}
-  wanted[span]=d
+  wanted[span]=d;ordered=append(ordered,span)
   return false
  })
  if !valid{return false}
@@ -289,11 +291,24 @@ func(s *typedIRRecoverFormalPlan) deferOrder(p *IRProgram,q *typedIRInterfacePla
    s.effects[form]=typedIRRecoverCopiedInstruction(actual)
   }else{
    if typedIRRecoverSourceCall(p,f,op,true)!=d.Call{return false}
+   target:=typedIRRecoverDirect(p,q,f,op)
+   pkg:=p.SourcePackage(f.Package)
+   if target==nil||!s.parameters(p,pkg,target)||!s.scalarArgs(p,f,target,reg,op,d.Call,typedIRRecoverFormalOwner{ordinal:-1},typedIRRecoverSite{}){return false}
   }
+  registrations[op.Span]=reg
   s.effects[reg]=typedIRRecoverCopiedInstruction(op)
   delete(wanted,op.Span)
  }}
- return len(wanted)==0
+ if len(wanted)!=0||len(registrations)!=len(ordered){return false}
+ // Exact previously authenticated registrations must occur in their
+ // checked source order, not simply all before the final invocation.
+ for j:=1;j<len(ordered);j++{
+  prior,now:=registrations[ordered[j-1]],registrations[ordered[j]]
+  if prior.owner!=f||now.owner!=f{return false}
+  if prior.block==now.block{if prior.index>=now.index{return false}}else if
+      !typedIRRecoverFormalReach(f,prior.block,0,now.block)||typedIRRecoverFormalReach(f,f.Entry,prior.block,now.block){return false}
+ }
+ return true
 }
 // Direct scalar argument locals can be initialized/reassigned only by
 // an exact top-level, single-destination constant assignment in this
@@ -375,6 +390,16 @@ func(s *typedIRRecoverFormalPlan) path(p *IRProgram,q *typedIRInterfacePlanner,p
  guards,ok:=typedIRRecoverFormalGuards(f,call)
  if !ok||site.owner!=f||!typedIRRecoverFormalReach(f,f.Entry,0,site.block)||typedIRRecoverBlockReentered(f,site.block){return false}
  expected:=map[IRSpan]typedIRRecoverFormalGuard{}
+ // A completed, top-level source If preceding this transfer must
+ // remain before it. Unrelated following branches may have neither
+ // successor reach the transfer; a preceding branch may not.
+ preceding:=map[IRSpan]bool{}
+ for _,stmt:=range f.Body.List{
+  branch,ok:=stmt.(*ast.IfStmt)
+  if !ok||branch.End()>call.Pos(){continue}
+  span:=p.SpanNode(branch)
+  if span.File==0||preceding[span]{return false};preceding[span]=true
+ }
  for _,g:=range guards{
   span:=p.SpanNode(g.source)
   if span.File==0||expected[span].source!=nil{return false};expected[span]=g
@@ -390,13 +415,17 @@ func(s *typedIRRecoverFormalPlan) path(p *IRProgram,q *typedIRInterfacePlanner,p
    // A branch that reconverges before the transfer is not a controlling
    // path. A checked top-level transfer cannot be moved into one arm.
    if yes!=no{return false}
+   if preceding[block.Term.Span]{
+    if block.ID==site.block||!yes||!no||typedIRRecoverFormalReach(f,f.Entry,block.ID,site.block){return false}
+    delete(preceding,block.Term.Span)
+   }
    continue
   }
   if yes==no||yes!=g.truth||typedIRRecoverFormalReach(f,f.Entry,block.ID,site.block)||
      !s.condition(p,pkg,f,block.ID,g.source){return false}
   delete(expected,block.Term.Span)
  }
- if len(expected)!=0||!s.parameters(p,pkg,f)||!s.deferOrder(p,q,f,site,call){return false}
+ if len(expected)!=0||len(preceding)!=0||!s.parameters(p,pkg,f)||!s.deferOrder(p,q,f,site,call){return false}
  snapshot:=typedIRRecoverFormalSnapshot(f)
  if prior,ok:=s.cfg[f];ok&&!reflect.DeepEqual(prior,snapshot){return false}
  s.cfg[f]=snapshot

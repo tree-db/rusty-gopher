@@ -266,3 +266,81 @@ func main(){send();println("done")}
  f.Blocks[call.block].Instrs=movedRows
  check("ordinary-valid intact argument/call group moved before latest scalar write",func(){f.Blocks[call.block].Instrs=rows})
 }
+
+func TestTypedIRRecoverFormalPrecedingBranchAndDeferredOrder(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ const source=`package main
+func log(a,b int){println(a,b)}
+func observe(task func()){
+ defer log(1,2)
+ defer func(){if recover()==nil{println("normal")}else{println("caught")}}()
+ task()
+}
+func alpha(){panic("alpha")}
+func forward(flag bool){
+ if flag{println("before")}
+ observe(alpha)
+}
+func main(){forward(true);println("done")}
+`
+ typedIRNumericProductionParityExactSourceFirst(t,"example.test/recover-formal-preceding-branch-defer-order",func(*testing.T)string{return source},"","before\ncaught\n1 2\ndone\n")
+ p:=readableStraightActualSource(t,source)
+ q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
+ if e!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual preceding-branch/defer source",e)}
+ receipt,ok:=prepareTypedIRRecoverFormal(p,q)
+ if !ok||receipt==nil||!receipt.current(p,q)||prepareTypedIRRecover(p,q)==nil||len(receipt.calls)!=1||len(receipt.incoming)!=1{
+  t.Fatal("different actual preceding-branch/defer receipt")
+ }
+ forward:=readableStraightActualFunction(t,p,"forward")
+ owner:=readableStraightActualFunction(t,p,"observe")
+ check:=func(label string,restore func()){
+  t.Helper()
+  ordinary:=verifyTypedIR(p)
+  copied,admitted:=prepareTypedIRRecoverFormal(p,q)
+  current:=receipt.current(p,q)
+  recovered:=prepareTypedIRRecover(p,q)
+  restore()
+  if ordinary!=nil||admitted||copied!=nil||current||recovered!=nil||
+     verifyTypedIR(p)!=nil||!receipt.current(p,q)||prepareTypedIRRecover(p,q)==nil{
+   t.Fatal(label,ordinary,admitted,current)
+  }
+ }
+ var incoming typedIRRecoverSite
+ for site:=range receipt.incoming{if site.owner==forward{incoming=site}}
+ var branch *IRBlock
+ for j:=range forward.Blocks[1:]{b:=&forward.Blocks[j+1];if b.Term.Kind==IRBranch{
+  if branch!=nil{t.Fatal("different actual preceding branch")};branch=b
+ }}
+ if incoming.owner==nil||branch==nil||branch.ID==incoming.block||incoming.index<1{t.Fatal("missing actual branch/join transfer")}
+ join:=&forward.Blocks[incoming.block]
+ originalJoin:=join.Instrs
+ originalBranch:=branch.Instrs
+ if originalJoin[incoming.index-1].Op!=IRFuncRef||originalJoin[incoming.index].Op!=IRCall{t.Fatal("different actual intact transfer group")}
+ branch.Instrs=append(append([]IRInstr(nil),originalBranch...),originalJoin[incoming.index-1:incoming.index+1]...)
+ join.Instrs=append(append([]IRInstr(nil),originalJoin[:incoming.index-1]...),originalJoin[incoming.index+1:]...)
+ check("ordinary-valid transfer moved ahead of preceding source branch",func(){branch.Instrs=originalBranch;join.Instrs=originalJoin})
+ var direct,literal typedIRRecoverSite
+ for _,b:=range owner.Blocks[1:]{for j,op:=range b.Instrs{
+  if op.Op!=IRDefer{continue}
+  site:=typedIRRecoverSite{owner,b.ID,j}
+  if op.Callee==0{if direct.owner!=nil{t.Fatal("duplicate direct defer")};direct=site}else{if literal.owner!=nil{t.Fatal("duplicate literal defer")};literal=site}
+ }}
+ if direct.owner==nil||literal.owner==nil||direct.block!=literal.block||direct.index<2||literal.index!=direct.index+2{t.Fatal("different actual defer group geometry")}
+ b:=&owner.Blocks[direct.block]
+ original:=b.Instrs
+ first,last:=direct.index-2,literal.index
+ if original[first].Op!=IRConst||original[first+1].Op!=IRConst||original[literal.index-1].Op!=IRMakeClosure{t.Fatal("different actual intact deferred sample/registration groups")}
+ swapped:=append([]IRInstr(nil),original[:first]...)
+ swapped=append(swapped,original[literal.index-1:last+1]...)
+ swapped=append(swapped,original[first:direct.index+1]...)
+ swapped=append(swapped,original[last+1:]...)
+ b.Instrs=swapped
+ check("ordinary-valid intact defer groups reversed",func(){b.Instrs=original})
+ old:=original[direct.index]
+ if len(old.Inputs)!=2||old.Inputs[0]==old.Inputs[1]||
+    !typedIRRecoverSame(p,owner.Values[old.Inputs[0]].Type,owner.Values[old.Inputs[1]].Type){t.Fatal("different actual named defer scalar samples")}
+ copy:=typedIRRecoverCopiedInstruction(old)
+ copy.Inputs[0],copy.Inputs[1]=copy.Inputs[1],copy.Inputs[0]
+ b.Instrs[direct.index]=copy
+ check("ordinary-valid same-type direct defer argument swap",func(){b.Instrs[direct.index]=old})
+}
