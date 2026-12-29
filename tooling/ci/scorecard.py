@@ -181,7 +181,7 @@ def consumer_rows(receipt, library_report, profiles):
              for name in ("strictjson", "go-varint")}
     require(receipt["roots"] == roots, "stable consumer has missing or different original roots")
     require(receipt["profiles"].keys() == profiles.keys(), "missing or unexpected consumer profile")
-    require(hex_digest(receipt["lock_sha256"], 64) and receipt["private_imports_refused"] == 3,
+    require(hex_digest(receipt["lock_sha256"], 64) and receipt["private_imports_refused"] == 4,
             "incomplete locked consumer or private import evidence")
     rows = []
     for profile, result in sorted(receipt["profiles"].items()):

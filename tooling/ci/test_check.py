@@ -44,6 +44,18 @@ class Scorecard(unittest.TestCase):
             "run": {"kind": "actions", "repository": "tree-db/rusty-gopher", "id": "123", "attempt": "2"},
         }
         baseline = self.library["load_baseline"]()
+        # Keep the negative control meaningful as the real suites improve.
+        # Qualify one refusal and three passing typed rows side by side.
+        for name in self.library["LIBRARIES"]:
+            baseline["rows"][name]["expect"]["typed-ir"] = None
+        baseline["rows"]["go-varint"]["expect"]["typed-ir"] = {
+            "stage": "translate", "code": "typed-ir-unsupported",
+            "source_path": "varint.go", "reason": "synthetic refusal",
+        }
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.library["BASELINE"] = Path(scratch.name) / "baseline.json"
+        self.library["BASELINE"].write_text(json.dumps(baseline))
         rows = {}
         for name, entry in baseline["rows"].items():
             roots = [{"package": entry["package"], "source": source, "declaration": declaration, "status": "pass"}
@@ -84,9 +96,9 @@ class Scorecard(unittest.TestCase):
                                if row["group"] == "staged libraries" and row["backend"] == backend
                                and row["profile"] == "debug")
                   for backend in ("legacy", "typed-ir")}
-        self.assertEqual(totals, {"legacy": 17, "typed-ir": 0})
-        self.assertEqual(sum(row["status"] == "refused" for row in rows), 4)
-        self.assertEqual(sum(row["status"] == "unrun" for row in rows), 8)
+        self.assertEqual(totals, {"legacy": 17, "typed-ir": 10})
+        self.assertEqual(sum(row["status"] == "refused" for row in rows), 1)
+        self.assertEqual(sum(row["status"] == "unrun" for row in rows), 2)
         self.assertEqual(sum(row["original_roots"] or 0 for row in rows
                              if row["group"] == "typed control" and row["profile"] == "release"), 2)
 
