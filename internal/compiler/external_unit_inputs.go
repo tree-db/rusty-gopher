@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/types"
+	"maps"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -181,10 +182,9 @@ func (c *Compiler) retainExternalUnitInputs(inputs map[string][]byte) {
 	if c.externalUnitInputs == nil {
 		c.externalUnitInputs = map[string][]byte{}
 	}
-	for path, raw := range inputs {
-		c.externalUnitInputs[path] = raw
-	}
-	for path, raw := range c.stockArithmetic.packageSource {
-		c.externalUnitInputs[path] = raw
-	}
+	maps.Copy(c.externalUnitInputs, inputs)
+	maps.Copy(c.externalUnitInputs, c.stockArithmetic.packageSource)
+	// External-only suites can use the same arithmetic panic semantics
+	// without a rebuilt runtime/testing SDK receipt.
+	maps.Copy(c.externalUnitInputs, c.stockArithmetic.runtimeSource)
 }
