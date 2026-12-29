@@ -762,7 +762,7 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 		testing,err:=l.external.Import("testing");if err!=nil{return nil,err}
 		if _,err=prepareTypedIRTestRoots(p,selection,testing);err!=nil{return nil,err}
 	}
-	if len(startupRows) != 0 && p.needsExecutableStartup() {
+	if len(startupRows) != 0 && p.needsExecutableStartup() && !p.bindSourceStartup(selection, environment) {
 		if environment.GOCACHEPROG != "" {
 			err = p.bindLocalStartupExports(probe, environment, envArgs, listArgs, raw, selection)
 		} else {

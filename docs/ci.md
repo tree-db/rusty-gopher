@@ -61,6 +61,8 @@ The observed durations for the unfinished steps put those jobs at about 25½ min
 
 ## Staged library parity
 
+The runner checks Cargo's test artifact before executing it. Debug requires optimization level 0, debug information level 2, and both debug assertions and overflow checks enabled. Release requires optimization level 3, debug information level 0, and both checks disabled. Missing or inconsistent settings invalidate the executable even when its output directory matches the requested profile.
+
 Run the standalone check from a checkout on Linux AMD64 with Python 3.12+, Go 1.26.3 and Rust/Cargo 1.93.1. Pass the freshly built public CLI and a new report directory. The optional `--compiler-ref` records the full commit SHA supplied by the caller who built the CLI.
 
 ```sh

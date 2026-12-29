@@ -165,6 +165,29 @@ func main(){println(state.N)}
 		if err != nil || string(want) != "123\n" {
 			t.Fatalf("native: %v %s", err, want)
 		}
+		t.Run("source before replay", func(t *testing.T) {
+			setupStartupCache(t)
+			trace := stopStartupReplay(t)
+			p, err := loadTypedIR(dir, ".", "omit")
+			if err != nil || p.ordinaryStartup == nil || !p.ordinaryStartup.localOnly || len(p.InitPackages) != 6 ||
+				trace() != "selected\n" {
+				t.Fatalf("local startup: %v, commands %q", err, trace())
+			}
+			out := filepath.Join(t.TempDir(), "source")
+			if status := runTypedIR(dir, ".", out, "none", "", "omit"); status != 0 || trace() != "selected\nselected\n" {
+				t.Fatalf("local startup status %d, commands %q", status, trace())
+			}
+			t.Run("runtime", func(t *testing.T) {
+				requireTypedIRUnitRust(t)
+				for _, flags := range [][]string{nil, {"--release"}} {
+					cmd := exec.Command("cargo", append([]string{"run", "--quiet", "--offline", "--locked"}, flags...)...)
+					cmd.Dir = out
+					if got, err := cmd.CombinedOutput(); err != nil || string(got) != string(want) {
+						t.Fatalf("command %v: %v %s", flags, err, got)
+					}
+				}
+			})
+		})
 		p, err := loadTypedIR(dir, ".", "omit")
 		if err != nil {
 			t.Fatal(err)
@@ -177,8 +200,8 @@ func main(){println(state.N)}
 			{GOVERSION: "go1.26.3", GOFLAGS: "-race", CGO_ENABLED: "1", GOOS: "linux", GOARCH: "amd64"},
 		} {
 			p.ordinaryStartup = nil
-			if err := p.bindOrdinaryStartup(nil, nil, profile, nil); err != nil || !p.ordinaryStartup.localOnly {
-				t.Fatalf("source startup with %q: %v", profile.GOFLAGS, err)
+			if !p.bindSourceStartup(nil, profile) || !p.ordinaryStartup.localOnly {
+				t.Fatalf("source startup with %q", profile.GOFLAGS)
 			}
 		}
 		if p.Packages[p.InitPackages[1]].Path != "example.org/source/a.b" || p.Packages[p.InitPackages[2]].Path != "example.org/source/a-b" {
