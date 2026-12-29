@@ -13,9 +13,11 @@ func TestTypedIRArchiveUnitHistoricalDefaults(t *testing.T) {
 	archiveTestProfile(t)
 	v := archiveUnitVariation()
 	v.language = "1.12"
-	v.localMembers[0].body = strings.Replace(v.localMembers[0].body, "if State", "forward(t)\n\tif State", 1)
+	v.localMembers[0].body = strings.Replace(v.localMembers[0].body, "if State", "forward(t)\n\tif pairCalls != 1 { t.Fatal(\"pair evaluations\", pairCalls) }\n\tif State", 1)
 	v.localMembers[0].body += `
-func note(t *testing.T) { (t).Log("ok") }
+var pairCalls int
+func pair() (int, string) { pairCalls++; return 7, "ok" }
+func note(t *testing.T) { (t).Log((pair())) }
 func forward(t *testing.T) { note((t)) }
 func shadow(t *testing.T) { _ = func(t *testing.T) { note(t) } }
 type Local struct{}
@@ -26,9 +28,17 @@ func ordinary() { var x interface{ Parallel() } = Local{}; x.Parallel() }
 	native := exec.Command("go", "test", "-p", "1", "-mod=readonly", "-count=1", "-v", ".")
 	native.Dir = app
 	raw, err := native.CombinedOutput()
-	if err != nil || strings.Count(string(raw), "--- PASS: TestState") != 2 || strings.Count(string(raw), ": ok\n") != 1 {
+	internalLogs := 0
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.HasPrefix(line, "    same_test.go:") && strings.HasSuffix(line, ": 7 ok") {
+			internalLogs++
+		}
+	}
+	if err != nil || strings.Count(string(raw), "--- PASS: TestState") != 2 ||
+		strings.Count(string(raw), ": 7 ok\n") != 1 || internalLogs != 1 {
 		t.Fatalf("native variants: %v\n%s", err, raw)
 	}
+	t.Logf("native unit report:\n%s", raw)
 	defaults, err := typedIRGoOutput(app, "list", "-mod=readonly", "-test", "-f", "{{if eq .ImportPath \"example.test/command.test\"}}{{.DefaultGODEBUG}}{{end}}", ".")
 	if err != nil || !strings.Contains(string(defaults), "panicnil=1") {
 		t.Fatalf("missing historic launcher profile: %v %s", err, defaults)
@@ -56,7 +66,7 @@ func ordinary() { var x interface{ Parallel() } = Local{}; x.Parallel() }
 	if err = json.Unmarshal(data, &receipt); err != nil || receipt.Language != "1.12" || receipt.EffectiveDefaults != strings.TrimSpace(string(defaults)) || receipt.TableSHA != typedIRArchivedGodebugTableSHA {
 		t.Fatalf("wrong launcher receipt: %v %s", err, data)
 	}
-	if debug, release := runArchiveUnitOwners(t, out, true, false, "ok\n"), runArchiveUnitOwners(t, out, true, true, "ok\n"); debug != release {
+	if debug, release := runArchiveUnitOwners(t, out, true, false, "7 ok\n"), runArchiveUnitOwners(t, out, true, true, "7 ok\n"); debug != release {
 		t.Fatal("different startup between archived unit profiles")
 	}
 
@@ -99,6 +109,9 @@ func TestTypedIRArchiveUnitHistoricalRefusals(t *testing.T) {
 		{"captured argument", "saved = func() { note(t) }", "testing handle"},
 		{"nested capture", "saved = func() { saved = func() { note(t) } }", "testing handle"},
 		{"nonbasic", "t.Error([]int{1})", "basic operands"},
+		{"mixed tuple", "t.Log((mixed()))", "basic operands"},
+		{"spread", `t.Log([]interface{}{7, "ok"}...)`, "testing.Log"},
+		{"captured tuple receiver", "saved = func() { t.Log((pair())) }", "testing handle"},
 		{"recover", "_ = recover()", "panicnil"},
 		{"channel", "_ = make(chan int)", "scheduler"},
 	} {
@@ -108,6 +121,14 @@ func TestTypedIRArchiveUnitHistoricalRefusals(t *testing.T) {
 			v.language = "1.12"
 			v.localMembers[0].body += "\nvar saved func()\nfunc note(t *testing.T) { t.Log(\"note\") }\n"
 			v.localMembers[0].body += "\nfunc dormant(t *testing.T) { " + tc.body + " }\n"
+			switch tc.name {
+			case "mixed tuple", "spread", "captured tuple receiver":
+				v.localMembers[0].body = strings.Replace(v.localMembers[0].body, "if State", "dormant(t)\n\tif State", 1)
+				v.localMembers[0].body += `
+func mixed() (int, []int) { return 7, []int{1} }
+func pair() (int, string) { return 7, "ok" }
+`
+			}
 			app := archiveTestMakeFixture(t, v)
 			p, err := loadArchiveUnit(app)
 			if err == nil {

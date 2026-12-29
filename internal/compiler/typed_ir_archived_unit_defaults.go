@@ -85,8 +85,17 @@ func (s *typedIROrdinaryArchivedSource) checkHistoricalUnit(p *IRProgram) error 
 						if t == nil {
 							return fmt.Errorf("missing historical unit reporting operand")
 						}
-						basic, ok := types.Unalias(t).(*types.Basic)
-						if !ok || basic.Info()&(types.IsBoolean|types.IsInteger|types.IsFloat|types.IsString) == 0 {
+						// Ordinary call lowering expands a sole non-spread tuple once.
+						// Apply the same scalar restriction to every expanded result.
+						if tuple, ok := t.(*types.Tuple); ok && len(call.Args) == 1 {
+							for i := 0; i < tuple.Len(); i++ {
+								if !historicalTestingBasicOperand(tuple.At(i).Type()) {
+									return fmt.Errorf("historical unit reporting requires basic operands")
+								}
+							}
+							continue
+						}
+						if !historicalTestingBasicOperand(t) {
 							return fmt.Errorf("historical unit reporting requires basic operands")
 						}
 					}
@@ -120,6 +129,11 @@ func (s *typedIROrdinaryArchivedSource) checkHistoricalUnit(p *IRProgram) error 
 		}
 	}
 	return nil
+}
+
+func historicalTestingBasicOperand(t types.Type) bool {
+	basic, ok := types.Unalias(t).(*types.Basic)
+	return ok && basic.Info()&(types.IsBoolean|types.IsInteger|types.IsFloat|types.IsString) != 0
 }
 
 // A direct call in a closure can run after the enclosing test returns.
