@@ -120,6 +120,18 @@ func main() { fmt.Println(a.Value(), b.Value(), a.Count(3).Add(a.Value())) }
     return len(symbols), regenerated
 
 
+def check_private_member(caller, target, rust, flags, code, member):
+    p = subprocess.run(["cargo", "check", "--locked", "--offline", "--message-format=json", *flags],
+                       env=rust, cwd=caller, capture_output=True, timeout=120)
+    errors = [r for r in map(json.loads, p.stdout.splitlines())
+              if r["reason"] == "compiler-message" and r["message"]["level"] == "error"]
+    require(p.returncode != 0 and len(errors) == 1 and
+            errors[0]["target"]["name"] == target and
+            (errors[0]["message"].get("code") or {}).get("code") == code and
+            f"`{member}`" in errors[0]["message"]["message"],
+            (target, flags, code, member, p.returncode, errors, p.stderr.decode(errors="replace")))
+
+
 def check_members(cli, work, env, rust, profiles):
     """An exported type must not expose unexported fields or inherent methods."""
     root = work / "members"
@@ -188,17 +200,85 @@ circle_lib = {path = "../circle_lib"}
         ("circle_lib::g_Buffer", "E0616", "g_size", "circle_lib::go_package::g_NewBuffer(7).0.with_mut(|b| b.g_size = 0);"),
     ):
         main.write_text("fn main() { " + body + " }\n")
-        p = subprocess.run(["cargo", "check", "--locked", "--offline", "--message-format=json"],
-                           env=rust, cwd=caller, capture_output=True, timeout=120)
-        errors = [r for r in map(json.loads, p.stdout.splitlines())
-                  if r["reason"] == "compiler-message" and r["message"]["level"] == "error"]
-        require(p.returncode != 0 and len(errors) == 1 and
-                errors[0]["target"]["name"] == "member-client" and
-                (errors[0]["message"].get("code") or {}).get("code") == code and
-                member in errors[0]["message"]["message"], (code, member, errors))
-        member_refusals[f"{owner}.{member}"] = errors[0]["message"]["code"]["code"]
+        check_private_member(caller, "member-client", rust, [], code, member)
+        member_refusals[f"{owner}.{member}"] = code
     print("public record members matched Go, three private member accesses refused")
     return member_refusals
+
+
+def check_interface_members(cli, work, env, rust, profiles):
+    source = work / "mod"
+    source.mkdir(parents=True)
+    (source / "go.mod").write_text("module example.org/reader\n\ngo 1.23\n")
+    (source / "reader.go").write_text("""package reader
+type Reader interface { Read() int; hidden() int }
+type Cell struct { N int }
+func (p *Cell) Read() int { return p.N }
+func (p *Cell) hidden() int { return p.N+1 }
+func New() Reader { return &Cell{7} }
+func Forward(r Reader) int { return r.hidden() }
+""")
+    native = work / "go-client"
+    native.mkdir()
+    (native / "go.mod").write_text("""module example.org/client
+
+go 1.23
+require example.org/reader v0.0.0
+replace example.org/reader => ../mod
+""")
+    go_main = """package main
+import ("fmt"; "example.org/reader")
+func main() { r := reader.New(); fmt.Println(r.Read(), reader.Forward(r)) }
+"""
+    (native / "main.go").write_text(go_main)
+    command = ["go", "run", "-trimpath", "-buildvcs=false", "."]
+    want = run(command, native, env)
+    require(want == b"7 8\n", want)
+    (native / "main.go").write_text(go_main.replace("reader.Forward(r)", "r.hidden()"))
+    rejected = subprocess.run(command, cwd=native, env=env, capture_output=True, timeout=120)
+    require(rejected.returncode != 0 and b"cannot refer to unexported method hidden" in rejected.stderr,
+            (rejected.returncode, rejected.stderr))
+
+    for kind, crate_name in (("named", "reader_demo"), ("auto", "auto")):
+        crate = work / kind / "reader"
+        caller = work / kind / "client"
+        (caller / "src").mkdir(parents=True)
+        run([cli, "translate", "--source", source, "--backend", "legacy", "--package", ".",
+             "--tests", "omit", "--crate-name", crate_name,
+             "--append-profile", "go1.26.3-linux-amd64-v1-heap", "--postprocess", "none",
+             "--out", crate], work, env)
+        (name,) = re.findall(r'^name = "([^"]+)"$', (crate / "Cargo.toml").read_text(), re.M)
+        manifest = json.loads((crate / "go2rust-manifest.json").read_text())
+        (reader_file,) = (entry["rust"] for entry in manifest["files"] if entry["go"] == "reader.go")
+        (interface,) = re.findall(r"^pub type g_Reader = crate::go_scalar_iface::([A-Za-z_]\w*);$",
+                                  (crate / reader_file).read_text(), re.M)
+        (caller / "Cargo.toml").write_text(f"""[package]
+name = "interface-client"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+reader_demo = {{ package = "{name}", path = "../reader" }}
+""")
+        main = caller / "src/main.rs"
+        client = """use reader_demo::go_package::{{g_New, g_Reader}};
+fn main() {{
+    let r: g_Reader = g_New();
+    println!("{{}} {{}}", r.g_Read(), {call});
+}}
+"""
+        positive = client.format(call="reader_demo::go_package::g_Forward(r.clone())")
+        main.write_text(positive)
+        run(["cargo", "generate-lockfile", "--offline"], caller, rust)
+        lock = (caller / "Cargo.lock").read_bytes()
+        for profile, flags in profiles:
+            main.write_text(positive)
+            got = run(["cargo", "run", "--locked", "--offline", *flags], caller, rust)
+            require(got == want, f"{kind}/{profile} public interface members: {got!r} != {want!r}")
+            for private_call in ("r.g_hidden()", f"reader_demo::go_scalar_iface::{interface}::g_hidden(&r)"):
+                main.write_text(client.format(call=private_call))
+                check_private_member(caller, "interface-client", rust, flags, "E0624", "g_hidden")
+            require(lock == (caller / "Cargo.lock").read_bytes(), f"{kind}/{profile} interface client lock changed")
+            print(f"{kind}/{profile}: public interface Read and Forward matched Go, both private slot accesses refused")
 
 
 def check_specializations(cli, work, env, rust, profiles):
@@ -341,6 +421,8 @@ fn main() {{
     refused, regenerated = check_regeneration(cli, work, env, rust, profiles)
     members = check_members(cli, work, env, rust, profiles)
     stack, stack_oracle = check_specializations(cli, work, env, rust, profiles) if heap_stack else ({}, None)
+    if heap_stack:
+        check_interface_members(cli, work / "interfaces", env, rust, profiles)
     if inventory is not None:
         for alias, (folder, _, _) in LIBRARIES.items():
             require(inventory(work / ("source-" + alias))[1] == sources[folder] ==
@@ -352,11 +434,12 @@ fn main() {{
             "private_members_refused": members}
 
 
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiler", type=Path)
     parser.add_argument("--heap-stack", action="store_true",
-                        help="also require the Go 1.26.3 linux/amd64 v1 heap profile and stack clients")
+                        help="also require the Go 1.26.3 linux/amd64 v1 heap profile for stack and interface clients")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="library-cargo-") as temp:
         verify(args.compiler.resolve(strict=True), Path(temp), heap_stack=args.heap_stack)
