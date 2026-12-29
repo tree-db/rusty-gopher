@@ -32,6 +32,77 @@ class NegativeChecks(unittest.TestCase):
 
 
 class BuildEvidence(NegativeChecks):
+    def test_manifest_structure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            crate = Path(tmp).resolve()
+            manifest = crate / "go2rust-manifest.json"
+            header = {"schema": "go2rust-manifest/v1"}
+            row = {"go": "x.go", "rust": "x.rs", "role": "production", "sha256": "hash", "package": None}
+            for bad in (None, [], {**header, "files": {}}, {**header, "files": [None]},
+                        {**header, "files": [row]}):
+                manifest.write_text(json.dumps(bad))
+                self.failure("invalid-evidence", m["read_manifest"], crate, {}, {}, "legacy")
+
+    def test_product_error_is_local(self):
+        def qualify(result):
+            if "malformed" in result:
+                raise AttributeError("invalid nested receipt")
+            result["status"] = "passed"
+
+        first, second = {"malformed": True}, {}
+        collect = m["collect_product"]
+        with mock.patch.dict(collect.__globals__, qualify_product=qualify):
+            collect(first)
+            collect(second)
+        self.assertEqual(first["status"], "failed")
+        self.assertFalse(first["baseline_match"])
+        self.assertEqual(second["status"], "passed")
+
+    def test_direct_links_include_test_entry_and_runtime(self):
+        crate = Path("crate")
+        harness = crate / "src/go_test_main.rs"
+        mapped = {"test.go": {"rust": "src/test.rs"}}
+        typed = {harness, crate / "src/go_testing.rs", crate / "src/go_test_report.rs",
+                 crate / "src/go_exit.rs"}
+        for entry, required in ((harness, typed), (None, {crate / "src/lib.rs"})):
+            linked = required | {crate / "src/test.rs"}
+            m["verify_test_links"](crate, mapped, linked, entry)
+            for path in linked:
+                self.failure("invalid-source-map", m["verify_test_links"],
+                             crate, mapped, linked - {path}, entry)
+
+    def test_artifact_owned_by_selected_test(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            crate = Path(tmp).resolve()
+            harness = crate / "src/go_test_main.rs"
+            target = crate / "target"
+            exe = target / "debug/deps/original_go-1"
+            exe.parent.mkdir(parents=True)
+            exe.touch(mode=0o700)
+            spec = {"kind": ["test"], "name": "original_go", "src_path": str(harness)}
+            artifact = {"reason": "compiler-artifact", "target": spec, "profile": {"test": True},
+                        "manifest_path": str(crate / "Cargo.toml"), "package_id": "local",
+                        "executable": str(exe)}
+
+            def select(change, success=True):
+                finished = {"reason": "build-finished", "success": success}
+                raw = (json.dumps({**artifact, **change}) + "\n" + json.dumps(finished)).encode()
+                return m["test_executable"](raw, crate, target, "debug", "local", harness)
+
+            self.assertEqual(select({}), exe)
+            for change in ({"package_id": "other"}, {"profile": {"test": 1}},
+                           {"manifest_path": "other"}, {"target": {**spec, "kind": "test"}}):
+                self.failure("invalid-test-executable", select, change)
+            self.failure("invalid-test-executable", select, {}, 1)
+
+    def test_baseline_structure(self):
+        base = m["load_baseline"]()
+        entry = base["rows"]["go-wordwrap"]
+        for bad in (None, {**entry, "roots": []}, {**entry, "expect": []},
+                    {**entry, "roots": {"bad": "x"}}):
+            base["rows"]["go-wordwrap"] = bad
+            self.failure("invalid-baseline", m["load_baseline"], json.dumps(base).encode())
+
     def test_changes_between_profiles_and_rows(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp).resolve()
@@ -212,6 +283,9 @@ class BuildEvidence(NegativeChecks):
                         "packages": [{"id": "local", "manifest_path": str(manifest)}]}
             m["check_workspace"](crate, metadata)
             for change in ({"workspace_root": str(crate.parent)},
+                           {"packages": [None]}, {"packages": {}},
+                           {"workspace_members": [None],
+                            "packages": [{"id": None, "manifest_path": str(manifest)}]},
                            {"workspace_members": ["local", "other"]},
                            {"packages": [{"id": "local", "manifest_path": str(crate.parent / "Cargo.toml")}]},
                            {"workspace_members": ["other"]}):

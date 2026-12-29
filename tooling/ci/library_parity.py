@@ -23,6 +23,9 @@ LIBRARIES = {"go-varint": 7, "go-wordwrap": 1, "go-circbuf": 8, "strictjson": 1}
 CONTROL = "test_variants"
 PROFILES = {"debug": [], "release": ["--release"]}
 TIMEOUT = 180
+# The readers include shared native and Cargo verifiers. Malformed
+# collections there can fail field, attribute or positional lookups.
+EVIDENCE_ERRORS = (OSError, ValueError, LookupError, AttributeError, TypeError, RuntimeError, OverflowError)
 
 
 class Failure(RuntimeError):
@@ -45,7 +48,9 @@ def read_object(pairs):
 
 
 def decode(raw):
-    return json.loads(raw, object_pairs_hook=read_object)
+    data = json.loads(raw, object_pairs_hook=read_object)
+    require(isinstance(data, dict), "invalid-evidence", "expected a JSON object")
+    return data
 
 
 def sha(path):
@@ -217,10 +222,18 @@ def read_manifest(crate, files, metadata, backend):
     require(data["schema"] == "go2rust-manifest/v1" and declared == backend
             and typed_receipt.is_file() == (backend == "typed-ir"),
             "wrong-backend", f"wanted {backend}, generated manifest declares {declared}")
+    require(isinstance(data.get("files"), list), "invalid-evidence", "expected a manifest file list")
     mapped = {}
     rust_paths = set()
     for row in data["files"]:
+        require(isinstance(row, dict) and
+                all(isinstance(row.get(k), str) and row[k] for k in
+                    ("go", "rust", "sha256", "role", "package")),
+                "invalid-evidence", "invalid source counterpart fields")
         go_file, rust_file = row["go"], crate / row["rust"]
+        require(row["role"] == "test" or
+                (row["role"] == "production" and package_owner(row["package"], metadata["package"]) == metadata["package"]),
+                "invalid-source-map", f"invalid role or package for {go_file}")
         require(go_file not in mapped and rust_file not in rust_paths and go_file in files and
                 row["sha256"] == files[go_file]["sha256"] and
                 rust_file.resolve() == rust_file and rust_file.is_relative_to(crate) and
@@ -287,7 +300,8 @@ def typed_roots(crate, mapped, events, native, metadata):
     summary = decode((crate / "go2rust-typed-ir.json").read_bytes())
     require(decl["schema"] == "go2rust-original-test-roots/v1" and
             summary["schema"] == "go2rust-typed-ir/v1" and summary["backend"] == "typed-ir" and
-            summary["legacy_fallback"] is False and summary["files"] == len(mapped),
+            summary["legacy_fallback"] is False and type(summary["files"]) is int and
+            summary["files"] == len(mapped) and type(summary["original_test_roots"]) is int,
             "wrong-backend", "invalid typed IR declaration receipt or fallback")
     roots = TYPED["exact_test_roots"](json.dumps(decl).encode(), list(mapped.values()),
                                      summary["original_test_roots"], events, metadata)
@@ -310,27 +324,42 @@ def collect_typed(receipt, declared, native_events):
     return {key(root): "pass" for root in declared}
 
 
-def legacy_executable(raw, crate, target, mode):
+def test_executable(raw, crate, target, mode, package_id, harness):
     candidates, finished = [], []
+    entry = harness if harness is not None else crate / "src/lib.rs"
     for line in raw.splitlines():
         event = decode(line)
         if event["reason"] == "build-finished":
             finished.append(event["success"])
         elif event["reason"] == "compiler-artifact" and event.get("executable"):
             spec = event["target"]
-            require(spec["kind"] == ["lib"] and
-                    Path(spec["src_path"]) == crate / "src/lib.rs" and
-                    Path(event["manifest_path"]) == crate / "Cargo.toml" and
-                    event["profile"]["test"] is True,
-                    "invalid-test-executable", "Cargo artifact is not the generated library test")
+            require(isinstance(spec, dict) and isinstance(event.get("profile"), dict) and
+                    spec.get("kind") == (["lib"] if harness is None else ["test"]) and
+                    (harness is None or spec.get("name") == "original_go") and
+                    spec.get("src_path") == str(entry) and
+                    event.get("manifest_path") == str(crate / "Cargo.toml") and
+                    event.get("package_id") == package_id and event["profile"].get("test") is True and
+                    isinstance(event["executable"], str), "invalid-test-executable",
+                    "Cargo artifact is not the generated library test")
             candidates.append(Path(event["executable"]))
-    require(finished == [True] and len(candidates) == 1, "invalid-test-executable",
-            "Cargo did not finish one generated libtest executable")
+    require(len(finished) == 1 and finished[0] is True and len(candidates) == 1, "invalid-test-executable",
+            "Cargo did not finish one generated test executable")
     path = candidates[0]
     require(path.parent == target / mode / "deps" and path.resolve() == path and
             path.is_file() and os.access(path, os.X_OK),
             "invalid-test-executable", "invalid profile-specific libtest executable")
     return path
+
+
+def verify_test_links(crate, mapped, linked, harness):
+    required = {crate / row["rust"] for row in mapped.values()}
+    if harness is not None:
+        required.update({harness, crate / "src/go_testing.rs", crate / "src/go_test_report.rs",
+                         crate / "src/go_exit.rs"})
+    else:
+        required.add(crate / "src/lib.rs")
+    missing = sorted(str(p.relative_to(crate)) for p in required - linked)
+    require(not missing, "invalid-source-map", f"test executable missing required sources: {missing}")
 
 
 def check_cargo_config(crate, env):
@@ -343,11 +372,14 @@ def check_cargo_config(crate, env):
 
 
 def check_workspace(crate, metadata):
-    packages = metadata["packages"]
-    require(metadata["workspace_root"] == str(crate) and len(packages) == 1 and
-            metadata["workspace_members"] == [packages[0]["id"]] and
-            packages[0]["manifest_path"] == str(crate / "Cargo.toml"),
+    packages = metadata.get("packages")
+    require(metadata.get("workspace_root") == str(crate) and isinstance(packages, list) and
+            len(packages) == 1 and isinstance(packages[0], dict) and
+            isinstance(packages[0].get("id"), str) and packages[0]["id"] and
+            metadata.get("workspace_members") == [packages[0]["id"]] and
+            packages[0].get("manifest_path") == str(crate / "Cargo.toml"),
             "cargo-workspace", "expected the generated crate to own its single-member workspace")
+    return packages[0]["id"]
 
 
 def revoke_product(result):
@@ -361,7 +393,7 @@ def revoke_product(result):
 def collect_product(result, *args):
     try:
         qualify_product(*args, result)
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+    except EVIDENCE_ERRORS as exc:
         revoke_product(result)
         result["error"] = failure(exc)
 
@@ -415,24 +447,20 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
             pinned = ["--manifest-path", manifest, "--locked", "--offline"]
             workspace = successful([rust_env["CARGO"], "metadata", *pinned, "--format-version", "1", "--no-deps"],
                                    crate, rust_env, directory, f"{mode}-metadata", histories)
-            check_workspace(crate, decode(workspace))
+            package_id = check_workspace(crate, decode(workspace))
             check_generated(directory, result)
             raw = successful([rust_env["CARGO"], "test", "--no-run", *pinned, *flags,
                               *cargo_target, "--message-format=json", "--target-dir", target],
                              crate, rust_env, directory, f"{mode}-build", histories)
             tools.verify()
             check_generated(directory, result)
-            if backend == "typed-ir":
-                harness = TYPED["original_test_harness"](crate)
-                executable = TYPED["test_executable"](raw, target, mode, harness)
-            else:
-                executable = legacy_executable(raw, crate, target, mode)
+            harness = TYPED["original_test_harness"](crate) if backend == "typed-ir" else None
+            executable = test_executable(raw, crate, target, mode, package_id, harness)
             dep = executable.with_suffix(".d")
             raw_dep = dep.read_bytes()
             (directory / f"{mode}-sources.d").write_bytes(raw_dep)
             linked = TYPED["direct_rustc_test_sources"](raw_dep, dep, executable, crate)
-            require({crate / row["rust"] for row in mapped.values()} <= linked,
-                    "invalid-source-map", "test executable did not link every source counterpart")
+            verify_test_links(crate, mapped, linked, harness)
             stage.update(built=True, executable_sha256=sha(executable), stage="run")
             receipt = directory / f"{mode}-original-tests.json"
             require(not receipt.exists() and not receipt.is_symlink(), "stale-receipt",
@@ -450,7 +478,7 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
                 outcomes = collect_legacy(stdout, declarations)
             require(outcomes == native, "root-mismatch", "normalized Rust and Go outcomes differ")
             stage.update(full_suite=True, roots=record(outcomes), status="passed")
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+        except EVIDENCE_ERRORS as exc:
             stage.update(status="failed", error=failure(exc))
         # A changed profile input invalidates both profiles, even on a failed run.
         check_generated(directory, result)
@@ -469,15 +497,21 @@ def load_baseline(raw=None):
     rows = baseline["rows"]
     require(baseline["schema"] == "rusty-gopher-library-parity-baseline/v1" and
             re.fullmatch(r"[0-9a-f]{40}", baseline["reviewed_compiler_source"]) and
-            rows.keys() == LIBRARIES.keys() | {CONTROL},
+            isinstance(rows, dict) and rows.keys() == LIBRARIES.keys() | {CONTROL},
             "invalid-baseline", "baseline is missing a required suite or positive control")
     for name, entry in rows.items():
         control = name == CONTROL
         path = f"testdata/typed_ir/{name}" if control else f"upstream/{name}"
-        products = entry["expect"]
-        require(entry["path"] == path and
-                sum(map(len, entry["roots"].values())) == (2 if control else LIBRARIES[name]) and
+        require(isinstance(entry, dict) and entry.get("path") == path and
+                isinstance(entry.get("roots"), dict) and isinstance(entry.get("expect"), dict),
+                "invalid-baseline", f"invalid entry for {name}")
+        products, roots = entry["expect"], entry["roots"]
+        require(all(isinstance(group, list) and group and
+                    all(isinstance(test, str) and test for test in group) and len(group) == len(set(group))
+                    for group in roots.values()) and
+                sum(map(len, roots.values())) == (2 if control else LIBRARIES[name]) and
                 products.keys() == ({"typed-ir"} if control else {"legacy", "typed-ir"}) and
+                (products["typed-ir"] is None or isinstance(products["typed-ir"], dict)) and
                 products.get("legacy") is None and (not control or products["typed-ir"] is None),
                 "invalid-baseline", f"invalid expected source, product, or root roster for {name}")
     return baseline
@@ -590,7 +624,7 @@ def recheck_inputs(out, rows):
 def collect_row(row, *args):
     try:
         qualify_row(*args, row)
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+    except EVIDENCE_ERRORS as exc:
         fail_row(row, exc)
 
 
@@ -657,7 +691,7 @@ def main():
     try:
         raw_baseline = BASELINE.read_bytes()
         baseline = load_baseline(raw_baseline)
-    except (OSError, ValueError, KeyError, TypeError, Failure) as exc:
+    except EVIDENCE_ERRORS as exc:
         parser.error(f"invalid baseline: {exc}")
     out = args.out.absolute()
     if out.is_symlink() or any(out.resolve().is_relative_to(ROOT / entry["path"])
@@ -714,7 +748,7 @@ def main():
             collect_row(row, cli, entry, env, rust_env, tools, out / name, go)
         recheck_inputs(out, rows)
         tools.verify()
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+    except EVIDENCE_ERRORS as exc:
         report["error"] = failure(exc)
     if tools is not None and tools.error is not None:
         report["error"] = tools.error
