@@ -200,8 +200,8 @@ func main(){println(state.N)}
 			{GOVERSION: "go1.26.3", GOFLAGS: "-race", CGO_ENABLED: "1", GOOS: "linux", GOARCH: "amd64"},
 		} {
 			p.ordinaryStartup = nil
-			if err := p.bindOrdinaryStartup(nil, nil, profile, nil); err != nil || !p.ordinaryStartup.localOnly {
-				t.Fatalf("source startup with %q: %v", profile.GOFLAGS, err)
+			if !p.bindSourceStartup(nil, profile) || !p.ordinaryStartup.localOnly {
+				t.Fatalf("source startup with %q", profile.GOFLAGS)
 			}
 		}
 		if p.Packages[p.InitPackages[1]].Path != "example.org/source/a.b" || p.Packages[p.InitPackages[2]].Path != "example.org/source/a-b" {
