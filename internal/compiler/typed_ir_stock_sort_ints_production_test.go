@@ -114,6 +114,66 @@ func TestTypedIRStockSortIntsActualSourceAndPhysicalReceipt(t *testing.T){
  if _,err:=os.Stat(filepath.Join(out,"src","go_slices_sort.rs"));!os.IsNotExist(err){t.Fatal("standalone Ints unexpectedly emits SortFunc asset",err)}
 }
 
+const typedIRSortIntsConvertedSource=`package main
+import "sort"
+type Values []int
+type Alias = Values
+func main(){
+ a:=Values{5,1,4};sort.Ints(a)
+ b:=Alias{99,7,-2,7,88}
+ sub:=b[1:4]
+ sort.Ints((sub))
+ sort.Ints((nil))
+ println(a[0],a[1],a[2])
+ println(b[0],b[1],b[2],b[3],b[4])
+ sub[2]=14
+ println(b[3])
+}
+`
+
+func TestTypedIRStockSortIntsConvertedProductionParity(t *testing.T){
+ const stderr="1 4 5\n99 -2 7 7 88\n14\n"
+ typedIRNumericProductionParityExactSourceFirst(t,"example.test/ordinary-sort-named-conversion",func(*testing.T)string{return typedIRSortIntsConvertedSource},"",stderr)
+}
+
+func TestTypedIRStockSortIntsConvertedPhysicalReceipt(t *testing.T){
+ typedIRMathPureTestProfile(t)
+ dir:=typedIRScalarBinarySearchFixture(t,typedIRSortIntsConvertedSource)
+ p,err:=loadTypedIR(dir,".","omit");if err!=nil{t.Fatal(err)}
+ b,err:=prepareTypedIRReachableFunctions(p);if err!=nil{t.Fatal(err)}
+ if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
+ if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+ inventory,err:=collectTypedIRInterfaceInventory(p,b);if err!=nil{t.Fatal(err)}
+ planner,err:=inventory.finishWithDiagnostics(nil);if err!=nil{t.Fatal(err)}
+ stock,err:=prepareTypedIRStock(planner,b);if err!=nil{t.Fatal(err)}
+ q:=stock.sortInts
+ if q==nil||len(q.sites)!=1{t.Fatal("missing exact converted sort caller")}
+ for f,sites:=range q.sites{
+  if len(sites)!=3{t.Fatal("missing exact converted/nil sort sites")}
+  find:=func(id IRValueID)*IRInstr{
+   for j:=1;j<len(f.Blocks);j++{for k:=range f.Blocks[j].Instrs{
+    op:=&f.Blocks[j].Instrs[k]
+    if len(op.Results)==1&&op.Results[0]==id{return op}
+   }}
+   t.Fatal("missing ordinary producer",id);return nil
+  }
+  a:=find(sites[0].instruction.Inputs[0])
+  sub:=find(sites[1].instruction.Inputs[0])
+  nilValue:=find(sites[2].instruction.Inputs[0])
+  if a.Op!=IRConvert||sub.Op!=IRConvert||len(a.Inputs)!=1||len(sub.Inputs)!=1||
+    a.Span!=sites[0].instruction.Span||sub.Span!=sites[1].instruction.Span||
+    nilValue.Op!=IRZero||nilValue.Span!=p.SpanNode(sites[2].expression.Args[0]){t.Fatal("did not exercise actual implicit assignment and contextual nil")}
+  old:=*sub
+  changed:=typedIRMethodSiteCloneInstruction(old)
+  changed.Inputs[0]=a.Inputs[0]
+  *sub=changed
+  if err=verifyTypedIR(p);err!=nil{t.Fatal("not a valid same-type earlier conversion operand control",err)}
+  if _,err=q.checkSite(f,sites[1].block,sites[1].index);err==nil{t.Fatal("copied earlier named slice source admitted")}
+  *sub=old
+  if err=q.revalidate(stock);err!=nil{t.Fatal("restored converted sort receipt",err)}
+ }
+}
+
 func TestTypedIRStockSortIntsAdjacentSourceRefusals(t *testing.T){
  typedIRMathPureTestProfile(t)
  cases:=[]string{

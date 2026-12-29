@@ -197,16 +197,64 @@ func(q *typedIRStockSortIntsProvider) checkSite(f *IRFunction,block IRBlockID,in
     if err!=nil||actual==nil||!types.AssignableTo(actual,site.signature.Params().At(0).Type()){
         return nil,irUnsupported(i.Span,"different checked sort.Ints actual argument type")
     }
-    // This ordinary one-operand descriptor already has one dominating
-    // actual producer, verified above. Keep its exact source span too;
-    // no copied earlier same-type descriptor can stand in for this use.
-    if f.Values[i.Inputs[0]].Span!=q.stock.program.SpanNode(ast.Unparen(site.expression.Args[0])){
+    // The actual argument descriptor may be the original source
+    // sample, canonical contextual nil, or a checked one-input
+    // assignment conversion from a named slice to []int.
+    if !typedIRStockSortIntsSample(q.stock.program,f,site,actual){
         return nil,irUnsupported(i.Span,"different checked sort.Ints sampled descriptor source")
     }
     c:=typedIRSlicesSortCall{params:[2]IRTypeID{site.params[0]},scalarSort:true,basic:types.Int}
     if err:=typedIRSlicesScalarSortSite(q.stock.program,f,i,c);err!=nil{return nil,err}
     return site,nil
 }
+// Each selected logical argument has one real dominating physical
+// producer. Keep the actual source descriptor separate from an implicit
+// assignment conversion: the lowerer attributes that conversion to the
+// whole call, while contextual nil is emitted at its original argument.
+func typedIRStockSortIntsSample(p *IRProgram,f *IRFunction,site *typedIRCheckedExternalFunctionSite,actual types.Type)bool{
+    if p==nil||f==nil||site==nil||site.expression==nil||len(site.expression.Args)!=1||len(site.params)!=1||
+        len(site.instruction.Inputs)!=1||actual==nil{return false}
+    raw:=site.expression.Args[0]
+    expr:=ast.Unparen(raw)
+    target:=site.signature.Params().At(0).Type()
+    id:=site.instruction.Inputs[0]
+    callAt:=typedIRStaticCallablePosition{site.block,site.index}
+    producer:=func(v IRValueID)(IRInstr,typedIRStaticCallablePosition,bool){
+        var found IRInstr
+        var at typedIRStaticCallablePosition
+        count:=0
+        if v==0||int(v)>=len(f.Values)||f.Values[v].ID!=v{return found,at,false}
+        for j:=1;j<len(f.Blocks);j++{
+            b:=f.Blocks[j]
+            if b.ID!=IRBlockID(j){return found,at,false}
+            for k,row:=range b.Instrs{
+                for _,result:=range row.Results{
+                    if result==v{count++;found=row;at=typedIRStaticCallablePosition{b.ID,k}}
+                }
+            }
+        }
+        return found,at,count==1&&found.Span==f.Values[v].Span
+    }
+    op,at,ok:=producer(id)
+    if !ok||f.Values[id].Type!=site.params[0]||!typedIRStaticCallableDominates(f,at,callAt){return false}
+    if literal,ok:=expr.(*ast.Ident);ok&&site.source.Info.Uses[literal]==types.Universe.Lookup("nil"){
+        return reflect.DeepEqual(op,IRInstr{Op:IRZero,Type:site.params[0],Span:p.SpanNode(raw),Results:[]IRValueID{id}})
+    }
+    if types.Identical(actual,target){return f.Values[id].Span==p.SpanNode(expr)}
+    // A named slice can be assigned to the unnamed parameter only when
+    // their underlying slice types are identical. No unrelated
+    // conversion, interface box or generic conversion rule is granted.
+    named,ok:=types.Unalias(actual).(*types.Named)
+    if !ok||!types.Identical(named.Underlying(),target)||!types.AssignableTo(actual,target)||
+        op.Op!=IRConvert||len(op.Inputs)!=1{return false}
+    src:=op.Inputs[0]
+    if !reflect.DeepEqual(op,IRInstr{Op:IRConvert,Type:site.params[0],Span:site.instruction.Span,Inputs:[]IRValueID{src},Results:[]IRValueID{id}}){return false}
+    input,inputAt,ok:=producer(src)
+    if !ok||input.Span!=p.SpanNode(expr)||!typedIRStaticCallableDominates(f,inputAt,at){return false}
+    sourceType,err:=irInterfaceValueType(p,f,src)
+    return err==nil&&types.Identical(sourceType,actual)
+}
+
 func prepareTypedIRStockSortInts(s *preparedTypedIRStock)(*typedIRStockSortIntsProvider,error){
     q:=&typedIRStockSortIntsProvider{stock:s,owners:map[*types.Package]bool{},sites:map[*IRFunction][]*typedIRCheckedExternalFunctionSite{}}
     p:=s.program
