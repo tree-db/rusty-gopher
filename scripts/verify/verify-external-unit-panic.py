@@ -17,6 +17,7 @@ hashes = helpers["hashes"]
 replace = helpers["replace"]
 run = helpers["run"]
 rust_environment = helpers["rust_environment"]
+replay_original = runpy.run_path(str(Path(__file__).with_name("verify-rebuilt-runtime-testing.py")))["replay_original"]
 
 OWNER = Path("math/bits")
 FILENAME = "unit_panic_test.go"
@@ -24,8 +25,6 @@ PROFILE = "go1.26.3-linux-amd64-v1-heap"
 REFUSAL = "defer/recover requires one leading typed string-error recovery into a named result"
 STATIC_DEFER = "static defer does not support a deferred statement inside a function literal"
 REPORT = "required a panic"
-STOCK_NEXT = "non-scalar or named type: func(x uint, y uint) (hi uint, lo uint)"
-FOLLOWUP = ("TestMulDiv", "TestMulDiv32", "TestMulDiv64")
 DIRECT = '''	checkPanic(func() {
 		panic("direct")
 	})'''
@@ -167,31 +166,6 @@ def compare_rust(output, env, *, detail=None):
             print(detail)
 
 
-def compare_stock(compiler, sdk, work, go, env, rust_env):
-    stock = sdk / "src"
-    translate(compiler, stock, work / "stock-full", env,
-              refusal=refusal("bits_test.go", 934, 13, STOCK_NEXT))
-    native_env = dict(env, GOFLAGS="-gcflags=all=-d=variablemakethreshold=0")
-    native = run([go, "test", "-p", "1", "-count=1", "-v", "-run", "^(Test|Example)", "math/bits"],
-                 native_env)
-    print(native.stdout, end="")
-    passed = Counter(re.findall(r"^--- PASS: (\w+) ", native.stdout, re.MULTILINE))
-    assert sum(passed.values()) == 62 and len(passed) == 62, passed
-    assert all(passed[name] == 1 for name in FOLLOWUP), passed
-    expected = passed - Counter(FOLLOWUP)
-    output = work / "stock-59"
-    omit = [word for root in FOLLOWUP for word in ("--omit-unit-root", root)]
-    args = [compiler, "translate", "--source", stock, "--stock-stdlib", "--package", "./math/bits",
-            "--tests", "unit-examples", "--append-profile", PROFILE, "--postprocess", "none", *omit,
-            "--out", output]
-    run(args, env)
-    for profile in ([], ["--release"]):
-        result = run(["cargo", "test", "--lib", "--offline", "--locked", *profile], rust_env, cwd=output)
-        print(result.stdout, end="")
-        found = Counter(re.findall(r"^test \S+::g_(\w+) \.\.\. ok$", result.stdout, re.MULTILINE))
-        assert found == expected, (expected - found, found - expected)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiler", type=lambda path: Path(path).resolve(strict=True))
@@ -240,7 +214,7 @@ def main():
         qualify(args.compiler, private, work, fixture, go, native_env, rust_env)
         fixture.unlink()
         assert hashes(pkg) == retained
-        compare_stock(args.compiler, sdk, work, go, env, rust_env)
+        replay_original(args.compiler, sdk / "src", work / "stock-full", go, env, rust_env)
     assert hashes(baseline_stock) == input_hashes
 
 
@@ -283,6 +257,7 @@ def qualify(compiler, private, work, fixture, go, native_env, rust_env):
         "deferred": replace(FIXTURE, DIRECT, DIRECT.replace("checkPanic", "defer checkPanic")),
         "unrelated-defer": replace(FIXTURE, DIRECT, DIRECT + "\n	defer func(){}()"),
         "goexit": replace(FIXTURE, 'panic("direct")', 't.Fatalf("terminated inside callback")'),
+        "two-input-stock-target": replace(FIXTURE, 'panic("direct")', '_, _ = Mul64(17, 4)'),
     }
     for name, source in controls.items():
         fixture.write_text(source)

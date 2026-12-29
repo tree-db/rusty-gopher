@@ -33,7 +33,11 @@ type externalUnitCallableArgument struct {
 func externalUnitCallableSignature(t types.Type) *types.Signature {
 	sig, ok := t.(*types.Signature)
 	if !ok || sig.Recv() != nil || sig.TypeParams().Len() != 0 || sig.Variadic() ||
-		sig.Params().Len() != 3 || sig.Results().Len() != 2 {
+		sig.Results().Len() != 2 {
+		return nil
+	}
+	arity := sig.Params().Len()
+	if arity != 2 && arity != 3 {
 		return nil
 	}
 	word := sig.Params().At(0).Type()
@@ -58,6 +62,7 @@ func (c *Compiler) planExternalUnitCallables(p *Package) {
 	// Parsing and publication share the frozen external files already
 	// captured for this stock heap selection.
 	targets := map[*types.Func]bool{}
+	panicTargets := map[*types.Func]bool{}
 	for _, inputs := range []struct {
 		owner *Package
 		files map[string][]byte
@@ -72,9 +77,18 @@ func (c *Compiler) planExternalUnitCallables(p *Package) {
 					continue
 				}
 				fn, _ := inputs.owner.Info.Defs[f.Name].(*types.Func)
-				if fn != nil && fn.Pkg() == inputs.owner.Type && fn.Parent() == inputs.owner.Type.Scope() &&
-					externalUnitCallableSignature(fn.Type()) != nil {
-					targets[fn] = true
+				if fn == nil || fn.Pkg() != inputs.owner.Type || fn.Parent() != inputs.owner.Type.Scope() {
+					continue
+				}
+				sig := externalUnitCallableSignature(fn.Type())
+				if sig == nil {
+					continue
+				}
+				targets[fn] = true
+				// Stock arithmetic calls in the panic observer have their
+				// own, three-input authority.
+				if inputs.owner == p.externalOwner && sig.Params().Len() == 3 {
+					panicTargets[fn] = true
 				}
 			}
 		}
@@ -93,7 +107,7 @@ func (c *Compiler) planExternalUnitCallables(p *Package) {
 		for _, root := range c.testFileRoots(p, file) {
 			if root.Kind == "unit" && goTestSyntax(root.decl, "T") {
 				plan.addRoot(p.Info, root.decl, targets)
-				plan.addPanicRoot(p.Info, file, root.decl, p.externalOwner.Type, targets)
+				plan.addPanicRoot(p.Info, file, root.decl, p.externalOwner.Type, panicTargets)
 			}
 		}
 	}
@@ -190,14 +204,15 @@ func proveExternalUnitCallableHelper(info *types.Info, bind *ast.AssignStmt, han
 		return nil
 	}
 	var param *types.Var
+	var callable *types.Signature
 	var ordinal int
 	for i := 0; i < sig.Params().Len(); i++ {
 		v := sig.Params().At(i)
-		if externalUnitCallableSignature(v.Type()) != nil {
+		if checked := externalUnitCallableSignature(v.Type()); checked != nil {
 			if param != nil {
 				return nil
 			}
-			param, ordinal = v, i
+			param, callable, ordinal = v, checked, i
 		} else if v.Type() != types.Typ[types.String] && v.Type() != types.Typ[types.Uint] &&
 			v.Type() != types.Typ[types.Uint32] && v.Type() != types.Typ[types.Uint64] {
 			return nil
@@ -213,7 +228,7 @@ func proveExternalUnitCallableHelper(info *types.Info, bind *ast.AssignStmt, han
 		return nil
 	}
 	call, ok := ast.Unparen(a.Rhs[0]).(*ast.CallExpr)
-	if !ok || len(call.Args) != 3 || call.Ellipsis.IsValid() {
+	if !ok || len(call.Args) != callable.Params().Len() || call.Ellipsis.IsValid() {
 		return nil
 	}
 	formal, ok := ast.Unparen(call.Fun).(*ast.Ident)
@@ -221,7 +236,7 @@ func proveExternalUnitCallableHelper(info *types.Info, bind *ast.AssignStmt, han
 		return nil
 	}
 	results, _ := info.TypeOf(call).(*types.Tuple)
-	if results == nil || !types.Identical(results, param.Type().(*types.Signature).Results()) {
+	if results == nil || !types.Identical(results, callable.Results()) {
 		return nil
 	}
 	for id, obj := range info.Uses {
@@ -307,8 +322,9 @@ func (e Emitter) unitCallableParameter(lit *ast.FuncLit, v *types.Var) string {
 	if !e.test || e.example || p == nil || p.formals[v] != lit {
 		return ""
 	}
-	word := e.valueType(v.Type().(*types.Signature).Params().At(0).Type(), lit)
-	return fmt.Sprintf("fn(%s, %s, %s) -> (%s, %s)", word, word, word, word, word)
+	params := v.Type().(*types.Signature).Params()
+	word := e.valueType(params.At(0).Type(), lit)
+	return "fn(" + strings.Repeat(word+", ", params.Len()-1) + word + ") -> (" + word + ", " + word + ")"
 }
 
 func (e Emitter) unitCallableArgument(call *ast.CallExpr, i int) string {
@@ -325,11 +341,15 @@ func (e Emitter) unitCallableArgument(call *ast.CallExpr, i int) string {
 	if arg.wrapper == nil {
 		return item
 	}
+	params := make([]string, len(arg.inputs))
+	for i := range params {
+		params[i] = fmt.Sprintf("_g_callable_%d", i)
+	}
 	inputs := make([]string, len(arg.inputs))
 	for i, index := range arg.inputs {
-		inputs[i] = fmt.Sprintf("_g_callable_%d", index)
+		inputs[i] = params[index]
 	}
-	return "|_g_callable_0, _g_callable_1, _g_callable_2| " + item + "(" + strings.Join(inputs, ", ") + ")"
+	return "|" + strings.Join(params, ", ") + "| " + item + "(" + strings.Join(inputs, ", ") + ")"
 }
 
 func (e Emitter) unitCallableCall(call *ast.CallExpr) string {
@@ -340,7 +360,7 @@ func (e Emitter) unitCallableCall(call *ast.CallExpr) string {
 	v := p.calls[call]
 	sig := v.Type().(*types.Signature)
 	e.checkSiblingTrapOrder(call.Args, "test callback arguments mix calls with potentially trapping operands")
-	args := make([]string, len(call.Args))
+	args := make([]string, sig.Params().Len())
 	for i, x := range call.Args {
 		args[i] = e.eval(x, sig.Params().At(i).Type())
 	}

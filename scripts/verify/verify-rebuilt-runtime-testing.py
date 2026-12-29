@@ -2,10 +2,13 @@
 """Exercise the rebuilt runtime/testing boundary on unchanged stock tests."""
 
 import argparse
+from collections import Counter
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import runpy
 import shlex
 import shutil
 import subprocess
@@ -82,6 +85,42 @@ def original_sources(stock):
     return {file.name: hashlib.sha256(file.read_bytes()).hexdigest() for file in (stock / OWNER).glob("*.go")}
 
 
+def original_command(compiler, stock):
+    return [compiler, "translate", "--source", stock, "--stock-stdlib", "--package", f"./{OWNER}",
+            "--tests", "unit-examples", "--append-profile", PROFILE, "--postprocess", "none", "--out"]
+
+
+def replay_original(compiler, stock, output, go, env, rust_env):
+    helpers = runpy.run_path(str(Path(__file__).with_name("verify-external-unit-sizeof.py")))
+    run = helpers["run"]
+    assert run(["rustc", "--version"], env).stdout.split()[1] == "1.93.1"
+    assert run(["cargo", "--version"], env).stdout.split()[1] == "1.93.1"
+    run([*original_command(compiler, stock), output], env)
+
+    native_env = dict(env, GOFLAGS="-gcflags=all=-d=variablemakethreshold=0")
+    native = run([go, "test", "-p", "1", "-count=1", "-v", "-run", "^(Test|Example)", OWNER], native_env)
+    print(native.stdout, end="")
+    # Go and Rust each check the examples' captured output against their
+    # original Output comments. The unchanged roots have no other stdout.
+    go_root = r"^=== RUN   (\w+)\n--- PASS: \1 \([^\n]+\)$"
+    expected = Counter(re.findall(go_root, native.stdout, re.MULTILINE))
+    assert len(expected) == 62 and sum(expected.values()) == 62, expected
+    assert sum(name.startswith("Test") for name in expected) == 26, expected
+    assert sum(name.startswith("Example") for name in expected) == 36, expected
+    go_summary = re.sub(go_root, "", native.stdout, flags=re.MULTILINE).strip()
+    assert re.fullmatch(r"PASS\nok +\tmath/bits\t[0-9.]+s", go_summary), go_summary
+    for flags in ([], ["--release"]):
+        rust = run(["cargo", "test", "--lib", "--offline", "--locked", *flags,
+                    "--", "--nocapture", "--test-threads=1"], rust_env, cwd=output)
+        print(rust.stdout, end="")
+        rust_root = r"^test \S+::g_(\w+) \.\.\. ok\n"
+        observed = Counter(re.findall(rust_root, rust.stdout, re.MULTILINE))
+        assert observed == expected, (expected - observed, observed - expected)
+        rust_summary = re.sub(rust_root, "", rust.stdout, flags=re.MULTILINE).strip()
+        assert re.fullmatch(r"running 62 tests\n\ntest result: ok\. 62 passed; 0 failed; 0 ignored; 0 measured; "
+                            r"0 filtered out; finished in [0-9.]+s", rust_summary), rust_summary
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiler", type=lambda value: Path(value).resolve(strict=True))
@@ -100,11 +139,10 @@ def main():
     assert before
     with tempfile.TemporaryDirectory(prefix="rg-rebuilt-graph-") as temp:
         work = Path(temp)
-        argv = [args.compiler, "translate", "--source", stock, "--stock-stdlib", "--package", f"./{OWNER}",
-                "--tests", "unit-examples", "--append-profile", PROFILE, "--postprocess", "none", "--out"]
-        refuse([*argv, work / "original"], env, "unsupported",
-               "non-scalar or named type: func(x uint, y uint) (hi uint, lo uint)",
-               "math/bits/bits_test.go", 934, 13)
+        helpers = runpy.run_path(str(Path(__file__).with_name("verify-external-unit-sizeof.py")))
+        rust_env = helpers["rust_environment"](work, env)
+        replay_original(args.compiler, stock, work / "original", go, env, rust_env)
+        argv = original_command(args.compiler, stock)
 
         proxy = work / "go"
         proxy.write_bytes(Path(__file__).read_bytes())
@@ -138,7 +176,7 @@ def main():
         refuse([*changed, work / "changed-source"], dict(env, GOROOT=str(private)), FEATURE,
                "active runtime/testing dependency sources differ from the pinned stock closure")
     assert original_sources(stock) == before
-    print("PASS: unchanged originals reached source checking; export, edge and source drift refused")
+    print("PASS: 62 original roots matched native Go in both Rust profiles; export, edge and source drift refused")
 
 
 if __name__ == "__main__":
