@@ -63,6 +63,8 @@ type Package struct {
 	rebuiltRuntimeTesting map[string]rebuiltTestExport
 	runtimeErrorImports   map[*ast.ImportSpec]bool
 	runtimeErrorRoots     map[*ast.FuncDecl]*externalRuntimeErrorPlan
+	externalUnitSizeofImports map[*ast.ImportSpec]bool
+	externalUnitSizeofAliases map[*ast.TypeSpec]bool
 }
 type Compiler struct {
 	selectedLibrary *Package
@@ -190,6 +192,7 @@ type Compiler struct {
 	stockSync, stockAtomic bool
 	plainStringRecover *plainStringRecoverPlan
 	externalRuntimeStringPanic bool
+	externalUnitSizeofInputs map[string][]byte
 	usesStringSplitSeq bool
 	stringSplitSeqSites map[*ast.RangeStmt]*ast.CallExpr
 	boundedChannelCode map[*ast.FuncDecl]string
@@ -1857,6 +1860,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	if primary != nil && primary.Name != "main" && len(primary.GoFiles) > 0 && standard == nil && entry == nil {
 		c.selectedLibrary = primary
 	}
+	if tests == unitExamplesMode {
+		c.captureExternalUnitSizeofInputs(primary)
+	}
 	external := c.addExternalTests(primary, variants, ordinary, listed, standard != nil)
 	if c.markerSource != nil && (c.markerSource.owned == nil || external == nil) {
 		fail("closed-marker-map-source", "expected one authentic ordinary dependency and external Example package")
@@ -1893,6 +1899,7 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		standard.finish(c, primary)
 	}
 	c.bindStockArithmetic()
+	originalLayoutUses := c.externalUnitSizeofUses(external)
 	if tests == closedSharedValueUnitLoadMode {
 		c.sharedValueUnitGoList = listed
 	}
@@ -1918,6 +1925,7 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		c.checkRebuiltFmtCalls(external)
 		if tests == unitExamplesMode {
 			c.planExternalRuntimeErrors(external)
+			c.planExternalUnitSizeof(external, originalLayoutUses)
 		}
 	}
 	if external != nil || rootSelectionMode(tests) || tests == closedSharedValueUnitLoadMode || externalBenchmarks && primary != nil && primary.Name == "main" && len(primary.GoFiles) == 0 {
@@ -1945,6 +1953,9 @@ func (c *Compiler) parseGoFile(path string) (*ast.File, error) {
 		if raw, ok := c.stockArithmetic.packageSource[path]; ok {
 			return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 		}
+	}
+	if raw, ok := c.externalUnitSizeofInputs[path]; ok {
+		return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 	}
 	if c.requiresStrictOriginalInput(path) {
 		raw, err := c.captureParsedOriginalSource(path)
@@ -7941,6 +7952,9 @@ func (c *Compiler) emit() {
 							if test && p.runtimeErrorImports[im] {
 								continue
 							}
+							if test && p.externalUnitSizeofImports[im] {
+								continue
+							}
 							if c.stockArithmetic.aliasImport(f, im) {
 								continue
 							}
@@ -7972,6 +7986,9 @@ func (c *Compiler) emit() {
 						if c.isNativeXMLFile(f) || c.isNativeMutexFile(f) { continue }
 						for _, raw := range d.Specs {
 							a := raw.(*ast.TypeSpec)
+							if test && p.externalUnitSizeofAliases[a] {
+								continue
+							}
 							if q := c.closedSharedValueUnit; q != nil {
 								if q.decl == a {
 									body.WriteString(q.layout.rustDecl(q.symbol))
@@ -8257,6 +8274,9 @@ func (c *Compiler) emit() {
 			}
 			if !captured && c.stockArithmetic != nil {
 				raw, captured = c.stockArithmetic.packageSource[abs]
+			}
+			if !captured {
+				raw, captured = c.externalUnitSizeofInputs[abs]
 			}
 			if !captured && c.markerSource != nil {
 				raw, captured = c.markerSource.logical[abs]
@@ -8879,6 +8899,9 @@ func (c *Compiler) emit() {
 }
 func (c *Compiler) publish(out, mode string) error {
 	if err := c.checkParsedOriginalSources(); err != nil {
+		return err
+	}
+	if err := c.checkExternalUnitSizeofInputs(); err != nil {
 		return err
 	}
 	if q := c.recursiveIntExample; q != nil {

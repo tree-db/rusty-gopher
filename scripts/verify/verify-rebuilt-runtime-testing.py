@@ -91,7 +91,8 @@ def main():
         argv = [args.compiler, "translate", "--source", stock, "--stock-stdlib", "--package", f"./{OWNER}",
                 "--tests", "unit-examples", "--append-profile", PROFILE, "--postprocess", "none", "--out"]
         refuse([*argv, work / "original"], env, "unsupported",
-               "unsupported import unsafe", "math/bits/bits_test.go", 11, 2)
+               "non-scalar or named type: func(x uint, y uint, c uint) (z uint, cout uint)",
+               "math/bits/bits_test.go", 716, 10)
 
         proxy = work / "go"
         proxy.write_bytes(Path(__file__).read_bytes())

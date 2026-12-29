@@ -132,10 +132,35 @@ and an import alias. Its five roots match native Go in both Go-free
 Rust profiles. It also checks the observable failure diagnostics,
 payload identity and atomic refusal of mixed or unproved uses.
 
-The unchanged full selection now reaches `unsupported import unsafe`
-at `math/bits/bits_test.go:11:2` and stops before emitting Rust.
-`TestUintSize` uses `unsafe.Sizeof` at line 16. With `--tests include`,
-explicit benchmark replay for `BenchmarkLeadingZeros` remains the first
+This recovery support moved the first refusal to `unsupported import
+unsafe` at `math/bits/bits_test.go:11:2`.
+
+## External units can use the checked uint Sizeof constant
+
+`TestUintSize` uses `unsafe.Sizeof` on a local `uint` at line 16. On
+the pinned Linux amd64 v1 heap profile, the compiler now verifies the
+builtin identity and compares its checked `uintptr` constant with the
+pinned layout for both types. Every use of the same import binding must
+belong to a retained external unit root. The ordinary constant emitter
+leaves the operand unevaluated. A private direct `uint` alias can
+disappear when all of its checked uses occur inside those operands.
+The compiler rechecks the captured original test bytes before publishing.
+
+    python3 -IB scripts/verify/verify-external-unit-sizeof.py "$compiler"
+
+The verifier compares three independent roots in native Go and Go-free
+debug and release Rust. It checks the failure diagnostic from an incorrect
+width calculation, proves a panicking operand stays unevaluated, and
+checks atomic refusal for out-of-scope alias uses, pointer operations,
+mixed builtins, unselected roots, nonconstant layouts and the wrong
+target.
+
+The full original selection now stops at
+`math/bits/bits_test.go:716:10` before emitting Rust. The local
+`TestAddSubUint` helper receives a function value with two return
+values, which still refuses as `non-scalar or named type: func(x uint,
+y uint, c uint) (z uint, cout uint)`. With `--tests include`, explicit
+benchmark replay for `BenchmarkLeadingZeros` remains the first
 refusal. The 28 separately verified examples and five reviewed fixed
 cohort suites retain their existing evidence. The 62-root mixed Rust
 parity gate stays open.
