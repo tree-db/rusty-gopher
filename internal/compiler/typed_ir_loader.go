@@ -133,6 +133,18 @@ func typedIRGoCommandOutput(cmd *exec.Cmd,operation string)([]byte,error){
 // source-overlay or alternate-manifest flag even when its argument is
 // quoted. Reject rather than parse bytes selected by different metadata.
 func typedIRHasAlternateSourceMetadata(flags string)(bool,error){
+	return typedIRVisitGoFlags(flags, func(word string) (bool, error) {
+		name, _, _ := strings.Cut(word, "=")
+		switch name {
+		case "-overlay", "--overlay", "-modfile", "--modfile":
+			return true, nil
+		}
+		return false, nil
+	})
+}
+
+// Stop when visit finds a match or reports an invalid value.
+func typedIRVisitGoFlags(flags string, visit func(string) (bool, error)) (bool, error) {
 	// Same word boundaries as Go's cmd/internal/quoted.Split:
 	// ASCII whitespace, a quoted whole word only at its start, no
 	// backslash interpretation. This is a flag-name check, not a
@@ -152,9 +164,9 @@ func typedIRHasAlternateSourceMetadata(flags string)(bool,error){
 			for i<len(flags)&&!space(flags[i]){i++}
 			word=flags[start:i]
 		}
-		name:=word
-		if eq:=strings.IndexByte(name,'=');eq>=0{name=name[:eq]}
-		switch name{case "-overlay","--overlay","-modfile","--modfile":return true,nil}
+		if stop, err := visit(word); stop || err != nil {
+			return stop, err
+		}
 	}
 	return false,nil
 }
@@ -383,6 +395,9 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 	envArgs:=[]string{"env","-json","GOOS","GOARCH","GOFLAGS","GOVERSION","GOROOT","GOPROXY","GONOPROXY","GOSUMDB","GOVCS","GOAMD64","GOEXPERIMENT"}
 	fixedExternalProfile:=externalPlan!=nil||capsulePlan!=nil
 	fixedSourceProfile:=fixedExternalProfile||maintenanceProfile||selectedSourceProfile||ordinaryProfile||owned!=nil||ownedArchive
+	if !fixedSourceProfile && !allowArchives {
+		envArgs = append(envArgs, "GOCACHE", "GOCACHEPROG", "GOENV", "CGO_ENABLED")
+	}
 	if fixedSourceProfile||allowArchives{
 		envArgs=append(envArgs,"CGO_ENABLED","GOENV","GOPATH","GOMODCACHE","GOCACHE","GO111MODULE","GOFIPS140","GOCACHEPROG")
 	}
@@ -455,18 +470,27 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 	if controlledArchiveDiscovery&&len(archiveDiagnostics)==1&&archiveDiagnostics[0]!=nil{
 		if err=archiveDiagnostics[0].bindArchiveCache(environment.GOMODCACHE);err!=nil{return nil,err}
 	}
-	if fixedSourceProfile{
-		raw,err=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,frozenExternalEnv,listArgs...),"list")
-	}else if controlledArchiveDiscovery{
-		// No archive candidate can start from legacy ambient selection.
-		// Both probes use the same captured, cache-only, GOENV=off launcher.
-		raw,err=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,probe.Env,listArgs...),"list")
-	}else if libraryDiagnostic!=nil{
-        var certified bool
-        list:=typedIRListCommand(root,environment.GOFLAGS,listArgs...)
-        raw,err,certified=typedIRInitializedLibraryDiagnosticList(probe,environment,list,libraryDiagnostic)
-        if !certified{raw,err=typedIRGoCommandOutput(list,"list")}
-    }else{raw,err=typedIRListOutput(root,environment.GOFLAGS,listArgs...)}
+	var startup *typedIRStartupReplay
+	if fixedSourceProfile {
+		raw, err = typedIRGoCommandOutput(typedIRFrozenGoCommand(probe, frozenExternalEnv, listArgs...), "list")
+	} else {
+		var list *exec.Cmd
+		if controlledArchiveDiscovery {
+			// Both probes use the same captured, cache-only, GOENV=off launcher.
+			list = typedIRFrozenGoCommand(probe, probe.Env, listArgs...)
+		} else {
+			list = typedIRListCommand(root, environment.GOFLAGS, listArgs...)
+		}
+		startup = captureTypedIRStartupReplay(probe, environment, list)
+		defer startup.close()
+		var certified bool
+		if !controlledArchiveDiscovery && libraryDiagnostic != nil {
+			raw, err, certified = typedIRInitializedLibraryDiagnosticList(probe, environment, list, libraryDiagnostic)
+		}
+		if !certified {
+			raw, err = typedIRGoCommandOutput(list, "list")
+		}
+	}
 	if err!=nil{return nil,err}
 	if maintenanceProfile{
 		if err=typedIRRecheckMaintenanceModules(root,maintenanceModules);err!=nil{return nil,err}
@@ -501,12 +525,16 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 	stockCompiled:=map[string][]string{}
 	var externalCompiled []string // actual selected driver CompiledGoFiles for explicit owner only
 	var capsuleRows []typedIRSelectedListPackage
+	var startupRows []typedIRSelectedListPackage
 	var list []GoPackage
 	dec:=json.NewDecoder(bytes.NewReader(raw))
 	for{
 		var listedSource typedIRSelectedListPackage
 		if err=dec.Decode(&listedSource);err==io.EOF{break}else if err!=nil{return nil,err}
 		q:=listedSource.GoPackage
+		if archive == nil && !fixedSourceProfile {
+			startupRows = append(startupRows, listedSource)
+		}
 		if capsulePlan!=nil||selectedSourceProfile{capsuleRows=append(capsuleRows,listedSource)}
 		if q.ImportPath==""||listed[q.ImportPath]{return nil,fmt.Errorf("invalid or duplicate Go package metadata")}
 		listed[q.ImportPath]=true
@@ -743,11 +771,18 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 		testing,err:=l.external.Import("testing");if err!=nil{return nil,err}
 		if _,err=prepareTypedIRTestRoots(p,selection,testing);err!=nil{return nil,err}
 	}
+	if len(startupRows) != 0 && (selection != nil || p.Entry != 0) && p.needsExecutableStartup() &&
+		!p.bindSourceStartup(selection, environment, startup.sdk) {
+		if err := p.bindLocalStartupExports(probe, environment, envArgs, startup, raw, selection); err != nil {
+			return nil, err
+		}
+	}
 	return p,nil
 }
 
 func(p *IRProgram) checkSourceSnapshot()error{
 	if p==nil{return fmt.Errorf("missing source snapshot")}
+	if err:=p.checkStartupSDK();err!=nil{return err}
 	if p.ownedV7!=nil{
 		if p.ownedV7.program!=p||p.ownedV7.modules==nil{return fmt.Errorf("missing exact v7 source module snapshot")}
 		if err:=typedIRRecheckMaintenanceModules(p.Compiler.root,p.ownedV7.modules);err!=nil{return err}
@@ -1247,7 +1282,7 @@ func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,t
 		}
 	}else if deferredArchiveMap!=nil{fail("typed-ir-rust-source-map","missing actual deferred archive source-map custody")}
 	progress.phase("output.publish")
-	if err=program.Compiler.publishFiles(out,mode);err!=nil{fail("typed-ir-publication",err.Error())}
+	if err=program.Compiler.publishFilesChecked(out,mode,program.checkStartupSDK);err!=nil{fail("typed-ir-publication",err.Error())}
 	progress.finish()
 	fmt.Printf("typed-ir: generated %d Go source counterparts\n",len(program.Files)-1)
 	typedIRPrintManualMaintenance(maintenanceReport,changes)

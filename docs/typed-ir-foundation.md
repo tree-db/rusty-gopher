@@ -328,6 +328,43 @@ Go's test convention and actual canonical `*testing.T` signature becomes
 a concrete root. A custom TestMain, parallel tests, Examples, benchmarks
 and fuzzing are not silently treated as ordinary unit tests.
 
+Commands and original unit tests check the same dependency-first package
+order before emitting initialization. Each source package initializes once
+per binary, including the augmented same-package and external test variants.
+When two source initializers can run in either order, the ordinary loader
+reads the selected Go exports with the pinned SDK's `go tool nm`. It uses
+the linker's task names, stock dependencies and separate runtime root to
+determine which initializer runs first. This includes packages that only
+forward a dependency. The loader reacquires the exports in the driver's
+disk cache and checks the effective profile, selected sources, dependencies
+and build IDs. It validates each embedded build ID on the private copy
+inspected by nm, with limits of 128 MiB per archive and 1 GiB per replay.
+The ordinary environment snapshot accepts a stable symlink and checks
+the link and target again before accepting the replay.
+
+A cache program may discard the generated test launcher when list exits.
+In that case the loader checks the launcher role, file-list shape, imports,
+remaps, dependencies and test variant identities, then uses the disk
+launcher's build ID. The original package sources determine test roots.
+The type importer still needs access to the original package exports.
+Without a cache program, the two generated launchers must also match
+byte for byte.
+
+For commands that import only local source, pinned compiler and linker
+rules can prove task priorities directly from the source graph.
+The compiler then checks the order against the
+original source owners before writing Rust. A single dependency chain
+already fixes the relative order and needs no export inspection. Packages
+with only checked scalar constant assignments stay in the import order
+and emitted startup code without requiring a linker probe of their own.
+Direct calls to checked stock `fmt` declarations used only in a command's
+`main` can establish its import without making the command a test root.
+For a direct command-only `os.Exit`, the same importer must already own
+the pinned `fmt` dependency on `os`. Calls reachable from tests still face
+the ordinary restrictions. A blank import or an unused helper alone cannot
+authorize startup. Unproved dynamic calls and foreign initialization still
+stop translation before publication.
+
 The generated sequential Cargo test target has `harness = false`,
 because the current single-thread Go runtime shares real package globals
 and initialization across the original root order. Actual `testing.T`
