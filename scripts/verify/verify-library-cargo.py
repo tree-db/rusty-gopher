@@ -181,10 +181,11 @@ circle_lib = {path = "../circle_lib"}
     for profile, flags in profiles:
         got = run(["cargo", "run", "--locked", "--offline", *flags], caller, rust)
         require(got == want, f"{profile} public record members: {got!r}")
-    for code, member, body in (
-        ("E0616", "g_size", "box_lib::go_package::g_New(7).g_size = 0;"),
-        ("E0624", "g_hidden", "box_lib::go_package::g_Box::g_hidden(box_lib::go_package::g_New(7));"),
-        ("E0616", "g_size", "circle_lib::go_package::g_NewBuffer(7).0.with_mut(|b| b.g_size = 0);"),
+    member_refusals = {}
+    for owner, code, member, body in (
+        ("box_lib::g_Box", "E0616", "g_size", "box_lib::go_package::g_New(7).g_size = 0;"),
+        ("box_lib::g_Box", "E0624", "g_hidden", "box_lib::go_package::g_Box::g_hidden(box_lib::go_package::g_New(7));"),
+        ("circle_lib::g_Buffer", "E0616", "g_size", "circle_lib::go_package::g_NewBuffer(7).0.with_mut(|b| b.g_size = 0);"),
     ):
         main.write_text("fn main() { " + body + " }\n")
         p = subprocess.run(["cargo", "check", "--locked", "--offline", "--message-format=json"],
@@ -195,7 +196,9 @@ circle_lib = {path = "../circle_lib"}
                 errors[0]["target"]["name"] == "member-client" and
                 (errors[0]["message"].get("code") or {}).get("code") == code and
                 member in errors[0]["message"]["message"], (code, member, errors))
+        member_refusals[f"{owner}.{member}"] = errors[0]["message"]["code"]["code"]
     print("public record members matched Go, three private member accesses refused")
+    return member_refusals
 
 
 def check_specializations(cli, work, env, rust, profiles):
@@ -333,7 +336,7 @@ fn main() {{
         observed[profile] = {"matched": len(got.splitlines())}
         print(f"{profile}: 8 original tests, 16 matching results from two dependencies")
     refused, regenerated = check_regeneration(cli, work, env, rust, profiles)
-    check_members(cli, work, env, rust, profiles)
+    members = check_members(cli, work, env, rust, profiles)
     stack = check_specializations(cli, work, env, rust, profiles) if heap_stack else {}
     if inventory is not None:
         for alias, (folder, _, _) in LIBRARIES.items():
@@ -341,7 +344,8 @@ fn main() {{
                     inventory(staged / folder / "source")[1], f"changed consumer sources: {folder}")
     return {"profiles": observed, "roots": original_roots,
             "source_sha256": sources, "regeneration": regenerated, "heap_stack": stack,
-            "lock_sha256": hashlib.sha256(lock).hexdigest(), "private_imports_refused": refused}
+            "lock_sha256": hashlib.sha256(lock).hexdigest(), "private_imports_refused": refused,
+            "private_members_refused": members}
 
 
 if __name__ == "__main__":

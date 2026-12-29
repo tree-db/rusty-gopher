@@ -184,8 +184,14 @@ def consumer_rows(receipt, library_report, profiles):
     require(receipt["source_sha256"] == pins, "consumer source inventory differs from paired library")
     for kind in ("profiles", "regeneration", "heap_stack"):
         require(receipt[kind].keys() == profiles.keys(), f"missing or unexpected consumer profile: {kind}")
-    require(hex_digest(receipt["lock_sha256"], 64) and receipt["private_imports_refused"] == 4,
+    require(hex_digest(receipt["lock_sha256"], 64)
+            and type(receipt.get("private_imports_refused")) is int
+            and receipt["private_imports_refused"] == 4,
             "incomplete locked consumer or private import evidence")
+    members = receipt.get("private_members_refused")
+    require(members == {"box_lib::g_Box.g_size": "E0616", "box_lib::g_Box.g_hidden": "E0624",
+                        "circle_lib::g_Buffer.g_size": "E0616"},
+            "incomplete private member evidence")
     rows = []
     for profile, result in sorted(receipt["profiles"].items()):
         require(type(result["matched"]) is int and result["matched"] == 16, "missing consumer observations")
@@ -200,6 +206,8 @@ def consumer_rows(receipt, library_report, profiles):
                               detail="int and string clients matched Go"))
     rows.append(entry_row("stable consumer", "private imports", "legacy", "debug", "refused",
                           detail=f"{receipt['private_imports_refused']} expected unresolved imports"))
+    for name, code in sorted(members.items()):
+        rows.append(entry_row("stable consumer", name, "legacy", "debug", "refused", detail=code))
     return rows
 
 

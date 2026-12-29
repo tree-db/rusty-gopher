@@ -81,6 +81,8 @@ For a baseline refresh, run the changed compiler into a fresh directory and revi
 
 ## Coverage scorecards
 
+The debug consumer records four refused imports and a separate rustc diagnostic for each of three private member accesses. Each member row identifies the crate, record and member. Both pull requests and pushes to main run Extended qualification when the shared scorecard or compiler input inventory changes.
+
 The consumer builds from copies of the verified strictjson and go-varint staging directories. It records their source hashes and checks them again after execution. The 16 call comparisons, two regeneration revisions and heap stack int and string clients each have a row per profile. For all 85 lessons, `census.json` binds the replay compiler and tracked revision to both the admission and native ledgers. The publisher checks this receipt independently of both pure batches.
 
 Core runs staged library parity and the stable two-crate Cargo consumer from the ordinary `check.py parity` step, after the existing default CLI replay. The combined scorecard appears in that job's Actions summary. Core A archives `core-parity-<run>-<attempt>-<sha>` for 14 days on success and failure. The artifact contains `parity.log` and all evidence collected under `report/`, including the library report and raw logs, consumer receipt and both scorecard formats when complete. A failed run may have only a partial log. A local run can retain the Markdown, JSON and library logs in a fresh directory.
