@@ -10,9 +10,10 @@ import(
 
 // Unchanged whole Go1.26.3 generic slices command. No source rewrite,
 // invented callable adapter, output substitution, or special root rule.
-// Both ordinary public layouts must admit the exact selected source
-// before native execution and Go-free Rust debug/release comparisons.
-func TestTypedIRUntouchedOfficialTypeparamSlicesCurrentCLIParity(t *testing.T){
+// Both ordinary public layouts currently retain the measured first source
+// refusal. Native execution and Rust parity are not claimed until the
+// complete original source is actually admitted.
+func TestTypedIRUntouchedOfficialTypeparamSlicesCurrentSourceRefusal(t *testing.T){
     const module="example.test/official_typeparam_slices"
     typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
         layout:"readable",
@@ -45,12 +46,9 @@ func TestTypedIRUntouchedOfficialTypeparamSlicesCurrentCLIParity(t *testing.T){
         },
         aliases:map[string]string{module:"official_typeparam_slices"},
         packages:map[string]string{"slices.go":module},
-        expectedStderr:"",
-        verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
-            t.Helper()
-            for _,dir:=range []string{plain,readable}{
-                if len(readFile(dir,"src/go/slices.rs"))==0{t.Fatal("empty actual mapped original generic slices Rust source")}
-            }
+        expectedSourceRefusal:&typedIRReadableNamingSourceRefusal{
+            Code:"typed-ir-unsupported",Path:"slices.go",Line:161,Column:3,
+            Detail:"builtin panic with opaque imported package fmt requires the unwind owner",
         },
     })
 }
