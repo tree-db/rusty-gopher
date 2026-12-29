@@ -337,7 +337,9 @@ the linker's task names, stock dependencies and separate runtime root to
 determine which initializer runs first. This includes packages that only
 forward a dependency. The compiler then checks the order against the
 original source owners before writing Rust. A single dependency chain
-already fixes the relative order and needs no export inspection.
+already fixes the relative order and needs no export inspection. Packages
+with only checked scalar constant assignments stay in the import order
+and emitted startup code without requiring a linker probe of their own.
 Direct calls to checked stock `fmt` declarations used only in a command's
 `main` can establish its import without making the command a test root.
 For a direct command-only `os.Exit`, the same importer must already own

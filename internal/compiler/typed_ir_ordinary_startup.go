@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"fmt"
+	"go/types"
 	"os/exec"
 	"slices"
 )
@@ -17,6 +18,24 @@ type typedIROrdinaryStartup struct {
 	priorities map[string]string
 }
 
+// A checked constant stored in its own scalar package variable cannot
+// observe sibling startup. Keep the package in the import graph and in
+// emitted code. Only the need for executable ordering can be elided.
+func (pkg *IRPackage) needsStartupOrder() bool {
+	if len(pkg.InitFuncs) != 0 {
+		return true
+	}
+	for _, init := range pkg.InitOrder {
+		if init == nil || len(init.Lhs) != 1 || init.Lhs[0] == nil || pkg.Source == nil || pkg.Source.Info == nil {
+			return true
+		}
+		if _, scalar := init.Lhs[0].Type().Underlying().(*types.Basic); !scalar || pkg.Source.Info.Types[init.Rhs].Value == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // A chain of source initializers has only one observable order, even
 // when the linker interleaves stock tasks. Check each consecutive pair
 // for transitive dependence before paying for export inspection.
@@ -24,7 +43,7 @@ func (p *IRProgram) needsExecutableStartup() bool {
 	var previous IRPackageID
 	for _, id := range p.InitPackages {
 		pkg := &p.Packages[id]
-		if len(pkg.InitFuncs) == 0 && len(pkg.InitOrder) == 0 {
+		if !pkg.needsStartupOrder() {
 			continue
 		}
 		if previous != 0 {
