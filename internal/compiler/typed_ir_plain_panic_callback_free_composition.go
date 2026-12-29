@@ -71,7 +71,7 @@ func typedIRPlainPanicValueAggregate(t types.Type)bool{
 // for the value-producing graph outside this exact call.
 func typedIRPlainPanicCheckedNewSprintfArguments(p *IRProgram,q *typedIRInterfacePlanner,d *typedIRFmtDomain,f *IRFunction,call IRInstr,src *Package,source *ast.CallExpr,values []IRValueID,format string)bool{
     if p==nil||q==nil||d==nil||f==nil||src==nil||src.Info==nil||source==nil||
-        q.familyBindings==nil||len(source.Args)!=len(values)+1||len(call.Inputs)!=2{return false}
+        q.familyBindings==nil||q.familyBindings.Graph==nil||len(source.Args)!=len(values)+1||len(call.Inputs)!=2{return false}
     lit,ok:=ast.Unparen(source.Args[0]).(*ast.BasicLit)
     if !ok{return false}
     tv,ok:=src.Info.Types[lit]
@@ -118,7 +118,10 @@ func typedIRPlainPanicCheckedNewSprintfArguments(p *IRProgram,q *typedIRInterfac
         if a.block!=consumer.block||b.block!=consumer.block||a.row<=lastSample||a.row>=firstBox||
             b.row<=lastBox||b.row>=packAt.row{return false}
         actual,err:=irInterfaceValueType(p,f,sample)
-        if err!=nil||actual==nil||!types.Identical(actual,src.Info.TypeOf(arg)){return false}
+        checkedType:=src.Info.TypeOf(arg)
+        if err!=nil||actual==nil||checkedType==nil{return false}
+        instantiated,err:=q.familyBindings.Graph.ActualType(f.Instance,checkedType)
+        if err!=nil||instantiated==nil||!types.Identical(actual,instantiated){return false}
         slot:=q.familyBindings.locals[f.Instance][variable];pid:=op.Places[0]
         if slot==0||int(slot)>=len(p.Symbols)||pid==0||int(pid)>=len(f.Places){return false}
         symbol,place:=p.Symbols[slot],f.Places[pid]

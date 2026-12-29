@@ -2,6 +2,7 @@ package compiler
 
 import (
  "bytes"
+ "go/types"
  "strings"
  "testing"
 )
@@ -16,12 +17,27 @@ func report(fail bool,p Pair[int,string],ok bool,n float64,left,right string){
 func main(){report(false,Pair[int,string]{3,"y"},true,1.25,"oak","elm")}
 `
 
+// The lexical source formatter operands really are type parameters,
+// not pre-instantiated concrete type nodes. The selected actual
+// report[float64,string] frame still has the canonical checked slots.
+const typedIRPlainPanicGenericValueSprintfProgram = `package main
+import "fmt"
+type Pair[A,B any] struct{ A A; B B }
+func report[F ~float64,S ~string](fail bool,p Pair[int,string],ok bool,n F,left,right S){
+ if fail{panic(fmt.Sprintf("%v %v %f %s %s",p,ok,n,left,right))}
+ println(fmt.Sprintf("%v %v %f %s %s",p,ok,n,left,right))
+}
+func main(){report(false,Pair[int,string]{3,"y"},true,1.25,"oak","elm")}
+`
+
 func TestTypedIRPlainPanicValueSprintfBothLayouts(t *testing.T){
  const module="example.test/plain-panic-value-sprintf"
  const row="{3 y} true 1.250000 oak elm"
  for _,test:=range []struct{name,source,stderr string;status int}{
   {"normal",typedIRPlainPanicValueSprintfProgram,row+"\n",0},
   {"fatal",strings.Replace(typedIRPlainPanicValueSprintfProgram,"report(false,","report(true,",1),"panic: "+row+"\n",2},
+  {"generic-normal",typedIRPlainPanicGenericValueSprintfProgram,row+"\n",0},
+  {"generic-fatal",strings.Replace(typedIRPlainPanicGenericValueSprintfProgram,"report(false,","report(true,",1),"panic: "+row+"\n",2},
  }{
   t.Run(test.name,func(t *testing.T){
    typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
@@ -42,11 +58,43 @@ func TestTypedIRPlainPanicValueSprintfBothLayouts(t *testing.T){
 }
 
 func TestTypedIRPlainPanicValueSprintfCopiedSourceSamples(t *testing.T){
- p:=readableStraightActualSource(t,typedIRPlainPanicValueSprintfProgram)
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,row:=range []struct{name,source string;generic bool}{
+  {"concrete",typedIRPlainPanicValueSprintfProgram,false},
+  {"instantiated",typedIRPlainPanicGenericValueSprintfProgram,true},
+ }{
+  t.Run(row.name,func(t *testing.T){typedIRPlainPanicCopiedSourceSamples(t,row.source,row.generic)})
+ }
+}
+
+func typedIRPlainPanicCopiedSourceSamples(t *testing.T,source string,generic bool){
+ t.Helper()
+ p:=readableStraightActualSource(t,source)
  q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
  if err!=nil||q==nil||stock==nil||verifyTypedIR(p)!=nil{t.Fatal("different actual checked ordinary source",err)}
  f:=readableStraightActualFunction(t,p,"report")
  src:=p.SourcePackage(f.Package)
+ if generic{
+  if src==nil||src.Info==nil||q.familyBindings==nil||q.familyBindings.Graph==nil||f.Decl==nil{t.Fatal("missing exact generic formatter source")}
+  instance:=q.familyBindings.Graph.Instance(f.Instance)
+  if instance==nil||len(instance.Args)!=2||!types.Identical(instance.Args[0],types.Typ[types.Float64])||!types.Identical(instance.Args[1],types.Typ[types.String]){
+   t.Fatal("missing actual report[float64,string] instance")
+  }
+  wanted:=map[string]types.Type{"n":types.Typ[types.Float64],"left":types.Typ[types.String],"right":types.Typ[types.String]}
+  for _,field:=range f.Decl.Type.Params.List{
+   for _,ident:=range field.Names{
+    want:=wanted[ident.Name];if want==nil{continue}
+    variable,ok:=src.Info.Defs[ident].(*types.Var)
+    if !ok||variable==nil{t.Fatal("missing actual lexical formatter variable")}
+    raw,ok:=variable.Type().(*types.TypeParam)
+    if !ok{t.Fatal("fixture does not sample a lexical type parameter",ident.Name)}
+    actual,e:=q.familyBindings.Graph.ActualType(f.Instance,raw)
+    if e!=nil||!types.Identical(actual,want){t.Fatal("different actual instantiated formatter formal",ident.Name,e)}
+    delete(wanted,ident.Name)
+   }
+  }
+  if len(wanted)!=0{t.Fatal("missing actual generic source formal roster",wanted)}
+ }
  imported,err:=q.actualStockPackage("fmt")
  if err!=nil||src==nil||!typedIRPlainPanicSimpleSprintfLeaf(p,q,src.Type,imported){t.Fatal("missing actual callback-free value formatter proof",err)}
  var packSite typedIRRecoverSite
