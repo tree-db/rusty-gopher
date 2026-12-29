@@ -11,6 +11,7 @@ import (
     "os"
     "os/exec"
     "path/filepath"
+    "runtime"
     "strings"
     "testing"
     "time"
@@ -50,7 +51,74 @@ func TestMathUnitAbsBits(t *testing.T) {
 }
 `
 
+type typedIRMathUnitTestRoot struct{Name,Package,Go string;Symbol uint32}
+type typedIRMathUnitFixture struct{
+    source map[string]string
+    roots map[string]typedIRMathUnitTestRoot
+    nativePackage string
+    stockIter bool
+}
 func TestTypedIRMathPureOriginalUnitProductionParity(t *testing.T){
+    typedIRMathPureOriginalUnitParity(t,func(t *testing.T)typedIRMathUnitFixture{
+        return typedIRMathUnitFixture{
+            source:map[string]string{
+                "go.mod":"module example.invalid/mathunit\n\ngo 1.23\n",
+                "mathunit.go":"package mathunit\nimport \"math\"\nfunc Magnitude(v float64) float64{return math.Abs(v)}\n",
+                "mathunit_test.go":typedIRMathUnitOrdinarySame,
+                "abs_test.go":typedIRMathUnitOrdinaryExternal,
+            },
+            roots:map[string]typedIRMathUnitTestRoot{
+                "TestMathUnitScalar":{Name:"TestMathUnitScalar",Package:"example.invalid/mathunit",Go:"mathunit_test.go"},
+                "TestMathUnitAbsBits":{Name:"TestMathUnitAbsBits",Package:"example.invalid/mathunit_test",Go:"abs_test.go"},
+            },
+            nativePackage:"example.invalid/mathunit",
+        }
+    })
+    t.Log("actual original math unit source admission, two unchanged Go test roots, native and Go-free Rust debug/release all passed with 21 checked math APIs and exact Abs bit assertions")
+}
+
+// Exact existing staged upstream VividCortex/ewma v1.2.0
+// commit 487e8c9fe1e218b64696ee0219903a3a40d0dc2b, tree
+// 9f50c838f2e9ed5c0f15a9e4e6ead8ceafdc8463. The repository's original
+// MIT license attribution is unchanged; this test copies only the
+// authenticated existing upstream input and does not rewrite it.
+func TestTypedIRMathPureOriginalEWMAParity(t *testing.T){
+    typedIRMathPureOriginalUnitParity(t,func(t *testing.T)typedIRMathUnitFixture{
+        t.Helper()
+        const pinnedSource="github.com/VividCortex/ewma v1.2.0 commit 487e8c9fe1e218b64696ee0219903a3a40d0dc2b (tree 9f50c838f2e9ed5c0f15a9e4e6ead8ceafdc8463).\nBoth original Go files, go.mod, README, and license verified byte for byte against Git objects.\n"
+        const pinnedSums="20b35c2710418fe6bc48f805fe6425c095ebd06299ac61fc9107d9b51d7c11e6  go.mod\n9a6c3aa72d265f8f5fd6068d3de786741acb89edccf1c4011bc6a8b2ca64668c  LICENSE\nb1242215c38483355f332b6c6d5fc70fd64e211aeab0cdf10b883fcc2fb409ea  README.md\n14b5475045a3f47c3447f0ccd80caf65654ffbc8314974447b6ab9629dfdd1c7  ewma.go\n8b78dcea4d95100ebfd35726a51c61df618bf1f5e77bba1dd217a2bfcea784f8  ewma_test.go\n"
+        pins:=map[string]string{
+            "go.mod":"20b35c2710418fe6bc48f805fe6425c095ebd06299ac61fc9107d9b51d7c11e6",
+            "LICENSE":"9a6c3aa72d265f8f5fd6068d3de786741acb89edccf1c4011bc6a8b2ca64668c",
+            "README.md":"b1242215c38483355f332b6c6d5fc70fd64e211aeab0cdf10b883fcc2fb409ea",
+            "ewma.go":"14b5475045a3f47c3447f0ccd80caf65654ffbc8314974447b6ab9629dfdd1c7",
+            "ewma_test.go":"8b78dcea4d95100ebfd35726a51c61df618bf1f5e77bba1dd217a2bfcea784f8",
+        }
+        dir:=filepath.Join("..","..","upstream","go-ewma")
+        entries,err:=os.ReadDir(dir);if err!=nil||len(entries)!=7{t.Fatal("different exact staged EWMA input roster",err)}
+        source:=map[string]string{}
+        for _,entry:=range entries{
+            if !entry.Type().IsRegular(){t.Fatal("nonregular original EWMA staged input",entry.Name())}
+            name:=entry.Name()
+            raw,err:=os.ReadFile(filepath.Join(dir,name));if err!=nil{t.Fatal(err)}
+            switch name{
+            case "SOURCE":if string(raw)!=pinnedSource{t.Fatal("different original EWMA provenance")}
+            case "PINNED_SOURCE_SHA256SUMS":if string(raw)!=pinnedSums{t.Fatal("different original EWMA source manifest")}
+            default:pin,ok:=pins[name];if !ok||fmt.Sprintf("%x",sha256.Sum256(raw))!=pin{t.Fatal("different original EWMA source leaf",name)}
+            }
+            source[name]=string(raw)
+        }
+        roots:=map[string]typedIRMathUnitTestRoot{}
+        for _,name:=range []string{"TestSimpleEWMA","TestVariableEWMA","TestVariableEWMA2","TestVariableEWMAWarmup","TestVariableEWMAWarmup2"}{
+            roots[name]=typedIRMathUnitTestRoot{Name:name,Package:"github.com/VividCortex/ewma",Go:"ewma_test.go"}
+        }
+        return typedIRMathUnitFixture{source:source,roots:roots,nativePackage:"github.com/VividCortex/ewma",stockIter:true}
+    })
+    t.Log("actual unchanged original EWMA v1.2.0 five native Go and Go-free Rust debug/release unit roots passed")
+}
+
+func typedIRMathPureOriginalUnitParity(t *testing.T,makeFixture func(*testing.T)typedIRMathUnitFixture){
+    t.Helper()
     typedIRMathPureTestProfile(t)
     for key,value:=range map[string]string{
         "CGO_ENABLED":"0","GOPROXY":"off","GOSUMDB":"off","GODEBUG":"","GOFIPS140":"off",
@@ -103,11 +171,13 @@ func TestTypedIRMathPureOriginalUnitProductionParity(t *testing.T){
     for _,d:=range append(filepath.SplitList(buildPath),emptyPath){
         if _,err=os.Stat(filepath.Join(d,"go"));!os.IsNotExist(err){t.Fatal("Go unexpectedly available on Rust PATH",d,err)}
     }
-    source:=map[string]string{
-        "go.mod":"module example.invalid/mathunit\n\ngo 1.23\n",
-        "mathunit.go":"package mathunit\nimport \"math\"\nfunc Magnitude(v float64) float64{return math.Abs(v)}\n",
-        "mathunit_test.go":typedIRMathUnitOrdinarySame,
-        "abs_test.go":typedIRMathUnitOrdinaryExternal,
+    original:=makeFixture(t)
+    source,rootWant:=original.source,original.roots
+    if source["go.mod"]==""||len(rootWant)==0||original.nativePackage==""{t.Fatal("incomplete actual original unit fixture")}
+    expectedGoFiles:=0
+    for name:=range source{
+        if filepath.Base(name)!=name||name=="."||name==".."{t.Fatal("different original unit file path",name)}
+        if strings.HasSuffix(name,".go"){expectedGoFiles++}
     }
     for name,data:=range source{if err=os.WriteFile(filepath.Join(fixture,name),[]byte(data),0600);err!=nil{t.Fatal(err)}}
     requireUnchanged:=func(){
@@ -135,7 +205,7 @@ func TestTypedIRMathPureOriginalUnitProductionParity(t *testing.T){
     }
     var ir struct{Backend string;LegacyFallback *bool `json:"legacy_fallback"`;Roots int `json:"original_test_roots"`;Files int;Functions int}
     readJSON(filepath.Join(generated,"go2rust-typed-ir.json"),&ir)
-    if ir.Backend!="typed-ir"||ir.LegacyFallback==nil||*ir.LegacyFallback||ir.Roots!=2||ir.Files!=3||ir.Functions<3{t.Fatal("different actual original unit IR receipt",ir)}
+    if ir.Backend!="typed-ir"||ir.LegacyFallback==nil||*ir.LegacyFallback||ir.Roots!=len(rootWant)||ir.Files!=expectedGoFiles||ir.Functions<3||ir.Functions<len(rootWant){t.Fatal("different actual original unit IR receipt",ir)}
     var manifest struct{Files []struct{Go,Rust,SHA256 string}}
     readJSON(filepath.Join(generated,"go2rust-manifest.json"),&manifest)
     if len(manifest.Files)!=ir.Files{t.Fatal("missing original unit counterpart roster")}
@@ -151,13 +221,8 @@ func TestTypedIRMathPureOriginalUnitProductionParity(t *testing.T){
         info,err:=os.Lstat(path);if err!=nil||!info.Mode().IsRegular(){t.Fatal("missing physical counterpart",path,err)}
         linked[path]=true;goFiles[f.Go]=true
     }
-    type testRoot struct{Name,Package,Go string;Symbol uint32}
-    var roots struct{Schema string;Roots []testRoot}
+    var roots struct{Schema string;Roots []typedIRMathUnitTestRoot}
     readJSON(filepath.Join(generated,"go2rust-original-test-roots.json"),&roots)
-    rootWant:=map[string]testRoot{
-        "TestMathUnitScalar":{Name:"TestMathUnitScalar",Package:"example.invalid/mathunit",Go:"mathunit_test.go"},
-        "TestMathUnitAbsBits":{Name:"TestMathUnitAbsBits",Package:"example.invalid/mathunit_test",Go:"abs_test.go"},
-    }
     if roots.Schema!="go2rust-original-test-roots/v1"||len(roots.Roots)!=len(rootWant){t.Fatal("different actual original Test roots",roots)}
     seenRoots:=map[string]bool{}
     symbols:=map[uint32]bool{}
@@ -174,6 +239,10 @@ func TestTypedIRMathPureOriginalUnitProductionParity(t *testing.T){
         if err!=nil||!info.Mode().IsRegular(){t.Fatal("missing actual unit runtime source",path,err)}
         linked[path]=true
     }
+    wantProfile,err:=typedIRTestingProfile("go1.26.3",runtime.GOROOT())
+    actualProfile,readErr:=os.ReadFile(filepath.Join(generated,"go2rust-testing-profile.json"))
+    if err!=nil||readErr!=nil||!bytes.Equal(wantProfile,actualProfile){t.Fatal("different actual original stock testing source receipt",err,readErr)}
+    if original.stockIter{linked[typedIRMathUnitOriginalIterStartup(t,generated,harness,original.nativePackage)]=true}
     cmd:=exec.Command(goTool,"test","-json","-mod=readonly","-count=1","-parallel=1","-run","^Test",".")
     cmd.Dir=fixture
     var stdout,stderr bytes.Buffer
@@ -186,7 +255,7 @@ func TestTypedIRMathPureOriginalUnitProductionParity(t *testing.T){
         var row struct{Action,Package,Test string}
         if err=json.Unmarshal(scan.Bytes(),&row);err!=nil{t.Fatal(err)}
         if row.Test==""{continue}
-        if row.Package!="example.invalid/mathunit"{t.Fatal("unknown actual native test package",row)}
+        if row.Package!=original.nativePackage{t.Fatal("unknown actual native test package",row)}
         switch row.Action{
         case "run","pass":if !seenRoots[row.Test]{t.Fatal("unknown actual native root",row)};nativeEvents=append(nativeEvents,event{row.Test,row.Action})
         case "output":
@@ -268,5 +337,75 @@ func TestTypedIRMathPureOriginalUnitProductionParity(t *testing.T){
         for n,e:=range result.Events{if e.Name!=hx(nativeEvents[n].Name)||e.Action!=nativeEvents[n].Action{t.Fatal("actual original Test timeline differs",mode,e,nativeEvents[n])}}
         requireUnchanged()
     }
-    t.Log("actual original math unit source admission, two unchanged Go test roots, both native and Go-free Rust debug/release all passed with 21 checked math APIs and exact Abs bit assertions")
+    t.Logf("actual source-first original unit parity: %s %d native Go and Go-free Rust debug/release roots",original.nativePackage,len(roots.Roots))
+}
+
+// The actual original EWMA admission selected the ordinary iter
+ // private initializer via its stock dependency graph. Reconstruct
+ // the existing canonical startup module with the actual payload type
+ // key, not a frozen whole generated layout, and prove the real
+ // sequential Test executable links and invokes it once. This is
+ // the same source and renderer contract as the independent
+ // neutral-dual-local-resource-physical.py verifier, not a new grant.
+func typedIRMathUnitOriginalIterStartup(t *testing.T,generated,harness,module string)string{
+    t.Helper()
+    var receipt struct{
+        Package,PrivateVar,Initializer string
+        PayloadType,InterfaceType,PrivateUseCount int
+        DuePackages,SelectedProviderDependencies,Consumers,GoFiles,CompiledGoFiles,IgnoredGoFiles []string
+        SourcePins,NonraceSourcePins map[string]string
+        RuntimeBaseline,RuntimeBaselineSHA256 string
+    }
+    raw,err:=os.ReadFile(filepath.Join(generated,"go2rust-stock-iter-init.json"));if err!=nil{t.Fatal(err)}
+    var shape map[string]json.RawMessage
+    if err=json.Unmarshal(raw,&shape);err!=nil||len(shape)!=16{t.Fatal("different actual original stock iter source receipt schema",err)}
+    if err=json.Unmarshal(raw,&receipt);err!=nil{t.Fatal(err)}
+    if receipt.Package!="iter"||receipt.PrivateVar!="goexitPanicValue"||receipt.Initializer!="new(int) boxed into any"||
+        receipt.PayloadType<=0||receipt.InterfaceType<=0||receipt.PrivateUseCount!=6||
+        len(receipt.DuePackages)!=1||receipt.DuePackages[0]!=module||
+        receipt.SelectedProviderDependencies==nil||len(receipt.SelectedProviderDependencies)!=0||
+        strings.Join(receipt.Consumers,"\x00")!="Pull\x00Pull2"||strings.Join(receipt.GoFiles,"\x00")!="iter.go"||
+        strings.Join(receipt.CompiledGoFiles,"\x00")!="iter.go"||len(receipt.IgnoredGoFiles)!=1||receipt.IgnoredGoFiles[0]!=""||
+        receipt.RuntimeBaseline!="runtime/proc.go"||receipt.RuntimeBaselineSHA256!="b0ea864c1dd251cd9146644863ae9126ca57761dff05862dc80ab0799925fec6"{
+        t.Fatal("different actual original stock iter initialization scope",receipt)
+    }
+    pins:=map[string]string{"iter.go":"ae73fb7933353c001ce3f85095ce248848a724e24490444918b467f725082019"}
+    nonrace:=map[string]string{
+        "doc.go":"4e6670414ce0c94fffd41e26536671f0122f8ac54bdfe65277de014a8d1fd4dd",
+        "norace.go":"d195ef03f406d7a3e636709cccf6fc55e0fc99aa4a6a5291800364b4c308d828",
+        "race.go":"f5244134310fc209a46a5fe4864029c896b9d10a3acca5e757bea5854c01ffc9",
+    }
+    require:=func(name,want string){
+        b,err:=os.ReadFile(filepath.Join(runtime.GOROOT(),"src",name));if err!=nil||fmt.Sprintf("%x",sha256.Sum256(b))!=want{t.Fatal("different pinned iter SDK source",name,err)}
+    }
+    if len(receipt.SourcePins)!=len(pins)||len(receipt.NonraceSourcePins)!=len(nonrace){t.Fatal("different pinned iter SDK source roster")}
+    for name,pin:=range pins{
+        if receipt.SourcePins[name]!=pin{t.Fatal("different iter source pin",name)}
+        require(filepath.Join("iter",name),pin)
+    }
+    for name,pin:=range nonrace{
+        if receipt.NonraceSourcePins[name]!=pin{t.Fatal("different iter nonrace source pin",name)}
+        require(filepath.Join("internal","race",name),pin)
+    }
+    require(receipt.RuntimeBaseline,receipt.RuntimeBaselineSHA256)
+    const expectedModule=`// Actual selected iter private initializer: goexitPanicValue any = new(int).
+// Sequential runtime: one retained private interface slot, no Pull/Pull2 provider.
+thread_local! { static GOEXIT_PANIC_VALUE: std::cell::OnceCell<crate::go_interface::InterfaceValue> = const { std::cell::OnceCell::new() }; }
+pub(crate) fn initialize() {
+    let pointer = crate::go_memory::Ptr::new(0i64);
+    let boxed = crate::go_interface::BoxBuilder::<crate::go_memory::Ptr<i64>>::new(crate::go_interface::TypeInfo { key: crate::go_interface::TypeKey(%d), name: "*int", comparable: true }, (pointer).clone(), &[]).comparable(|left: &crate::go_memory::Ptr<i64>, right: &crate::go_memory::Ptr<i64>| -> Result<bool, crate::go_interface::EqualityFault> { Ok::<bool,crate::go_interface::EqualityFault>((left).same(right)) }).key_validator(|key: &crate::go_memory::Ptr<i64>| -> Result<(), crate::go_interface::EqualityFault> { Ok::<(),crate::go_interface::EqualityFault>(()) }).finish();
+    GOEXIT_PANIC_VALUE.with(|slot| assert!(slot.set(boxed).is_ok(), "duplicate iter private initialization"));
+}
+`
+    path:=filepath.Join(generated,"src","go_iter_startup.rs")
+    info,err:=os.Lstat(path);if err!=nil||!info.Mode().IsRegular(){t.Fatal("missing actual physical iter startup source",err)}
+    data,err:=os.ReadFile(path)
+    if err!=nil||string(data)!=fmt.Sprintf(expectedModule,receipt.PayloadType){t.Fatal("different canonical rendered iter startup module",err)}
+    main,err:=os.ReadFile(harness);if err!=nil{t.Fatal(err)}
+    start:=[]byte("fn main() {\n    crate::go_iter_startup::initialize();\n")
+    if bytes.Count(main,[]byte("mod go_iter_startup;\n"))!=1||bytes.Count(main,[]byte("crate::go_iter_startup::initialize();"))!=1||
+        !bytes.Contains(main,start)||bytes.Index(main,start)>=bytes.Index(main,[]byte("let suite =")){
+        t.Fatal("missing actual once-before-Tests iter startup invocation")
+    }
+    return path
 }
