@@ -421,16 +421,16 @@ func TestView(t *testing.T) {
         if dependency:
             (source / "dep").mkdir()
             (source / "dep/dep.go").write_text("package dep\nconst Index = 0\n")
-            helper = helper.replace("package rangebytes\n", 'package rangebytes\nimport "example.test/rangebytes/dep"\nconst _ = dep.Index\n')
+            helper = helper.replace("package rangebytes\n", 'package rangebytes\nimport "example.test/rangebytes/dep"\nconst Offset = dep.Index\n')
         extra = ()
         if omit:
-            suffix += "func ExampleOmitted() {\n// Output:\n}\n"
-            extra = ("--omit-example-root", "ExampleOmitted")
+            suffix += "func Example_omitted() {\n// Output:\n}\n"
+            extra = ("--omit-example-root", "Example_omitted")
         (source / "probe.go").write_text(helper)
         (source / "probe_test.go").write_text(test.replace("CONDITION", condition) + suffix)
         expected = Counter(["TestView"])
         if omit:
-            expected["ExampleOmitted"] += 1
+            expected["Example_omitted"] += 1
         if external:
             (source / "external_test.go").write_text(
                 'package rangebytes_test\nimport "testing"\nfunc TestExternal(t *testing.T) {}\n' +
@@ -441,7 +441,7 @@ func TestView(t *testing.T) {
                                           HEAP_FLAGS, "."], source, env)
         require(native_roots(native.stdout) == expected, native.stdout)
         if omit:
-            del expected["ExampleOmitted"]
+            del expected["Example_omitted"]
         if unsafe:
             result = replay.translate(name, source, extra=extra, expected=2)
             require(result["code"] == "unsupported" and result["path"] == "probe_test.go" and
