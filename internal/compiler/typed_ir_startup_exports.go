@@ -24,8 +24,86 @@ type typedIRStartupReplay struct {
 
 func captureTypedIRStartupReplay(probe *exec.Cmd, profile typedIRGoEnvironment, list *exec.Cmd) *typedIRStartupReplay {
 	s := &typedIRStartupReplay{list: list, sdk: captureTypedIRStartupSDK(profile.GOROOT)}
-	s.file, s.release, s.err = typedIRInitializedLibraryDiagnosticFreezeGOENV(probe, profile)
+	s.file, s.release, s.err = freezeTypedIRStartupGOENV(probe, profile)
 	return s
+}
+
+// Ordinary selection can reach GOENV through linked directories. Keep
+// the reported directory entries stable while the existing freezer owns
+// the physical file (or its nearest existing ancestor when absent).
+func freezeTypedIRStartupGOENV(probe *exec.Cmd, profile typedIRGoEnvironment) (string, func() error, error) {
+	path := profile.GOENV
+	if path == "" || !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return typedIRInitializedLibraryDiagnosticFreezeGOENV(probe, profile)
+	}
+	type directory struct {
+		path, resolved string
+		entry, target  os.FileInfo
+	}
+	var dirs []directory
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		entry, err := os.Lstat(dir)
+		if os.IsNotExist(err) && dir != filepath.Dir(dir) {
+			continue
+		}
+		if err != nil {
+			return "", nil, fmt.Errorf("could not inspect startup GOENV directory: %w", err)
+		}
+		if len(dirs) == 0 || entry.Mode()&os.ModeSymlink != 0 {
+			resolved, err := filepath.EvalSymlinks(dir)
+			if err != nil {
+				return "", nil, fmt.Errorf("could not resolve startup GOENV directory: %w", err)
+			}
+			target, err := os.Lstat(resolved)
+			if err != nil || !target.IsDir() {
+				return "", nil, fmt.Errorf("invalid startup GOENV directory")
+			}
+			if len(dirs) == 0 {
+				suffix, err := filepath.Rel(dir, path)
+				if err != nil {
+					return "", nil, err
+				}
+				profile.GOENV = filepath.Join(resolved, suffix)
+			}
+			dirs = append(dirs, directory{dir, resolved, entry, target})
+		}
+		if dir == filepath.Dir(dir) {
+			break
+		}
+	}
+	stable := func() bool {
+		for _, d := range dirs {
+			entry, err := os.Lstat(d.path)
+			if err != nil || !os.SameFile(entry, d.entry) {
+				return false
+			}
+			resolved, err := filepath.EvalSymlinks(d.path)
+			if err != nil || resolved != d.resolved {
+				return false
+			}
+			target, err := os.Lstat(resolved)
+			if err != nil || !os.SameFile(target, d.target) {
+				return false
+			}
+		}
+		return true
+	}
+	file, release, err := typedIRInitializedLibraryDiagnosticFreezeGOENV(probe, profile)
+	if err != nil {
+		return "", nil, err
+	}
+	if !stable() {
+		_ = release()
+		return "", nil, fmt.Errorf("startup GOENV identity changed during snapshot")
+	}
+	return file, func() error {
+		unchanged := stable()
+		err := release()
+		if !unchanged {
+			return fmt.Errorf("startup GOENV identity changed around selection")
+		}
+		return err
+	}, nil
 }
 
 func (s *typedIRStartupReplay) close() error {

@@ -148,6 +148,45 @@ func setupStartupCache(t *testing.T) (string, string, string) {
 	return cache, config, body
 }
 
+func TestTypedIRStartupReplayConfigDirectory(t *testing.T) {
+	config := t.TempDir()
+	if err := os.WriteFile(filepath.Join(config, "goenv"), []byte("GOAMD64=v1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"goenv", "missing/goenv"} {
+		t.Run(name, func(t *testing.T) {
+			parent := filepath.Join(t.TempDir(), "link")
+			if err := os.Symlink(config, parent); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(parent, name)
+			probe := &exec.Cmd{Env: []string{"GOENV=" + path}}
+			capture := func() *typedIRStartupReplay {
+				t.Helper()
+				s := captureTypedIRStartupReplay(probe, typedIRGoEnvironment{GOENV: path}, nil)
+				t.Cleanup(func() { _ = s.close() })
+				if s.err != nil || (s.file == "off") != (name != "goenv") {
+					t.Fatalf("snapshot %q: %v", s.file, s.err)
+				}
+				return s
+			}
+			if err := capture().close(); err != nil {
+				t.Fatal(err)
+			}
+			s := capture()
+			if err := os.Rename(parent, parent+".old"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(config, parent); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.close(); err == nil {
+				t.Fatal("accepted replaced link to identical config directory")
+			}
+		})
+	}
+}
+
 func TestTypedIRStartupCacheProgram(t *testing.T) {
 	const marker = "GO2RUST_TEST_STARTUP_CACHE_DIR"
 	if dir := os.Getenv(marker); dir != "" {
@@ -193,6 +232,24 @@ func TestTypedIRStartupCacheProgram(t *testing.T) {
 			t.Fatalf("used helper path for %s", row.ImportPath)
 		}
 	}
+	t.Run("symlinked config directory", func(t *testing.T) {
+		parent := filepath.Join(t.TempDir(), "config")
+		if err := os.Symlink(filepath.Dir(config), parent); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(parent, filepath.Base(config))
+		t.Setenv("GOENV", path)
+		selected, err := loadTypedIR(dir, ".", "omit")
+		if err != nil || selected == nil || selected.ordinaryStartup == nil || selected.ordinaryStartup.localOnly ||
+			len(selected.InitPackages) != 4 || selected.Packages[selected.InitPackages[1]].Path != "example.org/cached/b" {
+			t.Fatalf("config directory replay: %v", err)
+		}
+		probe := &exec.Cmd{Env: os.Environ()}
+		if _, close, err := typedIRFreezeGoEnvironmentFile(probe, typedIRGoEnvironment{GOENV: path}); err == nil {
+			_ = close()
+			t.Fatal("manual selection accepted a linked parent")
+		}
+	})
 	t.Run("symlinked environment", func(t *testing.T) {
 		link := filepath.Join(t.TempDir(), "goenv")
 		if err := os.Symlink(config, link); err != nil {
