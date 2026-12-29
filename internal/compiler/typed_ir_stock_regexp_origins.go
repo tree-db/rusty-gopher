@@ -26,38 +26,55 @@ type stringOriginGraph struct {
  rows map[stringOriginNode]*stringOriginRow
  edges []stringOriginEdge
  work int
+ exhausted bool
 }
 const stringOriginMax=64
 const stringOriginMaxBytes=4096
 const stringOriginWork=250000
+// Charge the same bounded edge, product and insertion work in a fixed
+// order, refusing before an additional charged operation exceeds the cap.
+func(g *stringOriginGraph) charge()bool{
+ if g.exhausted||g.work>=stringOriginWork{g.exhausted=true;return false}
+ g.work++;return true
+}
+func stringOriginSorted(r *stringOriginRow)[]string{
+ out:=make([]string,0,len(r.strings))
+ for s:=range r.strings{out=append(out,s)}
+ sort.Strings(out);return out
+}
 func(g *stringOriginGraph) insert(n stringOriginNode,s string)bool{
  r:=g.rows[n];if r==nil||r.top||r.strings[s]{return false}
- g.work++
- if len(s)>stringOriginMaxBytes||len(r.strings)>=stringOriginMax||g.work>stringOriginWork{
+ if !g.charge(){return false}
+ if len(s)>stringOriginMaxBytes||len(r.strings)>=stringOriginMax{
   r.top=true;return true
  }
  r.strings[s]=true;return true
 }
 func(g *stringOriginGraph) solve()bool{
+ if g.exhausted||g.work>stringOriginWork{return false}
  pass:=func()bool{
   for {
    changed:=false
    for _,e:=range g.edges{
     d,a:=g.rows[e.dst],g.rows[e.a];if d==nil||a==nil{return false}
-    g.work++;if g.work>stringOriginWork{return false}
+    if !g.charge(){return false}
     if d.top{continue}
     if a.top{d.top=true;changed=true;continue}
     if e.b==(stringOriginNode{}){
-     for s:=range a.strings{if g.insert(e.dst,s){changed=true}}
+     for _,s:=range stringOriginSorted(a){if g.insert(e.dst,s){changed=true};if g.exhausted{return false}}
     }else{
      b:=g.rows[e.b];if b==nil{return false}
      if b.top{d.top=true;changed=true;continue}
-     for x:=range a.strings{for y:=range b.strings{
-      g.work++;if g.work>stringOriginWork{return false}
+     // Snapshots also close the self/alias case: inserting in a
+     // destination must not change the current edge's input iteration.
+     // Each input snapshot is bounded by stringOriginMax.
+     left,right:=stringOriginSorted(a),stringOriginSorted(b)
+     for _,x:=range left{for _,y:=range right{
+      if !g.charge(){return false}
       if len(x)+len(y)>stringOriginMaxBytes{
        if !d.top{d.top=true;changed=true};continue
       }
-      if g.insert(e.dst,x+y){changed=true}
+      if g.insert(e.dst,x+y){changed=true};if g.exhausted{return false}
      }}
     }
    }
@@ -70,9 +87,9 @@ func(g *stringOriginGraph) solve()bool{
  return pass()
 }
 func(g *stringOriginGraph) values(n stringOriginNode)([]string,bool){
- if g==nil{return nil,false}
+ if g==nil||g.exhausted{return nil,false}
  r:=g.rows[n];if r==nil||r.top||len(r.strings)==0{return nil,false}
- out:=make([]string,0,len(r.strings));for s:=range r.strings{out=append(out,s)};sort.Strings(out);return out,true
+ return stringOriginSorted(r),true
 }
 
 // All source string assignment and return rows and direct helper calls
@@ -145,9 +162,14 @@ func prepareTypedIRFiniteStringOrigins(p *IRProgram,b *typedIRInstanceBindings,s
   }
  }
  if len(plans)==0||plans[p.Function(p.Entry)]==nil{return nil}
+ // Edge discovery order is part of the bounded closure proof. Use
+ // actual canonical physical function symbols, not Go map iteration.
+ ordered:=make([]*IRFunction,0,len(plans))
+ for f:=range plans{ordered=append(ordered,f)}
+ sort.Slice(ordered,func(i,j int)bool{return ordered[i].Symbol<ordered[j].Symbol})
  incoming:=map[*IRFunction]int{}
  producers:=map[stringOriginNode]int{}
- for f:=range plans{
+ for _,f:=range ordered{
   stores:=map[IRSpan]*ast.AssignStmt{}
   declarations:=map[IRSpan]*ast.AssignStmt{}
   returns:=map[IRSpan]*ast.ReturnStmt{}
@@ -310,7 +332,7 @@ func prepareTypedIRFiniteStringOrigins(p *IRProgram,b *typedIRInstanceBindings,s
   }
   if len(stores)+len(declarations)+len(returns)+len(callsites)+len(stockSites)!=0{return nil}
  }
- for f:=range plans{
+ for _,f:=range ordered{
   if f.Symbol!=p.Entry&&incoming[f]==0{return nil}
   if f.Symbol==p.Entry{for _,id:=range f.Params{if g.rows[slot(f,id)]!=nil{return nil}}}
  }

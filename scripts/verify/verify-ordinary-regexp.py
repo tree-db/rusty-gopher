@@ -223,8 +223,14 @@ def qualify(name,source,want,rows,patterns,compiler,cache,root,go_env):
     (src/"main.go").write_bytes(raw)
     original=graph.common.physical_files(src)
     generated=directory/"generated"
+    # Exercise the actual normal trimpath CLI with no exported GOROOT.
+    # The selected PATH Go tool and its canonical SDK were authenticated
+    # by go_profile; native Go below keeps that explicit SDK environment.
+    source_env={**go_env}
+    source_env.pop("GOROOT")
+    require("GOROOT" not in source_env,"trimpath regexp source profile unexpectedly exports GOROOT")
     translated,translateSeconds=checked([compiler,"translate","--source",src,"--package",".","--postprocess","none","--backend","typed-ir","--tests","omit","--out",generated],
-                                       go_env,src,timeout=45)
+                                       source_env,src,timeout=45)
     require(not translated.stderr and graph.common.physical_files(src)==original,"actual source-first regexp changed original or emitted diagnostic")
     snapshot,receipt=verify_emitted(generated,raw,package,patterns)
     native=directory/"native"

@@ -36,6 +36,16 @@ func TestTypedIRFiniteStringOriginActualNeutral(t *testing.T){
  // Only as,bt are executed by the original neutral; this is a safe
  // finite overapproximation, not a runtime result oracle.
  if !ok||!reflect.DeepEqual(got,[]string{"a","as","at","b","bs","bt"}){t.Fatal("different actual checked finite string origin",got,ok)}
+ // Rejoin the same checked physical graph repeatedly. Both complete
+ // edge order and charged work must be stable, not just its value set.
+ for j:=0;j<16;j++{
+  again:=prepareTypedIRFiniteStringOrigins(p,b,nil)
+  values,yes:=again.values(demand)
+  if again==nil||!yes||!reflect.DeepEqual(values,got)||
+   again.work!=g.work||!reflect.DeepEqual(again.edges,g.edges){
+   t.Fatal("different repeated finite string origin proof",j,values,yes)
+  }
+ }
  verifyCopy:=func(name string,patch func()func()){
   t.Helper();t.Run(name,func(t *testing.T){
    restore:=patch();defer restore()
@@ -108,6 +118,57 @@ func TestTypedIRFiniteStringOriginLatticeBounds(t *testing.T){
   }
   if !g.solve(){continue} // global budget refusal is also fail closed
   if got,ok:=g.values(c);ok{t.Fatal(name,got)}
+ }
+}
+
+
+func TestTypedIRFiniteStringOriginDeterministicBudget(t *testing.T){
+ a:=stringOriginNode{value:1};b:=stringOriginNode{value:2};c:=stringOriginNode{value:3}
+ type observation struct{
+  solved,exhausted,top bool
+  work int
+  values []string
+ }
+ // Different map insertion order must not change when a capped row
+ // becomes Top, how much work is charged, or whether the solver
+ // refuses at the global budget. A self edge deliberately aliases
+ // its output and an input across repeated finite snapshots.
+ run:=func(self bool,remaining,order int)observation{
+  g:=&stringOriginGraph{rows:map[stringOriginNode]*stringOriginRow{
+   a:{strings:map[string]bool{}},b:{strings:map[string]bool{}},c:{strings:map[string]bool{}},
+  }}
+  left,right:=[]string{"a","b",strings.Repeat("z",stringOriginMaxBytes)},[]string{"x","y"}
+  target:=c
+  if self{left=[]string{""};target=a}
+  seed:=func(n stringOriginNode,values []string){
+   for j:=range values{g.insert(n,values[(j+order)%len(values)])}
+  }
+  seed(a,left);seed(b,right)
+  g.edges=[]stringOriginEdge{{dst:target,a:a,b:b}}
+  // The independent unseeded row must still receive its conservative
+  // Top in the second pass. It does not enter the tested product.
+  g.work=stringOriginWork-remaining
+  solved:=g.solve()
+  if g.work>stringOriginWork{t.Fatal("global work cap exceeded",g.work)}
+  return observation{solved,g.exhausted,g.rows[target].top,g.work,stringOriginSorted(g.rows[target])}
+ }
+ for _,row:=range []struct{name string;self bool;remaining int;solved bool}{
+  {"overlength product exact cap",false,13,true},
+  {"overlength product one short",false,12,false},
+  {"self edge bounded closure",true,500,true},
+  {"self edge budget refusal",true,100,false},
+ }{
+  t.Run(row.name,func(t *testing.T){
+   want:=run(row.self,row.remaining,0)
+   if want.solved!=row.solved||want.exhausted==row.solved||
+    (row.solved&&!want.top)||(!row.solved&&want.work!=stringOriginWork){
+    t.Fatal("different independent deterministic budget boundary",want)
+   }
+   for j:=1;j<=12;j++{
+    got:=run(row.self,row.remaining,j)
+    if !reflect.DeepEqual(got,want){t.Fatal("different deterministic work/Top or value snapshot",j,got,want)}
+   }
+  })
  }
 }
 
@@ -186,6 +247,14 @@ func TestTypedIRRegexpActualSourceAndCopiedPhysicalControls(t *testing.T){
         root,err:=filepath.EvalSymlinks(profile.GoRoot);if err!=nil{t.Fatal(err)}
         host,err:=filepath.EvalSymlinks(runtime.GOROOT());if err!=nil{t.Fatal(err)}
         if err=typedIRRegexpStartupMetadata(profile,root,host);err!=nil{t.Fatal("actual selected regexp startup metadata",err)}
+        fallback,err:=typedIRRegexpHostSDKRoot(root,"")
+        if err!=nil||fallback!=root{t.Fatal("empty trimpath host root did not use actual selected SDK",fallback,err)}
+        if err=typedIRRegexpStartupMetadata(profile,root,fallback);err!=nil{t.Fatal("fallback must retain all actual source pins",err)}
+        wrong:=t.TempDir()
+        actualWrong,err:=typedIRRegexpHostSDKRoot(root,wrong)
+        if err!=nil||actualWrong==root{t.Fatal("nonempty wrong host root silently replaced",actualWrong,err)}
+        if err=typedIRRegexpStartupMetadata(profile,root,actualWrong);err==nil{t.Fatal("nonempty wrong host root acquired source custody")}
+        if _,err=typedIRRegexpHostSDKRoot(root,filepath.Join(wrong,"absent"));err==nil{t.Fatal("missing nonempty host root acquired fallback")}
         copied:=func(path string,edit func(*GoPackage)){
             t.Helper()
             clone:=*profile

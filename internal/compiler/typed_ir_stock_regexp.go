@@ -653,13 +653,23 @@ func typedIRRegexpPinnedPath(root,rel,digest string)error{
     raw,err:=os.ReadFile(path);if err!=nil||fmt.Sprintf("%x",sha256.Sum256(raw))!=digest{return fmt.Errorf("different actual regexp SDK source: %s",rel)}
     return nil
 }
+// A normal trimpath-built CLI has no compiled-in GOROOT. In that
+// exact empty case, use the separately checked selected SDK root;
+// a nonempty host root is never replaced. The caller still joins
+// both roots to the actual pinned source/Unicode/runtime profile.
+func typedIRRegexpHostSDKRoot(selected,host string)(string,error){
+    if host==""{host=selected}
+    actual,err:=filepath.EvalSymlinks(host)
+    if err!=nil||!filepath.IsAbs(actual){return "",fmt.Errorf("different actual regexp host SDK root")}
+    return actual,nil
+}
 func typedIRRegexpExactSDK(s *preparedTypedIRStock,o *typedIRRegexpOwner)(*typedIRStockDependencyGraph,error){
     p:=s.program;profile:=s.profile
     if p==nil||profile==nil||profile.GoVersion!="go1.26.3"||profile.GoOS!="linux"||profile.GoArch!="amd64"||profile.GoAMD64!="v1"||
         profile.GoFlags!=""||profile.GoExperiment!=""||p.IntBits!=64||runtime.Version()!="go1.26.3"||unicode.Version!="15.0.0"||
         !typedIRMathPureOrdinaryCommand(p,profile)||len(p.Packages)!=2{return nil,fmt.Errorf("regexp requires actual checked ordinary pinned command")}
     root,err:=filepath.EvalSymlinks(profile.GoRoot);if err!=nil||!filepath.IsAbs(root){return nil,fmt.Errorf("different actual regexp SDK root")}
-    host,err:=filepath.EvalSymlinks(runtime.GOROOT());if err!=nil||!filepath.IsAbs(host){return nil,fmt.Errorf("different actual regexp host SDK root")}
+    host,err:=typedIRRegexpHostSDKRoot(root,runtime.GOROOT());if err!=nil{return nil,err}
     source:=p.SourcePackage(1)
     if source==nil||source.Type==nil||len(source.Type.Imports())!=1||source.Type.Imports()[0]!=o.pkg{return nil,fmt.Errorf("regexp requires its exact ordinary direct stock import")}
     g,err:=typedIRRegexpStartupClosure(s,root,host);if err!=nil{return nil,err}
