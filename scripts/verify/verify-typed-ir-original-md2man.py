@@ -11,6 +11,7 @@ import io
 import json
 import os
 from pathlib import Path
+from runpy import run_path
 import shutil
 import stat
 import subprocess
@@ -73,7 +74,8 @@ def read_regular(path, owner):
     return path.read_bytes()
 
 def main():
-    need(len(sys.argv) == 3, "usage: verify ... <compiler> <fresh-evidence>")
+    required = sys.argv[3:] == ["--require-suites"]
+    need(len(sys.argv) == 3 or required, "usage: verify ... <compiler> <fresh-evidence> [--require-suites]")
     compiler = Path(sys.argv[1]).resolve(strict=True)
     evidence = Path(sys.argv[2])
     need(evidence.is_absolute() and not evidence.exists(), "fresh absolute evidence path required")
@@ -264,6 +266,15 @@ def main():
             return stdin.stdout, stdin.stderr, file.stdout, file.stderr, raw
         oracle = jobs("native", native)
         need(not oracle[1] and not oracle[2] and not oracle[3], "native normal jobs unexpectedly wrote diagnostics/stdout")
+        if required:
+            stage("original-suites")
+            suites = run_path(str(Path(__file__).with_name("original_md2man_suites.py")))
+            state["suites"] = suites["qualify"](
+                compiler, state["compiler_sha256"], evidence / "suites", upstream, file_rows,
+                dep_root, archive, cache, selected, go, parse_stream)
+            save_json(evidence / "result.json", state)
+            print("ORIGINAL_SUITES", state["suites"]["status"])
+        status = int(required and state["suites"]["status"] != "passed")
         stage("actual-translation")
         crate = root / "rust-crate"
         tr = run("translate", [compiler, "translate", "--backend", "typed-ir", "--source", upstream,
@@ -279,7 +290,7 @@ def main():
             state["application_parity"] = False
             stage("measured-explicit-translation-refusal")
             print("MEASURED_TRANSLATION_REFUSAL", json.dumps(refusal, sort_keys=True))
-            return
+            return status
         need(crate.is_dir() and not tr.stderr, "unexpected successful translator output")
         source_manifest = read_regular(crate / "go2rust-manifest.json", crate)
         (evidence / "generated-manifest.json").write_bytes(source_manifest)
@@ -378,6 +389,7 @@ def main():
         state["application_parity"] = True
         stage("measured-native-rust-parity")
         print("MEASURED_NATIVE_RUST_PARITY")
+        return status
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
