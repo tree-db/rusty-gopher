@@ -3,6 +3,7 @@ package compiler
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -243,9 +244,60 @@ func TestSecond(t *testing.T){if n.Read()!=112 || n.Count([]byte("ab"))!=2 {t.Fa
 				t.Fatalf("missed added production initializer: %v", err)
 			}
 		})
+		checkLate := func(t *testing.T, mode, name, body string, tests *IRProgram) {
+			t.Helper()
+			driver, err := exec.LookPath("go")
+			if err != nil {
+				t.Fatal(err)
+			}
+			bin := t.TempDir()
+			dest := filepath.Join(mod, name)
+			t.Cleanup(func() { os.Remove(dest) })
+			t.Setenv("LIBRARY_GO", driver)
+			t.Setenv("LIBRARY_LATE", dest)
+			t.Setenv("LIBRARY_MODE", mode)
+			t.Setenv("LIBRARY_BODY", body)
+			// Change the real input only after the last go list has produced
+			// its output. The earlier check and all known file bytes agree.
+			shim := `#!/bin/sh
+"$LIBRARY_GO" "$@" || exit $?
+if [ "$1" = list ]; then
+    mode=omit
+    for arg in "$@"; do
+        if [ "$arg" = -test ]; then mode=unit; fi
+    done
+    if [ "$mode" = "$LIBRARY_MODE" ]; then
+        printf '%s' "$LIBRARY_BODY" > "$LIBRARY_LATE"
+    fi
+fi
+`
+			if err := os.WriteFile(filepath.Join(bin, "go"), []byte(shim), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			dst := filepath.Join(t.TempDir(), "crate")
+			err = p.Compiler.publishFilesChecked(dst, "none", func() error {
+				return plan.checkLibrarySources(modules, tests, ".")
+			})
+			if got, readErr := os.ReadFile(dest); readErr != nil || string(got) != body {
+				t.Fatalf("file not installed after list: %v", readErr)
+			}
+			if _, statErr := os.Lstat(dst); err == nil || !os.IsNotExist(statErr) {
+				t.Fatalf("published stale %s graph: %v, stat %v", mode, err, statErr)
+			}
+		}
+		t.Run("late production", func(t *testing.T) {
+			checkLate(t, "omit", "after.go", "package numbers\nfunc init(){state++}\n", nil)
+		})
+		t.Run("late dependency", func(t *testing.T) {
+			checkLate(t, "omit", "dep/after.go", "package dep\nfunc init(){Start++}\n", nil)
+		})
 		if err := plan.attachOriginalTests(unit); err != nil {
 			t.Fatal(err)
 		}
+		t.Run("late tests", func(t *testing.T) {
+			checkLate(t, "unit", "after_test.go", "package numbers\nimport \"testing\"\nfunc TestLater(t *testing.T){}\n", unit)
+		})
 		if err := plan.checkLibrarySources(modules, unit, "."); err != nil {
 			t.Fatal(err)
 		}
