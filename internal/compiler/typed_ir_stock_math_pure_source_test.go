@@ -178,7 +178,7 @@ func TestTypedIRMathPureNoSelectedStockIsInert(t *testing.T){
     if err!=nil||q==nil||q.program!=p||q.stock!=nil||q.receipt!=nil||len(q.owners)!=0{t.Fatal("no-Math source path was affected",err)}
 }
 
-func TestTypedIRMathPureRequiresOrdinaryCommand(t *testing.T){
+func TestTypedIRMathPureRequiresOrdinaryCommandOrCheckedUnit(t *testing.T){
     typedIRMathPureTestProfile(t)
     library,_,_:=typedIRMathPureTestProgram(t,`package library
 import "math"
@@ -215,7 +215,50 @@ func Bits(value float64)uint64{return math.Float64bits(value)}
     if err!=nil{t.Fatal(err)}
     if unit.Entry!=0||len(unit.TestRoots)!=1||unit.TestingGoVersion==""||len(unit.TestingProfile)==0{t.Fatalf("different actual loaded testing profile: entry %d, roots %d, version %q, receipt bytes %d",unit.Entry,len(unit.TestRoots),unit.TestingGoVersion,len(unit.TestingProfile))}
     typedIRMathPureTestLower(t,unit)
+    if typedIRMathPureOrdinaryCommand(unit,unit.StockProfile){t.Fatal("actual unit acquired shared command authority")}
+    q,err:=prepareTypedIRMathPureProvider(unit,unit.StockProfile)
+    if err!=nil||q==nil||q.unitReach==nil||!q.unitReach[unit.TestRoots[0].Symbol]||
+        !q.ownsStandardImport(unit.SourcePackage(unit.TestRoots[0].Package).Type,q.stock){
+        t.Fatal("actual original Test did not acquire the new math-only unit receipt",err)
+    }
+    if err=q.revalidate();err!=nil{t.Fatal("actual checked final math unit receipt",err)}
+    original:=unit.TestingProfile
+    unit.TestingProfile=append([]byte(nil),original...)
+    unit.TestingProfile[0]^=1
+    if _,err=prepareTypedIRMathPureProvider(unit,unit.StockProfile);err==nil||!strings.Contains(err.Error(),"different actual pure math testing source receipt"){
+        t.Fatal("copied damaged actual testing profile admitted",err)
+    }
+    if err=q.revalidate();err==nil{t.Fatal("stale prepared unit receipt survived changed testing profile")}
+    unit.TestingProfile=original
+    tests:=unit.TestRoots
+    unit.TestRoots=nil
     checkRefusal(unit)
+    if err=q.revalidate();err==nil{t.Fatal("stale prepared unit receipt survived lost roots")}
+    unit.TestRoots=tests
+    originalName:=unit.TestRoots[0].Name
+    unit.TestRoots[0].Name="TestUnbound"
+    if _,err=prepareTypedIRMathPureProvider(unit,unit.StockProfile);err==nil||!strings.Contains(err.Error(),"different actual pure math original Test root"){
+        t.Fatal("copied unbound Test root identity admitted",err)
+    }
+    unit.TestRoots[0].Name=originalName
+    if err=q.revalidate();err!=nil{t.Fatal("restored exact unit receipt",err)}
+
+    // Actual original unit package with a math call during initializer
+    // execution. Its mere valid Test root cannot lend post-init authority.
+    startupDir:=t.TempDir()
+    for name,text:=range map[string]string{
+        "go.mod":"module example.invalid/math-startup-unit\n\ngo 1.23\n",
+        "main.go":"package checked\nimport \"math\"\nvar value=math.Abs(-1.25)\n",
+        "main_test.go":"package checked\nimport \"testing\"\nfunc TestValue(t *testing.T){if value!=1.25{t.Error(\"value\")}}\n",
+    }{
+        if err=os.WriteFile(filepath.Join(startupDir,name),[]byte(text),0600);err!=nil{t.Fatal(err)}
+    }
+    startup,err:=loadTypedIR(startupDir,".","unit")
+    if err!=nil{t.Fatal(err)}
+    typedIRMathPureTestLower(t,startup)
+    if _,err=prepareTypedIRMathPureProvider(startup,startup.StockProfile);err==nil||!(strings.Contains(err.Error(),"pure math unit startup graph")||strings.Contains(err.Error(),"post-initialization Test reachability")){
+        t.Fatal("actual initializer math call acquired unit-only post-init ownership",err)
+    }
 }
 
 func TestTypedIRMathPureLdexpFalseWrapperRejectsOtherBranches(t *testing.T){
