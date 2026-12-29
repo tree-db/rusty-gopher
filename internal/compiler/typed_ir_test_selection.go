@@ -142,6 +142,99 @@ func typedIRTestName(name string)bool{
 	return !unicode.IsLower(r)
 }
 
+// Tests replace the command entry. Never make its body an executable
+// root just to prove startup. An import used exclusively in direct calls
+// from that checked main can still have its own startup evidence.
+func (q *typedIRInterfacePlanner) ownsDormantCommandImport(source, dep *types.Package) bool {
+	p := q.program
+	if p.Entry != 0 || p.TestingPackage == nil || len(p.TestRoots) == 0 ||
+		source.Name() != "main" || (dep.Path() != "fmt" && dep.Path() != "os") ||
+		q.stock == nil || !q.stock.matches(p, q) || !dep.Complete() {
+		return false
+	}
+	actual, err := q.actualStockPackage(dep.Path())
+	if err != nil || actual != dep {
+		return false
+	}
+	src := p.SourcePackage(p.packageIDs[source])
+	if src == nil || src.Info == nil || src.Type != source {
+		return false
+	}
+	main, _ := source.Scope().Lookup("main").(*types.Func)
+	if main == nil || main.Pkg() != source {
+		return false
+	}
+	var body *ast.BlockStmt
+	for _, id := range p.Packages[p.packageIDs[source]].Files {
+		for _, raw := range p.Files[id].AST.Decls {
+			if fn, ok := raw.(*ast.FuncDecl); ok && src.Info.Defs[fn.Name] == main {
+				body = fn.Body
+			}
+		}
+	}
+	if body == nil {
+		return false
+	}
+	direct := make(map[*ast.Ident]bool)
+	ast.Inspect(body, func(n ast.Node) bool {
+		if _, nested := n.(*ast.FuncLit); nested {
+			return false
+		}
+		if call, ok := n.(*ast.CallExpr); ok {
+			switch callee := ast.Unparen(call.Fun).(type) {
+			case *ast.Ident:
+				direct[callee] = true
+			case *ast.SelectorExpr:
+				direct[callee.Sel] = true
+			}
+		}
+		return true
+	})
+	used := false
+	for id, obj := range src.Info.Uses {
+		if obj.Pkg() != dep {
+			continue
+		}
+		fn, ok := obj.(*types.Func)
+		if !ok || !direct[id] || fn.Origin() != fn || dep.Scope().Lookup(fn.Name()) != fn {
+			return false
+		}
+		if dep.Path() == "fmt" {
+			plan, err := q.standardInterfaceDeclaration(fn)
+			if err != nil || plan == nil {
+				return false
+			}
+		} else {
+			sig, _ := fn.Type().(*types.Signature)
+			if fn.Name() != "Exit" || !irStdSignature(sig, false, []types.Type{types.Typ[types.Int]}, nil) {
+				return false
+			}
+		}
+		used = true
+	}
+	if !used || dep.Path() == "fmt" {
+		return used
+	}
+	// fmt already brings os into this binary. Only authorize a redundant
+	// direct edge from the same importer, never an executable exit.
+	console, err := q.actualStockPackage("fmt")
+	if err != nil || console == nil || !q.ownsStandardImport(source, console) {
+		return false
+	}
+	meta, err := typedIRPrivateInitActualStockMetadata(q.stock.profile, "fmt", "fmt")
+	if err != nil || !typedIRProcessExitContainsOnce(meta.Imports, "os") || len(meta.ImportMap) != 0 {
+		return false
+	}
+	for _, pin := range typedIRProcessExitPins {
+		if pin.pkg == "fmt" || pin.pkg == "os" {
+			if _, err := typedIRProcessExitPinned(q.stock.profile, pin); err != nil {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func prepareTypedIRTestRoots(p *IRProgram,selection *typedIRTestSelection,stockTesting *types.Package)([]typedIRRoot,error){
 	if p==nil||selection==nil||stockTesting==nil||stockTesting.Path()!="testing"||!p.StockPaths[stockTesting.Path()]{return nil,fmt.Errorf("missing actual canonical stock testing package")}
 	tObj,ok:=stockTesting.Scope().Lookup("T").(*types.TypeName)
