@@ -479,6 +479,17 @@ func TestOverCapacity(t *testing.T) {
     result = replay.translate("capacity-unpinned", source, expected=2, profile=None)
     require(result["code"] == "unsupported" and result["detail"] == explicit_cap, result)
 
+    # An independent observer must still be checked beside the certified sites.
+    mixed = replay.scratch / "capacity-mixed-src"
+    shutil.copytree(source, mixed)
+    helper = mixed / "capacity.go"
+    text = helper.read_text()
+    require(text.count("return len(b)\n") == 1, text)
+    helper.write_text(text.replace("return len(b)\n", "return cap(b)\n"))
+    result = replay.translate("capacity-mixed", mixed, expected=2)
+    require(result["code"] == "unsupported" and result["detail"] == explicit_cap and
+            result["path"] == "capacity.go" and result["line"] == 18, result)
+
     for name, helper, detail in [
         ("capacity-inline", 'func produce(s string) []byte { return []byte(s) }', explicit_cap),
         ("capacity-escape-conflict", '//go:noinline\nfunc produce(s string) []byte { b := []byte(s); return b }',

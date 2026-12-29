@@ -13,3 +13,8 @@ func localCapacity(s string) (int, int, byte) {
 func escapingCopy(s string) []byte {
 	return []byte(s)
 }
+
+func ByteLen(s string) int {
+	b := []byte(s)
+	return len(b)
+}
