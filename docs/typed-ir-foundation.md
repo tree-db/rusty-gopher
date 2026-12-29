@@ -328,6 +328,16 @@ Go's test convention and actual canonical `*testing.T` signature becomes
 a concrete root. A custom TestMain, parallel tests, Examples, benchmarks
 and fuzzing are not silently treated as ordinary unit tests.
 
+Commands and original unit tests check the same dependency-first package
+order before emitting initialization. Each source package initializes once
+per binary, including the augmented same-package and external test variants.
+When a command's only use of the stock `fmt` package is inside `main`, the
+test build keeps that body for the ordinary checked call and argument
+analysis. The harness still starts at the tests. It never invokes the
+command as its entry point. A blank import or an unused helper alone cannot
+authorize startup. Unproved dynamic calls and foreign initialization still
+stop translation before publication.
+
 The generated sequential Cargo test target has `harness = false`,
 because the current single-thread Go runtime shares real package globals
 and initialization across the original root order. Actual `testing.T`
