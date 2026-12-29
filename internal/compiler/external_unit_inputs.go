@@ -1,0 +1,137 @@
+package compiler
+
+import (
+	"bytes"
+	"fmt"
+	"go/ast"
+	"go/types"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// Seed eligible parser bytes before selection. A strict-reader failure
+// only disqualifies that file from this proof. The ordinary parser still
+// owns its diagnostics and the loader may apply other input policies.
+func (c *Compiler) captureExternalUnitInputs(owner *Package) {
+	stock := c.stockArithmetic
+	if stock == nil || owner == nil || !owner.Goroot || !owner.Standard ||
+		len(owner.XTestGoFiles) == 0 || stock.packageSource[filepath.Join(owner.Dir, "bits.go")] == nil {
+		return
+	}
+	c.externalUnitCandidates = make(map[string][]byte, len(owner.XTestGoFiles))
+	for _, name := range owner.XTestGoFiles {
+		// The external loader owns the diagnostic for invalid file lists.
+		if filepath.Base(name) != name || strings.ContainsAny(name, "/\\") || !strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		path := filepath.Join(owner.Dir, name)
+		raw, err := readParsedOriginalSource(c.root, path)
+		if err != nil {
+			continue
+		}
+		c.externalUnitCandidates[path] = raw
+	}
+}
+
+func (c *Compiler) checkExternalUnitInputs() error {
+	paths := make([]string, 0, len(c.externalUnitInputs))
+	for path := range c.externalUnitInputs {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		raw, err := readParsedOriginalSource(c.root, path)
+		if err != nil || !bytes.Equal(raw, c.externalUnitInputs[path]) {
+			rel, _ := filepath.Rel(c.root, path)
+			return fmt.Errorf("external unit input changed after capture: %s", filepath.ToSlash(rel))
+		}
+	}
+	return nil
+}
+
+// Recovery replaces a checked defer, including constant comparisons and
+// formatted diagnostics. Follow the declarations actually used by that
+// observer. In particular the value of a typed constant still depends on its
+// initializer, even though the type alone can be proved from its annotation.
+func (c *Compiler) externalObserverSources(p *Package, root *ast.FuncDecl, inputs map[string][]byte) bool {
+	if p == nil || p.Type == nil || p.Info == nil || root == nil {
+		return false
+	}
+	if c.externalUnitDecls == nil {
+		c.externalUnitDecls = map[types.Object]ast.Node{}
+		for _, file := range p.Files {
+			for _, decl := range file.Decls {
+				switch d := decl.(type) {
+				case *ast.FuncDecl:
+					c.externalUnitDecls[p.Info.Defs[d.Name]] = d
+				case *ast.GenDecl:
+					var init *ast.ValueSpec
+					for _, s := range d.Specs {
+						switch spec := s.(type) {
+						case *ast.TypeSpec:
+							c.externalUnitDecls[p.Info.Defs[spec.Name]] = spec
+						case *ast.ValueSpec:
+							// An empty const spec repeats the preceding expression list.
+							if init == nil || spec.Type != nil || len(spec.Values) > 0 {
+								init = spec
+							}
+							for _, name := range spec.Names {
+								c.externalUnitDecls[p.Info.Defs[name]] = init
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	work := []ast.Node{root}
+	seen := map[ast.Node]bool{root: true}
+	for len(work) > 0 {
+		node := work[len(work)-1]
+		work = work[:len(work)-1]
+		path := c.fs.File(node.Pos()).Name()
+		raw := c.externalUnitCandidates[path]
+		if raw == nil {
+			return false
+		}
+		inputs[path] = raw
+		valid := true
+		ast.Inspect(node, func(n ast.Node) bool {
+			id, ok := n.(*ast.Ident)
+			if !valid || !ok {
+				return valid
+			}
+			obj := p.Info.Uses[id]
+			if obj == nil || obj.Pkg() != p.Type || obj.Parent() != p.Type.Scope() {
+				return true
+			}
+			decl := c.externalUnitDecls[obj]
+			if decl == nil {
+				valid = false
+				return false
+			}
+			if !seen[decl] {
+				seen[decl] = true
+				work = append(work, decl)
+			}
+			return true
+		})
+		if !valid {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *Compiler) retainExternalUnitInputs(inputs map[string][]byte) {
+	if c.externalUnitInputs == nil {
+		c.externalUnitInputs = map[string][]byte{}
+	}
+	for path, raw := range inputs {
+		c.externalUnitInputs[path] = raw
+	}
+	for path, raw := range c.stockArithmetic.packageSource {
+		c.externalUnitInputs[path] = raw
+	}
+}
