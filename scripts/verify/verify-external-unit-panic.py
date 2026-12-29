@@ -277,7 +277,10 @@ esac
         result = run([compiler, "translate", "--source", src, "--stock-stdlib", "--package", "./math/bits",
                       "--tests", "unit-examples", "--append-profile", PROFILE,
                       "--postprocess", "fmt", "--out", dest], edit, status=2)
-        assert path.read_bytes() == saved + b"\n"
+        # Formatting may invoke the tool more than once. Every invocation
+        # appends exactly one newline to the private copy.
+        changed = path.read_bytes()
+        assert changed.startswith(saved) and re.fullmatch(b"\n+", changed[len(saved):]), result
         assert result.stderr == f"external unit input changed after capture: runtime/{name}\n", result
         assert not result.stdout and not os.path.lexists(dest) and not list(work.glob(".go2rust-stage-*"))
         path.write_bytes(saved)
