@@ -1,6 +1,7 @@
 package compiler
 
 import (
+    "go/ast"
     "go/types"
 )
 
@@ -172,6 +173,31 @@ func typedIRProvedImmediateValueRecordMethod(b *typedIRInstanceBindings,f *IRFun
     return edge,true
 }
 
+// Only the ordinary concrete value-record method census may construct
+// a per-file index for a synthetic package-variable initialization
+// frame. Authenticate the actual checker InitOrder roots, actual
+// selected file and same graph owner. Source expressions are indexed
+// by this file; producers/uses and CFG still cover the entire frame.
+func typedIRValueRecordInitStaticIndex(b *typedIRInstanceBindings,f *IRFunction,fileID IRFileID,files *typedIRRecursiveMethodFileIndex)*typedIRStaticCallableIndex{
+    if b==nil||b.Program==nil||f==nil||!f.InitOwner||fileID==0||int(fileID)>=len(b.Program.Files){return nil}
+    p:=b.Program
+    source,parent,roots:=typedIRMethodSiteSourceRoots(b,f)
+    if source==nil||parent==nil||!parent.InitOwner||len(roots)==0{return nil}
+    file:=p.Files[fileID]
+    if file.ID!=fileID||file.Package!=f.Package||file.AST==nil||file.Source==nil||p.fileIDs[file.AST]!=fileID{return nil}
+    base:=newTypedIRCheckedMethodExpressionIndex(b,p,f,source,parent,files.expressions(p,fileID),roots,fileID)
+    return newTypedIRStaticCallableIndexFromCheckedBase(b,f,base)
+}
+func typedIRValueRecordInitSourceOwnsCall(index *typedIRStaticCallableIndex,edge *typedIRStaticCallableEdge,call IRInstr)bool{
+    if index==nil||index.base==nil||index.f==nil||!index.f.InitOwner||edge==nil||edge.sourceCall==nil||index.base.sourceFile!=call.Span.File{return false}
+    if index.p.SpanNode(edge.sourceCall)!=call.Span||!index.base.frame[edge.sourceCall]{return false}
+    expr,source,parent,ok:=index.base.sourceLookup(call.Span,func(e ast.Expr)bool{
+        c,yes:=e.(*ast.CallExpr);return yes&&c==edge.sourceCall
+    })
+    owner,inst:=typedIRMethodSiteSourceOwner(index.bindings,index.f,edge.sourceCall)
+    return ok&&expr==edge.sourceCall&&source==index.base.source&&parent==index.base.parent&&owner==source&&inst==parent
+}
+
 // The admitted method constructor and its exact immediate consumer
 // are accounted for together. Reject every retained/explicit/other
 // method-reference that targets a newly admitted concrete value frame,
@@ -180,17 +206,27 @@ func typedIRProvedValueRecordMethodRows(b *typedIRInstanceBindings,f *IRFunction
     rows:=map[typedIRStaticCallablePosition]bool{}
     if b==nil||f==nil{return rows,true}
     var index *typedIRStaticCallableIndex
+    var files *typedIRRecursiveMethodFileIndex
+    // The source owner of a synthetic InitOwner may span files. Each
+    // lazy file index independently retains the whole physical frame.
+    var initIndices map[IRFileID]*typedIRStaticCallableIndex
     for _,block:=range f.Blocks[1:]{
         for j,i:=range block.Instrs{
             if i.Op!=IRCall||i.Callee==0{continue}
-            if index==nil{index=newTypedIRStaticCallableIndex(b,f,newTypedIRRecursiveMethodFileIndex(b.Program))}
+            if files==nil{files=newTypedIRRecursiveMethodFileIndex(b.Program)}
+            if f.InitOwner{
+                if initIndices==nil{initIndices=map[IRFileID]*typedIRStaticCallableIndex{}}
+                var seen bool
+                index,seen=initIndices[i.Span.File]
+                if !seen{index=typedIRValueRecordInitStaticIndex(b,f,i.Span.File,files);initIndices[i.Span.File]=index}
+            }else if index==nil{index=newTypedIRStaticCallableIndex(b,f,files)}
             if index==nil{continue}
             ctor,ok:=index.producer(i.Callee)
             if !ok||ctor.Op!=IRMethodRef||ctor.Symbol==0{continue}
             target:=b.Program.Function(ctor.Symbol)
             if target==nil||target.Receiver==0||!typedIRProvedConcreteValueFrame(b,target){continue}
             edge,ok:=typedIRProvedImmediateValueRecordMethod(b,f,i,index)
-            if !ok{return nil,false}
+            if !ok||f.InitOwner&&!typedIRValueRecordInitSourceOwnsCall(index,edge,i){return nil,false}
             if edge.callBlock!=block.ID||edge.callIndex!=j{return nil,false}
             a,c:=typedIRStaticCallablePosition{edge.constructorBlock,edge.constructorIndex},typedIRStaticCallablePosition{block.ID,j}
             if rows[a]||rows[c]{return nil,false}

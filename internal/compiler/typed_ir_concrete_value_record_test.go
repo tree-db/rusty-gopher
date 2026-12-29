@@ -354,3 +354,81 @@ func TestTypedIRConcreteValueMethodIncomingDynamicControlsParity(t *testing.T){
   typedIRNumericProductionParityExactSourceFirst(t,"example.test/concrete-value-"+row.name,func(*testing.T)string{return row.source},"",row.stderr)
  })}
 }
+
+const typedIRConcreteValueMethodInitFileA=`package main
+type Cell[T any] struct { Value T; Mark int }
+func (c Cell[T]) Replace(next T) T { c.Value=next; println(c.Mark); return c.Value }
+var seed=Cell[complex64]{Value:9+2i,Mark:17}
+var first=seed.Replace(complex64(3-4i))
+`
+const typedIRConcreteValueMethodInitFileB=`package main
+var second=seed.Replace(complex64(5+6i))
+func main(){
+ println(int(real(first)),int(imag(first)),int(real(second)),int(imag(second)))
+ println(int(real(seed.Value)),int(imag(seed.Value)))
+}
+`
+const typedIRConcreteValueMethodInitModule="example.test/ordinary-record-method-init-multifile"
+
+func typedIRConcreteValueMethodInitSource()map[string]string{
+ return map[string]string{"a.go":typedIRConcreteValueMethodInitFileA,"b.go":typedIRConcreteValueMethodInitFileB}
+}
+
+func TestTypedIRConcreteValueMethodMultiFileInitProductionParity(t *testing.T){
+ typedIRNumericProductionParityExactMultiFileSourceFirst(t,typedIRConcreteValueMethodInitModule,typedIRConcreteValueMethodInitSource(),"b.go","","17\n17\n3 -4 5 6\n9 2\n")
+}
+
+func TestTypedIRConcreteValueMethodMultiFileInitPhysicalSourceOwner(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ dir:=t.TempDir()
+ sources:=typedIRConcreteValueMethodInitSource()
+ sources["go.mod"]="module "+typedIRConcreteValueMethodInitModule+"\n\ngo 1.26.0\n"
+ for name,raw:=range sources{if err:=os.WriteFile(filepath.Join(dir,name),[]byte(raw),0600);err!=nil{t.Fatal(err)}}
+ p,err:=loadTypedIR(dir,".","omit")
+ if err!=nil||p==nil||p.Compiler==nil||p.archiveSource!=nil||p.Entry==0{t.Fatal("different actual ordinary multi-file initializer",err)}
+ q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+ if err!=nil||q==nil||stock==nil||stock.bindings==nil||verifyTypedIR(p)!=nil{t.Fatal("different actual checked initializer graph",err)}
+ b:=stock.bindings
+ entry:=p.Function(p.Entry)
+ if entry==nil{t.Fatal("missing actual source command entry")}
+ var f *IRFunction
+ for _,candidate:=range p.Functions{
+  if candidate!=nil&&candidate.InitOwner&&candidate.Package==entry.Package{
+   if f!=nil{t.Fatal("different actual package initializer owner census")}
+   f=candidate
+  }
+ }
+ if f==nil{t.Fatal("missing actual synthetic package initializer")}
+ files:=newTypedIRRecursiveMethodFileIndex(p)
+ if newTypedIRStaticCallableIndex(b,f,files)!=nil{t.Fatal("ordinary declaration index acquired startup authority")}
+ rows,ok:=typedIRProvedValueRecordMethodRows(b,f)
+ if !ok||len(rows)!=4{t.Fatal("different physical two-method initializer census",ok,len(rows))}
+ selected,err:=prepareTypedIRComplexScalarsWithFmtBoxes(p,nil,nil,q,nil)
+ if err!=nil||!selected{t.Fatal("actual ordinary multi-file complex value initializer",err)}
+ var calls []*IRInstr
+ seenFiles:=map[IRFileID]bool{}
+ for _,block:=range f.Blocks[1:]{for j:=range block.Instrs{
+  i:=&block.Instrs[j]
+  if i.Op!=IRCall||i.Callee==0{continue}
+  index:=typedIRValueRecordInitStaticIndex(b,f,i.Span.File,files)
+  if index==nil||index.base.sourceFile!=i.Span.File{t.Fatal("missing exact independent initializer file index")}
+  edge,yes:=typedIRProvedImmediateValueRecordMethod(b,f,*i,index)
+  if !yes||!typedIRValueRecordInitSourceOwnsCall(index,edge,*i)||seenFiles[i.Span.File]{t.Fatal("different source owner of independent initializer argument")}
+  seenFiles[i.Span.File]=true
+  calls=append(calls,i)
+ }}
+ if len(calls)!=2||len(seenFiles)!=2{t.Fatal("missing distinct actual checked initializer call files")}
+ // The selected callee SSA, result and ordered arguments still match.
+ // A copied second invocation claiming the first file's actual call
+ // source must not join the checked initializer source/physical receipt.
+ saved:=*calls[1]
+ changed:=typedIRMethodSiteCloneInstruction(saved);changed.Span=calls[0].Span
+ *calls[1]=changed
+ ordinary:=verifyTypedIR(p)
+ _,accepted:=typedIRProvedValueRecordMethodRows(b,f)
+ *calls[1]=saved
+ if ordinary!=nil||accepted{t.Fatal("copied initializer file/source not isolated and refused",ordinary,accepted)}
+ if err=verifyTypedIR(p);err!=nil{t.Fatal("restored actual initializer",err)}
+ rows,ok=typedIRProvedValueRecordMethodRows(b,f)
+ if !ok||len(rows)!=4{t.Fatal("restored complete initializer ownership",ok,len(rows))}
+}

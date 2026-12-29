@@ -4,6 +4,7 @@ import (
     "bufio"
     "bytes"
     "context"
+    "crypto/sha256"
     "encoding/json"
     "fmt"
     "os"
@@ -144,15 +145,52 @@ func typedIRNumericProductionParityCheckedSourceMode(t *testing.T,module,source 
     typedIRNumericProductionParityCheckedFixtureMode(t,module,source,loadSource,rows,expectedStdout,exactStderr,sourceFirst,nil,fatalOptions...)
 }
 
-// The archive fixture is test-only and uses the same source-first native /
-// Cargo path. Existing ordinary callers supply nil, with their original
-// source creation, generated main file and source snapshot checks.
-type typedIRNumericParityArchiveFixture struct{
+// The exact linked fixture is test-only and uses the same source-first
+// native / Cargo path. The original archive entry points retain their
+// exact source/root/linked-file requirements through the alias below.
+// Existing ordinary single-file callers continue to supply nil.
+type typedIRNumericParityLinkedFixture struct{
     root string
     inputs map[string][]byte
     mainRust string
     linkedRust []string
     verifyEmission func(*testing.T,string)
+}
+type typedIRNumericParityArchiveFixture = typedIRNumericParityLinkedFixture
+
+// A fresh ordinary flat multi-file command uses the existing exact
+// linked-fixture proof, not the archive loading/profile authority.
+// The actual independent source manifests and both linked counterparts
+// are verified before and after the same Go-free D/R Cargo observations.
+func typedIRNumericProductionParityExactMultiFileSourceFirst(t *testing.T,module string,source map[string]string,mainFile,expectedStdout,expectedStderr string){
+    t.Helper()
+    if module==""||len(source)<2||source[mainFile]==""{t.Fatal("incomplete ordinary multi-file parity fixture")}
+    typedIRNumericProductionParityCheckedFixtureMode(t,"","",nil,strings.Count(expectedStderr,"\n"),expectedStdout,&expectedStderr,true,func(t *testing.T)typedIRNumericParityArchiveFixture{
+        root,err:=filepath.EvalSymlinks(t.TempDir())
+        if err!=nil||!filepath.IsAbs(root){t.Fatal("noncanonical ordinary multi-file source root",root,err)}
+        inputs:=map[string][]byte{filepath.Join(root,"go.mod"):[]byte("module "+module+"\n\ngo 1.26.0\n")}
+        linked:=make([]string,0,len(source))
+        expected:=map[string]string{}
+        for name,data:=range source{
+            if name==""||!filepath.IsLocal(name)||filepath.Base(name)!=name||!strings.HasSuffix(name,".go")||strings.HasSuffix(name,"_test.go")||data==""{t.Fatal("different ordinary flat Go source",name)}
+            inputs[filepath.Join(root,name)]=[]byte(data)
+            rust:="src/go/"+strings.TrimSuffix(name,".go")+".rs"
+            expected[name]=rust;linked=append(linked,rust)
+        }
+        for path,data:=range inputs{if err:=os.WriteFile(path,data,0600);err!=nil{t.Fatal(err)}}
+        return typedIRNumericParityLinkedFixture{root:root,inputs:inputs,mainRust:expected[mainFile],linkedRust:linked,verifyEmission:func(t *testing.T,generated string){
+            raw,err:=os.ReadFile(filepath.Join(generated,"go2rust-manifest.json"))
+            var m struct{Schema,Backend string;Files []Entry}
+            if err!=nil||json.Unmarshal(raw,&m)!=nil||m.Schema!="go2rust-manifest/v1"||m.Backend!="typed-ir"||len(m.Files)!=len(expected){t.Fatal("different exact ordinary multi-file manifest",err)}
+            seen:=map[string]bool{}
+            for _,row:=range m.Files{
+                want,ok:=expected[row.Go]
+                if !ok||seen[row.Go]||row.Rust!=want||row.Package!=module||row.Role!="production"||row.SHA256!=fmt.Sprintf("%x",sha256.Sum256([]byte(source[row.Go]))){t.Fatal("different exact ordinary multi-file source counterpart",row)}
+                seen[row.Go]=true
+                if info,err:=os.Lstat(filepath.Join(generated,want));err!=nil||!info.Mode().IsRegular(){t.Fatal("missing exact regular ordinary source counterpart",want,err)}
+            }
+        }}
+    })
 }
 func typedIRNumericProductionParityCheckedFixtureMode(t *testing.T,module,source string,loadSource func(*testing.T)string,rows int,expectedStdout string,exactStderr *string,sourceFirst bool,archiveFactory func(*testing.T)typedIRNumericParityArchiveFixture,fatalOptions ...typedIRNumericFatalObservation){
     t.Helper()
