@@ -50,9 +50,23 @@ func typedIRArchivedExactDeps(row typedIRSelectedListPackage,closure map[string]
 }
 
 func typedIRArchivedLexicalOrder(members map[string]bool,edges map[string][]string)([]string,error){
+	return typedIRArchivedStartupOrder(members,edges,nil)
+}
+
+func typedIRArchivedStartupOrder(members map[string]bool,edges map[string][]string, priorities map[string]string)([]string,error){
 	if len(members)==0{return nil,fmt.Errorf("missing archived startup graph")}
 	names:=typedIRArchivedMapKeys(members)
-	sort.Strings(names)
+	if priorities == nil {
+		sort.Strings(names)
+	} else {
+		sort.Slice(names, func(i, j int) bool {
+			a, b := names[i], names[j]
+			if priorities[a] != priorities[b] {
+				return priorities[a] < priorities[b]
+			}
+			return a < b
+		})
+	}
 	seen:=make(map[string]bool,len(names))
 	order:=make([]string,0,len(names))
 	for len(order)<len(names){
@@ -78,6 +92,10 @@ func typedIRArchivedLexicalOrder(members map[string]bool,edges map[string][]stri
 }
 
 func typedIRArchivedRuntimeRootPlan(rows map[string]typedIRSelectedListPackage,edges map[string][]string,main string)(*typedIRArchivedRuntimeRoots,error){
+	return typedIRArchivedRuntimeRootPlanWithPriorities(rows,edges,main,nil)
+}
+
+func typedIRArchivedRuntimeRootPlanWithPriorities(rows map[string]typedIRSelectedListPackage,edges map[string][]string,main string,priorities map[string]string)(*typedIRArchivedRuntimeRoots,error){
 	r:=rows["runtime"]
 	entry:=rows[main]
 	if r.ImportPath!="runtime"||r.Name!="runtime"||!r.Standard||!r.Goroot||!r.DepOnly||
@@ -103,9 +121,9 @@ func typedIRArchivedRuntimeRootPlan(rows map[string]typedIRSelectedListPackage,e
 	if !typedIRArchivedExactDeps(r,runtimeReach)||!typedIRArchivedExactDeps(entry,union){
 		return nil,fmt.Errorf("different actual Go-list runtime or linker-inclusive main Deps closure")
 	}
-	runtimeOrder,err:=typedIRArchivedLexicalOrder(runtimeReach,edges)
+	runtimeOrder,err:=typedIRArchivedStartupOrder(runtimeReach,edges,priorities)
 	if err!=nil{return nil,err}
-	mainOrder,err:=typedIRArchivedLexicalOrder(mainReach,edges)
+	mainOrder,err:=typedIRArchivedStartupOrder(mainReach,edges,priorities)
 	if err!=nil{return nil,err}
 	p:=&typedIRArchivedRuntimeRoots{RuntimeRoot:"runtime",MainRoot:main,
 		RuntimeOrder:runtimeOrder,MainOrder:mainOrder,EffectiveOrder:slices.Clone(runtimeOrder),

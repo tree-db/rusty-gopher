@@ -1,0 +1,151 @@
+{
+  "schema": "rg-original-shared-prefix-ordinary-source-extraction/v1",
+  "original": {
+    "commit": "2981ed978647a4c197912596e2581eec663cd9fd",
+    "tree": "71db458e2a0bdf346cfcc62423a7fa4d40a7d608",
+    "path": "internal/node/builder.go",
+    "git_blob": "80eb7b7cd620478ff2deb74c4a13fe90e09db655",
+    "source_sha256": "305c92b87be83af6f5d210281294fe69ec905cbe9ece1c86dc840c788b3d0c7d",
+    "start": 61573,
+    "end": 61910,
+    "bytes": 337,
+    "sha256": "10eb87a92963c6aa365d7faf653e2ca1155a1f9c36efef51b16894a5b2a74604"
+  },
+  "actual_source_extraction": {
+    "compiler_commit": "35fb0441809f1d769c5dd72b43832343517c67e3",
+    "compiler_tree": "ee9eacddcef04021317f2a39cc61894fcce549af",
+    "source_checkout": "immutable local Git archive of exact commit, separate scratch",
+    "compiler_build": [
+      "go",
+      "build",
+      "-buildvcs=false",
+      "-trimpath",
+      "-o",
+      "<isolated compiler binary>",
+      "."
+    ],
+    "compiler_binary_sha256": "12acd850824dd2f20ee7c2c26c7933238e0b8e50b96b2d84f5ca422570a4cb4e",
+    "go_version": "go1.26.3",
+    "host": {
+      "GOHOSTOS": "darwin",
+      "GOHOSTARCH": "arm64"
+    },
+    "target": {
+      "GOOS": "linux",
+      "GOARCH": "amd64",
+      "GOAMD64": "v1",
+      "CGO_ENABLED": "0"
+    },
+    "offline": true,
+    "translation": [
+      "translate",
+      "--source",
+      "<isolated fixture>",
+      "--package",
+      ".",
+      "--backend",
+      "typed-ir",
+      "--tests",
+      "omit",
+      "--postprocess",
+      "none",
+      "--out",
+      "<isolated output>"
+    ],
+    "initial_host_profile_refusal": {
+      "process_status": 2,
+      "detail": "typed-ir memory ABI currently requires Go linux/amd64"
+    },
+    "actual_target_translation_status": 0,
+    "generated_source_counterparts": 1,
+    "native_executed": false,
+    "rust_executed": false,
+    "historical_workload_replayed": false,
+    "previous_ordinary69_replayed": false,
+    "archive_tar_sha_claimed": false
+  },
+  "fixture": {
+    "module": "example.invalid/original-shared-prefix-len",
+    "go_mod_utf8": "module example.invalid/original-shared-prefix-len\n\ngo 1.26.3\n",
+    "source_prefix_utf8": "package main\nimport (\"encoding/binary\"; \"math/bits\")\n",
+    "source_suffix_utf8": "\nfunc main(){println(sharedPrefixLen([]byte{1}, []byte{2}))}\n",
+    "source_pin": {
+      "bytes": 451,
+      "sha256": "e83c589d0d0ff3b5ae3d5bbc0c5f3fac14ca6fcfdfc1c11c852a24930c7fd5fd"
+    },
+    "go_mod_pin": {
+      "bytes": 61,
+      "sha256": "59c905a640c745603d70a4df0732adaa47b3f5111ae568a6d7a338eb1ccf1eca"
+    }
+  },
+  "actual_public_sources": {
+    "source_counterpart": {
+      "bytes": 7165,
+      "sha256": "594df13b6418d396b76ac58eed29b99abfa28d55bfc68f7608a26ef9bc9d4a94"
+    },
+    "stock_record": {
+      "bytes": 82,
+      "sha256": "d55f942bc32dc99a9f8659001dbfbe5ef20050f4fadeb5ba48d2bd36ab56f2e1"
+    },
+    "manifest": {
+      "bytes": 344,
+      "sha256": "23d644af7a8b0d3fbd0e1ccf25ebf107df3327f508e835864ee2b37fbd54d663"
+    },
+    "typed_ir_summary": {
+      "bytes": 310,
+      "sha256": "90b01b057e58b4e57ea55f3b95631ecb0ef09548769b10045965d694762ddc66"
+    }
+  },
+  "exact_selected_root": {
+    "rust_symbol": "s_2_g_sharedPrefixLen",
+    "signature": "pub fn s_2_g_sharedPrefixLen(mut v_3_g_a: crate::go_memory::Slice<u8>, mut v_4_g_b: crate::go_memory::Slice<u8>) -> i64",
+    "offset": 988,
+    "pin": {
+      "bytes": 6177,
+      "sha256": "48622f8c64fd160a269246100d5fa0477a5c467ed103bf237369208eaa9710a9"
+    },
+    "wrapper_prefix": {
+      "bytes": 988,
+      "sha256": "b74d8b0ca445b210c37375d5c5516677b1d1f70b64938d48fd913974ba5d3bc3"
+    },
+    "source_counterpart_inverse": true,
+    "lexical_crate_dependencies": [
+      "go_callable",
+      "go_memory",
+      "go_memory_types"
+    ],
+    "stock_type": "Record_11",
+    "stock_type_has_fields": false,
+    "original_namespace": "crate::go_memory_types::Record_11",
+    "relocated_namespace": "crate::shared_prefix_types::Record_11",
+    "namespace_occurrences": 6,
+    "relocated_root": {
+      "bytes": 6201,
+      "sha256": "34f85cbeaae84aa8d95154ce7a154229944bec8c824d271e75bb35d1a2ca31b2"
+    },
+    "namespace_inverse": true,
+    "existing_memory_runtime": {
+      "bytes": 29410,
+      "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+    },
+    "existing_callable_runtime": {
+      "bytes": 4908,
+      "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+    }
+  },
+  "prior_distinct_ordinary_native_debug_release": {
+    "compiler_head": "9be69b182eee49d352ce7bd7c16978c789e4d671",
+    "test_path": "internal/compiler/typed_ir_original_treedb_shared_prefix_len_test.go",
+    "test_git_blob": "0798cc9aad0f1e7f6eff8b5a83a2a341f4a7d3a6",
+    "native_debug_release_rows": 69,
+    "reported_core_a_passed": 1176,
+    "reported_core_a_failures": 0,
+    "not_same_executable_or_source_extraction_claim": true
+  },
+  "scope": {
+    "source_only_current_extraction": true,
+    "linux_runtime_not_executed_on_mac": true,
+    "private_database_opened": false,
+    "raw_private_exported": false
+  }
+}
