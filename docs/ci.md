@@ -46,6 +46,13 @@ The first step builds the public root CLI, vets first-party packages and runs or
 
 The workflow uploads reports with a 14-day retention. See [Go module layout](https://go.dev/doc/modules/layout), [Actions security](https://docs.github.com/en/actions/reference/security/secure-use), [caching](https://docs.github.com/en/actions/concepts/workflows-and-actions/dependency-caching), and [concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
 
+## Tested library consumers
+
+The required Core A parity command runs `scripts/verify/verify-typed-library-tests.py`
+with the compiler built for that job. It checks the generated original tests
+and a consumer of two independently initialized libraries with the same
+directory name. Both Cargo profiles must agree with native Go.
+
 ## Core A job allowance
 
 Ordinary Core A jobs have a 32-minute limit. The existing selected runs have a 40-minute limit. Successful comparison jobs on main and #2330 took 19m 50s and 19m 20s. On two runners, #2327 and #2326 reached the previous 25-minute limit after spending 17m 12s and 17m 31s on first-party Go build, vet and tests. The corresponding passing Go steps took 13m 24s and 12m 48s. The interrupted cascade ran for 9 seconds before the job expired, compared with 6–7 seconds on passing runners. The other cancellation occurred before the cascade started. [Main Core A](https://github.com/tree-db/rusty-gopher/actions/runs/52428452690/job/162184153280), [#2330 Core A](https://github.com/tree-db/rusty-gopher/actions/runs/52429909304/job/162186492939), [#2327 Core A](https://github.com/tree-db/rusty-gopher/actions/runs/52428885025/job/162183292523), [#2326 Core A](https://github.com/tree-db/rusty-gopher/actions/runs/52429343989/job/162184668833)

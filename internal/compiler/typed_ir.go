@@ -326,6 +326,7 @@ type IRProgram struct {
 	privateBoundedValueAppendPhases *typedIRPrivateBoundedValueAppendPhasesProof // separate grouped bounded growth/prefix profile only
 	InitPackages []IRPackageID // dependency-first source initialization order
 	ordinaryStartup *typedIROrdinaryStartup
+	namedLibraryReceipt *typedIRNamedLibraryReceipt
 	StockPaths map[string]bool // authoritative go list Standard/Goroot export identities
 	StockProfile *typedIRStockProfile // same frozen loader environment and stock metadata
 	TestingPackage *types.Package // actual selected canonical stock testing package, tests route only

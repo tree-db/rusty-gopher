@@ -4,6 +4,51 @@ Rusty Gopher's ordinary typed-IR backend can emit a **Rust library crate**, not 
 
 Use the supported Go 1.26.3, Linux amd64 and Rust 1.93.1 profile. The compiler checks the selected package, reachable local dependencies and package initialization before emitting the Rust crate. Unsupported shapes or effects are refused instead of exposing a guessed public API.
 
+## Run the original tests with the library
+
+Production and original tests use separate Go package graphs. When
+independent packages can observe each other's initializers, each graph
+uses the task names in its own Go exports to order ready packages.
+For example, the final path segment `a.b` sorts before `a-b` after Go
+encodes the dot. A dependency with no task cannot delay its importer.
+
+Before publishing a crate, the compiler repeats package selection and
+checks the selected paths, source bytes, module files and startup order.
+It also compares Go file names and content in the participating directories
+before and after selection, including test files in unit mode. Keep the
+input tree stable until the command exits. These checks cannot lock out
+an editor writing after the last check.
+
+For a local package with the ordinary function exports listed below, use
+`--tests unit` to include its original tests. To use two libraries in one
+Cargo project, supply `--crate-name auto` for distinct Go import paths or
+give each library a [distinct explicit name](../START-HERE.md#use-two-translated-libraries-in-one-cargo-project).
+For example, a library with a supported exported `Read() int` can use
+
+```sh
+./go2rust translate --source "$module" --package . --backend typed-ir \
+  --initialized-library-export Read --tests unit --postprocess none \
+  --crate-name auto --out "$fresh"
+(cd "$fresh" && cargo test --test original_go --locked --offline &&
+  cargo test --test original_go --locked --offline --release)
+```
+
+The production session, manifest and IR are the same as for the corresponding
+`--tests omit` translation. The separate `unit/` tree contains the augmented
+package, external tests, source manifest and original root receipt. Cargo
+compiles it only for the explicit test target. Its initializers run once in
+the test process and cannot change the session in an external client.
+Both graphs must agree on all production files in shared packages. Naming
+a crate preserves ordinary build flags. The compiler repeats Go file selection
+before publishing a named or tested library, including any external tests
+selected in unit mode. Test-only declarations cannot be selected as
+exports. Resource handles and selected failure reports retain their separate
+production-only invocations.
+
+Run `python3 -IB scripts/verify/verify-typed-library-tests.py ./go2rust`
+to check two same-basename dependencies, original test linkage, copied
+input, session isolation and poisoning against the pinned profile.
+
 ## Choose the public API
 
 Use `translate --backend typed-ir --package ./path --tests omit --postprocess none`, pick explicit exported names below, and choose a new output directory. `--tests omit` does not claim that original Go tests passed in Rust. `--postprocess none` emits the checked crate without running Cargo.
