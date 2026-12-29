@@ -36,7 +36,7 @@ refusal() {
 gen tree --omit-unit-root TestCleanMallocs
 gen twin --omit-unit-root TestCleanMallocs
 diff -rq "$w/tree" "$w/twin"
-refusal default 'unsupported import runtime' gen default
+refusal default '{"code":"unsupported","path":"path/path_test.go","line":89,"column":13,"detail":"testing.AllocsPerRun callback allocation behavior is not certified"}' gen default
 refusal unknown 'not a registered Go unit' gen unknown --omit-unit-root TestUnlisted
 refusal duplicate 'duplicate requested omitted Go unit' gen duplicate --omit-unit-root TestCleanMallocs --omit-unit-root TestCleanMallocs
 refusal wrong-mode '--omit-unit-root requires --tests unit-examples' "$c" translate --source "$gr/src" --package ./path \
