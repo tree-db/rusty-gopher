@@ -9,7 +9,8 @@ import (
 
 // The exact ordinary fmt leaf already supports decimal integer formatting.
 // A plain default directive on the same checked predeclared int has no
-// callback; do not infer unwind authority from other static scalar types.
+// callback. The original integer-only leaf stays narrow; the separately
+// checked callback-free Sprintf composition now admits int64 %v as well.
 func TestTypedIRPlainPanicFmtDefaultIntLeafActualSource(t *testing.T){
  typedIRErrorsJoinRequireOrdinaryProfile(t,false)
  sourceFor:=func(typ,directive string)string{
@@ -34,8 +35,13 @@ func TestTypedIRPlainPanicFmtDefaultIntLeafActualSource(t *testing.T){
    fail:=readableStraightActualFunction(t,p,"fail")
    leaf:=typedIRPlainPanicFmtLeaf(p,q,owner,imported)
    scope:=typedIRPlainStringPanicScope(p,q,fail)
-   if leaf!=row.allowed||(scope==nil)!=row.allowed{t.Fatal("different exact checked no-unwind integer leaf",leaf,scope)}
-   if row.allowed{
+   // Keep the original narrow leaf expectation independent of the
+   // newly admitted callback-free ordinary Sprintf composition.
+   composed:=row.typ=="int64"&&row.directive=="%v"
+   expectedScope:=row.allowed||composed
+   if leaf!=row.allowed||(scope==nil)!=expectedScope{t.Fatal("different exact checked no-unwind integer leaf/scope",leaf,scope)}
+   if composed&&!typedIRPlainPanicSimpleSprintfLeaf(p,q,owner,imported){t.Fatal("missing independently checked callback-free Sprintf leaf")}
+   if expectedScope{
     if err:=emitTypedIR(p,q);err!=nil{t.Fatal("actual ordinary checked no-unwind source emission",err)}
     render:=readableStraightActualFunction(t,p,"render")
     body:=readableStraightFunctionText(t,p,render)
