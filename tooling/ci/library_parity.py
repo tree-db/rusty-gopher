@@ -2,6 +2,7 @@
 """Qualify the pinned staged Go library suites against the public CLI."""
 import argparse
 from collections import Counter
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ import signal
 import stat
 import subprocess
 import time
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = Path(__file__).with_name("library_parity_baseline.json")
@@ -270,6 +272,7 @@ def read_manifest(crate, files, metadata, backend):
     require(isinstance(data.get("files"), list), "invalid-evidence", "expected a manifest file list")
     mapped = {}
     rust_paths = set()
+    prefix = "src/go/" if backend == "typed-ir" else "src/ported/"
     for row in data["files"]:
         require(isinstance(row, dict) and
                 all(isinstance(row.get(k), str) and row[k] for k in
@@ -280,6 +283,7 @@ def read_manifest(crate, files, metadata, backend):
                 (row["role"] == "production" and package_owner(row["package"], metadata["package"]) == metadata["package"]),
                 "invalid-source-map", f"invalid role or package for {go_file}")
         require(go_file not in mapped and rust_file not in rust_paths and go_file in files and
+                go_file.endswith(".go") and row["rust"] == prefix + go_file[:-3] + ".rs" and
                 row["sha256"] == files[go_file]["sha256"] and
                 rust_file.resolve() == rust_file and rust_file.is_relative_to(crate) and
                 rust_file.is_file(), "invalid-source-map", f"invalid source counterpart {row}")
@@ -429,6 +433,14 @@ def record_dependencies(executable, crate, mapped, harness, evidence):
     evidence.write_bytes(raw)
 
 
+def check_default_profiles(manifest):
+    # Cargo's artifact profile omits settings such as strip. Neither emitter
+    # needs custom profiles for this comparison of ordinary Cargo defaults.
+    with manifest.open("rb") as stream:
+        require("profile" not in tomllib.load(stream), "invalid-test-executable",
+                "generated manifest overrides ordinary Cargo profiles")
+
+
 def check_cargo_config(crate, env):
     home = Path(env["CARGO_HOME"])
     for base in [home, *(parent / ".cargo" for parent in (crate, *crate.parents))]:
@@ -485,7 +497,7 @@ def collect_product(result, *args):
         result["error"] = failure(exc)
 
 
-def qualify_product(cli, source, files, native, metadata, events, env, rust_env, tools, directory, result):
+def qualify_product(cli, source, files, native, metadata, events, env, rust_env, tools, directory, rows, result):
     backend, histories = result["backend"], result["steps"]
     expectation = result["expect_refusal"]
     directory.mkdir()
@@ -493,10 +505,10 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
     verify_tree(source, files, "source-mutated")
     variant = ["--backend", "typed-ir", "--tests", "unit"] if backend == "typed-ir" else ["--tests", "include"]
     result["stage"] = "translate"
-    step, _, stderr = run([cli, "translate", "--source", source, "--package", ".",
-                           "--postprocess", "none", *variant, "--out", crate],
-                          source, env, directory, "translate", histories)
-    verify_tree(source, files, "source-mutated")
+    with checkpoint(directory.parent, rows, result):
+        step, _, stderr = run([cli, "translate", "--source", source, "--package", ".",
+                               "--postprocess", "none", *variant, "--out", crate],
+                              source, env, directory, "translate", histories)
     if refusal := translation_refusal(step, stderr, crate, source, backend):
         result.update(status="refused", refusal=refusal, baseline_match=refusal == expectation)
         return
@@ -510,6 +522,7 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
     require(manifest.is_file() and not manifest.is_symlink(),
             "invalid-output", "missing physical generated manifest")
     result["emitted"] = True
+    check_default_profiles(manifest)
 
     if backend == "typed-ir":
         declarations = typed_roots(crate, mapped, events, native, metadata)
@@ -535,18 +548,19 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
             for label, extra in (("metadata", ["--no-deps"]), ("resolution", [])):
                 tools.verify()
                 check_cargo_config(crate, rust_env)
-                workspace = successful([rust_env["CARGO"], "metadata", *pinned, "--format-version", "1", *extra],
-                                       crate, rust_env, directory, f"{mode}-{label}", histories)
-                check_generated(directory, result)
+                with checkpoint(directory.parent, rows, result):
+                    workspace = successful([rust_env["CARGO"], "metadata", *pinned, "--format-version", "1", *extra],
+                                           crate, rust_env, directory, f"{mode}-{label}", histories)
                 observed = check_workspace(crate, decode(workspace), entry, resolved=not extra)
                 require(package_id is None or package_id == observed,
                         "cargo-workspace", "resolved package does not match the declared crate")
                 package_id = observed
             tools.verify()
             check_cargo_config(crate, rust_env)
-            raw = successful([rust_env["CARGO"], "test", "--no-run", *pinned, *flags,
-                              *cargo_target, "--message-format=json", "--target-dir", target],
-                             crate, rust_env, directory, f"{mode}-build", histories)
+            with checkpoint(directory.parent, rows, result):
+                raw = successful([rust_env["CARGO"], "test", "--no-run", *pinned, *flags,
+                                  *cargo_target, "--message-format=json", "--target-dir", target],
+                                 crate, rust_env, directory, f"{mode}-build", histories)
             tools.verify()
             check_cargo_config(crate, rust_env)
             check_generated(directory, result)
@@ -561,8 +575,9 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
                 command, child_env = [executable], {**rust_env, "GO2RUST_TEST_RECEIPT": str(receipt)}
             else:
                 command, child_env = [executable, "--test-threads=1"], rust_env
-            step, stdout, _ = run(command, crate, child_env, directory, f"{mode}-run", histories)
-            stage["executed"] = step["exit"] is not None and not step["timed_out"]
+            with checkpoint(directory.parent, rows, result):
+                step, stdout, _ = run(command, crate, child_env, directory, f"{mode}-run", histories)
+                stage["executed"] = step["exit"] is not None and not step["timed_out"]
             require_success(step)
             if backend == "typed-ir":
                 outcomes = collect_typed(receipt, declarations, events)
@@ -572,8 +587,8 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
             stage.update(full_suite=True, roots=record(outcomes), status="passed")
         except EVIDENCE_ERRORS as exc:
             stage.update(status="failed", error=failure(exc))
-            if isinstance(exc, Failure) and exc.kind == "generated-mutated":
-                raise  # Both profiles share the same original emission.
+            if isinstance(exc, Failure) and exc.kind in ("source-mutated", "generated-mutated"):
+                raise  # Both profiles share staged inputs.
         # A changed profile input invalidates both profiles, even on a failed run.
         check_generated(directory, result)
     result["status"] = "passed" if all(p["full_suite"] for p in result["profiles"].values()) else "failed"
@@ -719,6 +734,21 @@ def recheck_inputs(out, rows):
                     result["error"] = failure(exc)
 
 
+@contextmanager
+def checkpoint(directory, rows, product=None):
+    """Record drift before a later process can restore an earlier input."""
+    try:
+        yield
+    finally:
+        recheck_inputs(directory.parent, rows)
+        # Prior owners stay revoked. Stop this qualification only if its own
+        # evidence was invalidated, preserving the child logs and exit facts.
+        row = rows[directory.name]
+        error = row.get("error") or (product and product.get("error"))
+        if error:
+            raise Failure(error["kind"], error["reason"])
+
+
 def collect_row(row, *args):
     try:
         qualify_row(*args, row)
@@ -726,7 +756,7 @@ def collect_row(row, *args):
         fail_row(row, exc)
 
 
-def qualify_row(cli, entry, env, rust_env, tools, directory, go, row):
+def qualify_row(cli, entry, env, rust_env, tools, directory, go, rows, row):
     directory.mkdir()
     source = directory / "source"
     original = ROOT / entry["path"]
@@ -740,21 +770,21 @@ def qualify_row(cli, entry, env, rust_env, tools, directory, go, row):
     logs = directory / "go"
     logs.mkdir()
     commands = row["native"]["steps"]
-    listed = successful([go, "list", "-test", "-json", "-mod=readonly", "."],
-                        source, env, logs, "list", commands)
+    with checkpoint(directory, rows):
+        listed = successful([go, "list", "-test", "-json", "-mod=readonly", "."],
+                            source, env, logs, "list", commands)
     metadata = TYPED["native_test_package"](listed, source, source)
-    verify_tree(source, files, "source-mutated")
     require(metadata["package"] == entry["package"], "invalid-source-inventory",
             "native package does not match the original module pin")
-    raw = successful([go, "test", "-json", "-buildvcs=false", "-mod=readonly",
-                      "-count=1", "-parallel=1", "-timeout=2m", "."],
-                     source, env, logs, "test", commands)
-    verify_tree(source, files, "source-mutated")
+    with checkpoint(directory, rows):
+        raw = successful([go, "test", "-json", "-buildvcs=false", "-mod=readonly",
+                          "-count=1", "-parallel=1", "-timeout=2m", "."],
+                         source, env, logs, "test", commands)
     events, native = collect_native(raw, source, entry, metadata)
     row["native"].update(status="passed", roots=record(native), events=events)
     for backend, result in row["products"].items():
         collect_product(result, cli, source, files, native, metadata, events, env,
-                        rust_env, tools, directory / backend)
+                        rust_env, tools, directory / backend, rows)
     verify_tree(source, files, "source-mutated")
 
 
@@ -843,7 +873,7 @@ def main():
                     "profiles": {mode: {"status": "unrun", "built": False, "executed": False,
                                         "full_suite": False, "roots": []} for mode in PROFILES},
                 }
-            collect_row(row, cli, entry, env, rust_env, tools, out / name, go)
+            collect_row(row, cli, entry, env, rust_env, tools, out / name, go, rows)
         recheck_inputs(out, rows)
         tools.verify()
     except EVIDENCE_ERRORS as exc:
