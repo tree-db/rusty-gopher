@@ -275,13 +275,8 @@ func testTypedIRStartupSDKPublication(t *testing.T, real string) {
 }
 
 func testArchivedSDKPublication(t *testing.T, real string) {
-	const task = "src/cmd/link/internal/ld/inittask.go"
-	var runtimePin string
-	for name := range typedIRArchivedRuntimeRootPins {
-		if runtimePin == "" || name < runtimePin {
-			runtimePin = name
-		}
-	}
+	const task = "src/cmd/compile/internal/pkginit/init.go"
+	const runtimePin = "src/cmd/go/internal/load/pkg.go"
 	for _, tc := range []struct{ profile, change string }{
 		{"plain", ""}, {"plain", runtimePin},
 		{"command", ""}, {"command", runtimePin}, {"command", task},
