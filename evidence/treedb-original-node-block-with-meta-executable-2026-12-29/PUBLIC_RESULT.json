@@ -1,0 +1,203 @@
+{
+  "checked_source": {
+    "complete": true,
+    "declarations": 1932,
+    "packages": 19
+  },
+  "compiler_build_from_exact_source": true,
+  "compiler_observed_binary_sha256": "c7b19f2960ccf7b836920c8a17debff3df717a804b18335585e375388a2988cd",
+  "compiler_process_status": 2,
+  "compiler_source_authenticated": true,
+  "compiler_source_commit": "51f957d4f9f9985808e77c7fa9de7800c532632e",
+  "compiler_source_tree": "9cd6e8f800d94c1d50ffb70ab81353b59c636905",
+  "compiler_stage": "source",
+  "copied_eligible_root_unavailable_refused": true,
+  "copied_generated_dispatcher_refused": true,
+  "copied_positive_controls": 5,
+  "copied_rehashed_nonascii_refused": true,
+  "database_opened": false,
+  "diagnostics_bytes": 2446378,
+  "diagnostics_max_bytes": 67108864,
+  "dispatcher": {
+    "actual_blocks": 77,
+    "actual_instruction_rows": 358,
+    "exact_complete_ordered_dispatcher": true
+  },
+  "fallback_handwritten_bounded_oracle": true,
+  "focus": {
+    "bodies": 1,
+    "canonical_opaque_equal_source_sites": 1,
+    "checked_direct_cuts": 10,
+    "complete": true,
+    "sites": 26,
+    "status": "complete_root_cut_census",
+    "transitive_graph_complete": false
+  },
+  "fragment_failure": null,
+  "fragment_status": "fragment_rendered",
+  "historical_workload_replayed": false,
+  "inlined_equal_runtime_count_claimed": false,
+  "linked_public_sources": {
+    "be16.rs": {
+      "bytes": 1715,
+      "sha256": "7f50485d208cb8203e4d6868f95ddd89206394f35f84ba189669f01b7be2752f"
+    },
+    "be32.rs": {
+      "bytes": 3017,
+      "sha256": "36e151a5e7f52a05afccdc455dba27a9d49485588e86a48a55eaabad569d4adb"
+    },
+    "be64.rs": {
+      "bytes": 5621,
+      "sha256": "c8612c049db62fb912dcdf3d731406c489cdd797de21ad4455e72b7d0cfc52af"
+    },
+    "compose_root.rs": {
+      "bytes": 9306,
+      "sha256": "03930c607006e6f6379f9a4a7d8f650b62716268a757434dfe94fbb9a117cf80"
+    },
+    "go_callable.rs": {
+      "bytes": 4908,
+      "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+    },
+    "go_fmt_scalar.rs": {
+      "bytes": 77657,
+      "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"
+    },
+    "go_interface.rs": {
+      "bytes": 21738,
+      "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"
+    },
+    "go_interface_std.rs": {
+      "bytes": 27581,
+      "sha256": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5"
+    },
+    "go_memory.rs": {
+      "bytes": 29410,
+      "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+    },
+    "go_memory_types.rs": {
+      "bytes": 1718,
+      "sha256": "eae72aa2fcbdaa6933ac966855da8794ea7d09c33c46d20bc531bfa25ccb114b"
+    },
+    "go_root_cut_abi.rs": {
+      "bytes": 750,
+      "sha256": "dcd268645ca7ae8be4fbd9970b37fd38af2ebfcb6147af7ddbd93da4346bb327"
+    },
+    "go_root_observation_abi.rs": {
+      "bytes": 326,
+      "sha256": "57bbf6a6a78b91cb0d90a83af76995a13afb885874b4ad93a86977e8db7850a2"
+    },
+    "leaf_compare_root.rs": {
+      "bytes": 36028,
+      "sha256": "ba46129af92c64b0ce4837a2cbb118677a81922a58bb9b3e5573763ffda610a1"
+    },
+    "leaf_compare_types.rs": {
+      "bytes": 82,
+      "sha256": "58a6544b8fe85733bf83a2e4f411eb59bc356ebf6443a0623b84217061c0025d"
+    },
+    "main.rs": {
+      "bytes": 10732,
+      "sha256": "0ecaa3cfa0a2926ca468e9fe1cad75f57d53004885a0df4a9d6a8837b3e7b85d"
+    },
+    "node_get16_root.rs": {
+      "bytes": 1713,
+      "sha256": "33e8cf0647f7b51c460d2a8da188ab42ef0acf347bb650aed4d2419643dd080f"
+    },
+    "root.rs": {
+      "bytes": 29939,
+      "sha256": "55a72f5570e7227c3606481d90fe4c7702ebae938fde46e62eccd83cf7e4b807"
+    }
+  },
+  "local_failure": null,
+  "local_ir": {
+    "blocks": 77,
+    "instructions": 358,
+    "operations": {
+      "binary": 51,
+      "call": 11,
+      "const": 41,
+      "convert": 9,
+      "declare": 33,
+      "len": 6,
+      "load": 127,
+      "method_ref": 1,
+      "slice_view": 3,
+      "store": 62,
+      "zero": 14
+    },
+    "places": 165,
+    "type_rows": 26,
+    "values": 265
+  },
+  "local_status": "local_ir_checked",
+  "native_matches_oracle": true,
+  "native_original_attempted": true,
+  "native_original_executed": true,
+  "native_rows": 22,
+  "original_commit": "2981ed978647a4c197912596e2581eec663cd9fd",
+  "outcome": "original_node_block_with_meta_generated_dependency_native_debug_release_parity",
+  "panic_identity_authority": false,
+  "prior_be_rows_replayed": 0,
+  "private_go_modcache_cleanup_status": 0,
+  "private_raw_exported": false,
+  "private_work_removed": true,
+  "process_stage": "complete",
+  "process_status": 0,
+  "public_new_sources": {
+    "go_memory_types.rs": {
+      "bytes": 1718,
+      "sha256": "eae72aa2fcbdaa6933ac966855da8794ea7d09c33c46d20bc531bfa25ccb114b"
+    },
+    "go_root_cut_abi.rs": {
+      "bytes": 750,
+      "sha256": "dcd268645ca7ae8be4fbd9970b37fd38af2ebfcb6147af7ddbd93da4346bb327"
+    },
+    "root.rs": {
+      "bytes": 29939,
+      "sha256": "55a72f5570e7227c3606481d90fe4c7702ebae938fde46e62eccd83cf7e4b807"
+    }
+  },
+  "retained_compose_head": "3d2d38ba06e41aa9db380d571809d9d3d1b1c1d0",
+  "retained_compose_public_receipt_sha256": "3d958276e326b8893cadc1828c9dfc1092a93e5fc5109f8b54f5292df9103564",
+  "retained_compose_rows_replayed": 0,
+  "rust_cut_trace_per_observation_verified": true,
+  "rust_linked_sources_per_mode": {
+    "debug": 17,
+    "release": 17
+  },
+  "rust_modes_attempted": [
+    "debug",
+    "release"
+  ],
+  "rust_modes_executed": [
+    "debug",
+    "release"
+  ],
+  "rust_modes_process_completed": [
+    "debug",
+    "release"
+  ],
+  "rust_rows_each": 22,
+  "schema": "rg-original-node-block-with-meta-executable/v1",
+  "structural_ir": {
+    "complete_structured_physical_receipt": true,
+    "cuts": 10,
+    "guards": 14,
+    "live_errors": 5,
+    "logical_rows": 10,
+    "returns": 10,
+    "source_statements": 55
+  },
+  "synthetic_matrix": {
+    "canonical_corrupt": 5,
+    "fresh_native_builder_fixtures": 4,
+    "legal": 17,
+    "nested_be16": 4,
+    "nested_be32": 4,
+    "nested_be64": 1,
+    "original_native_vs_independent_sorted_key_oracle": true,
+    "rows": 22,
+    "wide_suffixes_8_through_1": true
+  },
+  "synthetic_original_builder_only": true,
+  "whole_node_or_application_authority": false
+}
