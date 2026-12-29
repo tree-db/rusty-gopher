@@ -796,3 +796,20 @@ initializer/call-site proof, both complete Rust prerequisite sets and
 actual native/Go-free Rust debug/release output. All earlier ordinary
 and independent proof cases remain unchanged. This is not yet a
 multi-package or whole Go dependency startup claim.
+
+## Dormant checked strings.ToLower source uses
+
+An already active ordinary stock strings provider can prove an additional
+direct `strings.ToLower` occurrence when its enclosing private ordinary Go
+function is outside the physical graph. The proof starts with functions that
+have no checked incoming references in the selected package. It extends to a
+callee only after every incoming reference is a checked direct call from a
+proved dormant body. The census includes the selected files, initializers and
+unit test roots. Retained functions, nested or asynchronous calls, generic
+declarations, cycles and missing checked facts cannot supply an edge.
+
+The census authenticates the selected ToLower implementation and its Unicode
+and UTF-8 dependencies, with the same checked Unicode client restrictions
+as live case projection. The dormant census
+grants no import ownership, runtime assets or emitted call. Before publication,
+the compiler rechecks the exact sites, caller edges and physical SDK receipt.

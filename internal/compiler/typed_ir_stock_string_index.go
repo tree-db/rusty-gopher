@@ -333,6 +333,7 @@ type typedIRStringIndexProvider struct{
     sites []*typedIRCheckedExternalFunctionSite
     references []*typedIRCheckedExternalFunctionReferenceSite
     unrooted map[*ast.Ident]*ast.CallExpr
+    dormantCase *typedIRUnrootedStringCase
     checkedUses map[*ast.Ident]bool
     preparedFunctions,preparedInstances int
     sealed bool
@@ -569,9 +570,11 @@ func(s *typedIRStringIndexProvider) deferredMethodUsesFor(pendingCut *types.Func
 // Rejoin all selected source uses; provisional method sites can never
 // participate in final ownership and must disappear on graph growth.
 func(s *typedIRStringIndexProvider) checkSourceUses(checked map[*ast.Ident]bool,unrooted,deferred map[*ast.Ident]*ast.CallExpr)error{
-    return s.checkSourceUsesFor(checked,unrooted,deferred,nil)
+    return s.checkSourceUsesFor(checked,unrooted,deferred,nil,true)
 }
-func(s *typedIRStringIndexProvider) checkSourceUsesFor(checked map[*ast.Ident]bool,unrooted,deferred map[*ast.Ident]*ast.CallExpr,pendingCut *types.Func)error{
+func(s *typedIRStringIndexProvider) checkSourceUsesFor(checked map[*ast.Ident]bool,unrooted,deferred map[*ast.Ident]*ast.CallExpr,pendingCut *types.Func,sealing bool)error{
+    dormant,first:=s.unrootedStringCase(checked)
+    var firstDormant *ast.Ident
     for _,pkg:=range s.program.Packages[1:]{
         if pkg.Source==nil||pkg.Source.Info==nil{return fmt.Errorf("missing actual strings caller source")}
         for ident,obj:=range pkg.Source.Info.Uses{
@@ -581,10 +584,28 @@ func(s *typedIRStringIndexProvider) checkSourceUsesFor(checked map[*ast.Ident]bo
                 // ordinary dynamic graph discovery. No checked physical
                 // or dormant ordinary declaration can borrow it.
                 provisional:=pendingCut!=nil&&fn==pendingCut&&deferred[ident]!=nil
-                if !provisional&&(!s.allowedOrigin(fn)||!checked[ident]&&unrooted[ident]==nil&&deferred[ident]==nil){return irUnsupported(s.program.SpanNode(ident),"unproved checked source strings use")}
+                if provisional||s.allowedOrigin(fn)&&(checked[ident]||unrooted[ident]!=nil||deferred[ident]!=nil){continue}
+                if dormant!=nil&&fn==dormant.origin&&dormant.sites[ident].expr!=nil{
+                    firstDormant=earlierTypedIRStringUse(firstDormant,ident)
+                    continue
+                }
+                first=earlierTypedIRStringUse(first,ident)
             }
         }
     }
+    if !sealing&&firstDormant!=nil{
+        if s.toLower!=nil{
+            dormant.source=s.source.caseSource
+            s.dormantCase=dormant
+        }else{
+            active,err:=s.authenticateSource(&dormant.source)
+            if err==nil&&*active!=*s.source{err=fmt.Errorf("different active strings source during dormant case authentication")}
+            if err!=nil&&earlierTypedIRStringUse(first,firstDormant)==firstDormant{return err}
+            if err==nil{s.dormantCase=dormant}
+        }
+    }
+    if first!=nil{return irUnsupported(s.program.SpanNode(first),"unproved checked source strings use")}
+    if sealing&&!s.dormantCase.sameCensus(dormant){return fmt.Errorf("changed actual dormant strings.ToLower source census")}
     return nil
 }
 
@@ -800,10 +821,28 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
     }
     // Final preparation still requires every live Cut to have
     // materialized and passed the ordinary physical tuple/operand proof.
-    if err:=s.checkSourceUsesFor(checkedUses,s.unrooted,deferred,pendingCut);err!=nil{return nil,err}
+    if err:=s.checkSourceUsesFor(checkedUses,s.unrooted,deferred,pendingCut,false);err!=nil{return nil,err}
     if !discovery{if err:=s.sealSourceUses();err!=nil{return nil,err}}
     if len(s.sites)+len(s.references)==0{return nil,fmt.Errorf("no actual selected strings operation sites")}
     return s,nil
+}
+
+func(s *typedIRStringIndexProvider) authenticateSource(dormant *typedIRStringCaseSource)(*typedIRStringIndexSource,error){
+    liveLower:=s.toLower!=nil
+    active,err:=authenticateTypedIRStringByteSource(s.program,s.source.stock,s.cut!=nil,s.splitN!=nil,s.equalFold!=nil,liveLower||dormant!=nil,s.repeat,s.indexActive,s.replacement,s.trimSpace,s.split,s.join)
+    if err!=nil{return nil,err}
+    if dormant!=nil{
+        *dormant=active.caseSource
+        // The extended physical authentication is a census input. Only
+        // the independently selected live case operations enter the
+        // comparable active receipt.
+        if s.equalFold==nil&&!liveLower{
+            active.caseSource=typedIRStringCaseSource{}
+        }else{
+            active.caseSource.toLower=liveLower
+        }
+    }
+    return active,nil
 }
 
 func(s *typedIRStringIndexProvider) revalidate()error{
@@ -818,8 +857,11 @@ func(s *typedIRStringIndexProvider) revalidate()error{
         }
     }
     if err:=s.sealSourceUses();err!=nil{return err}
-    current,err:=authenticateTypedIRStringByteSource(s.program,s.source.stock,s.cut!=nil,s.splitN!=nil,s.equalFold!=nil,s.toLower!=nil,s.repeat,s.indexActive,s.replacement,s.trimSpace,s.split,s.join)
+    var dormant *typedIRStringCaseSource
+    if s.dormantCase!=nil{dormant=&typedIRStringCaseSource{}}
+    current,err:=s.authenticateSource(dormant)
     if err!=nil{return err}
+    if dormant!=nil&&*dormant!=s.dormantCase.source{return fmt.Errorf("changed actual dormant strings.ToLower source authentication")}
     if *current!=*s.source{return fmt.Errorf("changed actual prepared strings.Index source")}
     for _,site:=range s.sites{
         actual,err:=s.checkedSite(site.caller,site.block,site.index)
