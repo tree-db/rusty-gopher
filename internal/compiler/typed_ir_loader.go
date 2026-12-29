@@ -383,6 +383,9 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 	envArgs:=[]string{"env","-json","GOOS","GOARCH","GOFLAGS","GOVERSION","GOROOT","GOPROXY","GONOPROXY","GOSUMDB","GOVCS","GOAMD64","GOEXPERIMENT"}
 	fixedExternalProfile:=externalPlan!=nil||capsulePlan!=nil
 	fixedSourceProfile:=fixedExternalProfile||maintenanceProfile||selectedSourceProfile||ordinaryProfile||owned!=nil||ownedArchive
+	if !fixedSourceProfile && !allowArchives {
+		envArgs = append(envArgs, "GOCACHE", "GOCACHEPROG")
+	}
 	if fixedSourceProfile||allowArchives{
 		envArgs=append(envArgs,"CGO_ENABLED","GOENV","GOPATH","GOMODCACHE","GOCACHE","GO111MODULE","GOFIPS140","GOCACHEPROG")
 	}
@@ -501,12 +504,16 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 	stockCompiled:=map[string][]string{}
 	var externalCompiled []string // actual selected driver CompiledGoFiles for explicit owner only
 	var capsuleRows []typedIRSelectedListPackage
+	var startupRows []typedIRSelectedListPackage
 	var list []GoPackage
 	dec:=json.NewDecoder(bytes.NewReader(raw))
 	for{
 		var listedSource typedIRSelectedListPackage
 		if err=dec.Decode(&listedSource);err==io.EOF{break}else if err!=nil{return nil,err}
 		q:=listedSource.GoPackage
+		if archive == nil && !fixedSourceProfile {
+			startupRows = append(startupRows, listedSource)
+		}
 		if capsulePlan!=nil||selectedSourceProfile{capsuleRows=append(capsuleRows,listedSource)}
 		if q.ImportPath==""||listed[q.ImportPath]{return nil,fmt.Errorf("invalid or duplicate Go package metadata")}
 		listed[q.ImportPath]=true
@@ -742,6 +749,11 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 		p.TestingGoVersion,p.TestingGoRoot,p.TestingProfile=environment.GOVERSION,environment.GOROOT,testingReceipt
 		testing,err:=l.external.Import("testing");if err!=nil{return nil,err}
 		if _,err=prepareTypedIRTestRoots(p,selection,testing);err!=nil{return nil,err}
+	}
+	if len(startupRows) != 0 && (selection != nil || p.Entry != 0) && p.needsExecutableStartup() {
+		if err := p.bindOrdinaryStartup(startupRows, selection, environment, probe); err != nil {
+			return nil, err
+		}
 	}
 	return p,nil
 }

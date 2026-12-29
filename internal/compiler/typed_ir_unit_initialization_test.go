@@ -67,6 +67,54 @@ func TestTypedIRUnitInitialization(t *testing.T) {
 		}
 		return dir
 	}
+	t.Run("stock task delays sibling", func(t *testing.T) {
+		files := map[string]string{
+			"go.mod":         "module example.org/order\n\ngo 1.23\n",
+			"state/state.go": "package state\nvar Value int\n",
+			"a/a.go": `package a
+import ("example.org/order/state"; "fmt")
+func init(){ fmt.Println(17); state.Value = state.Value*10+1 }
+`,
+			"b/b.go": `package b
+import "example.org/order/state"
+func init(){ state.Value = state.Value*10+2 }
+`,
+			"order.go": `package order
+import (_ "example.org/order/a"; _ "example.org/order/b"; "example.org/order/state")
+func Value() int { return state.Value }
+`,
+			"order_test.go": `package order
+import "testing"
+func TestSiblings(t *testing.T){ if Value()!=21 { t.Fatal("order",Value()) } }
+`,
+		}
+		for _, reverse := range []bool{false, true} {
+			if reverse {
+				files["a/a.go"] = strings.ReplaceAll(strings.ReplaceAll(files["a/a.go"], "; \"fmt\"", ""), "fmt.Println(17); ", "")
+				files["b/b.go"] = strings.ReplaceAll(files["b/b.go"], "func init(){", "import \"fmt\"\nfunc init(){ fmt.Println(17);")
+				files["order_test.go"] = strings.ReplaceAll(files["order_test.go"], "!=21", "!=12")
+			}
+			dir := module(t, files)
+			cmd := exec.Command("go", "test", "-count=1", ".")
+			cmd.Dir = dir
+			if data, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("original siblings: %v\n%s", err, data)
+			}
+			runHarness(t, translate(t, dir, true))
+			p, err := loadTypedIR(dir, ".", "unit")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.ordinaryStartup == nil || len(p.InitPackages) != 4 {
+				t.Fatal("missing executable startup order")
+			}
+			delete(p.ordinaryStartup.edges, "fmt")
+			var out strings.Builder
+			if err := (irRustEmitter{p: p}).writePackageInitializers(&out); err == nil || out.Len() != 0 {
+				t.Fatalf("stale executable order produced %q with err %v", out.String(), err)
+			}
+		}
+	})
 	t.Run("command", func(t *testing.T) {
 		translate(t, filepath.Join("..", "..", "tooling", "ci", "testdata", "private-main"), true)
 	})
