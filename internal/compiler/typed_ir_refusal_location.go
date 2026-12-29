@@ -93,6 +93,31 @@ type refusalLoweredCall struct {
 	instr IRInstr
 }
 
+type refusalStorageUse struct {
+	owner  *IRFunction
+	typ    types.Type
+	symbol IRSymbolID
+}
+
+// Several instantiations can share the same syntax. Only the frame
+// that produced this blocked storage can substitute its checked type.
+func (p *IRProgram) refusalBodyUse(b *typedIRInstanceBindings, info *types.Info, expr ast.Expr, span IRSpan, use refusalStorageUse) bool {
+	if b == nil || b.Program != p || b.Graph == nil || info == nil || use.owner == nil ||
+		!p.ownsRefusalSpan(use.owner, span) || p.SpanNode(expr) != span {
+		return false
+	}
+	source, inst := typedIRMethodSiteSourceOwner(b, use.owner, expr)
+	if source == nil || source.Info != info || inst == nil || inst.ID != use.owner.Instance || inst.sub == nil {
+		return false
+	}
+	checked := info.TypeOf(expr)
+	if checked == nil {
+		return false
+	}
+	actual, err := b.Graph.ActualType(inst.ID, checked)
+	return err == nil && actual != nil && types.Identical(actual, use.typ)
+}
+
 // A physical call can be lowered in several enclosing instances. Rejoin
 // the checked invocation using the lexical instance of this lowered copy
 // before comparing the target's concrete type arguments and signature.
@@ -262,19 +287,20 @@ func (q *typedIRBytesProvider) stockStorageUse(b *typedIRInstanceBindings) IRSpa
 			substituted[fn.Symbol] = slots
 		}
 	}
-	uses := make(map[IRSpan][]types.Type)
+	var body IRSpan
+	uses := make(map[IRSpan][]refusalStorageUse)
 	calls := make(map[IRSpan][]refusalLoweredCall)
 	for _, fn := range p.Functions {
-		observe := func(span IRSpan, id IRTypeID) {
+		observe := func(span IRSpan, id IRTypeID, symbol IRSymbolID) {
 			if blocked[id] && p.ownsRefusalSpan(fn, span) {
-				uses[span] = append(uses[span], p.Types[id].Go)
+				uses[span] = append(uses[span], refusalStorageUse{owner: fn, typ: p.Types[id].Go, symbol: symbol})
 			}
 		}
 		for _, value := range fn.Values {
-			observe(value.Span, value.Type)
+			observe(value.Span, value.Type, 0)
 		}
 		for _, place := range fn.Places {
-			observe(place.Span, place.Type)
+			observe(place.Span, place.Type, place.Symbol)
 		}
 		// The checker gives a multi-result call a tuple type. Lowering
 		// retains one value per result, or none for a discarded call.
@@ -356,6 +382,21 @@ func (q *typedIRBytesProvider) stockStorageUse(b *typedIRInstanceBindings) IRSpa
 			switch node := node.(type) {
 			case *ast.ValueSpec:
 				declaredType(node.Names, node.Type, false)
+				// A declaration place is lowered at the name, while
+				// the checked storage type belongs to its annotation.
+				if node.Type != nil && b != nil {
+					span := p.Span(file.ID, node.Type)
+					for _, name := range node.Names {
+						for _, use := range uses[p.Span(file.ID, name)] {
+							if use.symbol != 0 && int(use.symbol) < len(p.Symbols) && p.Symbols[use.symbol].Object == info.Defs[name] &&
+								b.locals[use.owner.Instance][info.Defs[name]] == use.symbol && !blocked[use.owner.Signature] &&
+								p.earlierRefusalLocation(span, body) &&
+								p.refusalBodyUse(b, info, node.Type, span, use) {
+								body = span
+							}
+						}
+					}
+				}
 			case *ast.Field:
 				declaredType(node.Names, node.Type, false)
 			case *ast.TypeSpec:
@@ -389,14 +430,21 @@ func (q *typedIRBytesProvider) stockStorageUse(b *typedIRInstanceBindings) IRSpa
 						record(span)
 					}
 				}
-				if got := info.TypeOf(node); got != nil && slices.ContainsFunc(uses[span], func(want types.Type) bool {
-					return types.Identical(got, want)
-				}) {
-					record(span)
+				for _, use := range uses[span] {
+					if got := info.TypeOf(node); got != nil && types.Identical(got, use.typ) {
+						record(span)
+					} else if !blocked[use.owner.Signature] && p.earlierRefusalLocation(span, body) && p.refusalBodyUse(b, info, node, span, use) {
+						body = span
+					}
 				}
 			}
 			return true
 		})
+	}
+	// Preserve explicit signature and invocation witnesses when the
+	// same parameter also occurs in the body.
+	if first.File == 0 {
+		return body
 	}
 	return first
 }

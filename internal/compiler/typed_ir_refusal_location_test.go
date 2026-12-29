@@ -212,6 +212,12 @@ func TestTypedIRRefusalLocationGenericStorage(t *testing.T) {
 		{"composite slot", "func consume[T any](*T) {}", "consume[bytes.Reader](nil)", 5, 13},
 		{"concrete declaration", "func consume[T any](*bytes.Reader) {}", "consume[int](nil)", 4, 21},
 		{"ordinary variadic", "func consume(...bytes.Reader) {}", "consume()", 4, 14},
+		{"body literal", "func size[T any]() int { return len([]T{}) }", "size[bytes.Reader]()", 4, 37},
+		{"body multiple instances", "func size[T any]() int { return len([]T{}) }", "size[int](); size[bytes.Reader]()", 4, 37},
+		{"body place", "func size[T any]() int { var s []T; return len(s) }", "size[bytes.Reader]()", 4, 32},
+		{"body declaration", "func drop[T any]() { var held T; _ = held }", "drop[bytes.Reader]()", 4, 31},
+		{"body closure", "func size[T any]() int { return func() int { return len([]T{}) }() }", "size[bytes.Reader]()", 4, 57},
+		{"body allocation", "func size[T any]() int { return len(make([]T, 0)) }", "size[bytes.Reader]()", 4, 37},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			checkTypedIRRefusalLocation(t, []refusalLocationFile{
@@ -328,6 +334,47 @@ func TestTypedIRRefusalLocationNestedGenericStorage(t *testing.T) {
 				Detail: typedIRRefusalLocationBytes,
 			})
 		})
+	}
+}
+
+func TestTypedIRRefusalLocationBodyEvidence(t *testing.T) {
+	typedIRErrorsJoinRequireOrdinaryProfile(t, false)
+	p := readableStraightActualSource(t, `package main
+import "bytes"
+func size[T any]() int { return len([]T{}) }
+func main() { size[int](); size[bytes.Reader]() }
+`)
+	b, err := prepareTypedIRReachableFunctions(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lowerTypedIRInstances(p, b); err != nil {
+		t.Fatal(err)
+	}
+	var use refusalStorageUse
+	var other *IRFunction
+	for _, f := range p.Functions {
+		inst := b.Graph.Instance(f.Instance)
+		if inst.Origin == nil || inst.Origin.Name() != "size" {
+			continue
+		}
+		if types.Identical(inst.Args[0], types.Typ[types.Int]) {
+			other = f
+		} else {
+			use = refusalStorageUse{owner: f, typ: types.NewSlice(inst.Args[0])}
+		}
+	}
+	if use.owner == nil || other == nil {
+		t.Fatal("missing size instances")
+	}
+	info := p.SourcePackage(use.owner.Package).Info
+	expr := use.owner.Decl.Body.List[0].(*ast.ReturnStmt).Results[0].(*ast.CallExpr).Args[0]
+	span := p.SpanNode(expr)
+	if !p.refusalBodyUse(b, info, expr, span, use) ||
+		p.refusalBodyUse(nil, info, expr, span, use) ||
+		p.refusalBodyUse(b, info, expr, span, refusalStorageUse{owner: other, typ: use.typ}) ||
+		p.refusalBodyUse(b, info, expr, span, refusalStorageUse{owner: use.owner, typ: types.Typ[types.Int]}) {
+		t.Fatal("storage evidence did not match its exact frame and checked type")
 	}
 }
 
