@@ -1,17 +1,14 @@
 # Stock Path semantic units and examples
 
-The unchanged Go 1.26.3 Path package now runs eight original semantic
-unit roots and eight original stdout examples in Go-free Rust debug and
-release. This adds original test execution to the previous production
-replay, which already compares 18,461 Go/Rust records (145 original table
-rows among them).
+The unchanged Go 1.26.3 Path package runs nine original unit roots and
+eight original stdout examples in Go-free Rust debug and release. The
+production replay compares 18,461 Go/Rust records, including 145 original
+table rows.
 
-The Go-only allocation assertion TestCleanMallocs is explicitly
-excluded with --omit-unit-root TestCleanMallocs, not rewritten or
-silently skipped. The selection receipt identifies the callable, source
-file, line, package and reason. The stock test passes in Go. The Rust
-crate does not claim Go's allocation behavior. The two original Go
-benchmarks are not native timing measurements.
+Use `--omit-unit-root TestCleanMallocs` to exercise the explicit omission
+control. The remaining 16 roots run and the selection receipt identifies
+the omitted callable, source file, line, package and reason. The two
+original Go benchmarks remain outside this replay.
 
 The fixture additions are checked by type and source:
 - An immutable test string row may pass a slice through a typed direct
@@ -31,8 +28,8 @@ The fixture additions are checked by type and source:
   only by an omitted body does not enable any runtime API in Rust.
 
 Run ./scripts/verify/verify-stock-path-units.sh [candidate] with Go 1.26.3 Linux/amd64
-and Rust 1.93.1. It verifies input SHA-256 hashes, all 16 native roots,
-the exact omissions, deterministic file mapping, and negative mutation,
+and Rust 1.93.1. It verifies input SHA-256 hashes, all 17 native and Rust roots,
+the exact 16-root omission control, deterministic file mapping, and negative mutation,
 initialization and root selection controls. A separate failing test
 compares the actual Go and Rust rendered lines over 13 raw quote cases,
 mixing %#q and %02x in the same diagnostic as a regression for both
@@ -61,8 +58,32 @@ Run `python3 -IB scripts/verify/verify-legacy-test-control.py <candidate>
 --evidence <new-directory>` with the pinned tools. The independent unit
 compares the one-worker branch, two-worker early return, repeated worker
 queries and true short skip in native Go and in Go-free Rust debug and
-release. Unfiltered stock `path` passes all 17 original roots natively.
-The same input translates past `testing.Short` and `T.Skip` and stops
-at `path/path_test.go:89:13`, where the `AllocsPerRun` callback calling
-`Clean(test.result)` lacks an allocation proof. The unfiltered command
-produces no Rust product or original Rust allocation measurement.
+release. Stock `TestCleanMallocs` reaches all 36 observations with one
+ambient worker. With two workers it passes by early return, and with
+short mode it skips with the original reason in both runtimes. Neither
+branch enters allocation measurement.
+
+## Allocation callback proof
+
+The heap profile recognizes an allocation callback that passes a string
+field from an immutable, type-checked literal record table to the selected
+Go 1.26.3 `path.Clean` body. The proof checks that each actual input leaves
+the original string unchanged through that body's lazy buffer. It checks
+the standard library source identity and rechecks the sealed inputs
+before publishing. The emitted callback calls translated `Clean` in
+each warm and measured iteration. A separate local by-value string
+identity callback exercises the record proof independently.
+
+Run `python3 -IB scripts/verify/verify-path-allocations.py <candidate>
+--evidence <new-directory>` for the allocation measurements. All 17 stock
+roots execute. Each Rust profile records 36 warm calls and 3,600 measured
+calls, with zero allocation counts and bytes for both phases and the
+original worker limit restored after each observation.
+
+For the changing path `/abc/../long/./child`, native Go measures two
+allocations per call and generated Rust measures four. That input fails
+the fixed-point proof. The independent identity callback passes, and
+the variant that returns a dynamically sliced string still fails at
+its allocation callback. In a separate production measurement of
+that slice, returning `"b"` from `"/b"` costs zero allocations in Go and
+two in Rust.

@@ -182,6 +182,14 @@ struct WorkerScope {
 impl Drop for WorkerScope {
     fn drop(&mut self) {
         WORKER_LIMIT.get().unwrap().store(self.previous, Ordering::Relaxed);
+        if std::env::var_os("GO2RUST_ALLOCS_RECEIPT").is_some() {
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "GO2RUST_ALLOCS_WORKERS previous={} restored={}",
+                self.previous,
+                WORKER_LIMIT.get().unwrap().load(Ordering::Relaxed),
+            );
+        }
     }
 }
 

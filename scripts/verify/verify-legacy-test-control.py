@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay checked legacy test controls and the untouched stock path boundary."""
+"""Replay checked legacy test controls and the untouched stock path suite."""
 
 import argparse
 from collections import Counter
@@ -14,6 +14,9 @@ ALLOC = module_from_spec(SPEC)
 SPEC.loader.exec_module(ALLOC)
 ROOT = ALLOC.ROOT
 PROFILES = ALLOC.NATIVE_STOCK_PROFILES
+PATH_SPEC = spec_from_file_location("path_allocs", Path(__file__).with_name("verify-path-allocations.py"))
+PATH_ALLOC = module_from_spec(PATH_SPEC)
+PATH_SPEC.loader.exec_module(PATH_ALLOC)
 
 
 def require(ok, detail):
@@ -187,27 +190,6 @@ func TestDenied(t *testing.T) {
                 and diagnostic["detail"].startswith(detail), diagnostic)
 
 
-def stock_path(replay):
-    env = dict(replay.native, GOMAXPROCS="1", GOFLAGS=ALLOC.HEAP_FLAGS)
-    native = replay.run("path-unfiltered-go", [replay.go, "test", "-p", "1", "-count=1", "-json",
-                        "-run", "^(Test|Example)", "path"], replay.stock, env)
-    roots = native_status(native.stdout)
-    require(sum(roots.values()) == len(roots) == 17 and all(status == "PASS" for _, status in roots)
-            and roots[("TestCleanMallocs", "PASS")] == 1, roots)
-    for label, workers, args, status, log in (
-        ("path-short-go", 1, ["-short"], "SKIP", "skipping malloc count in short mode"),
-        ("path-two-go", 2, [], "PASS", "skipping AllocsPerRun checks; GOMAXPROCS>1"),
-    ):
-        env = dict(replay.native, GOMAXPROCS=str(workers))
-        native = replay.run(label, [replay.go, "test", "-p", "1", "-count=1", "-json",
-                            *args, "-run", "^TestCleanMallocs$", "path"], replay.stock, env)
-        require(native_status(native.stdout) == Counter({("TestCleanMallocs", status): 1})
-                and log in native_logs(native.stdout), native.stdout)
-    refusal = replay.translate("path-unfiltered", replay.stock, "./path", stock=True, expected=2)
-    require(refusal == {"code": "unsupported", "path": "path/path_test.go", "line": 89, "column": 13,
-                        "detail": "testing.AllocsPerRun callback allocation behavior is not certified"}, refusal)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiler", type=Path)
@@ -219,8 +201,8 @@ def main():
         short_worker(replay)
         outcomes(replay)
         refusals(replay)
-        stock_path(replay)
-    print("PASS: checked short, worker and skip controls; stock path stops at callback certification")
+        PATH_ALLOC.verify_stock_path(replay)
+    print("PASS: checked short, worker and skip controls; all original Path roots and callback observations matched")
 
 
 if __name__ == "__main__":

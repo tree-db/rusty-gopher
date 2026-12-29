@@ -71,7 +71,7 @@ func (c *Compiler) planAllocationTests(packages []*Package, listed map[string]Go
 							})
 						inspected = true
 					}
-					found := c.planAllocationTestCall(p, call, pinned, binding != nil && workerPinned)
+					found := c.planAllocationTestCall(p, r.decl, call, pinned, binding != nil && workerPinned)
 					plan.calls[call] = found
 					plan.serial = plan.serial || found.refusal == ""
 					if len(found.stores) != 0 {
@@ -133,7 +133,7 @@ func allocationFunction(p *Package, expr ast.Expr) *types.Func {
 	return fn
 }
 
-func (c *Compiler) planAllocationTestCall(p *Package, call *ast.CallExpr, pinned, worker bool) *allocationTestCall {
+func (c *Compiler) planAllocationTestCall(p *Package, root *ast.FuncDecl, call *ast.CallExpr, pinned, worker bool) *allocationTestCall {
 	refuse := func(reason string) *allocationTestCall { return &allocationTestCall{refusal: reason} }
 	if !pinned || c.pkgs["testing"] != nil {
 		return refuse("testing.AllocsPerRun requires the pinned ordinary go1.26.3 heap test profile")
@@ -155,6 +155,9 @@ func (c *Compiler) planAllocationTestCall(p *Package, call *ast.CallExpr, pinned
 	plan := &allocationTestCall{
 		callback: callback, sites: make(map[*ast.CallExpr]*types.Func),
 		captures: make(map[*types.Var]ast.Node),
+	}
+	if c.checkedRangeAllocationCallback(p, root, call, plan) {
+		return plan
 	}
 	proof := allocationCallbackProof{pkg: p, plan: plan}
 	if worker {
@@ -376,7 +379,7 @@ func (q allocationCallbackProof) checkedScalarAllocation(fn *types.Func) bool {
 func (e Emitter) emitAllocsPerRun(n *ast.CallExpr) string {
 	if fn := e.allocationSites[n]; fn != nil {
 		callee := e.object(fn, fn.Name())
-		arg := e.eval(n.Args[0], types.Typ[types.Int64])
+		arg := e.eval(n.Args[0], fn.Signature().Params().At(0).Type())
 		return "std::hint::black_box(" + callee + "(" + arg + "))"
 	}
 	if e.c.allocationTests == nil {

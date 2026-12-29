@@ -144,6 +144,7 @@ type Compiler struct {
 	localBuilderFormats map[*ast.ExprStmt]localBuilderFormat
 	stockPathReturnReuse bool
 	usesPathDotReturnReuse bool
+	rangeAllocationSources *rangeAllocationSources
 	usesModernTimerDemo bool
 	nativeTicker bool
 	usesModernTimeoutDemo bool
@@ -1518,6 +1519,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	c.ordinaryTestByteCapacity = !pinTestByteInputs && tests == unitExamplesMode &&
 		appendProfile == heapMode && selector != "" && entry == nil && len(omittedExamples) == 0 &&
 		(!stockStdlib || len(stockDependencies) == 0 && stockTestByteCapacitySources[strings.TrimPrefix(selector, "./")] != nil)
+	if tests == unitExamplesMode && appendProfile == heapMode {
+		c.rangeAllocationSources = &rangeAllocationSources{parsed: make(map[*ast.File][32]byte)}
+	}
 	if pinTestByteInputs || c.ordinaryTestByteCapacity {
 		c.parsedByteCapInputs = map[string][]byte{}
 		for _, name := range []string{"go.mod", "go.sum"} {
@@ -1967,7 +1971,7 @@ func (c *Compiler) parseGoFile(path string) (*ast.File, error) {
 		if err := c.recordParsedByteCapInput(path,raw); err != nil {
 			return nil,err
 		}
-		return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
+		return c.parseRangeAllocationInput(path, raw)
 	}
 	if c.wantsOrdinaryOriginalCapture(path) && (c.parsedByteCapInputs == nil || c.ordinaryTestByteCapacity) {
 		raw, err := os.ReadFile(path)
@@ -1978,9 +1982,9 @@ func (c *Compiler) parseGoFile(path string) (*ast.File, error) {
 		if err := c.recordParsedByteCapInput(path, raw); err != nil {
 			return nil, err
 		}
-		return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
+		return c.parseRangeAllocationInput(path, raw)
 	}
-	if c.parsedByteCapInputs == nil {
+	if c.parsedByteCapInputs == nil && c.rangeAllocationSources == nil {
 		return parser.ParseFile(c.fs, path, nil, parser.ParseComments|parser.SkipObjectResolution)
 	}
 	raw, err := os.ReadFile(path)
@@ -1990,7 +1994,7 @@ func (c *Compiler) parseGoFile(path string) (*ast.File, error) {
 	if err := c.recordParsedByteCapInput(path,raw); err != nil {
 		return nil,err
 	}
-	return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
+	return c.parseRangeAllocationInput(path, raw)
 }
 
 func (c *Compiler) recordParsedByteCapInput(path string, raw []byte) error {
@@ -8976,6 +8980,9 @@ func (c *Compiler) publish(out, mode string) error {
 	}
 	if err := c.carryPinnedOrdinaryZyedidiaNotice(); err != nil {
 		return err
+	}
+	if s := c.rangeAllocationSources; s != nil && len(s.checked) != 0 {
+		return c.publishFilesChecked(out, mode, c.checkRangeAllocationSources)
 	}
 	return c.publishFiles(out,mode)
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Original stock semantic tests, explicitly excluding the allocation unit.
+# Original stock roots, explicit omission, and test-selection controls.
 set -euo pipefail
 (( $# <= 1 )) || { echo "usage: $0 [candidate]" >&2; exit 2; }
 d=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
@@ -36,7 +36,7 @@ refusal() {
 gen tree --omit-unit-root TestCleanMallocs
 gen twin --omit-unit-root TestCleanMallocs
 diff -rq "$w/tree" "$w/twin"
-refusal default '{"code":"unsupported","path":"path/path_test.go","line":89,"column":13,"detail":"testing.AllocsPerRun callback allocation behavior is not certified"}' gen default
+gen default
 refusal unknown 'not a registered Go unit' gen unknown --omit-unit-root TestUnlisted
 refusal duplicate 'duplicate requested omitted Go unit' gen duplicate --omit-unit-root TestCleanMallocs --omit-unit-root TestCleanMallocs
 refusal wrong-mode '--omit-unit-root requires --tests unit-examples' "$c" translate --source "$gr/src" --package ./path \
@@ -135,12 +135,23 @@ fi
 native(){
  local path=$1; shift
  (cd "$w/$path"; env -i PATH="$w/tools" HOME="$w/home" TMPDIR="$w/tmp" CARGO_BUILD_JOBS=1 \
-    CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 RUSTFLAGS=-Awarnings "$w/tools/cargo" "$@")
+    CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 RUSTFLAGS=-Awarnings GOMAXPROCS=1 "$w/tools/cargo" "$@")
 }
 for mode in debug release; do
  args=(); if [[ $mode == release ]]; then args+=(--release); fi
  native tree test --locked --offline --lib "${args[@]}" >"$w/path-$mode.log" 2>&1
  grep -Fq '16 passed; 0 failed; 0 ignored' "$w/path-$mode.log"
+ native default test --locked --offline --lib "${args[@]}" >"$w/path-full-$mode.log" 2>&1
+ python3 -E - "$w/go-all" "$w/path-full-$mode.log" <<'PYROOTS'
+from collections import Counter
+from pathlib import Path
+import re,sys
+go,rust=map(lambda p: Path(p).read_text(),sys.argv[1:])
+native=Counter(re.findall(r'^--- PASS: ((?:Test|Example)\w+) ',go,re.M))
+translated=Counter(re.findall(r'^test .*::g_(\w+) \.\.\. ok$',rust,re.M))
+assert len(native)==sum(native.values())==17 and translated==native
+assert '17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out' in rust
+PYROOTS
  if native diagnostic-rust test --locked --offline --lib "${args[@]}" >"$w/diag-$mode.log" 2>&1; then
   echo 'diagnostic negative unexpectedly passed in Rust' >&2; exit 1
  fi
@@ -156,6 +167,6 @@ done
 if [[ -n ${PATH_UNITS_OUTPUT:-} ]]; then
  mkdir -p "$PATH_UNITS_OUTPUT"/{generated-rust,receipts}
  cp -a "$w/twin/." "$PATH_UNITS_OUTPUT/generated-rust/"
- cp "$w"/{go-all,go-semantic,go-diagnostic.log,diag-debug.log,diag-release.log,path-debug.log,path-release.log,default.log,unknown.log,duplicate.log,wrong-mode.log,ambiguous-rust.log,caller-rust.log,mutate-rust.log,init-rust.log} "$PATH_UNITS_OUTPUT/receipts/"
+ cp "$w"/{go-all,go-semantic,go-diagnostic.log,diag-debug.log,diag-release.log,path-debug.log,path-release.log,path-full-debug.log,path-full-release.log,unknown.log,duplicate.log,wrong-mode.log,ambiguous-rust.log,caller-rust.log,mutate-rust.log,init-rust.log} "$PATH_UNITS_OUTPUT/receipts/"
 fi
-echo 'PASS: 8 unchanged Path semantic unit roots and 8 unchanged examples, both Go-free Rust profiles; 1 allocation root explicitly omitted and passed in Go; format and selection controls passed.'
+echo 'PASS: 17 unchanged Path roots in Go and both Go-free Rust profiles, plus the 16-root explicit omission projection, format and selection controls.'

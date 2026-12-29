@@ -2,9 +2,10 @@ package compiler
 
 import (
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"go/types"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -54,7 +55,8 @@ func root() {
 				input = strings.Replace(input, "keep(entry.chosen)", "f(entry.chosen)", 1)
 			}
 			fs := token.NewFileSet()
-			file, err := parser.ParseFile(fs, "sample_test.go", input, parser.ParseComments|parser.SkipObjectResolution)
+			c := &Compiler{fs: fs, rangeAllocationSources: &rangeAllocationSources{parsed: make(map[*ast.File][32]byte)}}
+			file, err := c.parseRangeAllocationInput("sample_test.go", []byte(input))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -67,14 +69,14 @@ func root() {
 				t.Fatal(err)
 			}
 			p := &Package{Type: owner, Files: []*ast.File{file}, Info: info}
-			c := &Compiler{fs: fs, pkgs: map[string]*Package{owner.Path(): p}}
+			c.pkgs = map[string]*Package{owner.Path(): p}
 			root := file.Decls[len(file.Decls)-1].(*ast.FuncDecl)
 			for n := range ast.Preorder(root.Body) {
 				call, ok := n.(*ast.CallExpr)
 				if !ok || allocationFunction(p, call.Fun) != owner.Scope().Lookup("observe") {
 					continue
 				}
-				plan := c.planAllocationTestCall(p, call, true, false)
+				plan := c.planAllocationTestCall(p, root, call, true, false)
 				if rejected := plan.refusal != ""; rejected != tc.reject {
 					t.Fatalf("rejected=%t, wanted %t, diagnostic: %q", rejected, tc.reject, plan.refusal)
 				}
@@ -82,5 +84,49 @@ func root() {
 			}
 			t.Fatal("missing checked observation site")
 		})
+	}
+}
+
+func TestPathAllocationSourceDriftAbortsPublication(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "input_test.go")
+	raw := []byte("package sample\nconst value = \"first\"\n")
+	c := &Compiler{
+		fs: token.NewFileSet(), files: map[string][]byte{"manifest.json": []byte("{}")},
+		rangeAllocationSources: &rangeAllocationSources{parsed: make(map[*ast.File][32]byte)},
+	}
+	file, err := c.parseRangeAllocationInput(path, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.sealRangeAllocationSources([]*ast.File{file}, nil) {
+		t.Fatal("could not seal the exact parser input")
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(raw), "first", "other", 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "translated")
+	if err := c.publishFilesChecked(out, "none", c.checkRangeAllocationSources); err == nil ||
+		!strings.Contains(err.Error(), "allocation callback source no longer matches its parsed input") {
+		t.Fatalf("wrong publication result: %v", err)
+	}
+	if _, err := os.Lstat(out); !os.IsNotExist(err) {
+		t.Fatalf("refusal published output: %v", err)
+	}
+	if staged, err := filepath.Glob(filepath.Join(dir, ".go2rust-stage-*")); err != nil || len(staged) != 0 {
+		t.Fatalf("refusal left staging: %v, %v", staged, err)
+	}
+}
+
+func TestPathAllocationCleanFixedPoints(t *testing.T) {
+	for _, good := range []string{".", "/", "..", "../..", "../../leaf", "a/b", "/mounted", "å/\xff", "a/..."} {
+		if !allocationCleanFixedPoint(good) {
+			t.Errorf("missing fixed point %q", good)
+		}
+	}
+	for _, bad := range []string{"", "a/", "/./a", "a//b", "a/..", "/../a", "a/../b", "..//b", "/a/.."} {
+		if allocationCleanFixedPoint(bad) {
+			t.Errorf("accepted a rewritten path %q", bad)
+		}
 	}
 }
