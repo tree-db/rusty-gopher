@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Consume two separate translations without modifying either generated crate."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -95,7 +96,8 @@ func main() { fmt.Println(a.Value(), b.Value()) }
             require(got == want, f"{profile}: revised library mismatch {got!r} != {want!r}")
     # Compile a separate negative caller. A dependency build failure or
     # unrelated compiler error is not evidence of a filtered import.
-    for symbol in ("g_private", "g_hidden", "g_OnlyInTests"):
+    symbols = ("g_private", "g_hidden", "g_OnlyInTests")
+    for symbol in symbols:
         (caller / "src/main.rs").write_text(f"use first::go_package::{symbol};\nfn main() {{}}\n")
         p = subprocess.run(["cargo", "check", "--locked", "--offline", "--message-format=json"],
                            env=tools, cwd=caller, capture_output=True, timeout=120)
@@ -106,6 +108,7 @@ func main() { fmt.Println(a.Value(), b.Value()) }
                 f"first::go_package::{symbol}" in errors[0]["message"],
                 f"expected unresolved import for {symbol}: {errors}")
     print("moved and revised same-basename libraries matched both profiles, private imports refused")
+    return len(symbols)
 
 
 def check_specializations(cli, work, env, rust, profiles):
@@ -164,10 +167,12 @@ fn main() {
         print(f"{profile}: generic int and string clients matched Go")
 
 
-def verify(cli, work):
-    env = dict(os.environ, GOWORK="off", GOTOOLCHAIN="local", GOENV="off",
+def verify(cli, work, *, env=None, rust=None):
+    env = dict(os.environ if env is None else env, GOWORK="off", GOTOOLCHAIN="local", GOENV="off",
                CGO_ENABLED="0", GOFLAGS="", GOPROXY="off", GOSUMDB="off")
-    rust = rust_environment(work, env)
+    if rust is None:
+        rust = rust_environment(work, env)
+    rust = dict(rust, CARGO_TARGET_DIR=str(work / "target"))
     native = work / "native"
     native.mkdir()
     consumer = work / "consumer"
@@ -175,6 +180,7 @@ def verify(cli, work):
     gomod = "module treedb.dev/consumer\n\ngo 1.26.0\n"
     toml = '[package]\nname = "consumer"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n'
     profiles = (("debug", []), ("release", ["--release"]))
+    original_roots = {}
     for alias, (folder, module, expected) in LIBRARIES.items():
         src = work / ("source-" + alias)
         shutil.copytree(ROOT / "upstream" / folder, src)
@@ -183,6 +189,7 @@ def verify(cli, work):
         roots = sorted(e["Test"] for e in map(json.loads, events.splitlines())
                        if e["Action"] == "pass" and "Test" in e and "/" not in e["Test"])
         require(len(roots) == expected == len(set(roots)), f"{alias} native roots: {roots}")
+        original_roots[folder] = roots
         crate = work / alias
         run([cli, "translate", "--source", src, "--package", ".", "--postprocess",
              "none", "--crate-name", "auto", "--out", crate], work, env)
@@ -222,13 +229,19 @@ fn main() {{
 ''')
     run(["cargo", "generate-lockfile", "--offline"], consumer, rust)
     lock = (consumer / "Cargo.lock").read_bytes()
+    observed = {}
     for profile, flags in profiles:
         got = run(["cargo", "run", "--offline", "--locked", *flags], consumer, rust)
         require(got == want, f"{profile} consumer mismatch: {got!r} != {want!r}")
         require(lock == (consumer / "Cargo.lock").read_bytes(), "consumer lock changed")
+        observed[profile] = {"matched": len(got.splitlines())}
         print(f"{profile}: 8 original tests, 16 matching results from two dependencies")
-    check_regeneration(cli, work, env, rust, profiles)
     check_specializations(cli, work, env, rust, profiles)
+    refused = check_regeneration(cli, work, env, rust, profiles)
+    for result in observed.values():
+        result["regenerated"] = True
+    return {"profiles": observed, "roots": original_roots,
+            "lock_sha256": hashlib.sha256(lock).hexdigest(), "private_imports_refused": refused}
 
 
 if __name__ == "__main__":

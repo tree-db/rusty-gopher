@@ -14,7 +14,7 @@ GOMODCACHE=$(go env GOMODCACHE)
 export GOMODCACHE
 go version
 rustc --version
-# For tutorial receipts, bind the compiler to the observed tracked checkout.
+# Bind extended receipts to the observed tracked compiler checkout.
 # Local dirty or changing checkouts still execute, but are not countable.
 compiler_tree_candidate() {
   local expected=$1 actual
@@ -38,7 +38,7 @@ confirmed_compiler_tree() {
 sha=$(git --no-replace-objects rev-parse HEAD)
 printf '%s\n' "$sha" >"$work/reports/compiler-commit"
 compiler_tree_before=
-if [[ $lane == tutorial ]]; then
+if [[ $lane == tutorial || $lane == fixed-27 ]]; then
   compiler_tree_before=$(compiler_tree_candidate "$sha") || compiler_tree_before=
 fi
 if [[ $lane == race ]]; then
@@ -49,12 +49,26 @@ fi
 go build -p 2 -trimpath -buildvcs=false -o "$work/go2rust" .
 digest=$(sha256sum "$work/go2rust" | cut -d' ' -f1)
 printf '%s\n' "$digest" >"$work/reports/compiler-sha256"
-if [[ $lane == tutorial ]]; then
+tested_tree=
+if [[ $lane == tutorial || $lane == fixed-27 ]]; then
   tested_tree=$(confirmed_compiler_tree "$sha" "$compiler_tree_before")
   if [[ -n $tested_tree ]]; then
     printf '%s\n' "$tested_tree" >"$work/reports/compiler-tree"
+    python3 -IB tooling/ci/cohort_report.py "$lane" "$work/reports" --record-compiler-build "$work/go2rust"
   fi
 fi
+publish_scorecard() {
+  if [[ -z $tested_tree ]]; then
+    if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+      echo "Missing tracked compiler tree for $lane scorecard" >&2
+      return 1
+    fi
+    echo "No $lane scorecard for a dirty or unverified compiler checkout" >&2
+    return 0
+  fi
+  python3 -IB tooling/ci/cohort_report.py "$lane" "$work/reports" --scorecard-compiler "$work/go2rust"
+}
+
 case "$lane" in
   tutorial)
     upstream=${RG_CI_TUTORIAL:-"$root/.ci-inputs/tutorial"}
@@ -95,7 +109,8 @@ case "$lane" in
       (( batch_rc == 0 )) && batch_rc=$collect_rc
       if (( tutorial_rc == 0 && batch_rc != 0 )); then tutorial_rc=$batch_rc; fi
     done
-    exit "$tutorial_rc"
+    (( tutorial_rc == 0 )) || exit "$tutorial_rc"
+    publish_scorecard
     ;;
   fixed-27)
     upstream=${RG_CI_TREEDB:-"$root/.ci-inputs/treedb"}
@@ -109,6 +124,7 @@ case "$lane" in
     done
     (( fixed_rc == 0 )) || exit "$fixed_rc"
     python3 -IB tooling/ci/cohort_report.py fixed-27 "$work/reports" --stock-codec-focus
+    publish_scorecard
     ;;
   benchmark)
     # Only for workflow_dispatch. Both compilers and native Go run with the

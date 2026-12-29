@@ -143,9 +143,16 @@ tree=4444444444444444444444444444444444444444
             native.write_text("\n".join(good.splitlines()[:-1]) + "\n")
             with self.assertRaisesRegex(ValueError, "incomplete native"):
                 m.fixed(out)
+            native.write_text(good + good.splitlines()[1] + "\n")
+            with self.assertRaisesRegex(ValueError, "duplicate native profile"):
+                m.fixed(out)
             native.write_text(good)
             roots = out/"original-roots.tsv"
-            roots.write_text("\n".join(roots.read_text().splitlines()[:-1]) + "\n")
+            good_roots = roots.read_text()
+            roots.write_text(good_roots + good_roots.splitlines()[1] + "\n")
+            with self.assertRaisesRegex(ValueError, "duplicate fixed original root"):
+                m.fixed(out)
+            roots.write_text("\n".join(good_roots.splitlines()[:-1]) + "\n")
             with self.assertRaisesRegex(ValueError, "lost matched"):
                 m.fixed(out)
 
@@ -272,6 +279,8 @@ tree=4444444444444444444444444444444444444444
                         row.update(next(r for r in archived if r["id"] == "json"))
                         row["git_blob"] = "157de3b8c4f29d964c8b0ac2a11458af187d7e93"
             n = [{"id":r["id"],"status":"both-build-not-run"} for r in a if r["status"] == "admitted"]
+            previously_admitted = next(row for row in a if row["status"] == "admitted")
+            original = previously_admitted.copy()
             def write(file, rows):
                 (out/file).write_text("".join(json.dumps(r)+"\n" for r in rows))
             write("admission.jsonl", a)
@@ -289,10 +298,18 @@ tree=4444444444444444444444444444444444444444
                 m.tutorial(out)
             refused["diagnostic"] = refusal
             special = next(r for r in a if r["id"] == "json")
+            special_detail = special["diagnostic"]["detail"]
             special["diagnostic"]["detail"] += "\nno Go files in fmt"
             write("admission.jsonl", a)
             with self.assertRaisesRegex(ValueError, "unexpected Go loader"):
                 m.tutorial(out)
+            special["diagnostic"]["detail"] = special_detail
+            previously_admitted.update(status="refused", diagnostic={"code": "unsupported-language-feature"})
+            write("admission.jsonl", a)
+            with self.assertRaisesRegex(ValueError, "lost previous admissions"):
+                m.tutorial(out)
+            previously_admitted.clear()
+            previously_admitted.update(original)
             a[0]["status"]="infrastructure"
             write("admission.jsonl", a)
             with self.assertRaisesRegex(ValueError, "non-compiler"):

@@ -1,6 +1,10 @@
 """Exercise the discovery boundary and negative controls for the native test counter."""
+import copy
 import importlib.util
+import json
 from pathlib import Path
+from runpy import run_path
+import tempfile
 import unittest
 
 p = Path(__file__).with_name("check.py")
@@ -27,6 +31,120 @@ class Harness(unittest.TestCase):
             ci.rust_names(b"test a::test_my_value ... ok\ntest b::g_TestMyValue ... ok\n")
         with self.assertRaises(RuntimeError):
             ci.rust_names(b"test a ... ignored\n")
+
+
+class Scorecard(unittest.TestCase):
+    def setUp(self):
+        self.score = run_path(str(p.with_name("scorecard.py")))
+        self.library = run_path(str(p.with_name("library_parity.py")))
+        self.identity = {
+            "source": {"commit": "a" * 40, "tree": "b" * 40},
+            "compiler_sha256": "c" * 64,
+            "toolchains": {"go": "go version go1.26.3 linux/amd64", "rustc": "rustc 1.93.1"},
+            "run": {"kind": "actions", "repository": "tree-db/rusty-gopher", "id": "123", "attempt": "2"},
+        }
+        baseline = self.library["load_baseline"]()
+        rows = {}
+        for name, entry in baseline["rows"].items():
+            roots = [{"package": entry["package"], "source": source, "declaration": declaration, "status": "pass"}
+                     for source, declarations in entry["roots"].items() for declaration in declarations]
+            products = {}
+            for backend, refusal in entry["expect"].items():
+                ran = refusal is None
+                profiles = {}
+                for profile in self.library["PROFILES"]:
+                    profiles[profile] = {
+                        "status": "passed" if ran else "unrun", "built": ran, "executed": ran,
+                        "full_suite": ran, "roots": copy.deepcopy(roots) if ran else [],
+                        "executable_sha256": "d" * 64 if ran else None,
+                    }
+                products[backend] = {
+                    "backend": backend, "status": "passed" if ran else "refused", "emitted": ran,
+                    "expect_refusal": refusal, "refusal": copy.deepcopy(refusal),
+                    "profiles": profiles, "baseline_match": True,
+                }
+            rows[name] = {"native": {"status": "passed", "roots": roots},
+                          "source": {"sha256": entry["source_sha256"]}, "products": products}
+        self.report = {
+            "schema": "rusty-gopher-library-parity/v1",
+            "compiler_sha256": self.identity["compiler_sha256"],
+            "compiler_ref_supplied": self.identity["source"]["commit"], "toolchains": self.identity["toolchains"],
+            "baseline_sha256": self.score["digest"](self.library["BASELINE"]),
+            "reviewed_compiler_source": baseline["reviewed_compiler_source"], "rows": rows, "baseline_match": True,
+            "counts": self.library["report_counts"](rows[name] for name in self.library["LIBRARIES"]),
+            "control_counts": self.library["report_counts"]([rows[self.library["CONTROL"]]]),
+        }
+
+    def validate(self):
+        return self.score["library_rows"](self.report, self.identity, self.library)
+
+    def test_preserves_original_roots_and_unrun_refusal_profiles(self):
+        rows = self.validate()
+        totals = {backend: sum(row["original_roots"] or 0 for row in rows
+                               if row["group"] == "staged libraries" and row["backend"] == backend
+                               and row["profile"] == "debug")
+                  for backend in ("legacy", "typed-ir")}
+        self.assertEqual(totals, {"legacy": 17, "typed-ir": 0})
+        self.assertEqual(sum(row["status"] == "refused" for row in rows), 4)
+        self.assertEqual(sum(row["status"] == "unrun" for row in rows), 8)
+        self.assertEqual(sum(row["original_roots"] or 0 for row in rows
+                             if row["group"] == "typed control" and row["profile"] == "release"), 2)
+
+    def test_missing_or_stale_compiler_digest(self):
+        del self.report["compiler_sha256"]
+        with self.assertRaisesRegex(ValueError, "missing or stale library compiler digest"):
+            self.validate()
+        self.report["compiler_sha256"] = "1" * 64
+        with self.assertRaisesRegex(ValueError, "missing or stale library compiler digest"):
+            self.validate()
+
+    def test_unexpected_typed_refusal(self):
+        self.report["rows"]["go-varint"]["products"]["typed-ir"]["refusal"]["reason"] = "different reason"
+        with self.assertRaisesRegex(ValueError, "unexpected compiler refusal"):
+            self.validate()
+
+    def test_missing_test_name_and_false_zero(self):
+        row = self.report["rows"]["go-varint"]
+        roots = row["products"]["legacy"]["profiles"]["debug"]["roots"]
+        root = roots.pop()
+        with self.assertRaisesRegex(ValueError, "missing or different original roots"):
+            self.validate()
+        roots.append(root)
+        row["native"]["roots"] = []
+        row["products"]["legacy"]["profiles"]["debug"]["roots"] = []
+        row["products"]["legacy"]["profiles"]["release"]["roots"] = []
+        with self.assertRaisesRegex(ValueError, "false zero"):
+            self.validate()
+
+    def test_incorrect_aggregate_count(self):
+        self.report["counts"]["legacy"]["full_suite_roots"] += 1
+        with self.assertRaisesRegex(ValueError, "incorrect library parity counts"):
+            self.validate()
+
+    def test_duplicate_profile_rejected_before_counting(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "report.json"
+            path.write_text('{"profiles": {"debug": {}, "release": {}, "debug": {}}}')
+            with self.assertRaisesRegex(ValueError, "duplicate receipt field or profile"):
+                self.score["read_json"](path)
+
+    def test_stale_artifact_and_different_run(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            file = directory / "report.json"
+            file.write_text(json.dumps(self.report))
+            receipt = self.score["stamp"](directory, ("report.json",), self.identity)
+            validate = self.score["verify_stamp"]
+            validate(directory, receipt, ("report.json",), self.identity)
+            for section, key, value in (("run", "attempt", "3"), ("source", "tree", "0" * 40),
+                                        ("toolchains", "rustc", "rustc 1.93.2")):
+                changed = copy.deepcopy(self.identity)
+                changed[section][key] = value
+                with self.assertRaisesRegex(ValueError, "stale qualification artifact"):
+                    validate(directory, receipt, ("report.json",), changed)
+            file.write_text("{}")
+            with self.assertRaisesRegex(ValueError, "stale qualification artifact"):
+                validate(directory, receipt, ("report.json",), self.identity)
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+SCORE = runpy.run_path(str(Path(__file__).with_name("scorecard.py")))
 
 
 def require(ok, message):
@@ -38,10 +39,13 @@ def allowed_go_load(row):
         for line in lines)
 
 
+def jsonl(path):
+    return [json.loads(line, object_pairs_hook=SCORE["unique_fields"]) for line in path.read_bytes().splitlines()]
+
+
 def tutorial(out):
     baseline = tsv(ROOT/"audits/go-by-example/coverage-b728bb0/ledger.tsv")
-    read = lambda name: [json.loads(l) for l in (out/name).read_text().splitlines()]
-    a, n = read("admission.jsonl"), read("native.jsonl")
+    a, n = (jsonl(out / name) for name in ("admission.jsonl", "native.jsonl"))
     passed_before = {x["lesson"] for x in baseline if x["admission"] == "admitted"}
     admitted = {x["id"] for x in a if x["status"] == "admitted"}
     require(len(a) == len({x["id"] for x in a}) == 85, "incomplete 85-source admission census")
@@ -109,12 +113,9 @@ def fixed(out):
     passed = {key(x) for x in a if x["admission"] == "emitted"}
     prev = {key(x) for x in old_a if x["admission"] == "emitted"}
     require(not prev - passed, f"lost previously emitted fixed packages: {sorted(prev-passed)}")
-    def roots(p):
-        return {(r["cohort"],r["package"],r["root"]) for r in tsv(p/"original-roots.tsv")
-                if r["go"] == r["rust_debug"] == r["rust_release"] == "pass"}
-    missing = roots(old) - roots(out)
+    paired = paired_roots(out)
+    missing = paired_roots(old) - paired
     require(not missing, f"lost matched original test roots: {sorted(missing)}")
-    paired = roots(out)
     counts = native_coverage(passed, tsv(out/"native.tsv"), paired)
     print(f"27 fixed packages: {counts['production_builds']} Go-free debug+release production builds; "
           f"{counts['complete_original_suites']} complete original unit/example suites across Go, "
@@ -122,6 +123,137 @@ def fixed(out):
           f"{counts['unreviewed_emitted_suites']} emitted suites not run.")
     return {"emitted": len(passed), "paired_original_roots": len(paired), **counts}
 
+
+def paired_roots(path):
+    roots = tsv(path / "original-roots.tsv")
+    keys = {(row["cohort"], row["package"], row["root"]) for row in roots}
+    require(len(keys) == len(roots), "duplicate fixed original root")
+    require(all(row["root"] and row["go"] == row["rust_debug"] == row["rust_release"] == "pass"
+                for row in roots), "unmatched fixed original root")
+    return keys
+
+
+def fixed_score_rows(out, identity):
+    metadata = SCORE["read_json"](out / "metadata.json")
+    require(metadata["compiler_ref_supplied"] == identity["source"]["commit"]
+            and metadata["compiler_sha256"] == identity["compiler_sha256"]
+            and metadata["stock_go"] == identity["toolchains"]["go"]
+            and metadata["rustc"] == identity["toolchains"]["rustc"]
+            and metadata["native_requested"] is True,
+            "stale fixed-27 replay compiler, source or toolchain")
+    counts = Counter((cohort, pkg) for cohort, pkg, _ in paired_roots(out))
+    entry = SCORE["entry_row"]
+    rows = []
+    def key(item):
+        return item["cohort"], item["package"], item["mode"]
+    admission = {key(item): item for item in tsv(out / "admission.tsv")}
+    profiles = {k: ("heap-purego" if item["profile"] == "purego" else "heap") + "/" + item["mode"]
+                for k, item in admission.items()}
+    for k, item in sorted(admission.items()):
+        subject = f"{item['cohort']}/{item['package']}"
+        if item["admission"] == "compiler-refusal":
+            rows.append(entry("fixed-27", subject, "legacy", profiles[k], "refused", detail=item["code"]))
+    for item in sorted(tsv(out / "native.tsv"), key=lambda r: (key(r), r["rust_profile"])):
+        subject = f"{item['cohort']}/{item['package']}"
+        profile = profiles[key(item)] + "/" + item["rust_profile"]
+        status = item["status"]
+        status_text = {"build-pass": "built", "original-roots-pass": "full suite passed",
+                       "new-suite-awaiting-source-inspection": "unrun"}[status]
+        roots = counts[item["cohort"], item["package"]] if status == "original-roots-pass" else None
+        rows.append(entry("fixed-27", subject, "Go" if item["rust_profile"] == "go" else "legacy",
+                          profile, status_text, roots))
+    return rows
+
+
+def tutorial_batch_rows(out, profile, identity):
+    batch = out / profile
+    summary = SCORE["read_json"](batch / "summary.json")
+    provenance = SCORE["read_json"](ROOT / "audits/go-by-example/provenance.json")
+    checkout_fields = {"compiler_commit": identity["source"]["commit"], "compiler_tree": identity["source"]["tree"]}
+    expected = {"compiler_sha256": identity["compiler_sha256"], "profile": profile, **checkout_fields}
+    require(summary["schema"] == "rusty-gopher-gbe-pure-batch-v1"
+            and summary["compiler_unchanged"] is True
+            and summary["upstream_commit"] == provenance["input"]["commit"]
+            and summary["upstream_tree"] == provenance["input"]["tree"]
+            and summary["go"] == identity["toolchains"]["go"]
+            and summary["rust"].splitlines()[0] == identity["toolchains"]["rustc"]
+            and all(summary.get(key) == value for key, value in expected.items()),
+            f"{profile}: stale tutorial batch identity")
+    ledger = batch / "results.jsonl"
+    require(summary["results_sha256"] == SCORE["digest"](ledger), f"{profile}: stale tutorial batch ledger")
+    rows = jsonl(ledger)
+    selected = [line.split()[1] for line in (ROOT / "audits/go-by-example/batch-safe-run.txt").read_text().splitlines()
+                if line.split() and line.split()[0] == profile]
+    require(len(rows) == len(selected) == len(set(selected))
+            and set(selected) == set(summary["selected"]) == {row["id"] for row in rows}
+            and len(summary["selected"]) == len(selected)
+            and summary["counts"] == {"verified": len(selected)}, f"{profile}: lost tutorial runtime coverage")
+    entry = SCORE["entry_row"]
+    results = []
+    for row in sorted(rows, key=lambda r: r["id"]):
+        require(row["status"] == "verified" and all(row.get(key) == value for key, value in expected.items()),
+                f"{profile}: stale or unverified tutorial runtime row {row['id']}")
+        results.append(entry("tutorial safe commands", row["id"], "legacy", profile + "/debug+release",
+                             "executed", detail="matched Go exit and streams"))
+    return results
+
+
+def tutorial_score_rows(out, identity):
+    native = {row["id"]: row for row in jsonl(out / "native.jsonl")}
+    entry = SCORE["entry_row"]
+    rows = []
+    for row in sorted(jsonl(out / "admission.jsonl"), key=lambda r: r["id"]):
+        name = row["id"]
+        if row["status"] == "refused":
+            rows.append(entry("all 85 lessons", name, "legacy", "default/translate", "refused",
+                              detail=row["diagnostic"]["code"]))
+            continue
+        result = native[name]
+        if result["status"] == "both-build-not-run":
+            rows.append(entry("all 85 lessons", name, "legacy", "default/debug", "built, unrun"))
+            continue
+        require(result["go_exit"] == result["rust_exit"] == 0,
+                f"{name}: unsuccessful tutorial command or test")
+        roots = result.get("go_tests")
+        if result["go_path"].endswith("_test.go") or roots is not None:
+            require(bool(roots) and roots == result.get("rust_tests") and len(set(roots)) == len(roots),
+                    f"{name}: missing or different tutorial original test roots")
+        rows.append(entry("all 85 lessons", name, "legacy", "default/debug", "executed",
+                          len(roots) if roots is not None else None))
+    for profile in ("default", "heap"):
+        rows.extend(tutorial_batch_rows(out, profile, identity))
+    return rows
+
+
+def extended_identity(out, compiler):
+    identity = SCORE["identity"](compiler, os.environ)
+    for key, value in {"compiler-commit": identity["source"]["commit"],
+                       "compiler-tree": identity["source"]["tree"],
+                       "compiler-sha256": identity["compiler_sha256"]}.items():
+        require((out / key).read_text().strip() == value, f"stale extended qualification {key}")
+    return identity
+
+
+def publish_extended(lane, out, compiler):
+    identity = extended_identity(out, compiler)
+    receipt = out / "compiler-build.json"
+    require(receipt.is_file() and SCORE["read_json"](receipt) == {"lane": lane, "identity": identity},
+            "missing or stale extended build receipt")
+    files = ("compiler-commit", "compiler-tree", "compiler-sha256", "compiler-build.json", "counts.json")
+    if lane == "fixed-27":
+        files += ("admission.tsv", "native.tsv", "original-roots.tsv", "metadata.json")
+        score_rows = fixed_score_rows
+    else:
+        files += ("admission.jsonl", "native.jsonl", "default/summary.json", "default/results.jsonl",
+                  "heap/summary.json", "heap/results.jsonl")
+        score_rows = tutorial_score_rows
+    evidence = SCORE["stamp"](out, files, identity)
+    counts = (fixed if lane == "fixed-27" else tutorial)(out)
+    require(counts == SCORE["read_json"](out / "counts.json"), "stale or incorrect extended coverage counts")
+    rows = score_rows(out, identity)
+    SCORE["verify_stamp"](out, evidence, files, SCORE["identity"](compiler, os.environ))
+    SCORE["publish"](out, {"schema": "rusty-gopher-scorecard/v1", "lane": lane,
+                           "evidence": evidence, "rows": rows})
 
 
 # Reviewed against the pinned Go source inventory. Deliberately omit runtime
@@ -273,7 +405,22 @@ if __name__ == "__main__":
     p.add_argument("lane", choices=["tutorial","fixed-27"])
     p.add_argument("reports", type=Path)
     p.add_argument("--stock-codec-focus", action="store_true", help="add the reviewed stock codec Go-reference sidecar")
+    scoring = p.add_mutually_exclusive_group()
+    scoring.add_argument("--scorecard-compiler", type=Path,
+                         help="publish from the finished lane's active compiler and reports")
+    scoring.add_argument("--record-compiler-build", type=Path, help="record the fresh extended compiler identity")
     a = p.parse_args()
+    if a.record_compiler_build is not None:
+        if a.stock_codec_focus:
+            p.error("record the compiler build before running the cohort")
+        identity = extended_identity(a.reports, a.record_compiler_build)
+        SCORE["write_json"](a.reports / "compiler-build.json", {"lane": a.lane, "identity": identity})
+        raise SystemExit(0)
+    if a.scorecard_compiler is not None:
+        if a.stock_codec_focus:
+            p.error("publish the scorecard after completing the stock codec focus")
+        publish_extended(a.lane, a.reports, a.scorecard_compiler)
+        raise SystemExit(0)
     if a.stock_codec_focus and a.lane != "fixed-27":
         p.error("--stock-codec-focus requires fixed-27")
     counts = (tutorial if a.lane == "tutorial" else fixed)(a.reports)
