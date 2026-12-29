@@ -281,11 +281,20 @@ def check_cargo_config(crate, env):
                     "cargo-config", f"unexpected Cargo configuration at {path}")
 
 
+def revoke_product(result):
+    # Keep observed build, execution and root facts for diagnosis.
+    result.update(status="failed", baseline_match=False)
+    for stage in result.get("profiles", {}).values():
+        if stage["full_suite"]:
+            stage.update(status="failed", full_suite=False)
+
+
 def collect_product(result, *args):
     try:
         qualify_product(*args, result)
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
-        result.update(status="failed", baseline_match=False, error=failure(exc))
+        revoke_product(result)
+        result["error"] = failure(exc)
 
 
 def qualify_product(cli, source, files, native, metadata, events, env, rust_env, directory, result):
@@ -382,6 +391,15 @@ def load_baseline():
     return baseline
 
 
+def go_environment(tmp):
+    env = {**os.environ, **PROFILE, "TMPDIR": str(tmp), "GOTMPDIR": str(tmp),
+           "GO111MODULE": "on", "GONOPROXY": "none", "GOVCS": "*:off"}
+    for name in ("GO2RUST_TEST_RECEIPT", "GODEBUG", "GOCOMPILEDEBUG", "GOAUTH",
+                 "GOROOT", "GOCACHEPROG", "GO_EXTLINK_ENABLED"):
+        env.pop(name, None)
+    return env
+
+
 def native_tools(out, env, steps):
     version = successful(["go", "version"], out, env, out, "go-version", steps).decode().strip()
     require(version == "go version go1.26.3 linux/amd64", "wrong-toolchain", f"version mismatch: {version}")
@@ -407,6 +425,16 @@ def native_tools(out, env, steps):
     return rust_env
 
 
+def collect_row(row, *args):
+    try:
+        qualify_row(*args, row)
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+        row["error"] = failure(exc)
+        row["native"]["status"] = "failed"
+        for product in row["products"].values():
+            revoke_product(product)
+
+
 def qualify_row(cli, entry, env, rust_env, directory, row):
     directory.mkdir()
     source = directory / "source"
@@ -416,6 +444,8 @@ def qualify_row(cli, entry, env, rust_env, directory, row):
     require(digest == entry["source_sha256"], "source-pin-mismatch",
             f"dirty or different original source at {entry['path']}")
     shutil.copytree(original, source, ignore=shutil.ignore_patterns(".git"))
+    require(source_inventory(source) == (files, digest), "source-pin-mismatch",
+            "copied input differs from the pinned original")
     logs = directory / "go"
     logs.mkdir()
     commands = row["native"]["steps"]
@@ -479,10 +509,7 @@ def main():
         parser.error(f"--out must be a new directory with an existing parent: {exc}")
     tmp = out / "tmp"
     tmp.mkdir()
-    env = {**os.environ, **PROFILE, "TMPDIR": str(tmp), "GOTMPDIR": str(tmp),
-           "GONOPROXY": "none", "GOVCS": "*:off"}
-    for name in ("GO2RUST_TEST_RECEIPT", "GODEBUG", "GOCOMPILEDEBUG", "GOAUTH"):
-        env.pop(name, None)
+    env = go_environment(tmp)
     started = time.monotonic()
     rows = {}
     steps = {}
@@ -492,6 +519,19 @@ def main():
               "steps": steps, "rows": rows, "scope": "default", "environment": PROFILE}
     try:
         rust_env = native_tools(out, env, steps)
+        go_keys = [k for k in PROFILE if k.startswith("GO") or k == "CGO_ENABLED"]
+        go_keys.extend(["GO111MODULE", "GONOPROXY", "GOVCS", "GOROOT", "GOVERSION",
+                        "GOCACHE", "GOCACHEPROG", "GOMODCACHE"])
+        effective = decode(successful(["go", "env", "-json", *go_keys], out, env, out,
+                                      "go-env", steps))
+        report["go_environment"] = effective
+        # Go reports an empty GOENV path for "off" and reports its stored
+        # telemetry mode separately from the build inputs.
+        require(effective["GOVERSION"] == "go1.26.3" and effective["GOROOT"] and
+                not effective["GOCACHEPROG"] and not effective["GOENV"] and
+                all(effective[k] == env[k] for k in go_keys
+                    if k in env and k not in ("GOENV", "GOTELEMETRY", "GOCACHE", "GOMODCACHE", "GOVERSION")),
+                "invalid-environment", "effective Go environment differs from the pinned profile")
         report["toolchains"] = {tool: (out / f"{tool}-version.stdout").read_text().strip()
                                 for tool in ("go", "cargo", "rustc")}
         report["toolchains"]["python"] = platform.python_version()
@@ -506,10 +546,7 @@ def main():
                     "profiles": {mode: {"status": "unrun", "built": False, "executed": False,
                                         "full_suite": False, "roots": []} for mode in PROFILES},
                 }
-            try:
-                qualify_row(cli, entry, env, rust_env, out / name, row)
-            except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
-                row["error"] = failure(exc)
+            collect_row(row, cli, entry, env, rust_env, out / name)
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         report["error"] = failure(exc)
     report["counts"] = report_counts(row for name, row in rows.items() if name in LIBRARIES)

@@ -1,5 +1,6 @@
 """Negative controls for staged library proof collection. Run with python3 -IB."""
 import json
+import os
 from pathlib import Path
 import runpy
 import tempfile
@@ -27,6 +28,38 @@ class NegativeChecks(unittest.TestCase):
 
 
 class BuildEvidence(NegativeChecks):
+    def test_source_change_revokes_all_suite_credit(self):
+        product = {"backend": "legacy", "status": "passed", "baseline_match": True, "emitted": True,
+                   "profiles": {mode: {"status": "passed", "full_suite": True, "built": True,
+                                       "executed": True, "roots": ["observed"]}
+                                for mode in m["PROFILES"]}}
+        refusal = {"backend": "typed-ir", "status": "refused", "baseline_match": True, "emitted": False,
+                   "profiles": {mode: {"status": "unrun", "full_suite": False, "built": False,
+                                       "executed": False, "roots": []} for mode in m["PROFILES"]}}
+        row = {"native": {"status": "passed"}, "products": {"legacy": product, "typed-ir": refusal}}
+        with mock.patch.dict(m["collect_row"].__globals__,
+                             qualify_row=mock.Mock(side_effect=Failure("source-mutated", "changed"))):
+            m["collect_row"](row)
+        self.assertEqual(row["error"]["kind"], "source-mutated")
+        self.assertEqual(row["native"]["status"], "failed")
+        self.assertFalse(product["baseline_match"] or refusal["baseline_match"])
+        counts = m["report_counts"]([row])["legacy"]
+        self.assertEqual((counts["full_suite"], counts["full_suite_roots"]), (0, 0))
+        for mode in m["PROFILES"]:
+            self.assertEqual(counts["profiles"][mode], {"built": 1, "executed": 1, "full_suite": 0})
+            self.assertEqual(product["profiles"][mode]["roots"], ["observed"])
+
+    def test_isolated_go_profile(self):
+        inherited = {"GOROOT": "/bad/root", "GOCACHEPROG": "unexpected",
+                     "GOFLAGS": "-race", "GO111MODULE": "off", "GOCACHE": "/shared/cache"}
+        with mock.patch.dict(os.environ, inherited):
+            env = m["go_environment"](Path("/tmp/runner"))
+        self.assertNotIn("GOROOT", env)
+        self.assertNotIn("GOCACHEPROG", env)
+        self.assertEqual(env["GOFLAGS"], "")
+        self.assertEqual(env["GO111MODULE"], "on")
+        self.assertEqual(env["GOCACHE"], "/shared/cache")
+
     def test_inherited_config(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp).resolve()
