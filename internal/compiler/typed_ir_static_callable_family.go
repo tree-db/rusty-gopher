@@ -206,8 +206,19 @@ func typedIRCheckedStaticCallableEdgeWithResultMode(b *typedIRInstanceBindings,c
 // (sole constructor use, checked source identity, target and ABI)
 // remain unchanged for both ordinary and nested callers.
 func typedIRCheckedStaticCallableEdgeWithReceiverValidation(b *typedIRInstanceBindings,caller *IRFunction,call IRInstr,index *typedIRStaticCallableIndex,allowClosureDiscard bool,validation *typedIRKnownReceiverCallValidation)(*typedIRStaticCallableEdge,error){
+    return typedIRCheckedStaticCallableEdgeWithDiscardPolicy(b,caller,call,index,allowClosureDiscard,false,validation)
+}
+
+// Only the concrete instantiated value-record method proof requests this
+// independent result-discard policy. Existing strict callable and
+// capture-free closure callers keep their original wrappers.
+func typedIRCheckedStaticConcreteValueMethodEdgeWithIndex(b *typedIRInstanceBindings,caller *IRFunction,call IRInstr,index *typedIRStaticCallableIndex)(*typedIRStaticCallableEdge,error){
+    return typedIRCheckedStaticCallableEdgeWithDiscardPolicy(b,caller,call,index,false,true,nil)
+}
+func typedIRCheckedStaticCallableEdgeWithDiscardPolicy(b *typedIRInstanceBindings,caller *IRFunction,call IRInstr,index *typedIRStaticCallableIndex,allowClosureDiscard,allowValueMethodDiscard bool,validation *typedIRKnownReceiverCallValidation)(*typedIRStaticCallableEdge,error){
     fail:=func()(*typedIRStaticCallableEdge,error){return nil,fmt.Errorf("unproved actual static callable result edge")}
-    if validation!=nil&&(index==nil||validation.index!=index||allowClosureDiscard){return fail()}
+    if validation!=nil&&(index==nil||validation.index!=index||allowClosureDiscard||allowValueMethodDiscard){return fail()}
+    if allowValueMethodDiscard&&(index==nil||allowClosureDiscard){return fail()}
     if b==nil||b.Program==nil||b.Graph==nil||caller==nil||caller.Instance==0||
         b.Program.Function(caller.Symbol)!=caller||call.Op!=IRCall||call.Callee==0||
         call.Symbol!=0||call.Instance!=0||call.Closure!=0||call.Receiver!=IRReceiverNone||
@@ -300,12 +311,32 @@ func typedIRCheckedStaticCallableEdgeWithReceiverValidation(b *typedIRInstanceBi
         !types.Identical(callSig,sig)||!types.Identical(valueSig,sig)||
         len(call.Inputs)!=sig.Params().Len()||(call.Ellipsis&&!sig.Variadic()){return fail()}
     discarded:=false
+    valueMethodDiscard:=false
+    if allowValueMethodDiscard&&sig.Results().Len()!=0{
+        if index==nil||!index.matches(b,caller){return fail()}
+        statementDiscard:=index.base.frame[sourceCall]&&index.base.discardedCalls[sourceCall]==1
+        // The old materialized-result path remains untouched. A nonvoid
+        // checked expression statement may neither invent an unused
+        // result nor drop a result in a source expression that uses it.
+        if statementDiscard!=(len(call.Results)==0){return fail()}
+        if statementDiscard{
+            // This special zero-result route is still the exact selected
+            // concrete by-value record method, not an ordinary callable.
+            if ctor.Op!=IRMethodRef||ref.Kind!=typedIRBoundMethod||ref.ReceiverMode!=typedIRCopyReceiver||
+                ref.Indirect||ref.DynamicInterface||ctor.Receiver!=IRReceiverCopy||target.Receiver==0||
+                len(ctor.Places)+len(target.Captures)+len(target.CapturedCells)!=0||
+                !typedIRMethodSiteIdentical(ref.ReceiverType,ref.DeclaredReceiver)||
+                !typedIRProvedInstantiatedValueRecord(ref.DeclaredReceiver,p.GoSizes)||!typedIRProvedConcreteValueFrame(b,target){return fail()}
+            valueMethodDiscard=true
+        }
+    }
     if len(call.Results)!=sig.Results().Len(){
         // A checked expression statement evaluates the complete callable
         // and arguments but the actual lowerer materializes no results.
         // Zero results in any other source context confer no exception.
-        if !allowClosureDiscard||len(call.Results)!=0||sig.Results().Len()==0||
-            ctor.Op!=IRMakeClosure||len(ctor.Places)+len(target.Captures)+len(target.CapturedCells)!=0||
+        closureDiscard:=allowClosureDiscard&&ctor.Op==IRMakeClosure&&
+            len(ctor.Places)+len(target.Captures)+len(target.CapturedCells)==0
+        if (!closureDiscard&&!valueMethodDiscard)||len(call.Results)!=0||sig.Results().Len()==0||
             index==nil||!index.matches(b,caller)||!index.base.frame[sourceCall]||index.base.discardedCalls[sourceCall]!=1{
             return fail()
         }

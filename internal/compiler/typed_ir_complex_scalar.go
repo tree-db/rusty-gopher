@@ -180,13 +180,19 @@ func typedIRComplexNamedResultReturn(p *IRProgram,f *IRFunction,t IRTerminator)b
 // concurrent transport, dynamic invocation or assertion-panic authority
 // follows from this narrow actual inventory rejoin.
 func typedIRComplexOrdinaryInterfaceSite(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,i IRInstr,directFmt ...bool)bool{
+    return typedIRComplexOrdinaryInterfaceSiteWithStock(p,q,f,i,nil,directFmt...)
+}
+func typedIRComplexOrdinaryInterfaceSiteWithStock(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,i IRInstr,stock *typedIRComplexStockInterfaceReceipt,directFmt ...bool)bool{
     if len(directFmt)>1{return false}
     formatBox:=len(directFmt)==1&&directFmt[0]
     if formatBox&&i.Op!=IRBox{return false}
     if p==nil||q==nil||q.program!=p||q.inventoryPending||q.familyBindings==nil||q.familyBindings.Program!=p||
         f==nil||p.Function(f.Symbol)!=f||len(i.Inputs)!=1||len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||
         i.Type==0||int(i.Type)>=len(p.Types)||p.Types[i.Type].ID!=i.Type{return false}
-    for _,needed:=range q.demanded{if needed&&!formatBox{return false}}
+    if stock!=nil&&(formatBox||stock.program!=p||stock.owner!=q||!typedIRComplexStockEmptyInterfaceSite(p,f,i)){return false}
+    for key,needed:=range q.demanded{
+        if needed&&!formatBox&&(stock==nil||!stock.demands[key]){return false}
+    }
     source,err:=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil||source==nil{return false}
     target:=p.Types[i.Type].Go;if target==nil{return false}
     scalar:=func(t types.Type)bool{
@@ -324,6 +330,9 @@ func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRShared
             if frozen==nil{return false}
         }
         if typedIRComplexStorageType(t,p.GoSizes,map[types.Type]bool{},map[types.Type]bool{}){return true}
+        // Only a concrete finite by-value record in the existing ordinary
+        // profile; all existing pointer/container/threaded checks remain.
+        if !threaded&&typedIRProvedInstantiatedValueRecord(t,p.GoSizes){return true}
         _,ok:=mapType(t);return ok
     }
     tuple:=func(t *types.Tuple)bool{
@@ -357,11 +366,12 @@ func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRShared
     if !typedIRComplexOrdinaryStockImports(p,interfaces,threaded){return false,bad()}
     var fmtBoxes typedIRComplexFmtBoxes
     if !threaded{fmtBoxes=typedIRComplexDirectFmtBoxes(p,interfaces)}
-    // The additional stock-import composition does not inherit the
-    // import-free scalar interface boxing/assertion profile. Only the
-    // separately authenticated direct fmt input boxes may coexist.
+    // An ordinary non-format empty-interface complex scalar may
+    // coexist with stock calls only under the separate closed native
+    // use proof. Existing direct format and import-free paths remain.
     stockComposed:=false
     for j,pkg:=range p.Packages{if j!=0&&len(pkg.Source.Type.Imports())!=0{stockComposed=true}}
+    var stockInterfaceCrossing *typedIRComplexStockInterfaceReceipt
     typ:=func(id IRTypeID)types.Type{
         if id==0||int(id)>=len(p.Types){return nil}
         return p.Types[id].Go
@@ -373,11 +383,44 @@ func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRShared
         owner:=p.SourcePackage(s.Package)
         if !ok||s.External||owner==nil||owner.Type==nil||v.Pkg()!=owner.Type||v.Parent()!=owner.Type.Scope()||!types.Identical(v.Type(),typ(s.Type))||!storage(typ(s.Type)){return false,bad()}
     }
+    // Newly admitted concrete generic value-method frames are owned by
+    // exact immediate source calls, not by merely having a valid body.
+    // Dynamic concrete method roots are bound independently of MethodRef
+    // rows; include their actual incoming edges in this same census even
+    // when their receiver and individual interface op contain no complex.
+    // Keep the original interface planner and unrelated profiles unchanged.
+    if !threaded&&interfaces!=nil{
+        for _,sym:=range interfaces.methodSymbols{
+            target:=p.Function(sym)
+            if target!=nil&&target.Receiver!=0&&typedIRProvedConcreteValueFrame(interfaces.familyBindings,target){
+                return false,bad()
+            }
+        }
+    }
     for _,f:=range p.Functions{
-        if f==nil||f.ManualAdapter!=0||f.localResource!=nil||f.Receiver!=0||
+        if f==nil||f.ManualAdapter!=0||f.localResource!=nil||
             (threaded&&(f.Symbol==0||p.Function(f.Symbol)!=f||f.RangeDeferOwner!=0))||
             f.Closure!=0||len(f.Captures)!=0||len(f.CapturedCells)!=0||
-            (!f.InitOwner&&(f.Decl==nil||f.Decl.Recv!=nil||f.Decl.Type==nil||f.Decl.Type.TypeParams!=nil&&f.Decl.Type.TypeParams.NumFields()!=0||f.Body==nil)){return false,bad()}
+            (!f.InitOwner&&(f.Decl==nil||f.Decl.Type==nil||f.Body==nil)){return false,bad()}
+        var binding *typedIRInstanceBindings
+        if !threaded&&interfaces!=nil{binding=interfaces.familyBindings}
+        if f.Receiver!=0||!f.InitOwner&&(f.Decl.Recv!=nil||f.Decl.Type.TypeParams!=nil&&f.Decl.Type.TypeParams.NumFields()!=0){
+            if !typedIRProvedConcreteValueFrame(binding,f){return false,bad()}
+        }
+        methodRows,ok:=typedIRProvedValueRecordMethodRows(binding,f)
+        if !ok{return false,bad()}
+        // The exact proved sole-consumer MethodRef SSA is a callable
+        // transient, not admitted general callable storage. Preserve the
+        // existing finite value and tuple census for every other SSA.
+        methodValues:=map[IRValueID]bool{}
+        for at:=range methodRows{
+            if at.block==0||int(at.block)>=len(f.Blocks)||at.index<0||at.index>=len(f.Blocks[at.block].Instrs){return false,bad()}
+            op:=f.Blocks[at.block].Instrs[at.index]
+            if op.Op==IRMethodRef{
+                if len(op.Results)!=1||methodValues[op.Results[0]]{return false,bad()}
+                methodValues[op.Results[0]]=true
+            }else if op.Op!=IRCall{return false,bad()}
+        }
         worker:=frozen.worker(f)
         storageForFrame:=func(t types.Type)bool{
             if !worker{return storage(t)}
@@ -396,6 +439,10 @@ func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRShared
             t:=typ(v.Type)
             if worker&&has(t){workerComplex=true}
             if !has(t)||storageForFrame(t){continue}
+            if methodValues[v.ID]{
+                if threaded||p.Types[v.Type].Kind!=IRTypeSignature{return false,bad()}
+                continue
+            }
             if x,ok:=types.Unalias(t).Underlying().(*types.Tuple);!ok||!tupleForFrame(x){return false,bad()}
         }
         for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals}{
@@ -476,7 +523,12 @@ func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRShared
             for _,v:=range block.Term.Inputs{
                 if !valueOK(v)||valueHas(v)&&block.Term.Kind!=IRReturn{return false,bad()}
             }
-            for _,i:=range block.Instrs{
+            for row,i:=range block.Instrs{
+                provedMethod:=methodRows[typedIRStaticCallablePosition{block.ID,row}]
+                if binding!=nil&&i.Op==IRCall&&i.Callee==0&&i.Symbol!=0{
+                    target:=p.Function(i.Symbol)
+                    if target!=nil&&typedIRProvedConcreteValueFrame(binding,target)&&!typedIRProvedConcreteValueDirectCall(binding,f,i){return false,bad()}
+                }
                 switch i.Op{
                 case IRGoClosure,IRGoMethod,IRGoIndirect,IRDefer:return false,bad()
                 case IRGo:
@@ -531,8 +583,15 @@ func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRShared
                 switch i.Op{
                 case IRBox,IRTypeAssert:
                     formatBox:=i.Op==IRBox&&len(i.Results)==1&&fmtBoxes[f][i.Results[0]]
-                    if stockComposed&&!formatBox{return false,bad()}
-                    if threaded||shared!=nil||!typedIRComplexOrdinaryInterfaceSite(p,interfaces,f,i,formatBox){return false,bad()}
+                    if threaded||shared!=nil{return false,bad()}
+                    if stockComposed&&!formatBox{
+                        if !typedIRComplexStockEmptyInterfaceSite(p,f,i){return false,bad()}
+                        if stockInterfaceCrossing==nil{
+                            stockInterfaceCrossing=typedIRComplexStockInterfaceCrossings(p,interfaces,fmtBoxes)
+                            if stockInterfaceCrossing==nil{return false,bad()}
+                        }
+                        if !typedIRComplexOrdinaryInterfaceSiteWithStock(p,interfaces,f,i,stockInterfaceCrossing){return false,bad()}
+                    }else if !typedIRComplexOrdinaryInterfaceSite(p,interfaces,f,i,formatBox){return false,bad()}
                 case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract,
                     IRSliceView,IRLen,IRCap,IRMake,IRNew,IRComposite,IRCopy,IRClear,IRIsNil:
                 case IRGo:
@@ -573,7 +632,10 @@ func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRShared
                         p.Symbols[i.Symbol].Object!=types.Universe.Lookup("delete"){return false,bad()}
                     m,ok:=mapType(typ(f.Values[i.Inputs[0]].Type))
                     if !ok||!types.Identical(m.Key(),typ(f.Values[i.Inputs[1]].Type)){return false,bad()}
+                case IRMethodRef:
+                    if !provedMethod{return false,bad()}
                 case IRCall:
+                    if provedMethod{break}
                     if i.Callee!=0||i.Closure!=0||i.Receiver!=IRReceiverNone||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){return false,bad()}
                     s:=p.Symbols[i.Symbol]
                     if s.Kind==IRSymbolBuiltin{

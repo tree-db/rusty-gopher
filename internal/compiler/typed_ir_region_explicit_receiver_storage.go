@@ -22,6 +22,7 @@ type typedIRExplicitReceiverStorage struct{
  activePlaces map[IRPlaceID]bool
  after typedIRStaticCallablePosition // all evaluated origins follow the checked constructor/previous argument
  operandBlock IRBlockID // exact simple short-circuit arm, zero for ordinary origin
+ complexRecordArguments bool // exact immediate instantiated value-record method only
  authenticated map[typedIRStaticCallablePosition]bool // optional exact successful physical operand receipt
  corridor *typedIRExplicitOriginCorridor // optional checked acyclic expression CFG receipt
 }
@@ -105,6 +106,9 @@ func(x *typedIRExplicitReceiverStorage) value(expr ast.Expr,id IRValueID,want ty
   return typedIRRetainedPlainLocalEffect(plain)&&x.value(a.X,op.Inputs[0],want,at,depth+1,true)
  case *ast.BinaryExpr:
   if a.Op==token.LAND||a.Op==token.LOR{return x.shortCircuit(a,op,want,at,depth+1)}
+  if x.complexRecordArguments&&(typedIRComplexKind(want)==types.Complex64||typedIRComplexKind(want)==types.Complex128){
+   return x.complexRecordBinaryValue(a,op,want,at,depth+1)
+  }
   return x.integerBinaryValue(a,op,want,at,depth+1)
  case *ast.Ident,*ast.SelectorExpr,*ast.StarExpr,*ast.IndexExpr:
   expected:=IRLoad
@@ -184,6 +188,46 @@ func(x *typedIRExplicitReceiverStorage) integerBinaryValue(expr *ast.BinaryExpr,
  // The existing source value/footprint receipt owns every physical
  // original producer. Independently require any contextual conversion
  // after both origin results and immediately before the binary op.
+ next:=roots[1].index+1
+ for _,p:=range converted{
+  if p.block!=at.block||p.index!=next{return false};next++
+ }
+ return next==at.index
+}
+
+// Only the explicitly checked concrete value-record argument route
+// reaches this ordinary two-complex-scalar producer. Reuse the exact
+// source/physical order and contextual assignment receipt, not a new
+// arithmetic operation, generic callable or shared receiver authority.
+func(x *typedIRExplicitReceiverStorage) complexRecordBinaryValue(expr *ast.BinaryExpr,op IRInstr,want types.Type,at typedIRStaticCallablePosition,depth int)bool{
+ if x==nil||!x.complexRecordArguments||expr==nil||depth>64||op.Op!=IRBinary||op.Token!=expr.Op||op.Symbol!=0||
+    len(op.Inputs)!=2||len(op.Results)!=1||len(op.Places)!=0{return false}
+ kind:=typedIRComplexKind(want)
+ if kind!=types.Complex64&&kind!=types.Complex128{return false}
+ plain:=op;plain.Token=token.ILLEGAL
+ if !typedIRRetainedPlainLocalEffect(plain)||!typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,op.Type),want){return false}
+ switch expr.Op{
+ case token.ADD,token.SUB,token.MUL,token.QUO:
+ default:return false
+ }
+ originalAfter:=x.after;defer func(){x.after=originalAfter}()
+ var roots,converted []typedIRStaticCallablePosition
+ for k,arg:=range []ast.Expr{expr.X,expr.Y}{
+  actual:=x.actual(arg)
+  if actual==nil{return false}
+  if !typedIRMethodSiteIdentical(actual,want){
+   tv:=x.source.Info.Types[ast.Unparen(arg)]
+   if !irIsUntyped(actual)||tv.Value==nil||tv.Value.Kind()==constant.Unknown||!types.AssignableTo(actual,want){return false}
+  }
+  original,ok:=x.assignedValue(arg,x.p.SpanNode(arg),op.Inputs[k],want,at,depth,true)
+  if !ok{return false}
+  physical:=x.index.positions[original]
+  if physical.block!=at.block||!x.index.dominates(physical,at)||
+     len(roots)!=0&&!x.index.dominates(roots[len(roots)-1],physical){return false}
+  roots=append(roots,physical);x.after=physical
+  if original!=op.Inputs[k]{converted=append(converted,x.index.positions[op.Inputs[k]])}
+ }
+ if len(converted)>1{return false}
  next:=roots[1].index+1
  for _,p:=range converted{
   if p.block!=at.block||p.index!=next{return false};next++
