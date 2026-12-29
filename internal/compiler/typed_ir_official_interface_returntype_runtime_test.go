@@ -1,6 +1,7 @@
 package compiler
 
 import (
+ "bytes"
  "go/constant"
  "go/types"
  "strings"
@@ -153,12 +154,26 @@ func TestTypedIRRecoverOrdinaryMaterializedConstantReceiverCopiedLeaf(t *testing
 // refusal retained on #2279. Native and Rust never execute until the
 // whole original source is actually admitted by the ordinary path.
 func TestTypedIRUntouchedOfficialInterfaceReturntypeWholeCommandParity(t *testing.T){
- typedIRErrorsJoinRequireOrdinaryProfile(t,false)
- typedIRNumericProductionParityExactSourceFirst(t,"example.invalid/official-interface-returntype",func(t *testing.T)string{
-  raw:=typedIRReadablePinnedOfficialSource(t,"interface/returntype.go","4d86f39184090727a471f5881851d32f760310c4")
-  if len(raw)!=670{t.Fatal("different exact original interface result-signature command")}
-  return string(raw)
- },"","")
+ const module="example.invalid/official-interface-returntype"
+ typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+  layout:"readable",
+  sourceLoader:func(t *testing.T)map[string]string{
+   t.Helper()
+   raw:=typedIRReadablePinnedOfficialSource(t,"interface/returntype.go","4d86f39184090727a471f5881851d32f760310c4")
+   if len(raw)!=670{t.Fatal("different exact original interface result-signature command")}
+   return map[string]string{"go.mod":"module "+module+"\n\ngo 1.23\n","main.go":string(raw)}
+  },
+  aliases:map[string]string{module:"official_interface_returntype"},
+  packages:map[string]string{"main.go":module},
+  expectedStderr:"",
+  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+   t.Helper()
+   marker:=[]byte(`crate::go_recover::recover_missing_interface_method("*main.S", "main.I2", "Name")`)
+   for _,dir:=range []string{plain,readable}{
+    if bytes.Count(readFile(dir,"src/go/main.rs"),marker)!=1{t.Fatal("different actual original missing-method marker",dir)}
+   }
+  },
+ })
 }
 
 // The new private language marker has the exact missing-method panic
