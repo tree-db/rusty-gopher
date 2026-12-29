@@ -207,6 +207,22 @@ func externalUnitUintSizeof(info *types.Info, call *ast.CallExpr, binding *types
 			safe = false
 		case *ast.UnaryExpr:
 			safe = n.Op != token.AND
+		case *ast.SelectorExpr:
+			// A promoted field or method can cross a pointer without
+			// any explicit dereference in the syntax. An addressable
+			// value can also supply &x for a pointer-receiver call.
+			if selection := info.Selections[n]; selection != nil {
+				safe = !selection.Indirect()
+				if method, ok := selection.Obj().(*types.Func); ok {
+					sig := method.Signature()
+					_, pointer := types.Unalias(sig.Recv().Type()).(*types.Pointer)
+					safe = safe && !pointer
+				}
+			} else {
+				// Only a qualified identifier legitimately lacks a selection.
+				id, _ := n.X.(*ast.Ident)
+				_, safe = info.Uses[id].(*types.PkgName)
+			}
 		}
 		if expr, ok := n.(ast.Expr); ok {
 			if t := info.TypeOf(expr); t != nil {

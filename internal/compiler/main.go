@@ -8935,6 +8935,9 @@ func (c *Compiler) publish(out, mode string) error {
 	if err := c.carryPinnedOrdinaryZyedidiaNotice(); err != nil {
 		return err
 	}
+	if len(c.externalUnitSizeofInputs) != 0 {
+		return c.publishFilesChecked(out, mode, c.checkExternalUnitSizeofInputs)
+	}
 	return c.publishFiles(out,mode)
 }
 
