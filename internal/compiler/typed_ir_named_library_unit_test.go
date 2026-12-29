@@ -44,6 +44,21 @@ func TestTypedIRNamedLibraryUnitStartup(t *testing.T) {
 	if strings.Join(observed, " ") != "example.org/order/a.b example.org/order/a-b" {
 		t.Fatalf("unexpected sibling order: %v", observed)
 	}
+	t.Run("production with cache helper", func(t *testing.T) {
+		helper, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cache := t.TempDir()
+		t.Setenv("GO2RUST_TEST_STARTUP_CACHE_DIR", cache)
+		t.Setenv("GOCACHEPROG", "\""+helper+"\" -test.run=^TestTypedIRStartupCacheProgram$")
+		if err := recheckLibrarySelection(p, ".", "omit"); err != nil {
+			t.Fatal(err)
+		}
+		if entries, err := os.ReadDir(cache); err != nil || len(entries) == 0 {
+			t.Fatal("cache helper did not publish production exports")
+		}
+	})
 	p.InitPackages[0], p.InitPackages[1] = p.InitPackages[1], p.InitPackages[0]
 	if err := recheckLibrarySelection(p, ".", "omit"); err == nil || !strings.Contains(err.Error(), "startup order") {
 		t.Fatalf("stale production order: %v", err)
