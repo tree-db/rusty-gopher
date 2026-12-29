@@ -214,7 +214,24 @@ func Bits(value float64)uint64{return math.Float64bits(value)}
     unit,err:=loadTypedIR(dir,".","unit")
     if err!=nil{t.Fatal(err)}
     if unit.Entry!=0||len(unit.TestRoots)!=1||unit.TestingGoVersion==""||len(unit.TestingProfile)==0{t.Fatalf("different actual loaded testing profile: entry %d, roots %d, version %q, receipt bytes %d",unit.Entry,len(unit.TestRoots),unit.TestingGoVersion,len(unit.TestingProfile))}
-    typedIRMathPureTestLower(t,unit)
+    // The source registry initially interns main as well as the
+    // original Test; the reachable physical graph only selects the
+    // Test. The actual ordinal must be rejoined after that rebuild and
+    // before any stock provider observes the Test root.
+    stale:=unit.TestRoots[0].Symbol
+    bindings,err:=prepareTypedIRReachableFunctions(unit,typedIRRoot{Func:unit.TestRoots[0].Object})
+    if err!=nil{t.Fatal(err)}
+    if err=lowerTypedIRInstances(unit,bindings);err!=nil{t.Fatal(err)}
+    id,ok:=bindings.Graph.concreteOrigin(unit.TestRoots[0].Object,nil)
+    if !ok{t.Fatal("missing actual reachable original unit instance")}
+    bound,err:=bindings.FunctionSymbol(id)
+    if err!=nil||bound==0||bound==stale||unit.TestRoots[0].Symbol!=stale{t.Fatal("different actual pre-reconstruction and concrete Test root ordinals",stale,bound,err)}
+    if _,err=prepareTypedIRMathPureProvider(unit,unit.StockProfile);err==nil||!strings.Contains(err.Error(),"testing.Short lacks an actual bound Test root"){
+        t.Fatal("unbound original unit source ordinal acquired math startup ownership",err)
+    }
+    if err=bindTypedIRTestRoots(unit,bindings);err!=nil{t.Fatal(err)}
+    if unit.TestRoots[0].Symbol!=bound{t.Fatal("different actual current concrete Test root")}
+    if err=verifyTypedIR(unit);err!=nil{t.Fatal(err)}
     if typedIRMathPureOrdinaryCommand(unit,unit.StockProfile){t.Fatal("actual unit acquired shared command authority")}
     q,err:=prepareTypedIRMathPureProvider(unit,unit.StockProfile)
     if err!=nil||q==nil||q.unitReach==nil||!q.unitReach[unit.TestRoots[0].Symbol]||
