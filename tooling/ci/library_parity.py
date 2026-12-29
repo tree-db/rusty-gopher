@@ -23,6 +23,11 @@ TYPED = run_path(str(ROOT / "scripts/verify/verify-typed-ir.py"))
 LIBRARIES = {"go-varint": 7, "go-wordwrap": 1, "go-circbuf": 8, "strictjson": 1}
 CONTROL = "test_variants"
 PROFILES = {"debug": [], "release": ["--release"]}
+# Cargo permits manifest overrides that keep the same output paths.
+ARTIFACT_PROFILES = {
+    "debug": dict(test=True, opt_level="0", debuginfo=2, debug_assertions=True, overflow_checks=True),
+    "release": dict(test=True, opt_level="3", debuginfo=0, debug_assertions=False, overflow_checks=False),
+}
 TIMEOUT = 180
 REAP_GRACE = 0.5
 # The readers include shared native and Cargo verifiers. Malformed
@@ -373,12 +378,17 @@ def test_executable(raw, crate, target, mode, package_id, harness):
             finished.append(event["success"])
         elif event["reason"] == "compiler-artifact" and event.get("executable"):
             spec = event["target"]
-            require(isinstance(spec, dict) and isinstance(event.get("profile"), dict) and
+            profile = event.get("profile")
+            require(mode in ARTIFACT_PROFILES and isinstance(profile, dict) and
+                    all(type(profile.get(k)) is type(v) and profile[k] == v
+                        for k, v in ARTIFACT_PROFILES[mode].items()),
+                    "invalid-test-executable", f"Cargo artifact differs from ordinary {mode} settings")
+            require(isinstance(spec, dict) and
                     spec.get("kind") == (["lib"] if harness is None else ["test"]) and
                     (harness is None or spec.get("name") == "original_go") and
                     spec.get("src_path") == str(entry) and
                     event.get("manifest_path") == str(crate / "Cargo.toml") and
-                    event.get("package_id") == package_id and event["profile"].get("test") is True and
+                    event.get("package_id") == package_id and
                     isinstance(event["executable"], str), "invalid-test-executable",
                     "Cargo artifact is not the generated library test")
             candidates.append(Path(event["executable"]))
