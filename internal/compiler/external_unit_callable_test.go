@@ -264,7 +264,7 @@ func TestExternalUnitCallableLocalAliases(t *testing.T) {
 	shadow := block.List[0].(*ast.DeclStmt).Decl.(*ast.GenDecl)
 	decl := shadow.Specs[0].(*ast.TypeSpec)
 	at := fs.Position(decl.Pos())
-	want := Reject{"unsupported", at.Filename, at.Line, at.Column, "local test types require a method-free flat scalar struct"}
+	want := Reject{"unsupported", "pilot_test.go", at.Line, at.Column, "local test types require a method-free flat scalar struct"}
 	defer func() {
 		if got := recover(); got != want {
 			t.Fatalf("same-spelling alias without proof: got %#v, want %#v", got, want)
