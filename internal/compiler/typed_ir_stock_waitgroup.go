@@ -19,6 +19,7 @@ import (
 // gains authority from this receipt.
 type typedIRWaitGroupUse struct{
     source *ast.CallExpr
+    deferred *ast.DeferStmt // actual literal worker registration, nil for immediate use
     selector *ast.SelectorExpr
     receiver *ast.Ident
     method *types.Func
@@ -38,6 +39,7 @@ type typedIRWaitGroupProvider struct{
     // formal per direct worker. The original global profile has nil maps.
     local bool
     literal bool // exclusive local literal capture batch, not direct pointer workers
+    deferredLiteral bool // every worker registers its same-root Done once
     localFormals map[*IRFunction]IRSymbolID
     localSpawnArgs map[typedIRRecoverSite]int
     localInit map[typedIRRecoverSite]IRInstr
@@ -256,11 +258,16 @@ func(q *typedIRWaitGroupProvider) checkedUse(f *IRFunction,u *typedIRWaitGroupUs
     }else if len(u.source.Args)!=0{return 0,0,false}
     if callIndex>=len(rows){return 0,0,false}
     call:=rows[callIndex]
-    if call.Op!=IRCall||call.Callee!=method.Results[0]||call.Symbol!=0||call.Instance!=0||call.Closure!=0||
+    callOp,callKind:=IRCall,"call"
+    if u.deferred!=nil{
+        if !q.local||!q.literal||!q.deferredLiteral||!q.workers[f]||kind!="Done"||u.deferred.Call!=u.source{return 0,0,false}
+        callOp,callKind=IRDefer,"defer"
+    }else if q.deferredLiteral&&q.workers[f]{return 0,0,false}
+    if call.Op!=callOp||call.Callee!=method.Results[0]||call.Symbol!=0||call.Instance!=0||call.Closure!=0||
         call.Receiver!=IRReceiverNone||call.DeclaringReceiver!=0||len(call.FieldPath)!=0||len(call.Places)!=0||
         len(call.Results)!=0||len(call.Inputs)!=sig.Params().Len()||call.Spread||call.Ellipsis||
         call.Span!=p.SpanNode(u.source)||call.Type!=method.Type{return 0,0,false}
-    for at,kind:=range map[int]string{index-1:receiverKind,index:kind,callIndex:"call"}{
+    for at,kind:=range map[int]string{index-1:receiverKind,index:kind,callIndex:callKind}{
         k:=typedIRRecoverSite{owner:f,block:block,index:at}
         if _,exists:=q.sites[k];exists{return 0,0,false}
         q.sites[k]=typedIRWaitGroupSite{kind:kind,use:u,op:typedIRRecoverCopiedInstruction(rows[at]),rootPlace:place}
@@ -570,6 +577,26 @@ func(q *typedIRWaitGroupProvider) spawn(e irRustEmitter,i IRInstr)bool{
 func(e irRustEmitter) waitGroupOwner()*typedIRWaitGroupProvider{
     if e.interfaces==nil||e.interfaces.stock==nil||!e.interfaces.stock.matches(e.p,e.interfaces){return nil}
     return e.interfaces.stock.waitGroup
+}
+// Only the original sealed deferred registration may use this route.
+// The ordinary dispatcher still refuses a normalized synthetic IRCall
+// at this site; normalDeferredCall alone invokes this checked ABI in
+// its existing LIFO capture closure, not at registration.
+func(q *typedIRWaitGroupProvider) deferredInvocation(e irRustEmitter,i,call IRInstr)(string,bool,error){
+    if q==nil{return "",false,nil}
+    k:=typedIRRecoverSite{owner:e.fn,block:e.block,index:e.instructionIndex}
+    row,ok:=q.sites[k]
+    if !ok||row.kind!="defer"{return "",false,nil}
+    bad:=func()(string,bool,error){return "",true,fmt.Errorf("different exact checked deferred sync.WaitGroup registration")}
+    if q.transaction==nil||q.transaction.program!=e.p||q.transaction.owner!=e.interfaces||!q.local||!q.literal||
+        !q.deferredLiteral||!q.workers[e.fn]||i.Op!=IRDefer||row.use==nil||row.use.owner!=e.fn||row.use.deferred==nil||
+        row.use.deferred.Call!=row.use.source||row.use.method==nil||row.use.method.Name()!="Done"||
+        !reflect.DeepEqual(row.op,i)||!typedIRRecoverExactInstruction(e.p,k,i)||row.rootPlace.ID==0||
+        int(row.rootPlace.ID)>=len(e.fn.Places)||!reflect.DeepEqual(e.fn.Places[row.rootPlace.ID],row.rootPlace){return bad()}
+    normalized:=i;normalized.Op=IRCall
+    if !reflect.DeepEqual(normalized,call)||e.recoverPlan!=nil{return bad()}
+    code,err:=e.callableIndirect(call)
+    return code,true,err
 }
 func(q *typedIRWaitGroupProvider) instruction(e irRustEmitter,i IRInstr)(string,bool,error){
     if q==nil{return "",false,nil}
