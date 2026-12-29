@@ -4,8 +4,26 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestTypedIRImportOnlyUnicodeSpaceMustBeInactive(t *testing.T) {
+	p := &IRProgram{}
+	q := &typedIRInterfacePlanner{program: p}
+	s := &preparedTypedIRStock{program: p, owner: q}
+	q.stock = s
+	rows, err := typedIRImportOnlyKnownProviders(p, q)
+	if err != nil || len(rows) != 2 || rows[0].role != "interface" || rows[0].owner != q ||
+		rows[1].role != "stock" || rows[1].owner != s {
+		t.Fatalf("unexpected inactive provider census: %v, %v", rows, err)
+	}
+	s.unicodeSpace = &typedIRUnicodeSpaceProvider{}
+	if rows, err := typedIRImportOnlyKnownProviders(p, q); err == nil || rows != nil ||
+		!strings.Contains(err.Error(), "unicode.IsSpace provider is outside dependency capsule scope") {
+		t.Fatalf("active ordinary unicode provider was not refused: %v, %v", rows, err)
+	}
+}
 
 func TestTypedIRUnicodeSpace(t *testing.T) {
 	typedIRMathPureTestProfile(t)
@@ -48,7 +66,7 @@ func TestSpace(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			run := func(dir, tool string, args ...string) {
+			run := func(t *testing.T, dir, tool string, args ...string) {
 				cmd := exec.Command(tool, args...)
 				cmd.Dir = dir
 				if out, err := cmd.CombinedOutput(); err != nil {
@@ -56,9 +74,9 @@ func TestSpace(t *testing.T) {
 				}
 			}
 			if tc.ok {
-				run(src, "go", "test", "-count=1", ".")
+				run(t, src, "go", "test", "-count=1", ".")
 			} else {
-				run(src, "go", "test", "-c", "-o", filepath.Join(t.TempDir(), "native"), ".")
+				run(t, src, "go", "test", "-c", "-o", filepath.Join(t.TempDir(), "native"), ".")
 			}
 			out := filepath.Join(t.TempDir(), "crate")
 			os.Args = []string{"go2rust", "translate", "--backend", "typed-ir", "--source", src, "--package", ".", "--tests", "unit", "--postprocess", "none", "--out", out}
@@ -68,7 +86,10 @@ func TestSpace(t *testing.T) {
 				if status != 0 || err != nil {
 					t.Fatalf("status %d, %v", status, err)
 				}
-				run(out, "cargo", "test", "--locked", "--offline", "--test", "original_go")
+				t.Run("runtime", func(t *testing.T) {
+					requireTypedIRUnitRust(t)
+					run(t, out, "cargo", "test", "--locked", "--offline", "--test", "original_go")
+				})
 			} else if status != 2 || !os.IsNotExist(err) {
 				t.Fatalf("expected refusal before publication, got %d, %v", status, err)
 			}
@@ -104,7 +125,7 @@ func main() {
 			t.Fatal(err)
 		}
 	}
-	run := func(dir, tool string, args ...string) string {
+	run := func(t *testing.T, dir, tool string, args ...string) string {
 		cmd := exec.Command(tool, args...)
 		cmd.Dir = dir
 		output, err := cmd.Output()
@@ -113,14 +134,17 @@ func main() {
 		}
 		return string(output)
 	}
-	want := run(src, "go", "run", ".")
+	want := run(t, src, "go", "run", ".")
 	out := filepath.Join(t.TempDir(), "crate")
 	os.Args = []string{"go2rust", "translate", "--backend", "typed-ir", "--source", src,
 		"--package", ".", "--tests", "omit", "--postprocess", "none", "--out", out}
 	if status := Run(); status != 0 {
 		t.Fatalf("command translation status %d", status)
 	}
-	if got := run(out, "cargo", "run", "--locked", "--offline", "--quiet"); got != want || want == "" {
-		t.Fatalf("IsSpace ranges differ: Go %q, Rust %q", want, got)
-	}
+	t.Run("runtime", func(t *testing.T) {
+		requireTypedIRUnitRust(t)
+		if got := run(t, out, "cargo", "run", "--locked", "--offline", "--quiet"); got != want || want == "" {
+			t.Fatalf("IsSpace ranges differ: Go %q, Rust %q", want, got)
+		}
+	})
 }
