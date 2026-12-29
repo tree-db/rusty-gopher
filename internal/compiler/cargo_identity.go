@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"go/types"
 	"path"
 	"strings"
 )
@@ -91,15 +92,15 @@ func (c *Compiler) recordLibraryExports(file *token.File, names []string) {
 	}
 }
 
-// A public generic declaration can own several emitted items. Track the
-// actual names at emission rather than guessing a specialization suffix.
-func (c *Compiler) recordLibrarySpecialization(p *Package, test bool, id *ast.Ident, binding string) {
-	if c.librarySpecializations == nil || p != c.selectedLibrary || test {
+// Keep the emitted names for generic specializations and receiver methods
+// lowered to free functions. A method may live outside its receiver file.
+func (c *Compiler) recordLibraryBinding(p *Package, test bool, id *ast.Ident, binding string) {
+	if c.libraryBindings == nil || p != c.selectedLibrary || test {
 		return
 	}
 	obj := p.Info.Defs[id]
 	if obj != nil && obj.Exported() {
-		c.librarySpecializations[obj] = append(c.librarySpecializations[obj], binding)
+		c.libraryBindings[obj] = append(c.libraryBindings[obj], binding)
 	}
 }
 
@@ -109,25 +110,35 @@ func (c *Compiler) recordLibrarySpecialization(p *Package, test bool, id *ast.Id
 func (c *Compiler) emitLibraryFacade(p *Package) {
 	var facade strings.Builder
 	facade.WriteString("\npub mod go_package {\n")
+	export := func(obj types.Object, binding, stable string) {
+		if file := c.libraryExports[binding]; file == nil || file != c.fs.File(obj.Pos()) {
+			return
+		}
+		fmt.Fprintf(&facade, "    pub use crate::%s::%s", c.layoutPackage(p.ImportPath), binding)
+		if binding != stable {
+			fmt.Fprintf(&facade, " as %s", stable)
+		}
+		facade.WriteString(";\n")
+	}
+	bindings := func(obj types.Object) {
+		for _, binding := range c.libraryBindings[obj] {
+			export(obj, binding, binding)
+		}
+	}
 	scope := p.Type.Scope()
 	for _, spelling := range scope.Names() {
 		obj := scope.Lookup(spelling)
 		if !obj.Exported() {
 			continue
 		}
-		export := func(binding, stable string) {
-			if file := c.libraryExports[binding]; file == nil || file != c.fs.File(obj.Pos()) {
-				return
+		export(obj, c.readableName(obj, spelling), name(spelling))
+		bindings(obj)
+		if typ, ok := obj.(*types.TypeName); ok && !typ.IsAlias() {
+			if n, ok := typ.Type().(*types.Named); ok {
+				for i := 0; i < n.NumMethods(); i++ {
+					bindings(n.Method(i))
+				}
 			}
-			fmt.Fprintf(&facade, "    pub use crate::%s::%s", c.layoutPackage(p.ImportPath), binding)
-			if binding != stable {
-				fmt.Fprintf(&facade, " as %s", stable)
-			}
-			facade.WriteString(";\n")
-		}
-		export(c.readableName(obj, spelling), name(spelling))
-		for _, binding := range c.librarySpecializations[obj] {
-			export(binding, binding)
 		}
 	}
 	facade.WriteString("}\n")

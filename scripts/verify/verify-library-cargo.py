@@ -52,7 +52,11 @@ def check_regeneration(cli, work, env, rust, profiles):
     """Keep one Rust source against moved and revised same-basename libraries."""
     client = '''use first::go_package::g_Value as a;
 use second::go_package::g_Value as b;
-fn main() { println!("{} {}", a(), b()); }
+use first::go_package::{g_Count, _g_scalar_436f756e74_416464 as add};
+fn main() {
+    let count: g_Count = 3;
+    println!("{} {} {}", a(), b(), add(count, a()));
+}
 '''
     identities = {}
     for version in (1, 2):
@@ -67,7 +71,7 @@ import (
     a "example.org/paired/first/shared"
     b "example.org/paired/second/shared"
 )
-func main() { fmt.Println(a.Value(), b.Value()) }
+func main() { fmt.Println(a.Value(), b.Value(), a.Count(3).Add(a.Value())) }
 ''')
         toml = '[package]\nname = "paired"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n'
         for alias, value in (("first", version), ("second", 9)):
@@ -75,7 +79,10 @@ func main() { fmt.Println(a.Value(), b.Value()) }
             pkg.mkdir(parents=True)
             (pkg / "value.go").write_text(
                 f"package shared\nconst hidden = {value}\nfunc private() int {{ return hidden }}\n"
-                "func Value() int { return private() }\n")
+                "func Value() int { return private() }\ntype Count int\n")
+            (pkg / "method.go").write_text(
+                "package shared\nfunc (c Count) Add(v int) int { return int(c) + v }\n"
+                "func (c Count) hide() int { return int(c) }\n")
             (pkg / "value_test.go").write_text(
                 "package shared\nfunc OnlyInTests() int { return Value() }\n")
             if version == 2:
@@ -96,7 +103,7 @@ func main() { fmt.Println(a.Value(), b.Value()) }
             require(got == want, f"{profile}: revised library mismatch {got!r} != {want!r}")
     # Compile a separate negative caller. A dependency build failure or
     # unrelated compiler error is not evidence of a filtered import.
-    symbols = ("g_private", "g_hidden", "g_OnlyInTests")
+    symbols = ("g_private", "g_hidden", "g_OnlyInTests", "_g_scalar_436f756e74_68696465")
     for symbol in symbols:
         (caller / "src/main.rs").write_text(f"use first::go_package::{symbol};\nfn main() {{}}\n")
         p = subprocess.run(["cargo", "check", "--locked", "--offline", "--message-format=json"],
