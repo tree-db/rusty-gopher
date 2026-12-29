@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 	"strings"
 )
 
@@ -67,13 +68,15 @@ func externalUnitCallableSignature(t types.Type) *types.Signature {
 
 // Both proofs start with the parser's original candidates. Each adds
 // only the source bytes it actually needs to the final publication check.
-func (c *Compiler) planExternalUnitProofs(p *Package, originalUses map[*ast.Ident]types.Object) {
+func (c *Compiler) planExternalUnitProofs(p *Package, sources *externalUnitProofSources) {
 	captured := c.externalUnitSizeofInputs
-	c.planExternalUnitSizeof(p, originalUses)
-	c.planExternalUnitCallables(p, captured)
+	c.planExternalUnitSizeof(p, sources)
+	if sources != nil {
+		c.planExternalUnitCallables(p, captured, sources.types)
+	}
 }
 
-func (c *Compiler) planExternalUnitCallables(p *Package, captured map[string][]byte) {
+func (c *Compiler) planExternalUnitCallables(p *Package, captured map[string][]byte, declarations *externalUnitTypeInputs) {
 	if len(captured) == 0 || c.stockArithmetic == nil || p == nil ||
 		p.externalOwner != c.stockArithmetic.pkg {
 		return
@@ -110,13 +113,30 @@ func (c *Compiler) planExternalUnitCallables(p *Package, captured map[string][]b
 		formals: map[*types.Var]*ast.FuncLit{}, calls: map[*ast.CallExpr]*types.Var{},
 		arguments: map[*ast.CallExpr]externalUnitCallableArgument{},
 	}
+	admitted := map[string][]byte{}
+	accept := func(helper *ast.FuncLit, args map[*ast.CallExpr]externalUnitCallableArgument) bool {
+		proof := declarations.proof()
+		proof.requireSyntax(p.Type, helper.Type)
+		for call, arg := range args {
+			proof.requireObject(arg.target)
+			if arg.wrapper != nil {
+				proof.requireSyntax(p.Type, arg.wrapper.Type)
+			}
+			path := c.fs.File(call.Pos()).Name()
+			proof.files[path] = captured[path]
+		}
+		if proof.ok {
+			maps.Copy(admitted, proof.files)
+		}
+		return proof.ok
+	}
 	for _, file := range p.Files {
 		if captured[c.fs.File(file.Pos()).Name()] == nil {
 			continue
 		}
 		for _, root := range c.testFileRoots(p, file) {
 			if root.Kind == "unit" && goTestSyntax(root.decl, "T") {
-				plan.addRoot(p.Info, root.decl, targets, uses)
+				plan.addRoot(p.Info, root.decl, targets, uses, accept)
 			}
 		}
 	}
@@ -126,26 +146,14 @@ func (c *Compiler) planExternalUnitCallables(p *Package, captured map[string][]b
 	if c.externalUnitSizeofInputs == nil {
 		c.externalUnitSizeofInputs = map[string][]byte{}
 	}
-	// The helper is local to the call's test, but the external target
-	// can live in a different selected file.
-	for call, arg := range plan.arguments {
-		path := c.fs.File(call.Pos()).Name()
-		c.externalUnitSizeofInputs[path] = captured[path]
-		if arg.target.Pkg() == p.Type {
-			path = c.fs.File(arg.target.Pos()).Name()
-			c.externalUnitSizeofInputs[path] = captured[path]
-		}
-	}
-	// Recheck the frozen production target sources with the external
-	// test sources before publishing. The ordinary strict-input mode
-	// has different coverage and would also require the internal tests.
-	for path, raw := range c.stockArithmetic.packageSource {
-		c.externalUnitSizeofInputs[path] = raw
-	}
+	maps.Copy(c.externalUnitSizeofInputs, admitted)
+	// Keep the existing stock package source recheck for production code.
+	maps.Copy(c.externalUnitSizeofInputs, c.stockArithmetic.packageSource)
 	p.externalUnitCallables = plan
 }
 
-func (p *externalUnitCallablePlan) addRoot(info *types.Info, root *ast.FuncDecl, targets map[*types.Func]bool, uses externalUnitCallableUses) {
+func (p *externalUnitCallablePlan) addRoot(info *types.Info, root *ast.FuncDecl, targets map[*types.Func]bool,
+	uses externalUnitCallableUses, accept func(*ast.FuncLit, map[*ast.CallExpr]externalUnitCallableArgument) bool) {
 	if root.Body == nil {
 		return
 	}
@@ -197,7 +205,7 @@ func (p *externalUnitCallablePlan) addRoot(info *types.Info, root *ast.FuncDecl,
 			arg.ordinal = helper.ordinal
 			args[use] = arg
 		}
-		if len(args) == 0 {
+		if len(args) == 0 || !accept(helper.literal, args) {
 			continue
 		}
 		p.formals[helper.param] = helper.literal
