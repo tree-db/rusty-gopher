@@ -33,11 +33,37 @@ func (s *typedIROrdinaryArchivedSource) checkHistoricalUnit(p *IRProgram) error 
 		// are covered. In particular, timing, parallelism, subprocesses
 		// and first-class method values never acquire this proof.
 		allowed := map[*ast.Ident]bool{}
+		// Bind the T name only in *testing.T parameter declarations.
+		// Each use of a parameter must be a checked receiver or pass
+		// directly to the same concrete parameter of a local function.
+		// A local interface owns its methods even when dispatch targets T.
+		handles := map[*ast.Ident]bool{}
 		for _, file := range pkg.Files {
 			for node := range ast.Preorder(file) {
+				switch decl := node.(type) {
+				case *ast.FuncDecl:
+					if decl.Body != nil {
+						historicalTestingParameters(p, pkg.Info, decl.Type, handles)
+					}
+				case *ast.FuncLit:
+					historicalTestingParameters(p, pkg.Info, decl.Type, handles)
+				}
 				call, ok := node.(*ast.CallExpr)
 				if !ok || call.Ellipsis.IsValid() {
 					continue
+				}
+				if name, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
+					fn, _ := pkg.Info.Uses[name].(*types.Func)
+					if fn != nil && fn.Pkg() == pkg.Type && fn.Parent() == pkg.Type.Scope() {
+						sig := fn.Type().(*types.Signature)
+						for j, arg := range call.Args {
+							if j < sig.Params().Len() && testingActualHandle(p, sig.Params().At(j).Type()) {
+								if id, ok := ast.Unparen(arg).(*ast.Ident); ok {
+									handles[id] = true
+								}
+							}
+						}
+					}
 				}
 				sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 				if !ok {
@@ -61,20 +87,49 @@ func (s *typedIROrdinaryArchivedSource) checkHistoricalUnit(p *IRProgram) error 
 						}
 					}
 					allowed[sel.Sel] = true
+					if recv, ok := ast.Unparen(sel.X).(*ast.Ident); ok {
+						handles[recv] = true
+					}
 				}
 			}
 		}
+		escaped := false
 		for _, file := range pkg.Files {
 			for node := range ast.Preorder(file) {
 				id, ok := node.(*ast.Ident)
 				if !ok || allowed[id] {
 					continue
 				}
-				if obj := pkg.Info.Uses[id]; obj != nil && obj.Pkg() == p.TestingPackage && obj != owner.Obj() {
+				obj := pkg.Info.Uses[id]
+				if obj == nil {
+					continue
+				}
+				if obj.Pkg() == p.TestingPackage && obj != owner.Obj() {
 					return fmt.Errorf("historical unit runtime compatibility not proved for testing.%s", obj.Name())
+				}
+				if !handles[id] && (obj == owner.Obj() || testingActualHandle(p, obj.Type()) || testingActualValue(p, obj.Type())) {
+					escaped = true
 				}
 			}
 		}
+		if escaped {
+			return fmt.Errorf("historical unit testing handle requires a direct checked receiver or concrete parameter")
+		}
 	}
 	return nil
+}
+
+func historicalTestingParameters(p *IRProgram, info *types.Info, fn *ast.FuncType, allowed map[*ast.Ident]bool) {
+	for _, param := range fn.Params.List {
+		ptr, ok := ast.Unparen(param.Type).(*ast.StarExpr)
+		if !ok || !testingActualHandle(p, info.TypeOf(ptr)) {
+			continue
+		}
+		switch typ := ast.Unparen(ptr.X).(type) {
+		case *ast.SelectorExpr:
+			allowed[typ.Sel] = true
+		case *ast.Ident:
+			allowed[typ] = true
+		}
+	}
 }

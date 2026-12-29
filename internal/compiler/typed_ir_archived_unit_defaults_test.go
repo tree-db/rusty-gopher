@@ -13,6 +13,13 @@ func TestTypedIRArchiveUnitHistoricalDefaults(t *testing.T) {
 	archiveTestProfile(t)
 	v := archiveUnitVariation()
 	v.language = "1.12"
+	v.localMembers[0].body += `
+func note(t *testing.T) { (t).Log("ok") }
+func forward(t *testing.T) { note((t)) }
+type Local struct{}
+func (Local) Parallel() {}
+func ordinary() { var x interface{ Parallel() } = Local{}; x.Parallel() }
+`
 	app := archiveTestMakeFixture(t, v)
 	native := exec.Command("go", "test", "-p", "1", "-mod=readonly", "-count=1", "-v", ".")
 	native.Dir = app
@@ -79,6 +86,12 @@ func TestTypedIRArchiveUnitHistoricalDefaults(t *testing.T) {
 func TestTypedIRArchiveUnitHistoricalRefusals(t *testing.T) {
 	for _, tc := range []struct{ name, body, want string }{
 		{"parallel", "t.Parallel()", "testing.Parallel"},
+		{"interface", "var x interface{ Parallel() } = t; x.Parallel()", "testing handle"},
+		{"explicit interface", "x:=interface{ Parallel() }(t); x.Parallel()", "testing handle"},
+		{"argument", "func(x interface{Parallel()}){ x.Parallel() }((t))", "testing handle"},
+		{"embedded", "var x interface{Parallel()} = struct{*testing.T}{t}; x.Parallel()", "testing handle"},
+		{"copied", "var v testing.T; var x interface{Parallel()} = &v; x.Parallel()", "testing handle"},
+		{"alias", "type h = *testing.T; var v h = t; var x interface{Parallel()} = v; x.Parallel()", "testing handle"},
 		{"escaped method", "report := t.Error; report(1)", "testing.Error"},
 		{"nonbasic", "t.Error([]int{1})", "basic operands"},
 		{"recover", "_ = recover()", "panicnil"},
