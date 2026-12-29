@@ -119,15 +119,17 @@ func runArchiveUnitOwners(t *testing.T, out string, internal, release bool, inte
 	}
 	encode := func(s string) string { return hex.EncodeToString([]byte(s)) }
 	name := encode("TestState")
-	want := map[[3]string]bool{
-		{encode("example.test/command_test"), encode("external_test.go"), name}: true,
-	}
+	var want [][3]string
 	if internal {
-		want[[3]string{encode("example.test/command"), encode("same_test.go"), name}] = true
+		want = append(want, [3]string{encode("example.test/command"), encode("same_test.go"), name})
 	}
-	for _, root := range result.Roots {
+	want = append(want, [3]string{encode("example.test/command_test"), encode("external_test.go"), name})
+	if len(result.Roots) != len(want) {
+		t.Fatalf("incorrect archived original unit completions: %s", data)
+	}
+	for i, root := range result.Roots {
 		id := [3]string{root.Package, root.Source, root.Name}
-		if !want[id] || root.Report.Name != name || !root.Report.Finished || root.Report.Failed || root.Report.Skipped {
+		if id != want[i] || root.Report.Name != name || !root.Report.Finished || root.Report.Failed || root.Report.Skipped {
 			t.Fatalf("unexpected archive unit root or completion: %+v\n%s", root, data)
 		}
 		var expected []string
@@ -143,10 +145,9 @@ func runArchiveUnitOwners(t *testing.T, out string, internal, release bool, inte
 		if !slices.Equal(actual, expected) {
 			t.Fatalf("archive unit logs for %v: got %v, want %v", id, actual, expected)
 		}
-		delete(want, id)
 	}
-	if len(want) != 0 {
-		t.Fatalf("missing archived original unit completion: %s", data)
+	if len(internalLogs) != 0 {
+		t.Logf("archived original unit receipt (release=%t): %s", release, data)
 	}
 	return string(stdout)
 }

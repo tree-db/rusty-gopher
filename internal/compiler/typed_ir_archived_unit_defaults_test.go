@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -92,6 +93,111 @@ func ordinary() { var x interface{ Parallel() } = Local{}; x.Parallel() }
 	p.TestRoots = roots
 	if _, err := s.compatibilityReceipt(p); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTypedIRArchiveUnitHistoricalGenericCalls(t *testing.T) {
+	for _, tc := range []struct{ name, call, body, log string }{
+		{"inferred", "note((t), 1)", `func note[A any](t *testing.T, _ A) { t.Log("inferred") }`, "inferred"},
+		{"explicit", "note[int]((t), 1)", `func note[A any](t *testing.T, _ A) { t.Log("explicit") }`, "explicit"},
+		{"multiple", `(note[int, string])(1, (t), "argument")`, `func note[A, B any](_ A, t *testing.T, _ B) { t.Log("multiple") }`, "multiple"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			archiveTestProfile(t)
+			v := archiveUnitVariation()
+			v.language = "1.20"
+			v.localMembers[0].body = strings.Replace(v.localMembers[0].body, "if State", "t.Log(\"before\")\n\t"+tc.call+"\n\tt.Log(\"after\")\n\tif State", 1)
+			v.localMembers[0].body += "\n" + tc.body + "\n"
+			app := archiveTestMakeFixture(t, v)
+			native := exec.Command("go", "test", "-p", "1", "-mod=readonly", "-count=1", "-v", ".")
+			native.Dir = app
+			raw, err := native.CombinedOutput()
+			var events []string
+			for _, line := range strings.Split(string(raw), "\n") {
+				if strings.HasPrefix(line, "    same_test.go:") {
+					_, message, _ := strings.Cut(strings.TrimPrefix(line, "    same_test.go:"), ": ")
+					events = append(events, message)
+				}
+				if strings.HasPrefix(line, "=== RUN") || strings.HasPrefix(line, "--- PASS") {
+					events = append(events, strings.TrimSpace(strings.SplitN(line, " (", 2)[0]))
+				}
+			}
+			want := []string{"=== RUN   TestState", "before", tc.log, "after", "--- PASS: TestState", "=== RUN   TestState", "--- PASS: TestState"}
+			if err != nil || !slices.Equal(events, want) {
+				t.Fatalf("native historical roots: %v, events %q, want %q\n%s", err, events, want, raw)
+			}
+			t.Logf("native historical root events: %q", events)
+			defaults, err := typedIRGoOutput(app, "list", "-mod=readonly", "-test", "-f", "{{if eq .ImportPath \"example.test/command.test\"}}{{.DefaultGODEBUG}}{{end}}", ".")
+			if err != nil || !strings.Contains(string(defaults), "panicnil=1") {
+				t.Fatalf("missing historical launcher profile: %v %s", err, defaults)
+			}
+
+			out := filepath.Join(t.TempDir(), "rust")
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						if reject, ok := r.(Reject); ok {
+							t.Fatalf("unit CLI rejected %s: %s", reject.Code, reject.Detail)
+						}
+						panic(r)
+					}
+				}()
+				if status := runTypedIR(app, ".", out, "none", "", "unit"); status != 0 {
+					t.Fatalf("unit CLI exit %d", status)
+				}
+			}()
+			data, err := os.ReadFile(filepath.Join(out, "go2rust-ordinary-archive-compatibility.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var receipt typedIRArchivedCompatibilityReceipt
+			if err = json.Unmarshal(data, &receipt); err != nil || receipt.Language != "1.20" ||
+				receipt.EffectiveDefaults != strings.TrimSpace(string(defaults)) || receipt.TableSHA != typedIRArchivedGodebugTableSHA {
+				t.Fatalf("wrong historical launcher receipt: %v %s", err, data)
+			}
+			t.Logf("historical launcher receipt: %s", data)
+			logs := []string{"before\n", tc.log + "\n", "after\n"}
+			if debug, release := runArchiveUnitOwners(t, out, true, false, logs...), runArchiveUnitOwners(t, out, true, true, logs...); debug != release {
+				t.Fatal("different startup between archived unit profiles")
+			}
+		})
+	}
+}
+
+func TestTypedIRArchiveUnitHistoricalGenericRefusals(t *testing.T) {
+	for _, tc := range []struct{ name, use, body string }{
+		{"instantiated_parameter", "unchecked(nil, t)", `func unchecked[A any](_ *testing.T, _ A) {}`},
+		{"indexed_value", "values := singleton(note[int]); values[0](t, 1)", `func singleton[A any](x A) [1]A { return [1]A{x} }`},
+		{"captured_handle", "saved = func() { note[int](t, 1) }", `var saved func()`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			archiveTestProfile(t)
+			v := archiveUnitVariation()
+			v.language = "1.20"
+			v.localMembers[0].body += "\nfunc note[A any](t *testing.T, _ A) { t.Log(\"note\") }\n" + tc.body + "\n"
+			v.localMembers[0].body += "func dormant(t *testing.T) { " + tc.use + " }\n"
+			app := archiveTestMakeFixture(t, v)
+			native := exec.Command("go", "test", "-p", "1", "-mod=readonly", "-count=1", ".")
+			native.Dir = app
+			if raw, err := native.CombinedOutput(); err != nil {
+				t.Fatalf("invalid native refusal case: %v\n%s", err, raw)
+			}
+			out := filepath.Join(t.TempDir(), "rust")
+			func() {
+				defer func() {
+					r := recover()
+					const detail = "historical unit testing handle requires a direct checked receiver or concrete parameter"
+					if reject, ok := r.(Reject); !ok || reject.Code != "typed-ir-source" || !strings.Contains(reject.Detail, detail) {
+						t.Fatalf("expected historical handle refusal, got %v", r)
+					}
+					t.Logf("historical handle refusal: %v", r)
+				}()
+				runTypedIR(app, ".", out, "none", "", "unit")
+			}()
+			if _, err := os.Stat(out); !os.IsNotExist(err) {
+				t.Fatalf("published refused historical unit: %v", err)
+			}
+		})
 	}
 }
 
