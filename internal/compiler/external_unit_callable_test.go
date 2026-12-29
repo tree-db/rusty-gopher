@@ -104,7 +104,7 @@ func TestExternalUnitCallableProof(t *testing.T) {
 					arguments: map[*ast.CallExpr]externalUnitCallableArgument{},
 				}
 				plan.addRoot(info, root, map[*types.Func]bool{target: found}, indexExternalUnitCallableUses(info),
-					func(*ast.FuncLit, map[*ast.CallExpr]externalUnitCallableArgument) bool { return true })
+					func(*ast.FuncDecl, *ast.FuncLit, map[*ast.CallExpr]externalUnitCallableArgument) bool { return true })
 				want := 0
 				if found {
 					want = tc.want
@@ -188,6 +188,11 @@ func TestExternalUnitCallableDeclarationPublication(t *testing.T) {
 		{"typed initializer before rename", "initial_test.go", "before-rename"},
 		{"helper body before rename", "want_test.go", "before-rename"},
 		{"argument before rename", "arg_test.go", "before-rename"},
+		{"local initializer before staging", "seed_test.go", "before-stage"},
+		{"local initializer before rename", "seed_test.go", "before-rename"},
+		{"local update before rename", "update_test.go", "before-rename"},
+		{"uncaptured local initializer", "seed_test.go", "required-uncaptured"},
+		{"uncaptured local update", "update_test.go", "required-uncaptured"},
 		{"uncaptured body", "addition_test.go", "required-uncaptured"},
 		{"uncaptured transitive body", "delta_test.go", "required-uncaptured"},
 		{"uncaptured initializer", "initial_test.go", "required-uncaptured"},
@@ -210,7 +215,10 @@ func TestPilot(t *testing.T) {
 		got, high := f(x, y, c)
 		if got != wanted() || high != 0 { t.Errorf("got %d %d", got, high) }
 	}
-	verify(func(x uint64, y WrapperWord, c uint64) (uint64, WrapperWord) { return static(x, y, c) }, 1, 2, argument())
+	x := seed()
+	y := x
+	y = update(y)
+	verify(func(x uint64, y WrapperWord, c uint64) (uint64, WrapperWord) { return static(x, y, c) }, y, 2, argument())
 }
 `,
 				"target_test.go":        "package pilot_test\nfunc static(x, y, c uint64) (TargetWord, uint64) { return x + y + c + addition(), 0 }\n",
@@ -219,6 +227,8 @@ func TestPilot(t *testing.T) {
 				"initial_test.go":       "package pilot_test\nconst initial uint64 = 0\n",
 				"want_test.go":          "package pilot_test\nfunc wanted() uint64 { return 3 }\n",
 				"arg_test.go":           "package pilot_test\nfunc argument() uint64 { return 0 }\n",
+				"seed_test.go":          "package pilot_test\nfunc seed() uint64 { return 1 }\n",
+				"update_test.go":        "package pilot_test\nfunc update(x uint64) uint64 { return x }\n",
 				"helper_alias_test.go":  "package pilot_test\ntype HelperWord = Word\n",
 				"target_alias_test.go":  "package pilot_test\ntype TargetWord = Word\n",
 				"wrapper_alias_test.go": "package pilot_test\ntype WrapperWord = Word\n",
