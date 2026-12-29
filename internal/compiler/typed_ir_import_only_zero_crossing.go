@@ -145,6 +145,9 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     if m:=s.mathPure;m!=nil&&(m.program!=p||m.stock!=nil||m.receipt!=nil||len(m.owners)!=0){
         return nil,fmt.Errorf("actual stock math provider is outside dependency capsule scope")
     }
+    // A regexp provider, even an allocated stale partial descriptor,
+    // cannot cross the fixed dependency capsule boundary.
+    if s.regexpProvider!=nil{return nil,fmt.Errorf("actual regexp provider is outside dependency capsule scope")}
     // The fixed dependency capsule is an ordinary command scope. The
     // two newly retained testing-only proof fields must be actually
     // inert, not silently classified as additional provider authority.
@@ -177,7 +180,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     // These are actual identity/analysis fields, not further providers.
     knownStock:=map[string]bool{"program":true,"owner":true,"bindings":true,"profile":true,
         "ioStartup":true,"runtimeTarget":true,"errorWrapping":true,"noopStartup":true,"iterStartup":true,
-        "pushIter":true,"sorts":true,"sortInts":true,"order":true,"bits":true,"mathPure":true,"bytesProvider":true,"stringIndex":true,"varints":true,
+        "pushIter":true,"sorts":true,"sortInts":true,"order":true,"bits":true,"mathPure":true,"bytesProvider":true,"regexpProvider":true,"stringIndex":true,"varints":true,
         "slices":true,"endianUsed":true,"randUsed":true,"atomics":true,"utf8":true,"processExit":true,"waitGroup":true}
     stockType:=reflect.TypeOf(*s)
     if stockType.NumField()!=len(knownStock){return nil,fmt.Errorf("unclassified prepared stock provider component")}

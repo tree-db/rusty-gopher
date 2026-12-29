@@ -312,6 +312,12 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
         return q.standardUses[source][dep]&&q.stock!=nil&&q.stock.matches(q.program,q)&&
             q.stock.mathPure!=nil&&q.stock.mathPure.ownsStandardImport(source,dep)
     }
+    // Regexp is a distinct actual native runtime and startup owner,
+    // never an import-only grant or a blanket stock package admission.
+    if dep.Path()=="regexp"{
+        return q.standardUses[source][dep]&&q.stock!=nil&&q.stock.matches(q.program,q)&&
+            q.stock.regexpProvider!=nil&&q.stock.regexpProvider.ownsStandardImport(source,dep)
+    }
     // The ordinary raw-string Index projection must retain its own
     // exact selected source and direct-call owner. Reader-only and
     // all other preexisting package paths remain unchanged.

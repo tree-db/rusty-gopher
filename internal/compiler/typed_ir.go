@@ -729,5 +729,6 @@ func(p *IRProgram) nativeMethodReceiver(ref typedIRCallableRef)(types.Type,bool,
 		if t,handled,err:=p.manualLocalResourcePlan.source.receiver(ref);handled||err!=nil{return t,handled,err}
 	}
 	if t,handled,err:=testingNativeReceiver(p,ref);handled||err!=nil{return t,handled,err}
+	if t,handled,err:=typedIRRegexpNativeReceiver(p,ref);handled||err!=nil{return t,handled,err}
 	return seededRandNativeReceiver(p,ref)
 }

@@ -55,6 +55,8 @@ MIRROR_CUSTODY_REPLACEMENTS = (
     ("core_b", 104, "162", "b870ed2606121626a47ec1d773654a7b8d4a43fc8b6375f64dcb4c6d3db5308d", "a7ce37dfeecd4511a10e26caaa2f56bd29835536781c68697a79ac27b1c4d508"),
     ("core_b", 105, "163", "70758f14a61a45830a4ce83660c03f2014897e2d6258bc779feb34eb33467068", "829c3fcb375bd5818e159ac6b31eeaed5f96c95229463bc684cfb8858385bfa1"),
 )
+REGEXP_CORE_STEP = "1ff6e9ca9386da6e56dc2359ad5ef530edf3c8539a0353ef89f6c266d2888238"
+REGEXP_CORE_NEIGHBORS = ("d9c0872f7c27d7d3fa3ab336d9198e5c564b948547ddb8ca89cb36804ce3be9c", REGEXP_CORE_STEP, "20b7e5a624bd00b7944cbc32efa159e97ac9dcad726beefcfc6a47b4111074ab")
 INSTALLED = """      - name: Check exact sharded Core test and archive inventory
         run: python3 -IB tooling/ci/check_core_shard_topology.py installed
 """
@@ -254,7 +256,7 @@ def installed_plan(raw):
     }
 
 
-def verify_installed(candidate, m, *, paired_custody=False, mirror_custody=False):
+def verify_installed(candidate, m, *, paired_custody=False, mirror_custody=False, regexp_proof=False):
     from collections import Counter
     req(m.get("schema") == "rusty-gopher-core-shard-topology/v1" and m.get("legacy_sha256") == BASE_SHA256
         and m.get("legacy_git_blob") == BASE_GIT_BLOB, "unreviewed installed Core manifest")
@@ -292,12 +294,15 @@ def verify_installed(candidate, m, *, paired_custody=False, mirror_custody=False
                 "unreviewed original pinned input mirror change, missing or duplicate step")
             del legacy[before]
             legacy[after] += 1
+    if regexp_proof:
+        req(got["core_a"]["steps"][-3:] == list(REGEXP_CORE_NEIGHBORS)
+            and actual[REGEXP_CORE_STEP] == 1, "exact ordinary regexp Core proof missing, duplicated or moved")
     req(all(actual[h] == count for h, count in legacy.items()), "legacy Core steps missing, changed or duplicated")
 
 
 def installed():
     verify_installed(Path(INSTALLED_WORKFLOW).read_bytes(), json.loads(Path(PLAN_FILE).read_text(encoding="utf-8")),
-                     paired_custody=True, mirror_custody=True)
+                     paired_custody=True, mirror_custody=True, regexp_proof=True)
     print("Installed Core preserves 274 legacy workload steps, exact paired-row and ordinary pinned source custody, and exact fail-closed shard topology")
 
 
