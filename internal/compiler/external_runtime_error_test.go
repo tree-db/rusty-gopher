@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -82,13 +83,42 @@ func TestExternalRuntimeErrorOrdinaryManifestSnapshot(t *testing.T) {
 	}
 }
 
+func TestExternalRuntimeErrorFmtManifestHasNoObserverAuthority(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "example_test.go")
+	const original = "package bits_test\n"
+	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	owner := &Package{GoPackage: GoPackage{Dir: dir, Goroot: true, Standard: true, XTestGoFiles: []string{"example_test.go"}}}
+	c := &Compiler{root: dir, fs: token.NewFileSet(), stockArithmetic: &stockArithmeticPlan{packageSource: map[string][]byte{
+		filepath.Join(dir, "bits.go"): []byte("package bits\n"),
+	}}}
+	c.captureExternalUnitSelection(owner, false)
+	if _, err := c.parseGoFile(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("package changed_test\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := c.arithmeticParserSource(path); ok || len(c.externalUnitCandidates) != 0 {
+		t.Fatal("gave the fmt parser manifest recovery proof authority")
+	}
+	if digest, err := c.manifestSourceDigest(path, nil, false); err != nil || digest != sha256.Sum256([]byte(original)) {
+		t.Fatalf("fmt manifest lost the actual parser bytes: %v", err)
+	}
+}
+
 // Exercise Go's actual file selection. A digest of the first list alone
 // cannot see a new file or a changed build constraint in an ignored file.
 func TestExternalRuntimeErrorSDKPublication(t *testing.T) {
-	t.Setenv("GO111MODULE", "off")
+	goPath, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name, edit, replacement, want string
-		stage, observer               bool
+		stage, observer, fmtOnly      bool
 	}{
 		{name: "unchanged", observer: true},
 		{name: "runtime implementation", edit: "runtime/error.go", want: "rebuilt test source changed", observer: true},
@@ -97,6 +127,9 @@ func TestExternalRuntimeErrorSDKPublication(t *testing.T) {
 		{name: "cgo header", edit: "runtime/cgo/abi_amd64.h", want: "rebuilt test source changed", observer: true},
 		{name: "header", edit: "../pkg/include/asm.h", want: "rebuilt test source changed", observer: true},
 		{name: "SDK only", stage: true},
+		{name: "fmt only", stage: true, fmtOnly: true},
+		{name: "fmt new active file", stage: true, fmtOnly: true, edit: "fmt/new_linux.go", replacement: "package fmt\n", want: "fmt dependency closure"},
+		{name: "fmt new ignored sibling", stage: true, fmtOnly: true, edit: "math/bits/new_windows_test.go", replacement: "package bits_test\n"},
 		{name: "staged implementation", stage: true, edit: "runtime/error.go", want: "rebuilt test source changed"},
 		{name: "staged export", stage: true, edit: "math/bits/export_test.go", want: "rebuilt test source changed"},
 		{name: "new active SDK file", stage: true, edit: "testing/new.go", replacement: "package testing\nfunc init(){}\n", want: "runtime/testing dependency closure"},
@@ -109,12 +142,20 @@ func TestExternalRuntimeErrorSDKPublication(t *testing.T) {
 		{name: "noncandidate", stage: true, edit: "math/bits/README.md"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			root := filepath.Join(t.TempDir(), "src")
+			sdk := t.TempDir()
+			root := filepath.Join(sdk, "src")
+			if err := os.Mkdir(filepath.Join(sdk, "bin"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(goPath, filepath.Join(sdk, "bin", filepath.Base(goPath))); err != nil {
+				t.Fatal(err)
+			}
 			files := map[string]string{
 				"runtime/error.go": "package runtime\n", "runtime/panic.go": "package runtime\n",
 				"runtime/cgo/abi_amd64.h": "original\n", "../pkg/include/asm.h": "original\n",
 				"testing/testing.go": "package testing\nimport _ \"math/bits\"\n",
 				"testing/other.go":   "//go:build windows\n\npackage testing\n",
+				"fmt/doc.go":         "package fmt\nimport _ \"math/bits\"\n",
 				"math/bits/bits.go":  "package bits\n", "math/bits/export_test.go": "package bits\n",
 				"math/bits/big_test.go":   "package bits_test\n//" + strings.Repeat("x", 1<<20),
 				"math/bits/small_test.go": "package bits_test\n",
@@ -128,7 +169,11 @@ func TestExternalRuntimeErrorSDKPublication(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			rows, err := readOrdinaryRebuiltInputs(externalUnitList(root, "runtime", "testing"), "synthetic SDK")
+			paths, closure := []string{"runtime", "testing"}, "runtime/testing"
+			if tc.fmtOnly {
+				paths, closure = []string{"fmt"}, "fmt"
+			}
+			rows, err := readOrdinaryRebuiltInputs(externalUnitList(sdk, paths...), "synthetic SDK")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -144,7 +189,7 @@ func TestExternalRuntimeErrorSDKPublication(t *testing.T) {
 			production := filepath.Join(owner.Dir, "bits.go")
 			c := &Compiler{root: root, fs: token.NewFileSet(), files: map[string][]byte{"Cargo.toml": []byte("[workspace]\n")},
 				stockArithmetic: &stockArithmeticPlan{packageSource: map[string][]byte{production: []byte(files["math/bits/bits.go"])}},
-				externalUnitSDK: &rebuiltTestSources{list: externalUnitList(root, "runtime", "testing"), digest: digest,
+				externalUnitSDK: &rebuiltTestSources{list: externalUnitList(sdk, paths...), digest: digest, closure: closure,
 					exportFile: filepath.Join(root, exportFile), exportDigest: fmt.Sprintf("%x", sha256.Sum256([]byte(files[exportFile])))},
 			}
 			c.captureExternalUnitInputs(&Package{GoPackage: owner})
