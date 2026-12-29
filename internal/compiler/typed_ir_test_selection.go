@@ -142,43 +142,94 @@ func typedIRTestName(name string)bool{
 	return !unicode.IsLower(r)
 }
 
-// Testing replaces the command entry. If it contains the importer's only
-// use of stock fmt, retain its checked body as an ordinary graph root so
-// the real call and argument checks can own the direct startup edge.
-// Never grant startup for a name, a blank import or an unrelated dead body.
-func (p *IRProgram) testCommandFormatRoot() *types.Func {
-	if p.Entry == 0 || int(p.Entry) >= len(p.Symbols) || !p.StockPaths["fmt"] {
-		return nil
+// Tests replace the command entry. Never make its body an executable
+// root just to prove startup. An import used exclusively in direct calls
+// from that checked main can still have its own startup evidence.
+func (q *typedIRInterfacePlanner) ownsDormantCommandImport(source, dep *types.Package) bool {
+	p := q.program
+	if p.Entry != 0 || p.TestingPackage == nil || len(p.TestRoots) == 0 ||
+		source.Name() != "main" || (dep.Path() != "fmt" && dep.Path() != "os") ||
+		q.stock == nil || !q.stock.matches(p, q) || !dep.Complete() {
+		return false
 	}
-	f := p.Function(p.Entry)
-	if f == nil || f.Body == nil {
-		return nil
+	actual, err := q.actualStockPackage(dep.Path())
+	if err != nil || actual != dep {
+		return false
 	}
-	src := p.SourcePackage(f.Package)
-	main, _ := p.Symbols[p.Entry].Object.(*types.Func)
-	if src == nil || src.Info == nil || src.Type == nil || src.Type.Name() != "main" ||
-		main == nil || main.Pkg() != src.Type || src.Type.Scope().Lookup("main") != main {
-		return nil
+	src := p.SourcePackage(p.packageIDs[source])
+	if src == nil || src.Info == nil || src.Type != source {
+		return false
 	}
-	for _, dep := range src.Type.Imports() {
-		if dep.Path() != "fmt" || p.packageIDs[dep] != 0 || !dep.Complete() {
+	main, _ := source.Scope().Lookup("main").(*types.Func)
+	if main == nil || main.Pkg() != source {
+		return false
+	}
+	var body *ast.BlockStmt
+	for _, id := range p.Packages[p.packageIDs[source]].Files {
+		for _, raw := range p.Files[id].AST.Decls {
+			if fn, ok := raw.(*ast.FuncDecl); ok && src.Info.Defs[fn.Name] == main {
+				body = fn.Body
+			}
+		}
+	}
+	if body == nil {
+		return false
+	}
+	direct := make(map[*ast.Ident]bool)
+	ast.Inspect(body, func(n ast.Node) bool {
+		if _, nested := n.(*ast.FuncLit); nested {
+			return false
+		}
+		if call, ok := n.(*ast.CallExpr); ok {
+			if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
+				direct[sel.Sel] = true
+			}
+		}
+		return true
+	})
+	used := false
+	for id, obj := range src.Info.Uses {
+		if obj.Pkg() != dep {
 			continue
 		}
-		used := false
-		for id, obj := range src.Info.Uses {
-			if obj.Pkg() != dep {
-				continue
-			}
-			if id.Pos() < f.Body.Pos() || id.End() > f.Body.End() {
-				return nil
-			}
-			used = true
+		fn, ok := obj.(*types.Func)
+		if !ok || !direct[id] || fn.Origin() != fn || dep.Scope().Lookup(fn.Name()) != fn {
+			return false
 		}
-		if used {
-			return main
+		if dep.Path() == "fmt" {
+			plan, err := q.standardInterfaceDeclaration(fn)
+			if err != nil || plan == nil {
+				return false
+			}
+		} else {
+			sig, _ := fn.Type().(*types.Signature)
+			if fn.Name() != "Exit" || !irStdSignature(sig, false, []types.Type{types.Typ[types.Int]}, nil) {
+				return false
+			}
+		}
+		used = true
+	}
+	if !used || dep.Path() == "fmt" {
+		return used
+	}
+	// fmt already brings os into this binary. Only authorize a redundant
+	// direct edge from the same importer, never an executable exit.
+	console, err := q.actualStockPackage("fmt")
+	if err != nil || console == nil || !q.ownsStandardImport(source, console) {
+		return false
+	}
+	meta, err := typedIRPrivateInitActualStockMetadata(q.stock.profile, "fmt", "fmt")
+	if err != nil || !typedIRProcessExitContainsOnce(meta.Imports, "os") || len(meta.ImportMap) != 0 {
+		return false
+	}
+	for _, pin := range typedIRProcessExitPins {
+		if pin.pkg == "fmt" || pin.pkg == "os" {
+			if _, err := typedIRProcessExitPinned(q.stock.profile, pin); err != nil {
+				return false
+			}
 		}
 	}
-	return nil
+	return true
 }
 
 func prepareTypedIRTestRoots(p *IRProgram,selection *typedIRTestSelection,stockTesting *types.Package)([]typedIRRoot,error){
@@ -192,7 +243,6 @@ func prepareTypedIRTestRoots(p *IRProgram,selection *typedIRTestSelection,stockT
 	tPtr,mPtr:=types.NewPointer(tNamed),types.NewPointer(mObj.Type())
 	p.TestingPackage,p.TestingType=stockTesting,tNamed
 	p.TestRoots=nil
-	p.testCommandProof = p.testCommandFormatRoot()
 	p.Entry=0 // actual Go command main is never the test entry
 	var graphRoots []typedIRRoot
 	for _,metadataID:=range selection.roots{

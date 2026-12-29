@@ -42,9 +42,6 @@ func prepareTypedIRReachableFunctions(p *IRProgram,extraRoots ...typedIRRoot)(*t
 		}
 	}
 	roots:=append([]typedIRRoot(nil),extraRoots...)
-	if p.testCommandProof != nil && len(p.TestRoots) != 0 && p.Entry == 0 {
-		roots = append(roots, typedIRRoot{Func: p.testCommandProof})
-	}
 	var entry *types.Func
 	if p.Entry!=0 {
 		if int(p.Entry)>=len(p.Symbols) {return nil,fmt.Errorf("invalid entry symbol")}
