@@ -22,6 +22,25 @@ func requireTypedIRUnitRust(t *testing.T) {
 	}
 }
 
+func TestTypedIRRaceGoFlags(t *testing.T) {
+	for flags, want := range map[string]bool{
+		"": false, "-race": true, "-race -trimpath": true,
+		"-trimpath --race=TRUE": true, "'-race'\t-trimpath": true,
+		"-race -race=false": false, "--race=0 \"-race=t\"": true,
+		"-tags=race": false, "'-ldflags=-X value -race'": false,
+	} {
+		got, err := typedIRRaceGoFlags(flags)
+		if err != nil || got != want {
+			t.Errorf("GOFLAGS %q: got %v, %v, want %v", flags, got, err, want)
+		}
+	}
+	for _, flags := range []string{"-race=invalid", "-race=", "'-race"} {
+		if _, err := typedIRRaceGoFlags(flags); err == nil {
+			t.Errorf("accepted invalid GOFLAGS %q", flags)
+		}
+	}
+}
+
 func TestTypedIRRaceDriverDependencies(t *testing.T) {
 	for _, bad := range []string{"", "local", "surplus", "missing", "reachable", "cgo from source"} {
 		t.Run("driver "+bad, func(t *testing.T) {
