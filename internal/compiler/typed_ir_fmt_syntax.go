@@ -97,13 +97,13 @@ func(e *irRustEmitter) syntaxFmtExpression(t types.Type,ref string,depth int,act
         if isSlice{return "{ "+prefix+" if ("+ref+").is_nil() { "+nilBody+" } else { "+body+" } }",nil}
         return "{ "+prefix+" "+body+" }",nil
     case *types.Map:
-        if !typedIRFmtSortedKey(a.Key()){return "",fmt.Errorf("unproved Go-syntax map key order for %s",t)}
+        comparator,ok:=typedIRFmtKeyComparator(a.Key());if !ok{return "",fmt.Errorf("unproved Go-syntax map key order for %s",t)}
         key,value:=fmt.Sprintf("syntax_key_%d",depth),fmt.Sprintf("syntax_value_%d",depth)
         k,err:=e.syntaxFmtExpression(a.Key(),"&"+key,depth+1,active);if err!=nil{return "",err}
         v,err:=e.syntaxFmtExpression(a.Elem(),"&"+value,depth+1,active);if err!=nil{return "",err}
         pairs:=fmt.Sprintf("syntax_pairs_%d",depth)
-        body:=fmt.Sprintf("let mut %s: Vec<_> = (%s).range().collect(); %s.sort_by(|a,b| a.0.cmp(&b.0)); %s for (%s,(%s,%s)) in %s.into_iter().enumerate() { if %s != 0 { %s } %s.extend((%s)?); %s.push(b':'); %s.extend((%s)?); } %s",
-            pairs,ref,pairs,start,index,key,value,pairs,index,sep,out,k,out,out,v,end)
+        body:=fmt.Sprintf("let mut %s: Vec<_> = (%s).range().collect(); %s.sort_by(|a,b| %s); %s for (%s,(%s,%s)) in %s.into_iter().enumerate() { if %s != 0 { %s } %s.extend((%s)?); %s.push(b':'); %s.extend((%s)?); } %s",
+            pairs,ref,pairs,comparator,start,index,key,value,pairs,index,sep,out,k,out,out,v,end)
         return "{ "+prefix+" if ("+ref+").is_nil() { "+nilBody+" } else { "+body+" } }",nil
     }
     return "",fmt.Errorf("unproved Go-syntax aggregate %s",t)
