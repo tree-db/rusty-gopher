@@ -273,7 +273,7 @@ class OriginalSuites(unittest.TestCase):
                 check()
 
     def run_command_probe(self, *, required=True, replace=False, aliased=False, cargo_failure=False,
-                          suites_pass=True, cargo_pass=False, mutation=None):
+                          suites_pass=True, cargo_pass=False, mutation=None, error=None):
         """Run the real verifier entrypoint against deterministic process replies."""
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
@@ -371,7 +371,8 @@ class OriginalSuites(unittest.TestCase):
                     if exe.name == "app" and exe.parent.name == "release" and args and mutation:
                         mutate(exe.parents[2])
                     if args:
-                        Path(args[-1]).write_bytes(b"file output")
+                        mismatch = error == "parity" and exe.name == "app" and exe.parent.name == "release"
+                        Path(args[-1]).write_bytes(b"different" if mismatch else b"file output")
                     else:
                         stdout = b"stdin output"
                 elif args[:1] == ["translate"]:
@@ -381,7 +382,11 @@ class OriginalSuites(unittest.TestCase):
                     else:
                         if mutation:
                             mutate(cwd)
+                        if error == "timeout":
+                            raise subprocess.TimeoutExpired(argv, 180)
                         status, stderr = 2, b'{"code":"typed-ir-unsupported","detail":"synthetic refusal"}\n'
+                        if error == "malformed":
+                            stderr = b"invalid"
                 elif exe.name == "rustup":
                     stdout = str(rustbin / "rustc").encode()
                 elif exe.name == "rustc":
@@ -458,11 +463,32 @@ class OriginalSuites(unittest.TestCase):
                   patch("shutil.which", side_effect=lambda name: str(rustbin / name)),
                   patch.dict(main.__globals__, COMMIT=commit_id, TREE=tree_id, PINNED={},
                              run_path=lambda path: dict(m, qualify=qualify))):
-                status = main() or 0
+                if error:
+                    kind = {"timeout": subprocess.TimeoutExpired, "malformed": json.JSONDecodeError,
+                            "parity": RuntimeError}[error]
+                    with self.assertRaises(kind) as raised:
+                        main()
+                    status = raised.exception
+                else:
+                    status = main() or 0
             report = json.loads((evidence / "result.json").read_text())
             if required:
                 self.assertEqual(report["suites"], json.loads((evidence / "suites/result.json").read_text()))
             return status, report, observed
+
+    def test_required_rechecks_before_exception_unwinds_scratch(self):
+        for error, mutation in (("timeout", "receipt"), ("malformed", "source"), ("parity", "native")):
+            with self.subTest(error=error):
+                exc, report, _ = self.run_command_probe(cargo_pass=error == "parity", mutation=mutation, error=error)
+                if error == "parity":
+                    self.assertIn("different actual native/Rust outcomes: release", str(exc))
+                if error == "timeout":
+                    self.assertEqual(report["processes"]["translate"]["status"], "timeout")
+                self.assertEqual(report["suites"]["status"], "failed")
+                product = report["suites"]["rows"]["renderer"]["products"]["typed-ir"]
+                self.assertFalse(product["profiles"]["debug"]["full_suite"])
+        _, clean, _ = self.run_command_probe(error="timeout")
+        self.assertEqual(clean["suites"]["status"], "passed")
 
     def test_required_rechecks_all_three_terminal_paths(self):
         for outcome, stage, mutations in (

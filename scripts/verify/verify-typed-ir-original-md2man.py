@@ -6,6 +6,7 @@ refusal is a baseline observation, never a passing application. The original
 Go 1.12 module, dependency and source are not rewritten.
 """
 from __future__ import annotations
+from contextlib import ExitStack
 import hashlib
 import io
 import json
@@ -112,7 +113,7 @@ def main():
         if wanted is not None:
             need(p.returncode == wanted, f"{label} returned {p.returncode}, expected {wanted}")
         return p
-    with tempfile.TemporaryDirectory(prefix="rg-md2man-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="rg-md2man-") as tmp, ExitStack() as checks:
         root = Path(tmp).resolve()
         suites = run_path(str(Path(__file__).with_name("original_md2man_suites.py")))
         lib = suites["LIB"]
@@ -277,12 +278,25 @@ def main():
             state["suites"] = suites["qualify"](
                 cli, state["compiler_sha256"], evidence / "suites", upstream, file_rows,
                 dep_root, archive, cache, selected, go, parse_stream)
+            # Run before the temporary compiler and dependency tree disappear,
+            # including when the command times out or fails a parity assertion.
+            def finalize_suites(exc_type, error, traceback):
+                report = state["suites"]
+                try:
+                    suites["recheck"](report, evidence / "suites", dep_root, archive)
+                    save_json(evidence / "suites/result.json", report)
+                    save_json(evidence / "result.json", state)
+                except Exception as failure:
+                    if error is None:
+                        raise
+                    error.add_note(f"Suite revalidation failed: {failure}")
+
+            checks.push(finalize_suites)
             save_json(evidence / "result.json", state)
         def finish(measurement):
+            checks.close()
             if required:
                 report = state["suites"]
-                suites["recheck"](report, evidence / "suites", dep_root, archive)
-                save_json(evidence / "suites/result.json", report)
                 print("ORIGINAL_SUITES", report["status"])
             stage(measurement)
             return int(required and state["suites"]["status"] != "passed")
