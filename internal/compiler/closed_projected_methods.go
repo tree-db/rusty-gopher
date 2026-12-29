@@ -302,7 +302,7 @@ func (e Emitter) closedMethodRecordDecl(a *ast.TypeSpec) string {
 		if e.c.privateRecordType(n) {
 			vis = "pub(crate)"
 		}
-		return fmt.Sprintf("#[derive(Clone, Debug, Default)]\n%s struct %s { pub %s: %s }\nimpl PartialEq for %s { fn eq(&self, other:&Self)->bool { self.%s.same_scalar_slot(&other.%s) } }\nimpl Eq for %s {}\n", vis, nm, field, pt, nm, field, field, nm)
+		return fmt.Sprintf("#[derive(Clone, Debug, Default)]\n%s struct %s { %s %s: %s }\nimpl PartialEq for %s { fn eq(&self, other:&Self)->bool { self.%s.same_scalar_slot(&other.%s) } }\nimpl Eq for %s {}\n", vis, nm, e.c.libraryMemberVisibility(l.field.Name()), field, pt, nm, field, field, nm)
 	}
 	return ""
 }
