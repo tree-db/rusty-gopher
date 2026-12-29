@@ -173,14 +173,23 @@ type typedIRStockIOStartup struct {
     owner *types.Package
     inventory *typedIRStockInventoryReceipt
 }
-func prepareTypedIRStockIOStartup(q *typedIRInterfacePlanner,profile *typedIRStockProfile)(*typedIRStockIOStartup,error){
+func prepareTypedIRStockIOStartup(q *typedIRInterfacePlanner,profile *typedIRStockProfile,ownedBuffer *typedIRBytesBufferProvider)(*typedIRStockIOStartup,error){
     if q==nil||q.program==nil||profile==nil||q.program.StockProfile!=profile{
         return nil,fmt.Errorf("missing actual typed stock startup owner")
     }
     p:=q.program
     // Reader's native implementation consumes the canonical io EOF
     // contract even when the original source imports only strings.
+    // An admitted owned Buffer read also returns the actual canonical
+    // io.EOF without fabricating a direct import in its Go caller.
     required:=q.nativeStringReaderRuntimeNeeded()
+    bufferEOF:=ownedBuffer!=nil&&ownedBuffer.eof
+    if bufferEOF{
+        if ownedBuffer.p!=p||ownedBuffer.planner!=q||ownedBuffer.pkg==nil||ownedBuffer.pkg.Path()!="bytes"||ownedBuffer.profile==nil||len(ownedBuffer.owners)==0{
+            return nil,fmt.Errorf("different prepared owned bytes.Buffer EOF owner")
+        }
+        required=true
+    }
     var direct *types.Package
     for source,deps:=range q.standardUses{
         for dep,used:=range deps{
@@ -198,6 +207,11 @@ func prepareTypedIRStockIOStartup(q *typedIRInterfacePlanner,profile *typedIRSto
     if !p.StockPaths["io"]{return nil,fmt.Errorf("missing actual selected io stock dependency")}
     actual,err:=q.actualStockPackage("io");if err!=nil{return nil,err}
     if direct!=nil&&actual!=direct{return nil,fmt.Errorf("different canonical io type/source owner")}
+    if bufferEOF{
+        found:=false
+        for _,dep:=range ownedBuffer.pkg.Imports(){if dep==actual&&dep!=nil&&dep.Path()=="io"{found=true;break}}
+        if !found{return nil,fmt.Errorf("missing actual canonical bytes.Buffer io dependency")}
+    }
     inventory,err:=authenticateTypedIRStockInventory(profile,typedIRStockIOSourceSpec())
     if err!=nil{return nil,err}
     return &typedIRStockIOStartup{program:p,owner:actual,inventory:inventory},nil

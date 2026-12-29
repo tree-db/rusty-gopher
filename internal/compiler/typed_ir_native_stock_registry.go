@@ -73,6 +73,7 @@ type preparedTypedIRStock struct {
     bits *typedIRBitsProvider
     mathPure *typedIRMathPureProvider
     bytesProvider *typedIRBytesProvider
+    bytesBuffer *typedIRBytesBufferProvider
     stringIndex *typedIRStringIndexProvider
     varints *typedIRVarintProvider
     utf8 *typedIRUTF8Provider
@@ -205,7 +206,8 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     if directBytes{
         bytesProfile,err=authenticateTypedIRBytesSource(profile);if err!=nil{return nil,err}
     }
-    s.bytesProvider,err=prepareTypedIRBytesProvider(p,bytesProfile);if err!=nil{return nil,err}
+    s.bytesBuffer,err=prepareTypedIRBytesBufferProvider(q,b,bytesProfile);if err!=nil{return nil,err}
+    s.bytesProvider,err=prepareTypedIRBytesProvider(p,bytesProfile,s.bytesBuffer);if err!=nil{return nil,err}
     // The two actual binary varint free functions have their own
     // direct-site proof. Endian methods retain their existing owner.
     s.varints,err=prepareTypedIRVarintProvider(p,profile);if err!=nil{return nil,err}
@@ -260,7 +262,9 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
                         if source==nil||!s.bytesProvider.ownsStandardImport(source.Type,obj.Pkg()){
                             return nil,irUnsupported(i.Span,"missing prepared canonical bytes comparison import owner")
                         }
-                        if _,err=s.bytesProvider.checkCall(f,i);err!=nil{return nil,err}
+                        if s.bytesBuffer!=nil&&s.bytesBuffer.ownsSymbol(i.Symbol){
+                            if site,e:=s.bytesBuffer.checkedSite(f,i);e!=nil{return nil,e}else if site==nil{return nil,irUnsupported(i.Span,"missing canonical bytes.Buffer site")}
+                        }else if _,err=s.bytesProvider.checkCall(f,i);err!=nil{return nil,err}
                         if err=s.checkExternalInstance(i);err!=nil{return nil,err}
                         if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                     }
@@ -314,7 +318,7 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
         if !seededRandRuntimeNeeded(q){return nil,fmt.Errorf("seeded rand lacks its prepared import owner")}
         if err:=authenticateTypedIRSeededRandStartup(profile);err!=nil{return nil,err}
     }
-    s.ioStartup,err=prepareTypedIRStockIOStartup(q,profile)
+    s.ioStartup,err=prepareTypedIRStockIOStartup(q,profile,s.bytesBuffer)
     if err!=nil{return nil,err}
     // The earlier typed formatter prepass owns directive and wrap
     // selection. Bind exactly those actual canonical sites to this
@@ -389,6 +393,9 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     if s.mathPure!=nil{
         if code,handled,err:=s.mathPure.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
+    if s.bytesBuffer!=nil{
+        if code,handled,err:=s.bytesBuffer.instruction(e,i);handled||err!=nil{return code,handled,err}
+    }
     if s.bytesProvider!=nil{
         if code,handled,err:=s.bytesProvider.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
@@ -445,7 +452,7 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         if err:=s.iterStartup.revalidate();err!=nil{return err}
         if err:=s.iterStartup.appendAssets(irRustEmitter{p:p,interfaces:q},root,out);err!=nil{return err}
     }
-    ioNow,err:=prepareTypedIRStockIOStartup(q,s.profile)
+    ioNow,err:=prepareTypedIRStockIOStartup(q,s.profile,s.bytesBuffer)
     if err!=nil{return err}
     if !s.ioStartup.same(ioNow){return fmt.Errorf("different final prepared io startup inventory")}
     add:=func(module string,body []byte)error{
@@ -516,6 +523,10 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         if previous==nil||current.root!=previous.root||current.dir!=previous.dir{
             return fmt.Errorf("different prepared binary varint source owner")
         }
+    }
+    if s.bytesBuffer!=nil{
+        if err:=s.bytesBuffer.revalidate();err!=nil{return err}
+        if err:=add("go_native_bytes_buffer",typedIRBytesBufferRust);err!=nil{return err}
     }
     if q.nativeStringReaderRuntimeNeeded(){
         body,err:=q.nativeStringReaderRuntimeAssets(s.profile);if err!=nil{return err}

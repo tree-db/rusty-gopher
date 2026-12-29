@@ -257,6 +257,7 @@ type typedIRBytesProvider struct {
     owners map[*types.Package]bool
     profile *typedIRBytesSourceProfile
     searchSource *typedIRBytesSearchSourceProfile
+    ownedBuffer *typedIRBytesBufferProvider
 }
 
 func(q *typedIRBytesProvider) symbol(id IRSymbolID)types.Object{
@@ -317,7 +318,7 @@ func(q *typedIRBytesProvider) rejectsStockType(t types.Type)bool{
     return false
 }
 
-func prepareTypedIRBytesProvider(p *IRProgram,profile *typedIRBytesSourceProfile)(*typedIRBytesProvider,error){
+func prepareTypedIRBytesProvider(p *IRProgram,profile *typedIRBytesSourceProfile,buffer ...*typedIRBytesBufferProvider)(*typedIRBytesProvider,error){
     if p==nil||len(p.Packages)==0{return nil,fmt.Errorf("missing typed IR program")}
     q:=&typedIRBytesProvider{program:p,profile:profile,owners:map[*types.Package]bool{}}
     imported:=map[*types.Package]bool{}
@@ -330,12 +331,19 @@ func prepareTypedIRBytesProvider(p *IRProgram,profile *typedIRBytesSourceProfile
             imported[pkg.Source.Type]=true
         }
     }
+    if len(buffer)>1{return nil,fmt.Errorf("multiple prepared bytes.Buffer owners")}
+    if len(buffer)==1&&buffer[0]!=nil{
+        owner:=buffer[0]
+        if owner.p!=p||owner.pkg!=q.stock||owner.profile!=profile||len(owner.owners)==0{return nil,fmt.Errorf("different prepared bytes.Buffer source owner")}
+        q.ownedBuffer=owner
+        for pk:=range owner.owners{source:=p.SourcePackage(pk);if source==nil||source.Type==nil||!imported[source.Type]{return nil,fmt.Errorf("missing actual owned bytes.Buffer caller import")};q.owners[source.Type]=true}
+    }
     if q.stock==nil{return q,nil}
     if profile==nil||profile.dir==""||profile.bytealgDir==""||p.IntBits!=64{
         return nil,fmt.Errorf("bytes comparison needs the verified Go source and linux/amd64 int width")
     }
     for _,t:=range p.Types[1:]{
-        if q.rejectsStockType(t.Go){return nil,fmt.Errorf("native bytes comparison does not own stock named storage type")}
+        if q.rejectsStockType(t.Go)&&(q.ownedBuffer==nil||!q.ownedBuffer.allowsNamed(t.Go)){return nil,fmt.Errorf("native bytes comparison does not own stock named storage type")}
     }
     for _,f:=range p.Functions{
         source:=p.SourcePackage(f.Package)
@@ -349,6 +357,10 @@ func prepareTypedIRBytesProvider(p *IRProgram,profile *typedIRBytesSourceProfile
             obj:=q.symbol(i.Symbol)
             if obj==nil||obj.Pkg()!=q.stock{continue}
             if !imported[source.Type]{return nil,irUnsupported(i.Span,"bytes comparison lacks actual caller import")}
+            if q.ownedBuffer!=nil&&q.ownedBuffer.ownsSymbol(i.Symbol){
+                if site,err:=q.ownedBuffer.checkedSite(f,i);err!=nil{return nil,err}else if site==nil{return nil,irUnsupported(i.Span,"missing exact checked Buffer site")}
+                q.owners[source.Type]=true;continue
+            }
             if typedIRBytesSearchName(obj.Name())&&i.Op==IRCall&&q.searchSource==nil{
                 if !typedIRMathPureOrdinaryCommand(p,p.StockProfile){
                     return nil,irUnsupported(i.Span,"byte search requires an ordinary checked stock command")
