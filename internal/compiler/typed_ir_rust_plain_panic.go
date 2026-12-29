@@ -323,6 +323,9 @@ func typedIRPlainStringPanicScopeWithTransaction(p *IRProgram,q *typedIRInterfac
 				!typedIRPlainPanicFmtLeaf(p, q, owner.Source.Type, imported) &&
                 !typedIRPlainPanicComplexFmtLeaf(p,q,owner.Source.Type,imported) &&
                 !typedIRPlainPanicSchedulerLeaf(p,q,owner.Source.Type,imported) &&
+                !typedIRPlainPanicSimpleSprintfLeaf(p,q,owner.Source.Type,imported) &&
+                !typedIRPlainPanicCaseStringLeaf(p,q,owner.Source.Type,imported) &&
+                !typedIRPlainPanicNaNLeaf(p,q,owner.Source.Type,imported) &&
                 !(waitGroupAtomic&&(imported==waitGroupOwner||imported==atomicOwner)) &&
                 !typedIRPlainPanicContextFmtImport(p,q,transaction,owner.Source.Type,imported) {
 				return fmt.Errorf("builtin panic with opaque imported package %s requires the unwind owner", imported.Path())
