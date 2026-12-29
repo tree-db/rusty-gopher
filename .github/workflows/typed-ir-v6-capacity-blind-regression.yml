@@ -60,7 +60,7 @@ jobs:
           printf '%s  %s\n' '9f0955fbd4c02e466c471a27046dd622e2806c43dac1738186353022190defac' 'scripts/verify/verify-typed-ir-independent-v6.py' | sha256sum --strict --check
           printf '%s  %s\n' 'bda58490c6688a920bd807193229285de5f6eda25028abee38f2b9e5d911fd43' 'evidence/typed-ir-independent/phase-v6-frozen.json' | sha256sum --strict --check
           printf '%s  %s\n' '0fa2cdaf6241c77884e45791f2ed8835114c7fa959e261e05f5e6cb7b6ef71ab' 'evidence/typed-ir-independent/phase-v6-upstream-tree-proof.json' | sha256sum --strict --check
-          printf '%s  %s\n' '9fa58e7b72cd15bc68f6797b92d9a5c4d1d707c97340a83dbf8dd910bd051041' scripts/verify/verify-typed-ir.py | sha256sum --strict --check
+          printf '%s  %s\n' 'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py | sha256sum --strict --check
           printf '%s  %s\n' '90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6' scripts/verify/private-replay-sessions.py | sha256sum --strict --check
           compiler="$RUNNER_TEMP/typed-ir-v6-capacity-blind-regression-compiler"
           proof="$RUNNER_TEMP/typed-ir-v6-capacity-blind-regression-proof"

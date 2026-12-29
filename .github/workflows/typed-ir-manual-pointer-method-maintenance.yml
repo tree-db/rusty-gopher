@@ -57,7 +57,7 @@ jobs:
             '031d2d00ec85ef2985f650817c399d3b9a2a642e974e235282faee1cdcd9bd70' internal/compiler/runtime/go_manual_receiver.rs \
             'c7b2cac4c90036f6fa4ea9e747549f2cec683d10e52f57ed27acffa7715dca21' scripts/verify/qualify-typed-ir-manual-regeneration.py \
             '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py \
-            '9fa58e7b72cd15bc68f6797b92d9a5c4d1d707c97340a83dbf8dd910bd051041' scripts/verify/verify-typed-ir.py \
+            'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
             '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py | sha256sum --strict --check
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/manual-pointer-method-compiler" .
       - name: Qualify actual sampled live pointer receiver, alias visibility and valid nil result, fresh regeneration and same-file generated sibling edit

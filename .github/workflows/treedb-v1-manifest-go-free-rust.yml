@@ -42,7 +42,7 @@ jobs:
             '50893426d94bcc0d6bfb5c9d8c648f52eadc5e946c717a8e8f1c33959825f7e7' scripts/verify/verify-treedb-retained-manifest-native-proof.py \
             '86cd66a57d9b659eac05d2205c30d821486b89c87fe92ec58237c9c8d1e667dc' scripts/verify/qualify-treedb-page-meta-frozen-reader.py \
             'fd1c92b1e67ce310b1e099110ecbe46565cd8bba24b4509b15b8da20bc212766' scripts/verify/resume-treedb-page-meta-frozen-reader-rust.py \
-            '9fa58e7b72cd15bc68f6797b92d9a5c4d1d707c97340a83dbf8dd910bd051041' scripts/verify/verify-typed-ir.py \
+            'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
             '77bb3db42310e66ae007424f5d4bf0cf6fd90ff714d3d9789492070a69328619' scripts/verify/restore-treedb-meta-sha256-cargo-custody.py \
             '447ee2276165c85b60a66fb79f0cd891a95570c089e30398c28de0634d69f10b' scripts/verify/prepare-treedb-meta-sha256-sources.py \
             '400635c38914b10e1f1abc90254be6b16cb91d178521f3397dfb5bebd1699358' testdata/typed_ir/treedb_page_manifest_native/proof/actual-891-native-positive-members.json \

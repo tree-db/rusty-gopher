@@ -92,7 +92,7 @@ jobs:
             'b1fb9fb127dbb2e224e06675b89ee64ef96d3ab2075c6cf3c955ada9d36192e3' scripts/verify/restore-treedb-page-meta-native-baseline.py \
             '77bb3db42310e66ae007424f5d4bf0cf6fd90ff714d3d9789492070a69328619' scripts/verify/restore-treedb-meta-sha256-cargo-custody.py \
             '447ee2276165c85b60a66fb79f0cd891a95570c089e30398c28de0634d69f10b' scripts/verify/prepare-treedb-meta-sha256-sources.py \
-            '9fa58e7b72cd15bc68f6797b92d9a5c4d1d707c97340a83dbf8dd910bd051041' scripts/verify/verify-typed-ir.py \
+            'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
             '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py \
             'fdc382b901f9583cd370e69bb701af59429a6e60fa3f89fe0e05fbb764c6a779' scripts/verify/qualify-treedb-page-frozen-reader.py \
             'decf9500c4fa1f93044ab256c39f95b4c5cf6484601896cac50b31f80444d5fb' testdata/typed_ir/treedb_page_root_record_native/cmd/page_root_record_probe/manual-resource-open.rs \

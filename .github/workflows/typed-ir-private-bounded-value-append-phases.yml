@@ -69,7 +69,7 @@ jobs:
             '2bf56f23e14d786fd3949ce730e31c64845b3ef8b394674823707c74f7390629' internal/compiler/typed_ir_private_bounded_value_append_neutral_ir_test.go \
             'f81b4238f694e9bb87b2844d40f72dc9638374885789c6b4b6822c12eb07f847' internal/compiler/runtime/go_memory.rs \
             '5ad87fbea525920863339d214c02ec29664a9389702fcc5f6df103ec64bc0ea7' scripts/verify/verify-private-bounded-value-append.py \
-            '9fa58e7b72cd15bc68f6797b92d9a5c4d1d707c97340a83dbf8dd910bd051041' scripts/verify/verify-typed-ir.py \
+            'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
             '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py | sha256sum --strict --check
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/private-bounded-append-phases-compiler" .
       - name: Verify the new grouped original checked-source and actual ordinary IR structural tests
