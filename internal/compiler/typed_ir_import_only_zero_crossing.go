@@ -119,6 +119,12 @@ func typedIRImportOnlySameSites(a,b []typedIRStockStartupLocalSite) bool {
 func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([]typedIRImportOnlyProviderOwner,error) {
     if p==nil||q==nil||q.program!=p||q.stock==nil{return nil,fmt.Errorf("missing actual complete prepared provider owner")}
     s:=q.stock
+    // The ordinary sort.Ints projection has no observer role in the
+    // fixed capsule. Only the exact inactive prepared descriptor is
+    // permitted, never a source/operation/startup receipt.
+    if r:=s.sortInts;r!=nil&&(r.stock!=s||r.origin!=nil||len(r.owners)!=0||len(r.sites)!=0||len(r.receipts)!=0){
+        return nil,fmt.Errorf("actual stock sort.Ints provider is outside dependency capsule scope")
+    }
     // The ordinary UTF-8 provider is not an admitted provider in this
     // fixed command profile. An inactive descriptor has no observer role;
     // actual activation must refuse rather than expanding the census.
@@ -171,7 +177,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     // These are actual identity/analysis fields, not further providers.
     knownStock:=map[string]bool{"program":true,"owner":true,"bindings":true,"profile":true,
         "ioStartup":true,"runtimeTarget":true,"errorWrapping":true,"noopStartup":true,"iterStartup":true,
-        "pushIter":true,"sorts":true,"order":true,"bits":true,"mathPure":true,"bytesProvider":true,"stringIndex":true,"varints":true,
+        "pushIter":true,"sorts":true,"sortInts":true,"order":true,"bits":true,"mathPure":true,"bytesProvider":true,"stringIndex":true,"varints":true,
         "slices":true,"endianUsed":true,"randUsed":true,"atomics":true,"utf8":true,"processExit":true,"waitGroup":true}
     stockType:=reflect.TypeOf(*s)
     if stockType.NumField()!=len(knownStock){return nil,fmt.Errorf("unclassified prepared stock provider component")}
