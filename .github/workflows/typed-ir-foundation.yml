@@ -252,6 +252,7 @@ jobs:
             local receipt_packages=()
             if [[ "$#" -eq 1 ]]; then options=(--append-profile "$1"); fi
             if [[ "$#" -eq 2 && "$1" == tests ]]; then options=(--tests "$2"); fi
+            if [[ "$#" -eq 3 && "$1" == tests && "$3" == readable ]]; then options=(--tests "$2" --rust-layout readable); fi
             if [[ "$#" -ge 3 && "$1" == receipt && "$2" == stock-noop-init ]]; then
               shift 2
               receipt_packages=("$@")
@@ -296,6 +297,7 @@ jobs:
           run_case defer-loop-go122 testdata/typed_ir/defer_loop_go122 .
           run_case scalar-native-fmt-directives testdata/typed_ir/scalar_native_fmt .
           run_case original-test-variants testdata/typed_ir/test_variants . tests unit
+          run_case original-test-variants-readable testdata/typed_ir/test_variants . tests unit readable
           run_case stock-endian testdata/typed_ir/stock_endian .
           run_case stock-math-bits testdata/typed_ir/math_bits .
           run_case stock-slices-equal testdata/typed_ir/stock_slices_equal .
