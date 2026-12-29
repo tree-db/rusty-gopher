@@ -1,6 +1,7 @@
 package compiler
 
 import (
+    "bytes"
     "fmt"
     "go/types"
 )
@@ -56,6 +57,8 @@ type typedIRMathPureProvider struct{
     stock *types.Package
     receipt *typedIRMathPureSourceReceipt
     owners map[*types.Package]bool
+    unitReach map[IRSymbolID]bool // separate original unit-root profile; nil in commands
+    unitTestingProfile []byte
 }
 func(q *typedIRMathPureProvider) symbol(id IRSymbolID)types.Object{
     if q==nil||q.program==nil||id==0||int(id)>=len(q.program.Symbols){return nil}
@@ -106,11 +109,73 @@ func typedIRMathPureOrdinaryCommand(p *IRProgram,profile *typedIRStockProfile)bo
         obj.Name()=="main"&&obj.Pkg()==source.Type&&source.Type.Scope().Lookup("main")==obj
 }
 
-// This proof is limited to ordinary direct commands. Every actual stock
-// Math use must be one of the eleven checked direct pure calls; no
-// import-only, retained-function, unknown-function, global or unsafe
-// capability is implied. Other direct stock imports retain their own
-// independent startup proof obligations.
+// The math-only original unit route must never broaden the shared command
+// predicate, which also gates other stock providers.  The selected testing
+// owner/receipt and all ordinary-route exclusions remain independent.
+func typedIRMathPureOrdinaryUnit(p *IRProgram,profile *typedIRStockProfile)bool{
+    if p==nil||profile==nil||profile!=p.StockProfile||p.Entry!=0||
+        len(p.TestRoots)==0||testingNamedOwner(p)==nil||p.TestingPackage==nil||
+        !p.TestingPackage.Complete()||p.packageIDs[p.TestingPackage]!=0||!p.StockPaths["testing"]||
+        p.TestingGoVersion!=profile.GoVersion||p.TestingGoRoot!=profile.GoRoot||
+        len(p.TestingProfile)==0||
+        p.archiveSource!=nil||p.manualPlan!=nil||p.ownedV7!=nil||p.manualOrdinaryResources!=nil||
+        p.localSourceDisposition!=nil||p.selectedSourceDispositions!=nil||p.manualUnsafeRegions!=nil||
+        p.externalPlan!=nil||p.dependencyCapsuleInput!=nil{return false}
+    return true
+}
+
+// Rejoin the actual original Test roots and package initializer graph on
+// each prepared/final transaction.  All math sites must be in conservatively
+// reachable Test bodies and not in the startup graph. Unknown startup
+// invocations cannot lend permission to omit math's checked private startup.
+func typedIRMathPureUnitReach(p *IRProgram,profile *typedIRStockProfile)(map[IRSymbolID]bool,error){
+    if !typedIRMathPureOrdinaryUnit(p,profile){return nil,fmt.Errorf("missing actual ordinary pure math unit profile")}
+    receipt,err:=typedIRTestingProfile(p.TestingGoVersion,p.TestingGoRoot)
+    if err!=nil{return nil,err}
+    if !bytes.Equal(receipt,p.TestingProfile){return nil,fmt.Errorf("different actual pure math testing source receipt")}
+    tests,startup,err:=typedIRTestingShortRoots(p)
+    if err!=nil{return nil,err}
+    seen:=map[IRSymbolID]bool{}
+    for _,test:=range p.TestRoots{
+        source:=p.SourcePackage(test.Package)
+        if source==nil||source.Type==nil||test.Object==nil||test.Object.Origin()!=test.Object||
+            test.Object.Pkg()!=source.Type||source.Type.Scope().Lookup(test.Name)!=test.Object||
+            test.Name!=test.Object.Name()||!typedIRTestName(test.Name)||seen[test.Symbol]||
+            !p.testingOwnsStandardImport(source.Type,p.TestingPackage){
+            return nil,fmt.Errorf("different actual pure math original Test root")
+        }
+        seen[test.Symbol]=true
+    }
+    fromTests,_,err:=typedIRTestingShortReach(p,tests,false)
+    if err!=nil{return nil,err}
+    fromStartup,unknown,err:=typedIRTestingShortReach(p,startup,true)
+    if err!=nil{return nil,err}
+    if unknown{return nil,fmt.Errorf("unproved invocation in pure math unit startup graph")}
+    // The shared synchronous reach helper intentionally does not follow
+    // asynchronously dispatched bodies. A unit-only stock math profile
+    // cannot treat a startup spawn as an initialization-free call: the
+    // launched body could run before, during, or after Test execution.
+    // Keep the testing.Short helper and the ordinary command profile
+    // unchanged; conservatively refuse every actual startup spawn here.
+    for id:=range fromStartup{
+        f:=p.Function(id)
+        if f==nil||f.Symbol!=id{return nil,fmt.Errorf("different actual pure math unit startup body")}
+        for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+            switch op.Op{
+            case IRGo,IRGoClosure,IRGoIndirect,IRGoMethod:
+                return nil,fmt.Errorf("unproved asynchronous invocation in pure math unit startup graph")
+            }
+        }}
+        delete(fromTests,id)
+    }
+    return fromTests,nil
+}
+
+// Every actual stock Math use must be one of the checked direct pure
+// calls in an ordinary command or separately checked original unit
+// execution. No import-only, retained-function, unknown-function, global,
+// recovery or unsafe capability is implied. Other direct stock imports
+// retain their own independent startup proof obligations.
 func prepareTypedIRMathPureProvider(p *IRProgram,profile *typedIRStockProfile)(*typedIRMathPureProvider,error){
     if p==nil||len(p.Packages)==0{return nil,fmt.Errorf("missing actual pure math typed IR program")}
     q:=&typedIRMathPureProvider{program:p,owners:map[*types.Package]bool{}}
@@ -144,12 +209,19 @@ func prepareTypedIRMathPureProvider(p *IRProgram,profile *typedIRStockProfile)(*
             if _,err:=q.checkCall(f,i);err!=nil{return nil,err}
             if q.receipt==nil{
                 if !typedIRMathPureOrdinaryCommand(p,profile){
-                    return nil,irUnsupported(i.Span,"pure math projection requires its ordinary checked stock command profile")
+                    if !typedIRMathPureOrdinaryUnit(p,profile){
+                        return nil,irUnsupported(i.Span,"pure math projection requires its ordinary checked stock command profile or original unit profile")
+                    }
+                    reach,err:=typedIRMathPureUnitReach(p,profile)
+                    if err!=nil{return nil,irUnsupported(i.Span,err.Error())}
+                    q.unitReach=reach
+                    q.unitTestingProfile=append([]byte(nil),p.TestingProfile...)
                 }
                 receipt,err:=authenticateTypedIRMathPureSource(p,q.stock)
                 if err!=nil{return nil,err}
                 q.receipt=receipt
             }
+            if q.unitReach!=nil&&!q.unitReach[f.Symbol]{return nil,irUnsupported(i.Span,"pure math unit call requires proved post-initialization Test reachability")}
             q.owners[source.Type]=true
         }}
     }
@@ -158,7 +230,9 @@ func prepareTypedIRMathPureProvider(p *IRProgram,profile *typedIRStockProfile)(*
 func(q *typedIRMathPureProvider) ownsStandardImport(source,dep *types.Package)bool{
     if q==nil||q.receipt==nil||q.program==nil||source==nil||dep==nil||dep!=q.stock||
         q.receipt.stock!=dep||q.receipt.program!=q.program||q.receipt.profile!=q.program.StockProfile||
-        !typedIRMathPureOrdinaryCommand(q.program,q.receipt.profile)||
+        !(q.unitReach==nil&&typedIRMathPureOrdinaryCommand(q.program,q.receipt.profile)||
+            q.unitReach!=nil&&typedIRMathPureOrdinaryUnit(q.program,q.receipt.profile)&&
+            bytes.Equal(q.unitTestingProfile,q.program.TestingProfile))||
         q.program.packageIDs[source]==0||q.program.packageIDs[dep]!=0||!q.owners[source]||!q.program.StockPaths["math"]{return false}
     for _,actual:=range source.Imports(){if actual==dep{return true}}
     return false
@@ -167,6 +241,32 @@ func(q *typedIRMathPureProvider) revalidate()error{
     if q==nil||len(q.owners)==0{return nil}
     for source:=range q.owners{
         if !q.ownsStandardImport(source,q.stock){return fmt.Errorf("lost actual pure math direct source import owner")}
+    }
+    if q.unitReach!=nil{
+        reach,err:=typedIRMathPureUnitReach(q.program,q.receipt.profile)
+        if err!=nil{return err}
+        if len(reach)!=len(q.unitReach){return fmt.Errorf("different final pure math unit reachable body census")}
+        for id:=range reach{if !q.unitReach[id]{return fmt.Errorf("different final pure math unit reachable body")}}
+        owners:=map[*types.Package]bool{}
+        for _,f:=range q.program.Functions{
+            source:=q.program.SourcePackage(f.Package)
+            if source==nil||source.Type==nil{return fmt.Errorf("lost actual pure math unit source body")}
+            for _,place:=range f.Places[1:]{
+                if obj:=q.symbol(place.Symbol);obj!=nil&&obj.Pkg()==q.stock{
+                    return irUnsupported(place.Span,"stock math state is outside the pure projection")
+                }
+            }
+            for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+                obj:=q.symbol(i.Symbol)
+                if obj==nil||obj.Pkg()!=q.stock{continue}
+                if !reach[f.Symbol]||!q.ownsStandardImport(source.Type,q.stock){
+                    return irUnsupported(i.Span,"lost pure math unit post-initialization source/effect owner")
+                }
+                if _,err:=q.checkCall(f,i);err!=nil{return err}
+                owners[source.Type]=true
+            }}
+        }
+        if len(owners)!=len(q.owners){return fmt.Errorf("different final pure math unit direct owner census")}
     }
     current,err:=authenticateTypedIRMathPureSource(q.program,q.stock)
     if err!=nil{return err}
@@ -191,6 +291,9 @@ func(q *typedIRMathPureProvider) instruction(e irRustEmitter,i IRInstr)(string,b
     source:=q.program.SourcePackage(e.fn.Package)
     if source==nil||!q.ownsStandardImport(source.Type,obj.Pkg()){
         return "",true,irUnsupported(i.Span,"pure math call lacks exact source/effect owner")
+    }
+    if q.unitReach!=nil&&!q.unitReach[e.fn.Symbol]{
+        return "",true,irUnsupported(i.Span,"pure math unit call lost proved post-initialization Test reachability")
     }
     op,err:=q.checkCall(e.fn,i)
     if err!=nil{return "",true,err}

@@ -478,7 +478,7 @@ func (g *explicitByteCapacity) inspect(info *types.Info, file *ast.File) {
 // conversion whose allocation profile the compiler does not model.
 // Exact typed cap sources and relevant opaque storage are checked; a proved
 // unrelated cap and a contents-only conversion leave output unchanged.
-func (c *Compiler) checkExplicitByteCapacity() {
+func (c *Compiler) explicitByteCapacityReachability() (map[any]bool, bool) {
 	hasCap, hasConversion := false, false
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
@@ -493,7 +493,7 @@ func (c *Compiler) checkExplicitByteCapacity() {
 		}
 	}
 	if !hasCap || !hasConversion {
-		return
+		return nil, false
 	}
 	graph := explicitByteCapacity{
 		from: map[any][]byteCapEdge{}, closures: map[*types.Var]*types.Signature{}, opaque: map[any]bool{},
@@ -513,7 +513,14 @@ func (c *Compiler) checkExplicitByteCapacity() {
 			graph.inspect(p.Info, f)
 		}
 	}
-	found, unknown := graph.reachable()
+	return graph.reachable()
+}
+
+func (c *Compiler) checkExplicitByteCapacity() {
+	found, unknown := c.explicitByteCapacityReachability()
+	if len(found) == 0 && !unknown {
+		return
+	}
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		for _, f := range p.Files {
