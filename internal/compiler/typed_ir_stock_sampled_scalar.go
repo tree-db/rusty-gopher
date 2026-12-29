@@ -44,11 +44,20 @@ func typedIRStockSampledScalarArgument(p *IRProgram,f *IRFunction,x *typedIRForm
  actual,err:=irInterfaceValueType(p,f,v)
  if err!=nil||!types.Identical(actual,want){return 0,typedIRFormatFloatPoint{},false}
  root:=op
- if op.Span!=p.SpanNode(expr){
+ exprSpan:=p.SpanNode(expr)
+ // The ordinary contextual binary lowerer may place a pure
+ // untyped constant conversion at the original operand span.
+ // Restrict this additional geometry to the exact integer arithmetic
+ // operators that can be recursively proved below.
+ operandConvert:=op.Span==exprSpan&&op.Op==IRConvert&&
+  tv.Value!=nil&&irIsUntyped(tv.Type)&&typedIRStockSampledIntegerType(want)&&
+  call.Op==IRBinary&&(call.Token==token.ADD||call.Token==token.SUB||call.Token==token.MUL)
+ if op.Span!=exprSpan||operandConvert{
   // The normal lowerer emits an enclosing-call implicit assignment
   // conversion for an untyped source constant before direct invocation.
-  if tv.Value==nil||!irIsUntyped(tv.Type)||op.Span!=call.Span||op.Op!=IRConvert||
+  if tv.Value==nil||!irIsUntyped(tv.Type)||(!operandConvert&&op.Span!=call.Span)||op.Op!=IRConvert||
    len(op.Inputs)!=1||len(op.Places)!=0{return 0,typedIRFormatFloatPoint{},false}
+  if operandConvert&&!typedIRStockSampledIntegerOp(op,v,f.Values[v].Type,IRConvert,0,1){return 0,typedIRFormatFloatPoint{},false}
   inner,innerPoint,ok:=x.producer(f,op.Inputs[0],point)
   actual,e:=irInterfaceValueType(p,f,op.Inputs[0])
   if !ok||e!=nil||inner.Span!=p.SpanNode(expr)||inner.Op!=IRConst||
@@ -67,7 +76,25 @@ func typedIRStockSampledScalarArgument(p *IRProgram,f *IRFunction,x *typedIRForm
  return n,point,ok
 }
 
-// Independently bind source identifiers and nested ordinary direct scalar calls.
+// Only ordinary predeclared fixed-width integers and target int/uint
+// (including aliases such as byte) in this new arithmetic route.
+// Named integers, uintptr, untyped runtime values and unrelated
+// arithmetic remain conservative boundaries.
+func typedIRStockSampledIntegerType(t types.Type)bool{
+    if t==nil{return false}
+    basic,ok:=types.Unalias(t).(*types.Basic)
+    return ok&&basic.Kind()!=types.Uintptr&&basic.Info()&types.IsInteger!=0&&basic.Info()&types.IsUntyped==0
+}
+
+func typedIRStockSampledIntegerOp(op IRInstr,v IRValueID,typ IRTypeID,kind IROp,tok token.Token,arity int)bool{
+    return op.Op==kind&&op.Type==typ&&op.Token==tok&&len(op.Inputs)==arity&&len(op.Results)==1&&op.Results[0]==v&&
+        op.Symbol==0&&op.Callee==0&&op.Instance==0&&op.Closure==0&&op.Receiver==IRReceiverNone&&op.DeclaringReceiver==0&&
+        len(op.Places)==0&&len(op.FieldPath)==0&&!op.Spread&&!op.Ellipsis&&op.BoundMask==0&&op.Constant==nil&&op.Index==0&&
+        len(op.CompositeKeys)==0&&len(op.SelectCases)==0&&!op.SelectDefault
+}
+
+// Independently bind source identifiers, nested ordinary direct scalar
+// calls and the initial eager integer arithmetic producer profile.
 func typedIRStockSampledScalarDynamicArgument(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,frame *typedIRFormatFloatFrame,at,sample typedIRFormatFloatPoint,expr ast.Expr,v IRValueID,want types.Type,depth int,budget,last *int)bool{
     // Each recursive proof must consume bounded source/physical nodes,
     // and each producer is strictly earlier in the same checked block.
@@ -115,6 +142,74 @@ func typedIRStockSampledScalarDynamicArgument(p *IRProgram,b *typedIRInstanceBin
         place:=f.Places[id]
         return place.ID==id&&place.Kind==IRPlaceSymbol&&place.Symbol==slot&&place.Type==symbol.Type&&
             place.Parent==0&&place.Base==0&&place.Index==0&&len(place.Field)==0&&place.Span==p.SpanNode(x)&&commit(point.row,point.row)
+    case *ast.SelectorExpr:
+        // Initial projected scalar sample: an ordinary single field
+        // of an addressable value struct local/formal/receiver. The
+        // parent is a checked whole variable Place, not a sampled
+        // pointer, computed value, imported/global state, or promoted
+        // embedding path. This is the same existing ordinary Load, not
+        // a new aggregate or mutation authority.
+        base,ok:=ast.Unparen(x.X).(*ast.Ident)
+        if !ok||op.Op!=IRLoad||len(op.Inputs)!=0||len(op.Places)!=1||op.Symbol!=0||
+            op.Type!=f.Values[v].Type||op.Callee!=0||op.Instance!=0||op.Closure!=0||op.Receiver!=IRReceiverNone||
+            op.DeclaringReceiver!=0||len(op.FieldPath)!=0||op.Spread||op.Ellipsis||op.Token!=token.ILLEGAL||
+            op.Constant!=nil||op.Index!=0||op.BoundMask!=0||len(op.CompositeKeys)!=0||len(op.SelectCases)!=0||op.SelectDefault{return false}
+        obj,ok:=source.Info.Uses[base].(*types.Var)
+        bt,typed:=source.Info.Types[base]
+        if !ok||obj.Pkg()!=source.Type||obj.Parent()==obj.Pkg().Scope()||!typed||!bt.Addressable()||
+            bt.Type==nil||!types.Identical(obj.Type(),bt.Type){return false}
+        record,ok:=types.Unalias(bt.Type).Underlying().(*types.Struct)
+        sel:=source.Info.Selections[x]
+        if !ok||sel==nil||sel.Kind()!=types.FieldVal||sel.Indirect()||
+            !types.Identical(sel.Recv(),bt.Type)||!types.Identical(sel.Type(),want)||!types.Identical(tv.Type,want)||
+            len(sel.Index())!=1{return false}
+        ordinal:=sel.Index()[0]
+        fieldObj,ok:=sel.Obj().(*types.Var)
+        if !ok||!fieldObj.IsField()||source.Info.Uses[x.Sel]!=fieldObj||ordinal<0||ordinal>=record.NumFields(){return false}
+        concrete:=record.Field(ordinal)
+        if concrete==nil||concrete.Embedded()||concrete.Name()=="_"||
+            (concrete!=fieldObj&&concrete.Origin()!=fieldObj.Origin())||
+            !types.Identical(concrete.Type(),fieldObj.Type())||!types.Identical(concrete.Type(),want){return false}
+        slot:=b.locals[f.Instance][obj]
+        if slot==0||int(slot)>=len(p.Symbols){return false}
+        // A capture or unrelated external slot is not an ordinary
+        // direct value-struct parent in this first bounded profile.
+        owned:=f.Receiver==slot
+        for _,candidate:=range f.Params{if candidate==slot{owned=true}}
+        for _,candidate:=range f.Locals{if candidate==slot{owned=true}}
+        if !owned{return false}
+        for _,group:=range [][]IRSymbolID{f.Captures,f.CapturedCells,f.Results}{
+            for _,candidate:=range group{if candidate==slot{return false}}
+        }
+        symbol:=p.Symbols[slot]
+        if symbol.ID!=slot||symbol.Object!=obj||symbol.Kind!=IRSymbolVar||
+            symbol.Package!=f.Package||symbol.External||symbol.Global||symbol.Type==0||int(symbol.Type)>=len(p.Types)||
+            p.Types[symbol.Type].Go==nil||!types.Identical(p.Types[symbol.Type].Go,bt.Type){return false}
+        placeID:=op.Places[0]
+        if placeID==0||int(placeID)>=len(f.Places){return false}
+        place:=f.Places[placeID]
+        if place.ID!=placeID||place.Kind!=IRPlaceField||place.Type!=f.Values[v].Type||
+            place.Symbol!=0||place.Base!=0||place.Index!=0||len(place.Field)!=1||place.Field[0]!=ordinal||
+            place.Parent==0||int(place.Parent)>=len(f.Places)||place.Span!=p.SpanNode(x){return false}
+        parent:=f.Places[place.Parent]
+        return parent.ID==place.Parent&&parent.Kind==IRPlaceSymbol&&parent.Symbol==slot&&parent.Type==symbol.Type&&
+            parent.Parent==0&&parent.Base==0&&parent.Index==0&&len(parent.Field)==0&&parent.Span==p.SpanNode(base)&&commit(point.row,point.row)
+    case *ast.UnaryExpr:
+        if !typedIRStockSampledIntegerType(want)||!types.Identical(tv.Type,want)||
+            (x.Op!=token.ADD&&x.Op!=token.SUB)||
+            !typedIRStockSampledIntegerOp(op,v,f.Values[v].Type,IRUnary,x.Op,1){return false}
+        _,child,ok:=typedIRStockSampledScalarArgument(p,f,frame,op,point,x.X,op.Inputs[0],want,false)
+        if !ok||!typedIRStockSampledScalarDynamicArgument(p,b,f,frame,point,child,x.X,op.Inputs[0],want,depth+1,budget,last){return false}
+        return commit(point.row,point.row)
+    case *ast.BinaryExpr:
+        if !typedIRStockSampledIntegerType(want)||!types.Identical(tv.Type,want)||
+            (x.Op!=token.ADD&&x.Op!=token.SUB&&x.Op!=token.MUL)||
+            !typedIRStockSampledIntegerOp(op,v,f.Values[v].Type,IRBinary,x.Op,2){return false}
+        for j,expr:=range []ast.Expr{x.X,x.Y}{
+            _,child,ok:=typedIRStockSampledScalarArgument(p,f,frame,op,point,expr,op.Inputs[j],want,false)
+            if !ok||!typedIRStockSampledScalarDynamicArgument(p,b,f,frame,point,child,expr,op.Inputs[j],want,depth+1,budget,last){return false}
+        }
+        return commit(point.row,point.row)
     case *ast.CallExpr:
         if x.Ellipsis.IsValid()||op.Op!=IRCall||op.Symbol==0||op.Instance==0||
             op.Callee!=0||op.Closure!=0||op.Receiver!=IRReceiverNone||op.DeclaringReceiver!=0||

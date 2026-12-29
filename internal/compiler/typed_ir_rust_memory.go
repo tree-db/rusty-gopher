@@ -38,7 +38,13 @@ func (e irRustEmitter) memoryFieldName(index int, goName string) string {
 }
 
 func (e irRustEmitter) memoryType(id IRTypeID) (string, bool, error) {
-    if e.waitGroupOwner().pointerType(e.p,id){return "Option<&'static (std::sync::Mutex<i64>,std::sync::Condvar)>",true,nil}
+    if group:=e.waitGroupOwner();group!=nil{
+        if group.localRecordType(e.p,id){return "std::sync::Arc<(std::sync::Mutex<i64>,std::sync::Condvar)>",true,nil}
+        if group.pointerType(e.p,id){
+            if group.local{return "Option<std::sync::Arc<(std::sync::Mutex<i64>,std::sync::Condvar)>>",true,nil}
+            return "Option<&'static (std::sync::Mutex<i64>,std::sync::Condvar)>",true,nil
+        }
+    }
 	if _,ok:=e.recursiveSliceMember(id);ok{return e.recursiveSliceCarrier(id),true,nil}
 	t, valid := e.memoryShape(id)
 	if !valid {
@@ -966,6 +972,7 @@ func (e irRustEmitter) sharedPrimitiveArrayZero(id IRTypeID, rustArray string) (
 }
 
 func (e irRustEmitter) memoryZero(id IRTypeID) (string, bool, error) {
+    if e.waitGroupOwner().localRecordType(e.p,id){return "std::sync::Arc::new((std::sync::Mutex::new(0),std::sync::Condvar::new()))",true,nil}
 	ty, handled, err := e.memoryType(id)
 	if !handled || err != nil {
 		return "", handled, err
@@ -994,7 +1001,9 @@ func (e irRustEmitter) memorySlotInit(id IRSymbolID, value string) (string, bool
 		return "", true, err
 	}
 	if value == "" {
-		if zero, ok := e.sharedPrimitiveArrayZero(e.p.Symbols[id].Type, ty); ok {
+        if e.waitGroupOwner().localRecordType(e.p,e.p.Symbols[id].Type){
+            value="std::sync::Arc::new((std::sync::Mutex::new(0),std::sync::Condvar::new()))"
+        }else if zero, ok := e.sharedPrimitiveArrayZero(e.p.Symbols[id].Type, ty); ok {
 			value = zero
 		} else {
 			value = "<" + ty + ">::default()"

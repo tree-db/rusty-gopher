@@ -74,6 +74,8 @@ type typedIRFocusedRootCutFragmentReceipt struct{
     Cuts []typedIRFocusedRootCutABI `json:"cuts,omitempty"`
     ErrorReadCuts []typedIRFocusedRootCutErrorReadABI `json:"error_read_cuts,omitempty"`
     NamedErrorResult *typedIRFocusedRootCutNamedErrorResult `json:"named_error_result,omitempty"`
+    ScalarCutResult *typedIRFocusedRootCutScalarResult `json:"scalar_cut_result,omitempty"`
+    GuardedBoolResult *typedIRFocusedRootCutGuardedResult `json:"guarded_bool_result,omitempty"`
     Writes []typedIRFocusedRootCutWrite `json:"writes,omitempty"`
     RuntimeAssets []typedIRFocusedMethodFragmentAsset `json:"runtime_assets,omitempty"`
     SelectedMapErrorABI *typedIRFocusedRootMapErrorABI `json:"selected_map_error_abi,omitempty"`
@@ -513,7 +515,32 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     if err:=verifyTypedIRFunction(p,f);err!=nil{return nil,err}
     var namedErrorResult *typedIRFocusedRootCutNamedErrorResult
     if mapMode&&(len(plan.readIndexes)!=0||len(plan.errorReads)!=0||plan.descriptor!=nil||len(local.ErrorReads)!=0||len(local.ReadIndexes)!=0||local.ReceiverDescriptor!=nil){return fail("mixed private selected-map and structural root profile")}
-    extended:=!mapMode&&(len(plan.readIndexes)!=0||len(plan.errorReads)!=0||len(f.Results)!=0)
+    var scalarResult *typedIRFocusedRootCutScalarResult
+    scalarSource:=typedIRFocusedRootCutScalarSourceFor(plan)
+    if scalarSource!=nil{
+        // Keep the ordinary source/physical cut receipt and the direct
+        // returned scalar proof independently rejoined before emission.
+        exact,e:=plan.verifiedIR(p,b,f,budget)
+        if e!=nil{return nil,e}
+        if exact==nil||!reflect.DeepEqual(exact,local){return fail("different exact rejoined private scalar root IR")}
+        scalarResult,e=typedIRFocusedRootCutScalarPhysical(p,b,f,plan.root.owner.Info,scalarSource)
+        if e!=nil{return nil,e}
+        if len(local.Calls)!=1||local.Calls[0].Symbol!=scalarResult.CutSymbol||local.Calls[0].Instance!=scalarResult.CutInstance||
+            len(local.Calls[0].Results)!=1||local.Calls[0].Results[0]!=scalarResult.ReturnValue{return fail("different actual scalar cut receipt")}
+    }
+    var guardedResult *typedIRFocusedRootCutGuardedResult
+    guardedSource:=typedIRFocusedRootCutGuardedSourceFor(plan)
+    if guardedSource!=nil{
+        exact,e:=plan.verifiedIR(p,b,f,budget)
+        if e!=nil{return nil,e}
+        if exact==nil||!reflect.DeepEqual(exact,local){return fail("different exact rejoined private guarded Boolean root IR")}
+        guardedResult,e=typedIRFocusedRootCutGuardedPhysical(p,b,f,plan.root.owner.Info,guardedSource)
+        if e!=nil{return nil,e}
+        if len(local.Calls)!=1||local.Calls[0].Symbol!=guardedResult.CutSymbol||local.Calls[0].Instance!=guardedResult.CutInstance||
+            local.Calls[0].MethodValue!=guardedResult.MethodValue||local.Calls[0].ReceiverValue!=guardedResult.MethodReceiver||
+            len(local.Calls[0].Results)!=1||local.Calls[0].Results[0]!=guardedResult.CutResult{return fail("different actual guarded Boolean cut receipt")}
+    }
+    extended:=!mapMode&&scalarResult==nil&&guardedResult==nil&&(len(plan.readIndexes)!=0||len(plan.errorReads)!=0||len(f.Results)!=0)
     if extended{
         // Exact source/ordinary physical IR is freshly independently
         // rejoined under the same bounded budget before any emission.
@@ -726,6 +753,14 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
             }
         }
     }
+    if scalarResult!=nil||guardedResult!=nil{
+        // This alternate profile was admitted only for complete small
+        // data records; render that complete source record, never a
+        // nominally incompatible partial receiver for this direct cut.
+        receiverShape,ok:=e.memoryShape(p.Symbols[f.Receiver].Type)
+        if !ok||receiverShape.Kind!=IRTypePointer||!typedIRFocusedRootCutSmallData(typ(receiverShape.Elem)){return fail("exact complete scalar cut receiver data")}
+        q.full[receiverShape.Elem]=true
+    }
     if err=q.demandEqualityFields(f);err!=nil{return nil,err}
     // Only demanded types/actual projected fields are rendered. The
     // full checker/IR type graph remains unchanged and is not claimed
@@ -828,6 +863,14 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     rendered.CutTraitRust=trait.String();rendered.CutTraitSHA256=externalSHA([]byte(trait.String()))
     rendered.Receiver=receiverABI;rendered.Params=params;rendered.Results=results;rendered.Records=records
     rendered.Cuts=cuts;rendered.ErrorReadCuts=errorCuts;rendered.Writes=writes;rendered.RuntimeAssets=assets
+    if scalarResult!=nil{
+        if len(cuts)!=1||len(writes)!=0||len(errorCuts)!=0||len(r.panicSites)!=0||len(r.errors)!=0{return fail("exact scalar cut source-only ABI")}
+        rendered.ScalarCutResult=scalarResult
+    }
+    if guardedResult!=nil{
+        if len(cuts)!=1||len(r.methodRefs)!=1||len(r.cutCalls)!=1||len(writes)!=0||len(errorCuts)!=0||len(r.panicSites)!=0||len(r.errors)!=0{return fail("exact guarded Boolean cut source-only ABI")}
+        rendered.GuardedBoolResult=guardedResult
+    }
     rendered.ExplicitUnsupportedPanicEdges=len(r.panicSites);rendered.ErrorNilnessOnly=!mapMode&&len(r.errors)>0;rendered.FullRootControl=true
     rendered.SelectedMapErrorABI=mapABI;rendered.SelectedMapRuntimeSources=mapRuntimeSources
     return rendered,nil

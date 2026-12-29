@@ -146,6 +146,18 @@ func(e *irRustEmitter) byteFmtExpression(t types.Type,ref string)(string,error){
     return fmt.Sprintf("{ let mut bytes=Vec::new(); for at in 0..(%s).len() { bytes.push((%s).get(at) as u8); } crate::go_fmt_scalar::aggregate_bytes(&bytes,spec) }",ref,ref),nil
 }
 
+// Plain %q on the actual unnamed []string type quotes each visible
+// string separately. Defined/nested element types and modifiers remain
+// outside this first exact profile; an alias of []string is identical.
+func typedIRFmtQuotedStringSlice(t types.Type)bool{
+    if t==nil{return false}
+    slice,ok:=types.Unalias(t).(*types.Slice)
+    return ok&&types.Identical(slice.Elem(),types.Typ[types.String])
+}
+func typedIRFmtQuotedStringSliceSpec(spec *typedIRFmtSpec,t types.Type)bool{
+    return spec!=nil&&spec.verb=='q'&&spec.flags==0&&spec.width==-1&&spec.precision==-1&&typedIRFmtQuotedStringSlice(t)
+}
+
 // Attach only the actual static capabilities of this typed value. The
 // existing ordinary default renderer and its strict no-nested-method
 // predicate remain unchanged. New syntax/text/decimal modes cannot be
@@ -173,6 +185,11 @@ func(e *irRustEmitter) staticAggregateFmtBranches(t types.Type,ref string)([]str
     if typedIRFmtSyntaxAggregateSupported(t){
         expression,err:=e.syntaxFmtExpression(t,ref,0,map[types.Type]bool{});if err!=nil{return nil,err}
         parts=append(parts,"if spec.go_syntax() { return "+expression+"; }")
+    }
+    if typedIRFmtQuotedStringSlice(t){
+        // Iterate the live visible Slice header, not the backing extent
+        // or a prior snapshot. Nil and empty both have zero elements.
+        parts=append(parts,"if spec.quoted_string_slice() { let mut out = vec![b'[']; for at in 0..("+ref+").len() { if at != 0 { out.push(b' '); } let item = ("+ref+").get(at); out.extend(crate::go_fmt_scalar::aggregate_quoted_string(&item, spec)?); } out.push(b']'); return Ok(out); }")
     }
     if typedIRFmtByteElement(t)!=nil{
         expression,err:=e.byteFmtExpression(t,ref);if err!=nil{return nil,err}
