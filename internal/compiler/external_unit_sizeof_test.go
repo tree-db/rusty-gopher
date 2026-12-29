@@ -91,22 +91,22 @@ func TestWord(t *testing.T) {
 			}
 			owner := &Package{Type: types.NewPackage("sample", "sample")}
 			p := &Package{Type: pkg, Info: info, Files: files, externalOwner: owner}
-			c := &Compiler{fs: fs, stockArithmetic: &stockArithmeticPlan{pkg: owner}, externalUnitSizeofInputs: inputs}
+			c := &Compiler{fs: fs, stockArithmetic: &stockArithmeticPlan{pkg: owner}, heapProfileName: heapMode, externalUnitCandidates: inputs}
 			originalUses := c.externalUnitSizeofUses(p)
-			c.externalUnitSizeofInputs["unused_test.go"] = []byte("package sample_test")
+			c.externalUnitCandidates["unused_test.go"] = []byte("package sample_test")
 			if !tc.selected {
 				end := len(file.Decls) - 1
 				dropTestRootFacts(info, file.Decls[end])
 				file.Decls = file.Decls[:end]
 			}
 			c.planExternalUnitSizeof(p, originalUses)
-			if split && (len(p.externalUnitSizeofAliases) != 1 || string(c.externalUnitSizeofInputs[aliasPath]) != aliasSource) {
+			if split && (len(p.externalUnitSizeofAliases) != 1 || string(c.externalUnitInputs[aliasPath]) != aliasSource) {
 				t.Fatal("separate alias declaration lost its checked bytes")
 			}
-			if _, kept := c.externalUnitSizeofInputs["unused_test.go"]; kept {
+			if _, kept := c.externalUnitInputs["unused_test.go"]; kept {
 				t.Fatal("unrelated file retained as a layout proof")
 			}
-			if _, kept := c.externalUnitSizeofInputs[path]; kept != tc.admitted {
+			if _, kept := c.externalUnitInputs[path]; kept != tc.admitted {
 				t.Fatalf("layout proof retained %t, want %t", kept, tc.admitted)
 			}
 			if got := len(p.externalUnitSizeofImports) == 1; got != tc.admitted {
@@ -120,18 +120,18 @@ func TestExternalUnitSizeofRefusesStaleCapturedSource(t *testing.T) {
 	root := t.TempDir()
 	name := filepath.Join(root, "layout_test.go")
 	original := []byte("package layout_test\n")
-	c := &Compiler{root: root, externalUnitSizeofInputs: map[string][]byte{name: original}}
+	c := &Compiler{root: root, externalUnitInputs: map[string][]byte{name: original}}
 	if err := os.WriteFile(name, original, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.checkExternalUnitSizeofInputs(); err != nil {
+	if err := c.checkExternalUnitInputs(); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(name, []byte("package stale_test\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out := filepath.Join(root, "rust")
-	if err := c.publish(out, "none"); err == nil || err.Error() != "external unit layout input changed after capture: layout_test.go" {
+	if err := c.publish(out, "none"); err == nil || err.Error() != "external unit input changed after capture: layout_test.go" {
 		t.Fatalf("stale source was not diagnosed: %v", err)
 	}
 	if _, err := os.Stat(out); !os.IsNotExist(err) {
@@ -147,9 +147,9 @@ func TestExternalUnitSizeofRechecksAtRename(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &Compiler{
-		root:                     root,
-		files:                    map[string][]byte{"Cargo.toml": []byte("[workspace]\n")},
-		externalUnitSizeofInputs: map[string][]byte{input: raw},
+		root:               root,
+		files:              map[string][]byte{"Cargo.toml": []byte("[workspace]\n")},
+		externalUnitInputs: map[string][]byte{input: raw},
 	}
 	// Make the edit synchronously during formatting, after writes to the stage.
 	tool := `#!/bin/sh
@@ -174,7 +174,7 @@ fi
 	if edited, readErr := os.ReadFile(input); readErr != nil || string(edited) != "package revised_test\n" {
 		t.Fatalf("postprocess edit did not occur: %s, %v, publish %v", edited, readErr, err)
 	}
-	if err == nil || err.Error() != "external unit layout input changed after capture: layout_test.go" {
+	if err == nil || err.Error() != "external unit input changed after capture: layout_test.go" {
 		t.Fatalf("missing publication refusal: %v", err)
 	}
 	if _, err := os.Lstat(out); !os.IsNotExist(err) {
@@ -259,7 +259,7 @@ esac
 	}
 	_, outputErr := os.Lstat(out)
 	stages, globErr := filepath.Glob(filepath.Join(c.root, ".go2rust-stage-*"))
-	want := "external unit layout input changed after capture: " + filepath.Base(path)
+	want := "external unit input changed after capture: " + filepath.Base(path)
 	if err == nil || err.Error() != want || !os.IsNotExist(outputErr) || len(stages) != 0 || globErr != nil {
 		t.Fatalf("wanted %q, no stage and no output, got publish %v, output %v, stages %v (%v)", want, err, outputErr, stages, globErr)
 	}
@@ -295,7 +295,7 @@ func TestWidth(t *testing.T) {
 			if phase != "unchanged" {
 				inputs[sparePath] = []byte(sources[sparePath])
 			}
-			c := &Compiler{root: root, fs: fs, stockArithmetic: &stockArithmeticPlan{pkg: owner}, externalUnitSizeofInputs: inputs}
+			c := &Compiler{root: root, fs: fs, stockArithmetic: &stockArithmeticPlan{pkg: owner}, heapProfileName: heapMode, externalUnitCandidates: inputs}
 			c.planExternalUnitSizeof(p, c.externalUnitSizeofUses(p))
 			if phase == "required-uncaptured" {
 				if len(p.externalUnitSizeofImports) != 0 {
@@ -303,7 +303,7 @@ func TestWidth(t *testing.T) {
 				}
 				return
 			}
-			if len(p.externalUnitSizeofImports) != 1 || c.externalUnitSizeofInputs[sparePath] != nil {
+			if len(p.externalUnitSizeofImports) != 1 || c.externalUnitInputs[sparePath] != nil {
 				t.Fatal("expected the layout proof to exclude the explicitly typed function's body dependencies")
 			}
 			checkExternalUnitProofPublication(t, c, helperPath, "package pilot_test\nfunc number() uint32 { return 4 }\n", phase)
@@ -379,7 +379,7 @@ func TestExternalUnitSizeofTypeOrigins(t *testing.T) {
 								inputs[file] = []byte(source)
 							}
 						}
-						c := &Compiler{root: root, fs: fs, stockArithmetic: &stockArithmeticPlan{pkg: owner}, externalUnitSizeofInputs: inputs}
+						c := &Compiler{root: root, fs: fs, stockArithmetic: &stockArithmeticPlan{pkg: owner}, heapProfileName: heapMode, externalUnitCandidates: inputs}
 						c.planExternalUnitSizeof(p, c.externalUnitSizeofUses(p))
 						want := 0
 						if complete {
