@@ -22,6 +22,7 @@ type externalUnitTypeDecl struct {
 }
 
 func newExternalUnitTypeInputs(c *Compiler, p *Package, captured map[string][]byte) *externalUnitTypeInputs {
+	c.indexExternalUnitDecls(p)
 	in := &externalUnitTypeInputs{
 		decls: map[types.Object]externalUnitTypeDecl{},
 		uses:  map[*types.Package]map[*ast.Ident]types.Object{},

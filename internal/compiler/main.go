@@ -198,6 +198,7 @@ type Compiler struct {
 	externalUnitCandidates map[string][]byte
 	externalUnitDecls map[types.Object]ast.Node
 	externalUnitInputs map[string][]byte
+	externalUnitSDK *rebuiltTestSources
 	usesStringSplitSeq bool
 	stringSplitSeqSites map[*ast.RangeStmt]*ast.CallExpr
 	boundedChannelCode map[*ast.FuncDecl]string
@@ -1958,12 +1959,7 @@ func (c *Compiler) parseGoFile(path string) (*ast.File, error) {
 	if raw := c.stockStringliteSource(path); raw != nil {
 		return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 	}
-	if c.stockArithmetic != nil {
-		if raw, ok := c.stockArithmetic.packageSource[path]; ok {
-			return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
-		}
-	}
-	if raw, ok := c.externalUnitCandidates[path]; ok {
+	if raw, ok := c.arithmeticParserSource(path); ok {
 		return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 	}
 	if c.requiresStrictOriginalInput(path) {
@@ -2243,6 +2239,9 @@ func scalarMethodName(v *types.Named, s string) string {
 }
 func (e Emitter) basic(t types.Type, n ast.Node) string {
 	t = e.wallStockInteger(e.actualType(t))
+	if canonical := e.unitCallableAlias(t); canonical != nil {
+		t = canonical
+	}
 	// The joined ordinary binary32 payload accepts exact aliases, not
 	// defined numeric types. Keep native reads on its existing f32 path.
 	if alias, ok := t.(*types.Alias); ok && e.c != nil && e.p != nil && e.ordinaryAnyCollections() &&
@@ -2676,6 +2675,9 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		e.reject(a, "type alias or generic type")
 	}
 	if a.Assign.IsValid() {
+		if t := e.unitCallableAlias(e.p.Info.Defs[a.Name].Type()); t != nil {
+			return "#[allow(non_camel_case_types)]\npub type " + name(a.Name.Name) + " = " + e.unitCallableType(t, a) + ";\n"
+		}
 		if e.stringBuilderAlias(e.p.Info.Defs[a.Name].Type()) {
 			return e.stringBuilderAliasDecl(a)
 		}
@@ -8311,11 +8313,8 @@ func (c *Compiler) emit() {
 					c.bad(f.Pos(), stockExternalUnitMode, "selected strings output lacks its original frozen source")
 				}
 			}
-			if !captured && c.stockArithmetic != nil {
-				raw, captured = c.stockArithmetic.packageSource[abs]
-			}
 			if !captured {
-				raw, captured = c.externalUnitInputs[abs]
+				raw, captured = c.arithmeticParserSource(abs)
 			}
 			if !captured && c.markerSource != nil {
 				raw, captured = c.markerSource.logical[abs]

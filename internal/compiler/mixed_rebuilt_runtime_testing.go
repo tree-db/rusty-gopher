@@ -25,6 +25,13 @@ type rebuiltTestExport struct {
 	archive []byte
 }
 
+// The ordinary roster is private to this certification. Re-hash it and
+// the separately pinned test augmentation without rebuilding archives.
+type rebuiltTestSources struct {
+	ordinary                         map[string]GoPackage
+	digest, exportFile, exportDigest string
+}
+
 // Extend only the already certified stock augmentation. Production and
 // internal test imports, other external importers and the generated launcher
 // continue to use their existing graph rules.
@@ -122,6 +129,10 @@ func (c *Compiler) certifyRebuiltRuntimeTesting(p *Package, x GoPackage, listed 
 			reject("missing or mismatched Go build ID for rebuilt export: " + id)
 		}
 		edges[path] = rebuiltTestExport{id: id, archive: want.archive}
+	}
+	c.externalUnitSDK = &rebuiltTestSources{
+		ordinary: ordinary, digest: rebuiltRuntimeTestingInputDigest,
+		exportFile: filepath.Join(p.Dir, "export_test.go"), exportDigest: rebuiltTestExportDigest,
 	}
 	return edges
 }

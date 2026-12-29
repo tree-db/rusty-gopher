@@ -34,6 +34,18 @@ func (c *Compiler) captureExternalUnitInputs(owner *Package) {
 	}
 }
 
+// Parsing and the manifest share this snapshot. Recovery separately retains
+// just the subset whose identity it must recheck before publication.
+func (c *Compiler) arithmeticParserSource(path string) ([]byte, bool) {
+	if c.stockArithmetic != nil {
+		if raw, ok := c.stockArithmetic.packageSource[path]; ok {
+			return raw, true
+		}
+	}
+	raw, ok := c.externalUnitCandidates[path]
+	return raw, ok
+}
+
 func (c *Compiler) checkExternalUnitInputs() error {
 	paths := make([]string, 0, len(c.externalUnitInputs))
 	for path := range c.externalUnitInputs {
@@ -47,6 +59,14 @@ func (c *Compiler) checkExternalUnitInputs() error {
 			return fmt.Errorf("external unit input changed after capture: %s", filepath.ToSlash(rel))
 		}
 	}
+	if sdk := c.externalUnitSDK; sdk != nil {
+		if !matchesRebuiltStockFile(sdk.exportFile, sdk.exportDigest) {
+			return fmt.Errorf("rebuilt test source changed after capture: %s", filepath.Base(sdk.exportFile))
+		}
+		if digest, ok := fmtStockInputsDigest(c.root, sdk.ordinary); !ok || digest != sdk.digest {
+			return fmt.Errorf("rebuilt test source changed after capture: runtime/testing dependency closure")
+		}
+	}
 	return nil
 }
 
@@ -58,6 +78,12 @@ func (c *Compiler) externalObserverSources(p *Package, root *ast.FuncDecl, input
 	if p == nil || p.Type == nil || p.Info == nil || root == nil {
 		return false
 	}
+	return c.externalUnitBodySources(p, p.Info.Uses, inputs, root)
+}
+
+// Index the original declarations once, before test selection can prune
+// syntax or use facts. The layout proof continues to use type syntax only.
+func (c *Compiler) indexExternalUnitDecls(p *Package) {
 	if c.externalUnitDecls == nil {
 		c.externalUnitDecls = map[types.Object]ast.Node{}
 		for _, file := range p.Files {
@@ -85,8 +111,13 @@ func (c *Compiler) externalObserverSources(p *Package, root *ast.FuncDecl, input
 			}
 		}
 	}
-	work := []ast.Node{root}
-	seen := map[ast.Node]bool{root: true}
+}
+
+// Both recovery and callable proofs consume values, including helper
+// bodies and initializers. Visit each checked declaration once per proof.
+func (c *Compiler) externalUnitBodySources(p *Package, uses map[*ast.Ident]types.Object, inputs map[string][]byte, work ...ast.Node) bool {
+	c.indexExternalUnitDecls(p)
+	seen := map[ast.Node]bool{}
 	for len(work) > 0 {
 		node := work[len(work)-1]
 		work = work[:len(work)-1]
@@ -102,8 +133,13 @@ func (c *Compiler) externalObserverSources(p *Package, root *ast.FuncDecl, input
 			if !valid || !ok {
 				return valid
 			}
-			obj := p.Info.Uses[id]
-			if obj == nil || obj.Pkg() != p.Type || obj.Parent() != p.Type.Scope() {
+			obj := uses[id]
+			if obj == nil || obj.Pkg() != p.Type {
+				return true
+			}
+			if fn, ok := obj.(*types.Func); ok {
+				obj = fn.Origin()
+			} else if obj.Parent() != p.Type.Scope() {
 				return true
 			}
 			decl := c.externalUnitDecls[obj]

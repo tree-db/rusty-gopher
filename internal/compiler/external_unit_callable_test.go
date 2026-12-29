@@ -55,6 +55,12 @@ func TestExternalUnitCallableProof(t *testing.T) {
 		want int
 	}{
 		{"typed target", func(s string) string { return s }, 1},
+		{"alias chain", func(s string) string {
+			return strings.Replace(strings.ReplaceAll(s, "uint", "Word"), "func static", "type Word = Width\ntype Width = uint\nfunc static", 1)
+		}, 1},
+		{"defined word", func(s string) string {
+			return strings.Replace(strings.ReplaceAll(s, "uint", "Word"), "func static", "type Word uint\nfunc static", 1)
+		}, 0},
 		{"no captures", func(s string) string {
 			return strings.Replace(s, `t.Errorf("got %d %d", got, high)`, "_, _ = got, high", 1)
 		}, 1},
@@ -176,6 +182,17 @@ func TestExternalUnitCallableDeclarationPublication(t *testing.T) {
 		{"helper before rename", "helper_alias_test.go", "before-rename"},
 		{"wrapper before rename", "wrapper_alias_test.go", "before-rename"},
 		{"transitive before rename", "word_test.go", "before-rename"},
+		{"target body before staging", "addition_test.go", "before-stage"},
+		{"target body before rename", "addition_test.go", "before-rename"},
+		{"transitive body before rename", "delta_test.go", "before-rename"},
+		{"typed initializer before rename", "initial_test.go", "before-rename"},
+		{"helper body before rename", "want_test.go", "before-rename"},
+		{"argument before rename", "arg_test.go", "before-rename"},
+		{"uncaptured body", "addition_test.go", "required-uncaptured"},
+		{"uncaptured transitive body", "delta_test.go", "required-uncaptured"},
+		{"uncaptured initializer", "initial_test.go", "required-uncaptured"},
+		{"uncaptured helper", "want_test.go", "required-uncaptured"},
+		{"uncaptured argument", "arg_test.go", "required-uncaptured"},
 		{"unchanged with uncaptured unrelated", "word_test.go", "unchanged"},
 		{"uncaptured helper alias", "helper_alias_test.go", "required-uncaptured"},
 		{"uncaptured target alias", "target_alias_test.go", "required-uncaptured"},
@@ -189,14 +206,19 @@ func TestExternalUnitCallableDeclarationPublication(t *testing.T) {
 				"pilot_test.go": `package pilot_test
 import "testing"
 func TestPilot(t *testing.T) {
-	verify := func(f func(uint64, HelperWord, uint64) (HelperWord, uint64), x, y, c uint64) {
+	verify := func(f func(HelperWord, HelperWord, uint64) (HelperWord, uint64), x, y, c uint64) {
 		got, high := f(x, y, c)
-		if got != 3 || high != 0 { t.Errorf("got %d %d", got, high) }
+		if got != wanted() || high != 0 { t.Errorf("got %d %d", got, high) }
 	}
-	verify(func(x uint64, y WrapperWord, c uint64) (uint64, WrapperWord) { return static(x, y, c) }, 1, 2, 0)
+	verify(func(x uint64, y WrapperWord, c uint64) (uint64, WrapperWord) { return static(x, y, c) }, 1, 2, argument())
 }
 `,
-				"target_test.go":        "package pilot_test\nfunc static(x, y, c uint64) (TargetWord, uint64) { return x + y + c + spare(), 0 }\n",
+				"target_test.go":        "package pilot_test\nfunc static(x, y, c uint64) (TargetWord, uint64) { return x + y + c + addition(), 0 }\n",
+				"addition_test.go":      "package pilot_test\nfunc addition() uint64 { return delta() }\n",
+				"delta_test.go":         "package pilot_test\nfunc delta() uint64 { return offset }\nconst offset uint64 = initial\n",
+				"initial_test.go":       "package pilot_test\nconst initial uint64 = 0\n",
+				"want_test.go":          "package pilot_test\nfunc wanted() uint64 { return 3 }\n",
+				"arg_test.go":           "package pilot_test\nfunc argument() uint64 { return 0 }\n",
 				"helper_alias_test.go":  "package pilot_test\ntype HelperWord = Word\n",
 				"target_alias_test.go":  "package pilot_test\ntype TargetWord = Word\n",
 				"wrapper_alias_test.go": "package pilot_test\ntype WrapperWord = Word\n",
@@ -218,16 +240,19 @@ func TestPilot(t *testing.T) {
 			c.planExternalUnitProofs(p, c.externalUnitSizeofUses(p))
 			if tc.phase == "required-uncaptured" {
 				if p.externalUnitCallables != nil {
-					t.Fatal("admitted a callable without its signature declaration sources")
+					t.Fatal("admitted a callable without its declaration and body sources")
 				}
 				return
 			}
 			if p.externalUnitCallables == nil || c.externalUnitInputs[filepath.Join(root, "spare_test.go")] != nil {
-				t.Fatal("expected callable proof without the target's explicitly typed body dependencies")
+				t.Fatal("expected callable proof independent of the unreferenced file")
 			}
 			path := filepath.Join(root, tc.path)
-			cut := strings.LastIndex(sources[path], "=")
-			checkExternalUnitProofPublication(t, c, path, sources[path][:cut]+"= uint32\n", tc.phase)
+			changed := sources[path] + "// changed after parsing\n"
+			if strings.Contains(sources[path], "type ") {
+				changed = sources[path][:strings.LastIndex(sources[path], "=")] + "= uint32\n"
+			}
+			checkExternalUnitProofPublication(t, c, path, changed, tc.phase)
 		})
 	}
 }
