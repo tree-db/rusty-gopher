@@ -124,6 +124,11 @@ func (s typedIRStartupSDK) checkTaskPins() error {
 // Startup-free profiles never consume this receipt. Check the exact
 // source set used by the selected path again after staging the crate.
 func (p *IRProgram) checkStartupSDK() error {
+	if p.archiveSource != nil {
+		if err := p.archiveSource.checkStartupSDK(); err != nil {
+			return err
+		}
+	}
 	s := p.ordinaryStartup
 	if s == nil {
 		return nil

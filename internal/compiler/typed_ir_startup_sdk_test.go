@@ -272,3 +272,23 @@ func testTypedIRStartupSDKPublication(t *testing.T, real string) {
 		})
 	}
 }
+
+func TestTypedIRStartupSDKArchivePublication(t *testing.T) {
+	root := resolvedStartupSDKTestRoot(t)
+	s := &typedIROrdinaryArchivedSource{sdk: captureTypedIRStartupSDK(root)}
+	s.env.GOROOT = root
+	p := &IRProgram{archiveSource: s}
+	if err := p.checkStartupSDK(); err != nil {
+		t.Fatalf("startup-free archive: %v", err)
+	}
+	s.graph = &typedIRArchivedGraph{commandTasks: map[string]string{}}
+	if err := p.checkStartupSDK(); err == nil || !strings.Contains(err.Error(), "pinned Go executable") {
+		t.Fatalf("missing command pins: %v", err)
+	}
+	s.graph.commandTasks = nil
+	s.unit = &typedIRArchivedUnitSource{}
+	s.env.GOROOT = resolvedStartupSDKTestRoot(t)
+	if err := p.checkStartupSDK(); err == nil || !strings.Contains(err.Error(), "SDK directory") {
+		t.Fatalf("changed unit SDK: %v", err)
+	}
+}

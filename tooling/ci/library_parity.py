@@ -119,6 +119,8 @@ def tool_identity(path):
 
 
 def verify_tools(tools):
+    if "cargo" in tools:
+        verify_rust_path(str(Path(tools["cargo"]["path"]).parent))
     for name, saved in tools.items():
         try:
             observed = tool_identity(saved["path"])
@@ -128,6 +130,10 @@ def verify_tools(tools):
                 f"{name} executable changed during qualification")
 
 
+def verify_rust_path(path):
+    require(not shutil.which("go", path=path), "invalid-environment", "Go visible in Rust PATH")
+
+
 class RunTools:
     """Keep the first failed check even when a product records and handles it."""
 
@@ -135,14 +141,24 @@ class RunTools:
         self.identities = identities
         self.error = None
 
-    def verify(self):
+    def verify(self, env=None):
         if self.error is not None:
             raise Failure(self.error["kind"], self.error["reason"])
         try:
+            if env is not None:
+                verify_rust_path(env["PATH"])
             verify_tools(self.identities)
         except Failure as exc:
             self.error = failure(exc)
             raise
+
+    @contextmanager
+    def rust_process(self, env):
+        self.verify(env)
+        try:
+            yield
+        finally:
+            self.verify(env)
 
 
 def bind_go_path(env, go):
@@ -253,8 +269,9 @@ def run(argv, cwd, env, logs, label, steps):
                 completed = overflow is None or child.poll() is not None
             except subprocess.TimeoutExpired:
                 timed_out = True
+                completed = child.poll() is not None
             finally:
-                if not completed or overflow:
+                if timed_out or not completed or overflow:
                     try:
                         os.killpg(child.pid, signal.SIGKILL)
                     except ProcessLookupError:
@@ -648,18 +665,16 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
             entry = harness or crate / "src/lib.rs"
             package_id = None
             for label, extra in (("metadata", ["--no-deps"]), ("resolution", [])):
-                tools.verify()
                 check_cargo_config(crate, rust_env)
-                with checkpoint(directory.parent, rows, result):
+                with checkpoint(directory.parent, rows, result), tools.rust_process(rust_env):
                     workspace = successful([rust_env["CARGO"], "metadata", *pinned, "--format-version", "1", *extra],
                                            crate, rust_env, directory, f"{mode}-{label}", histories)
                 observed = check_workspace(crate, decode(workspace), entry, resolved=not extra)
                 require(package_id is None or package_id == observed,
                         "cargo-workspace", "resolved package does not match the declared crate")
                 package_id = observed
-            tools.verify()
             check_cargo_config(crate, rust_env)
-            with checkpoint(directory.parent, rows, result):
+            with checkpoint(directory.parent, rows, result), tools.rust_process(rust_env):
                 raw = successful([rust_env["CARGO"], "test", "--no-run", *pinned, *flags,
                                   *cargo_target, "--message-format=json", "--target-dir", target],
                                  crate, rust_env, directory, f"{mode}-build", histories)
@@ -676,7 +691,7 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
                 command, child_env = [executable], {**rust_env, "GO2RUST_TEST_RECEIPT": str(receipt)}
             else:
                 command, child_env = [executable, "--test-threads=1"], rust_env
-            with checkpoint(directory.parent, rows, result):
+            with checkpoint(directory.parent, rows, result), tools.rust_process(child_env):
                 step, stdout, _ = run_profile(stage, command, crate, child_env, directory, f"{mode}-run", histories)
             require_success(step)
             require(executable_sha(executable) == stage["executable_sha256"],
@@ -794,7 +809,7 @@ def native_tools(out, env, steps, go, identities):
     for name in ("cc", "gcc", "as", "ld", "ar"):
         if path := shutil.which(name, path=env["PATH"]):
             (tools / name).symlink_to(path)
-    require(not shutil.which("go", path=str(tools)), "invalid-environment", "Go visible in Rust PATH")
+    verify_rust_path(str(tools))
     rust_env = {"PATH": str(tools), "HOME": str(home), "CARGO_HOME": str(home),
                 "TMPDIR": env["TMPDIR"], "RUSTC": str(tools / "rustc"),
                 "CARGO": str(tools / "cargo"), "RUSTDOC": str(tools / "rustdoc"), "LANG": "C",
@@ -802,8 +817,9 @@ def native_tools(out, env, steps, go, identities):
     for name in ("cargo", "rustc"):
         identities[name] = tool_identity(rust_env[name.upper()])
         rust_env[name.upper()] = identities[name]["resolved"]
-        version = successful([rust_env[name.upper()], "--version"], out, rust_env, out,
-                             f"{name}-version", steps).decode().strip()
+        with RunTools(identities).rust_process(rust_env):
+            version = successful([rust_env[name.upper()], "--version"], out, rust_env, out,
+                                 f"{name}-version", steps).decode().strip()
         require(version.startswith(f"{name} 1.93.1 "), "wrong-toolchain", f"version mismatch: {version}")
     verify_tools(identities)
     return rust_env
