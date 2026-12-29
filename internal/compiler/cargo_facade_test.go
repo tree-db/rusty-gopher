@@ -108,3 +108,55 @@ func TestLibraryCargoFacade(t *testing.T) {
 		}
 	}
 }
+
+func TestLibraryCargoFacadeInterfaceSlots(t *testing.T) {
+	original := os.Args
+	t.Cleanup(func() { os.Args = original })
+	source := t.TempDir()
+	for file, data := range map[string]string{
+		"go.mod": "module example.org/reader\n\ngo 1.23\n",
+		"reader.go": `package reader
+type Reader interface { Read() int; hidden() int }
+func New() Reader { return nil }
+func Forward(r Reader) int { return r.hidden() }
+`,
+	} {
+		if err := os.WriteFile(filepath.Join(source, file), []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const oldSlot = "    pub fn g_hidden("
+	const crateSlot = "    pub(crate) fn g_hidden("
+	var legacy string
+	for _, crate := range []string{"", "reader_demo", "auto"} {
+		out := filepath.Join(t.TempDir(), "lib")
+		os.Args = []string{"go2rust", "translate", "--source", source, "--out", out,
+			"--postprocess", "none", "--backend", "legacy", "--package", ".", "--tests", "omit"}
+		if crate != "" {
+			os.Args = append(os.Args, "--crate-name", crate)
+		}
+		if Run() != 0 {
+			t.Fatalf("translation failed with crate name %q", crate)
+		}
+		root, err := os.ReadFile(filepath.Join(out, "src", "lib.rs"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(root), "pub mod go_package") != (crate != "") {
+			t.Fatalf("unexpected facade availability with crate name %q", crate)
+		}
+		raw, err := os.ReadFile(filepath.Join(out, "src", "go_scalar_iface.rs"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dispatch := string(raw)
+		if crate == "" {
+			if strings.Count(dispatch, oldSlot) != 1 || strings.Count(dispatch, "    pub fn g_Read(") != 1 {
+				t.Fatalf("legacy slot visibility changed:\n%s", dispatch)
+			}
+			legacy = dispatch
+		} else if dispatch != strings.Replace(legacy, oldSlot, crateSlot, 1) {
+			t.Errorf("crate %q should change only the unexported slot visibility:\n%s", crate, dispatch)
+		}
+	}
+}
