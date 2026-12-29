@@ -150,7 +150,7 @@ func recheckLibrarySelection(p *IRProgram, selector, mode string) error {
 // Go decides which files belong in each graph. Bracket those decisions
 // with the directory inputs, including files whose build constraints
 // could change after enumeration. Ignore test files for production alone.
-func libraryCandidates(p, unit *IRProgram) (map[string][sha256.Size]byte, error) {
+func libraryCandidates(p, unit *IRProgram) (map[string]libraryCandidate, error) {
 	dirs := make(map[string]bool)
 	for _, graph := range []*IRProgram{p, unit} {
 		if graph != nil {
@@ -159,7 +159,7 @@ func libraryCandidates(p, unit *IRProgram) (map[string][sha256.Size]byte, error)
 			}
 		}
 	}
-	files := make(map[string][sha256.Size]byte)
+	files := make(map[string]libraryCandidate)
 	for _, dir := range slices.Sorted(maps.Keys(dirs)) {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
@@ -167,7 +167,7 @@ func libraryCandidates(p, unit *IRProgram) (map[string][sha256.Size]byte, error)
 		}
 		for _, entry := range entries {
 			name := entry.Name()
-			if entry.IsDir() || name[0] == '_' || name[0] == '.' || !strings.HasSuffix(name, ".go") ||
+			if entry.IsDir() || name[0] == '_' || name[0] == '.' || !isLibrarySourceCandidate(name) ||
 				unit == nil && strings.HasSuffix(name, "_test.go") {
 				continue
 			}
@@ -176,25 +176,85 @@ func libraryCandidates(p, unit *IRProgram) (map[string][sha256.Size]byte, error)
 			if err != nil {
 				return nil, err
 			}
-			if !info.Mode().IsRegular() {
-				return nil, fmt.Errorf("irregular initialized library source: %s", path)
-			}
-			f, err := os.Open(path)
+			candidate, err := snapshotLibraryCandidate(path, info)
 			if err != nil {
 				return nil, err
 			}
-			h := sha256.New()
-			_, err = io.Copy(h, f)
-			if closeErr := f.Close(); err == nil {
-				err = closeErr
-			}
-			if err != nil {
-				return nil, err
-			}
-			files[path] = [sha256.Size]byte(h.Sum(nil))
+			files[path] = candidate
 		}
 	}
 	return files, nil
+}
+
+func isLibrarySourceCandidate(name string) bool {
+	// Go 1.26.3 go/build.matchFile and fileListForExt recognize these
+	// families. The ordinary loader still applies tags and platform rules.
+	switch filepath.Ext(name) {
+	case ".go", ".c", ".cc", ".cpp", ".cxx", ".m", ".h", ".hh", ".hpp", ".hxx",
+		".f", ".F", ".for", ".f90", ".s", ".S", ".sx", ".swig", ".swigcxx", ".syso":
+		return true
+	}
+	return false
+}
+
+type libraryCandidate struct {
+	link, target string
+	mode         os.FileMode
+	digest       [sha256.Size]byte
+}
+
+func snapshotLibraryCandidate(path string, info os.FileInfo) (libraryCandidate, error) {
+	candidate := libraryCandidate{mode: info.Mode()}
+	physical := path
+	if info.Mode()&os.ModeSymlink != 0 {
+		// A link may be absent from Go's selected set. Keep its link
+		// identity and any regular target bytes that can affect selection.
+		var err error
+		candidate.link, err = os.Readlink(path)
+		if err != nil {
+			return libraryCandidate{}, err
+		}
+		physical, err = filepath.EvalSymlinks(path)
+		if os.IsNotExist(err) {
+			return candidate, nil
+		}
+		if err != nil {
+			return libraryCandidate{}, err
+		}
+		info, err = os.Lstat(physical)
+		if err != nil {
+			return libraryCandidate{}, err
+		}
+		candidate.target, candidate.mode = physical, info.Mode()
+		if info.IsDir() {
+			return candidate, nil
+		}
+	}
+	if !info.Mode().IsRegular() {
+		return libraryCandidate{}, fmt.Errorf("irregular initialized library source: %s", path)
+	}
+	f, err := openLibraryCandidate(physical)
+	if err != nil {
+		return libraryCandidate{}, err
+	}
+	defer f.Close()
+	matches := func(other os.FileInfo, err error) bool {
+		return err == nil && os.SameFile(info, other) && info.Mode() == other.Mode() &&
+			info.Size() == other.Size() && info.ModTime().Equal(other.ModTime())
+	}
+	if !matches(f.Stat()) {
+		return libraryCandidate{}, fmt.Errorf("changed initialized library source candidate: %s", path)
+	}
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(f, info.Size()+1))
+	if err != nil {
+		return libraryCandidate{}, err
+	}
+	if n != info.Size() || !matches(os.Lstat(physical)) {
+		return libraryCandidate{}, fmt.Errorf("changed initialized library source candidate: %s", path)
+	}
+	candidate.digest = [sha256.Size]byte(h.Sum(nil))
+	return candidate, nil
 }
 
 func (plan *typedIRInitializedLibraryPlan) checkLibrarySources(modules *typedIRMaintenanceModuleSnapshot, unit *IRProgram, selector string) error {

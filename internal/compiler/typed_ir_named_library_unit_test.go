@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -111,6 +112,7 @@ func TestTypedIRNamedLibraryUnit(t *testing.T) {
 	}
 	write("go.mod", "module example.org/numbers\n\ngo 1.26.3\n")
 	write("dep/dep.go", "package dep\nvar Start = 10\nfunc init(){Start++}\n")
+	write("testdep/dep.go", "package testdep\nconst State = 112\n")
 	const lib = `package numbers
 import "example.org/numbers/dep"
 var state = dep.Start
@@ -128,8 +130,8 @@ func ExtraForTests() int {return 0}
 `
 	write("lib_test.go", same)
 	write("external_test.go", `package numbers_test
-import ("testing"; n "example.org/numbers")
-func TestSecond(t *testing.T){if n.Read()!=112 || n.Count([]byte("ab"))!=2 {t.Fatal("state")}}
+import ("testing"; n "example.org/numbers"; "example.org/numbers/testdep")
+func TestSecond(t *testing.T){if n.Read()!=testdep.State || n.Count([]byte("ab"))!=2 {t.Fatal("state")}}
 `)
 	translate := func(t *testing.T, tag, mode, name string, want bool, flags ...string) string {
 		t.Helper()
@@ -158,6 +160,14 @@ func TestSecond(t *testing.T){if n.Read()!=112 || n.Count([]byte("ab"))!=2 {t.Fa
 	}
 	const flag = "--initialized-library-export"
 	exports := []string{flag, "Read", "--initialized-library-byte-input-export", "Count"}
+	link := func(t *testing.T, name, target string) {
+		t.Helper()
+		path := filepath.Join(mod, name)
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Remove(path) })
+	}
 	both := translate(t, "unit", "unit", "auto", true, exports...)
 	prod := translate(t, "omit", "omit", "auto", true, exports...)
 	for _, rel := range []string{"Cargo.lock", "go2rust-manifest.json", "go2rust-typed-ir.json", "src/lib.rs", "src/go/lib.rs"} {
@@ -178,6 +188,31 @@ func TestSecond(t *testing.T){if n.Read()!=112 || n.Count([]byte("ab"))!=2 {t.Fa
 		defer os.Remove(filepath.Join(mod, "feature.go"))
 		translate(t, "feature", "omit", "auto", true, flag, "Feature")
 		translate(t, "feature_unit", "unit", "auto", true, flag, "Feature")
+	})
+	t.Run("excluded symlink", func(t *testing.T) {
+		write("helper.txt", "package numbers\nconst Extra = 1\n")
+		write("helper_windows.s", "// platform-excluded Go assembly\n")
+		t.Cleanup(func() { os.Remove(filepath.Join(mod, "helper_windows.s")) })
+		link(t, "helper_windows.go", "helper.txt")
+		translate(t, "excluded_link_omit", "omit", "auto", true, flag, "Read")
+		translate(t, "excluded_link_unit", "unit", "auto", true, flag, "Read")
+	})
+	t.Run("selected symlink", func(t *testing.T) {
+		write("helper.txt", "package numbers\nconst Extra = 1\n")
+		link(t, "helper.go", "helper.txt")
+		translate(t, "selected_link_omit", "omit", "auto", false, flag, "Read")
+		translate(t, "selected_link_unit", "unit", "auto", false, flag, "Read")
+	})
+	t.Run("excluded link to FIFO", func(t *testing.T) {
+		if runtime.GOOS != "linux" {
+			t.Skip("exercise a Linux FIFO")
+		}
+		fifo := filepath.Join(mod, "pipe")
+		if b, err := exec.Command("mkfifo", fifo).CombinedOutput(); err != nil {
+			t.Fatalf("mkfifo: %v: %s", err, b)
+		}
+		link(t, "helper_windows.go", "pipe")
+		translate(t, "fifo_link", "omit", "auto", false, flag, "Read")
 	})
 	translate(t, "byte", "unit", "named_bytes", true, exports[2:]...)
 	translate(t, "private", "unit", "named", false, flag, "private")
@@ -244,7 +279,7 @@ func TestSecond(t *testing.T){if n.Read()!=112 || n.Count([]byte("ab"))!=2 {t.Fa
 				t.Fatalf("missed added production initializer: %v", err)
 			}
 		})
-		checkLate := func(t *testing.T, mode, name, body string, tests *IRProgram) {
+		checkLate := func(t *testing.T, mode, name, body string, tests *IRProgram, reject bool) {
 			t.Helper()
 			driver, err := exec.LookPath("go")
 			if err != nil {
@@ -282,21 +317,43 @@ fi
 			if got, readErr := os.ReadFile(dest); readErr != nil || string(got) != body {
 				t.Fatalf("file not installed after list: %v", readErr)
 			}
-			if _, statErr := os.Lstat(dst); err == nil || !os.IsNotExist(statErr) {
-				t.Fatalf("published stale %s graph: %v, stat %v", mode, err, statErr)
+			_, statErr := os.Lstat(dst)
+			if reject && (err == nil || !strings.Contains(err.Error(), "source candidates") || !os.IsNotExist(statErr)) {
+				t.Fatalf("expected %s candidate-change refusal without publication: %v, stat %v", mode, err, statErr)
+			}
+			if !reject && (err != nil || statErr != nil) {
+				t.Fatalf("did not publish unchanged %s graph: %v, stat %v", mode, err, statErr)
 			}
 		}
 		t.Run("late production", func(t *testing.T) {
-			checkLate(t, "omit", "after.go", "package numbers\nfunc init(){state++}\n", nil)
+			checkLate(t, "omit", "after.go", "package numbers\nfunc init(){state++}\n", nil, true)
 		})
 		t.Run("late dependency", func(t *testing.T) {
-			checkLate(t, "omit", "dep/after.go", "package dep\nfunc init(){Start++}\n", nil)
+			checkLate(t, "omit", "dep/after.go", "package dep\nfunc init(){Start++}\n", nil, true)
+		})
+		t.Run("late assembly in production", func(t *testing.T) {
+			checkLate(t, "omit", "after.s", "// newly selected Go assembly\n", nil, true)
+		})
+		t.Run("late ignored candidates", func(t *testing.T) {
+			for _, name := range []string{"after_test.go", "_after.s", ".after.go"} {
+				t.Run(name, func(t *testing.T) {
+					checkLate(t, "omit", name, "ignored by the Go loader\n", nil, false)
+				})
+			}
 		})
 		if err := plan.attachOriginalTests(unit); err != nil {
 			t.Fatal(err)
 		}
 		t.Run("late tests", func(t *testing.T) {
-			checkLate(t, "unit", "after_test.go", "package numbers\nimport \"testing\"\nfunc TestLater(t *testing.T){}\n", unit)
+			checkLate(t, "unit", "after_test.go", "package numbers\nimport \"testing\"\nfunc TestLater(t *testing.T){}\n", unit, true)
+		})
+		t.Run("late assembly in test dependency", func(t *testing.T) {
+			checkLate(t, "unit", "testdep/after.s", "// newly selected Go assembly\n", unit, true)
+		})
+		t.Run("late constraint behind identical link", func(t *testing.T) {
+			write("constraint.txt", "//go:build ignoredlate\n\npackage testdep\nconst Extra = 1\n")
+			link(t, "testdep/constraint.go", "../constraint.txt")
+			checkLate(t, "unit", "constraint.txt", "package testdep\nconst Extra = 1\n", unit, true)
 		})
 		if err := plan.checkLibrarySources(modules, unit, "."); err != nil {
 			t.Fatal(err)
@@ -330,6 +387,12 @@ fi
 	write("lib_test.go", same+"func TestMain(m *testing.M){}\n")
 	translate(t, "test_failure", "unit", "named", false, flag, "Read")
 	write("lib_test.go", same)
+	t.Run("selected foreign source", func(t *testing.T) {
+		write("testdep/selected.s", "// selected by Go only with the unit graph\n")
+		t.Cleanup(func() { os.Remove(filepath.Join(mod, "testdep/selected.s")) })
+		translate(t, "foreign_omit", "omit", "auto", true, flag, "Read")
+		translate(t, "foreign_unit", "unit", "auto", false, flag, "Read")
+	})
 	write("foreign.go", "package numbers\nimport _ \"os\"\n")
 	translate(t, "foreign", "unit", "named", false, flag, "Read")
 }
