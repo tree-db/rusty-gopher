@@ -698,12 +698,26 @@ func (c *Compiler) byteFormalContentsOnly(p *Package, fn *types.Func, pos int, o
 }
 
 // Check every use of this short declaration. Plans that require len alone
-// keep that restriction even when ordinary tests also allow index reads.
-func localStringByteUse(p *Package, call *ast.CallExpr, parents []ast.Node, allowIndexRead bool) bool {
+// keep that restriction even when ordinary tests also allow scalar indexing.
+func localStringByteUse(p *Package, call *ast.CallExpr, parents []ast.Node, allowIndex bool) bool {
 	for i := len(parents) - 1; i >= 0; i-- {
 		switch n := parents[i].(type) {
 		case *ast.ParenExpr:
 			continue
+		case *ast.IndexExpr:
+			if !allowIndex || ast.Unparen(n.X) != call {
+				return false
+			}
+			// Only the index and its enclosing parentheses are needed
+			// to distinguish a scalar read from a write or address.
+			uses := make(map[ast.Node]ast.Node)
+			for j := i; j > 0; j-- {
+				uses[parents[j]] = parents[j-1]
+				if _, paren := parents[j-1].(*ast.ParenExpr); !paren {
+					return byteFormalIndexRead(n, uses)
+				}
+			}
+			return false
 		case *ast.AssignStmt:
 			if n.Tok != token.DEFINE || len(n.Lhs) != 1 || len(n.Rhs) != 1 || ast.Unparen(n.Rhs[0]) != call {
 				return false
@@ -740,14 +754,14 @@ func localStringByteUse(p *Package, call *ast.CallExpr, parents []ast.Node, allo
 				}
 				saw = true
 				x := outerRuneRowExpr(ref, uses)
-				if index, ok := uses[x].(*ast.IndexExpr); ok && allowIndexRead {
+				if index, ok := uses[x].(*ast.IndexExpr); ok && allowIndex {
 					for node := uses[index]; node != nil; node = uses[node] {
 						if _, capture := node.(*ast.FuncLit); capture {
 							valid = false
 							return false
 						}
 					}
-					valid = index.X == x && byteFormalIndexRead(index, uses)
+					valid = index.X == x && byteFormalIndexUse(index, uses, true)
 					return valid
 				}
 				consumer, ok := uses[x].(*ast.CallExpr)

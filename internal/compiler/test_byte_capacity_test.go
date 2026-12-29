@@ -178,3 +178,62 @@ func TestCompilerCapacitySnapshot(t *testing.T) {
 		t.Fatal("original provenance was replaced by snapshot location")
 	}
 }
+
+func TestOrdinaryFreshByteIndex(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		want bool
+	}{
+		{"return []byte(s)[0]", true},
+		{"return (([]byte(s))[i])", true},
+		{"b := []byte(s); (b)[i]++; return b[i]", true},
+		{"b := []byte(s); b[i] = 1; return b[i]", true},
+		{"p := &(([]byte(s))[i]); return *p", false},
+		{"([]byte(s))[i]++; return 1", false},
+		{"b := []byte(s); p := &b[i]; return *p", false},
+		{"b := []byte(s); b = nil; return b[i]", false},
+		{"b := []byte(s); b[i]++; return b[:2][1]", false},
+		{"b := []byte(s); return func() byte { return b[i] }()", false},
+	} {
+		t.Run(tc.body, func(t *testing.T) {
+			src := "package sample; func probe(s string, i int) byte { " + tc.body + " }"
+			files := token.NewFileSet()
+			file, err := parser.ParseFile(files, "probe.go", src, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info := &types.Info{
+				Types: map[ast.Expr]types.TypeAndValue{},
+				Uses:  map[*ast.Ident]types.Object{},
+				Defs:  map[*ast.Ident]types.Object{},
+			}
+			pkg, err := (&types.Config{}).Check("sample", files, []*ast.File{file}, info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := &Package{Type: pkg, Info: info, Files: []*ast.File{file}}
+			var parents []ast.Node
+			checked := 0
+			ast.Inspect(file, func(n ast.Node) bool {
+				if n == nil {
+					parents = parents[:len(parents)-1]
+					return true
+				}
+				if call, ok := n.(*ast.CallExpr); ok && dynamicStringBytes(info, call) {
+					checked++
+					if got := localStringByteUse(p, call, parents, true); got != tc.want {
+						t.Errorf("ordinary scalar use = %v, want %v", got, tc.want)
+					}
+					if localStringByteUse(p, call, parents, false) {
+						t.Error("len-only proof admitted indexing")
+					}
+				}
+				parents = append(parents, n)
+				return true
+			})
+			if checked != 1 {
+				t.Fatalf("checked %d conversions", checked)
+			}
+		})
+	}
+}
