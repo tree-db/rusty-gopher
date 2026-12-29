@@ -470,18 +470,27 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 	if controlledArchiveDiscovery&&len(archiveDiagnostics)==1&&archiveDiagnostics[0]!=nil{
 		if err=archiveDiagnostics[0].bindArchiveCache(environment.GOMODCACHE);err!=nil{return nil,err}
 	}
-	if fixedSourceProfile{
-		raw,err=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,frozenExternalEnv,listArgs...),"list")
-	}else if controlledArchiveDiscovery{
-		// No archive candidate can start from legacy ambient selection.
-		// Both probes use the same captured, cache-only, GOENV=off launcher.
-		raw,err=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,probe.Env,listArgs...),"list")
-	}else if libraryDiagnostic!=nil{
-        var certified bool
-        list:=typedIRListCommand(root,environment.GOFLAGS,listArgs...)
-        raw,err,certified=typedIRInitializedLibraryDiagnosticList(probe,environment,list,libraryDiagnostic)
-        if !certified{raw,err=typedIRGoCommandOutput(list,"list")}
-    }else{raw,err=typedIRListOutput(root,environment.GOFLAGS,listArgs...)}
+	var startup *typedIRStartupReplay
+	if fixedSourceProfile {
+		raw, err = typedIRGoCommandOutput(typedIRFrozenGoCommand(probe, frozenExternalEnv, listArgs...), "list")
+	} else {
+		var list *exec.Cmd
+		if controlledArchiveDiscovery {
+			// Both probes use the same captured, cache-only, GOENV=off launcher.
+			list = typedIRFrozenGoCommand(probe, probe.Env, listArgs...)
+		} else {
+			list = typedIRListCommand(root, environment.GOFLAGS, listArgs...)
+		}
+		startup = captureTypedIRStartupReplay(probe, environment, list)
+		defer startup.close()
+		var certified bool
+		if !controlledArchiveDiscovery && libraryDiagnostic != nil {
+			raw, err, certified = typedIRInitializedLibraryDiagnosticList(probe, environment, list, libraryDiagnostic)
+		}
+		if !certified {
+			raw, err = typedIRGoCommandOutput(list, "list")
+		}
+	}
 	if err!=nil{return nil,err}
 	if maintenanceProfile{
 		if err=typedIRRecheckMaintenanceModules(root,maintenanceModules);err!=nil{return nil,err}
@@ -763,7 +772,7 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 		if _,err=prepareTypedIRTestRoots(p,selection,testing);err!=nil{return nil,err}
 	}
 	if len(startupRows) != 0 && p.needsExecutableStartup() && !p.bindSourceStartup(selection, environment) {
-		if err := p.bindLocalStartupExports(probe, environment, envArgs, listArgs, raw, selection); err != nil {
+		if err := p.bindLocalStartupExports(probe, environment, envArgs, startup, raw, selection); err != nil {
 			return nil, err
 		}
 	}
