@@ -167,12 +167,18 @@ func Value(rawCount int)int{
    t.Fatal("actual combined readable parameter/local names missing")
   }
  }
- for _,bad:=range [][]string{{"--rust-source-map"},{"--tests","unit"}}{
+ // Readable unit mode now reaches selection. This input deliberately has
+ // no test files. The incompatible source map still fails before selection.
+ for _,tc:=range []struct{flags []string;code,detail string}{
+  {[]string{"--rust-source-map"},"typed-ir-readable","requires an ordinary command"},
+  {[]string{"--tests","unit"},"typed-ir-source","selected Go package has no original test source files"},
+ }{
+  bad:=tc.flags
   rejected:=filepath.Join(work,"rejected-"+strings.TrimPrefix(bad[0],"--"))
   actual:=append(append([]string(nil),args...),"--out",rejected,"--rust-layout","readable")
   _,stderr:=run("actual combined incompatible profile",input,goEnv,2,60*time.Second,compiler,append(actual,bad...)...)
   var failure struct{Code,Detail string}
-  if json.Unmarshal(stderr,&failure)!=nil||failure.Code!="typed-ir-readable"||!strings.Contains(failure.Detail,"requires an ordinary command"){
+  if json.Unmarshal(stderr,&failure)!=nil||failure.Code!=tc.code||!strings.Contains(failure.Detail,tc.detail){
    t.Fatalf("different actual combined profile refusal: %s",stderr)
   }
   if _,err:=os.Lstat(rejected);!os.IsNotExist(err){t.Fatal("refused combined profile wrote output")}

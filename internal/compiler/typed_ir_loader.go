@@ -872,11 +872,12 @@ func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,t
     }
 	readableLayout:="readable-locals"
 	if readableLocals&&readableModules{readableLayout="readable"}else if readableModules{readableLayout="readable-modules"}
-	if (readableLocals||readableModules) && (tests!="omit"||mode!="none"||appendProfile!=""||
+	readableUnit := readableLocals && readableModules && tests == "unit"
+	if (readableLocals||readableModules) && ((!readableUnit && tests!="omit")||mode!="none"||appendProfile!=""||
 		externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||sourceManifest!=""||ordinaryManifest!=""||
 		maintenance.Enabled||maintenance.Previous!=""||maintenance.Candidate!=""||maintenance.PreviousLedgerSHA256!=""||
 		diagnostics.Path!=""||rustSourceMap||len(manualOptions)>1||len(manualOptions)==1&&manualOptions[0]!=""){
-		fail("typed-ir-"+readableLayout,readableLayout+" requires an ordinary command, tests omit, postprocess none, and no manual/append/diagnostic/source-map profile")
+		fail("typed-ir-"+readableLayout,readableLayout+" requires an ordinary command or combined readable unit tests, postprocess none, and no manual/append/diagnostic/source-map profile")
 	}
  if len(manualOptions)==1&&manualOptions[0]!=""{
   runnable,err:=prepareTypedIROwnedArchiveRunnableInput(src,manualOptions[0]);if err!=nil{fail("typed-ir-owned-runnable",err.Error())}
@@ -970,7 +971,9 @@ func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,t
 	program,err:=loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,owned,diagnosticTxn)
 	if err!=nil{fail("typed-ir-source",err.Error())}
 	if readableLocals||readableModules {
-		if program.Entry==0||program.archiveSource!=nil {fail("typed-ir-"+readableLayout,readableLayout+" requires an actual ordinary command")}
+		if program.archiveSource != nil || (readableUnit && !program.hasReadableTestRoots()) || (!readableUnit && program.Entry == 0) {
+			fail("typed-ir-"+readableLayout, readableLayout+" requires an actual ordinary command or original test graph")
+		}
 		program.Compiler.typedIRReadableLocals=readableLocals
 		program.Compiler.typedIRReadableModules=readableModules
 	}
@@ -1096,6 +1099,14 @@ func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,t
 		if err!=nil{typedIRReport(program,err)}
 		if diagnosticTxn!=nil{diagnosticTxn.stage="stock"}
 		progress.phase("graph.stock_providers")
+		// Reachability reconstructs the physical symbol table, including
+		// ordinary non-generic Test roots. Stock source/effect discovery
+		// must observe their actual current concrete bodies, not the
+		// pre-reconstruction source-registry symbol ordinals. The final
+		// rejoin after fixed-point convergence remains mandatory.
+		if len(program.TestRoots)!=0{
+			if err=bindTypedIRTestRoots(program,bindings);err!=nil{typedIRReport(program,err)}
+		}
 		if _,err=prepareTypedIRStockWithStringIndexDiscovery(interfaces,bindings,true);err!=nil{typedIRReport(program,err)}
 		if len(program.TestRoots)!=0{
 			// The actual opaque testing provider shares D's typed scalar

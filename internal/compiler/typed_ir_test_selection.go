@@ -304,10 +304,31 @@ func bindTypedIRTestRoots(p *IRProgram,b *typedIRInstanceBindings)error{
 	if p==nil||b==nil||b.Program!=p||len(p.TestRoots)==0{return fmt.Errorf("missing typed original test root graph")}
 	for i:=range p.TestRoots{
 		r:=&p.TestRoots[i]
-		id,ok:=b.Graph.concreteOrigin(r.Object,nil);if !ok{return fmt.Errorf("original Test root lost in concrete graph: %s",r.Name)}
-		sym,err:=b.FunctionSymbol(id);if err!=nil{return err}
-		fn:=p.Function(sym);if fn==nil||fn.Package!=r.Package||fn.File!=r.File||len(fn.Params)!=1||len(fn.Results)!=0{return fmt.Errorf("original Test root has different concrete body: %s",r.Name)}
+		sym, err := r.concreteSymbol(p, b)
+		if err != nil {
+			return err
+		}
 		r.Symbol=sym
 	}
 	return nil
+}
+
+// concreteSymbol can also check a bound root without mutating the harness plan.
+func (r IRTestRoot) concreteSymbol(p *IRProgram, b *typedIRInstanceBindings) (IRSymbolID, error) {
+	if r.Object == nil || r.Object.Name() != r.Name || b == nil || b.Program != p || b.Graph == nil {
+		return 0, fmt.Errorf("missing original Test declaration: %s", r.Name)
+	}
+	id, ok := b.Graph.concreteOrigin(r.Object, nil)
+	if !ok {
+		return 0, fmt.Errorf("original Test root lost in concrete graph: %s", r.Name)
+	}
+	sym, err := b.FunctionSymbol(id)
+	if err != nil {
+		return 0, err
+	}
+	fn := p.Function(sym)
+	if fn == nil || fn.Package != r.Package || fn.File != r.File || len(fn.Params) != 1 || len(fn.Results) != 0 {
+		return 0, fmt.Errorf("original Test root has different concrete body: %s", r.Name)
+	}
+	return sym, nil
 }

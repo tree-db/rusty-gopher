@@ -7,6 +7,7 @@ on:
       - 'internal/compiler/**'
       - 'testdata/typed_ir/**'
       - 'scripts/verify/verify-typed-ir.py'
+      - 'scripts/verify/verify-typed-ir-readable-unit.py'
       - 'scripts/verify/verify-typed-ir-stock-noop-receipt.py'
       - 'scripts/verify/verify-typed-ir-manual.py'
       - 'scripts/verify/verify-typed-ir-manual-initializer.py'
@@ -65,6 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s  %s\n' 'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
+            'e6c332bf7a63e1263fc85c0bfc9190a743b1ca5436ae7b0a817a9dc26c202881' scripts/verify/verify-typed-ir-readable-unit.py \
             'fa7a4bb49af7cfe1b55c9069bec9aff14da099e67615ddcce16b7d0c80ab32ed' scripts/verify/verify-typed-ir-stock-noop-receipt.py \
             '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py \
             'd258fd228dc6389243034820f0fa6fbe6172459b03f812b1985f5c11edb8b54a' scripts/verify/verify-typed-ir-manual-initializer.py \
@@ -250,13 +252,18 @@ jobs:
             fi
             local options=()
             local receipt_packages=()
+            local verifier=scripts/verify/verify-typed-ir.py
             if [[ "$#" -eq 1 ]]; then options=(--append-profile "$1"); fi
             if [[ "$#" -eq 2 && "$1" == tests ]]; then options=(--tests "$2"); fi
+            if [[ "$#" -eq 3 && "$1" == tests && "$2" == unit && "$3" == readable ]]; then
+              verifier=scripts/verify/verify-typed-ir-readable-unit.py
+              options=(--tests unit)
+            fi
             if [[ "$#" -ge 3 && "$1" == receipt && "$2" == stock-noop-init ]]; then
               shift 2
               receipt_packages=("$@")
             fi
-            if ! python3 -IB scripts/verify/verify-typed-ir.py \
+            if ! python3 -IB "$verifier" \
               --binary "$RUNNER_TEMP/typed-ir-compiler" \
               --source "$source" --package "$package" \
               --evidence "$cases/$label" "${options[@]}"; then
@@ -296,6 +303,7 @@ jobs:
           run_case defer-loop-go122 testdata/typed_ir/defer_loop_go122 .
           run_case scalar-native-fmt-directives testdata/typed_ir/scalar_native_fmt .
           run_case original-test-variants testdata/typed_ir/test_variants . tests unit
+          run_case original-test-variants-readable testdata/typed_ir/test_variants . tests unit readable
           run_case stock-endian testdata/typed_ir/stock_endian .
           run_case stock-math-bits testdata/typed_ir/math_bits .
           run_case stock-slices-equal testdata/typed_ir/stock_slices_equal .
