@@ -16,6 +16,10 @@ ROOT = Path(__file__).resolve().parents[2]
 PROFILE = "go1.26.3-linux-amd64-v1-heap"
 ALLOCS_ROOT = "TestRuneCountNonASCIIAllocation"
 NATIVE_STOCK_PROFILES = ("debug", "release")
+CELL_ROOT = "TestPackageSink"
+CELL_RESULT = "calls=5 average=1 sink=69"
+CELL_SCOPE = ("package allocation sink requires all accesses to stay in one synchronous "
+              "selected unit root without pointer escape")
 CAPACITY_REFUSAL = {
     "code": "unsupported",
     "path": "unicode/utf8/utf8_test.go",
@@ -51,12 +55,23 @@ class Replay:
         rust_bin = Path(sysroot) / "bin"
         self.cargo = rust_bin / "cargo"
         self.rustc = rust_bin / "rustc"
-        self.rust = dict(os.environ, PATH=f"{rust_bin}:/usr/bin:/bin", CARGO_NET_OFFLINE="true",
+        link_bin = scratch / "link-bin"
+        link_bin.mkdir()
+        tools = {}
+        for name in ("cc", "as", "ld", "ar"):
+            target = shutil.which(name)
+            require(target is not None, ("missing Rust link tool", name))
+            resolved = Path(target).absolute()
+            (link_bin / name).symlink_to(resolved)
+            tools[name] = str(resolved)
+        self.rust = dict(os.environ, PATH=f"{rust_bin}:{link_bin}", CARGO_NET_OFFLINE="true",
                          GO2RUST_ALLOCS_RECEIPT="1")
         for key in ["GOROOT", "GOFLAGS", "GOCACHE", "GOMODCACHE", "RUSTFLAGS", "RUSTC",
                     "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "RUSTUP_TOOLCHAIN", "CARGO_TARGET_DIR"]:
             self.rust.pop(key, None)
         require(shutil.which("go", path=self.rust["PATH"]) is None, "Go on Rust PATH")
+        (self.evidence / "rust-path.json").write_text(
+            json.dumps({"path": self.rust["PATH"], "link_tools": tools}, indent=2) + "\n")
         require(self.run("rust-version", [self.rustc, "--version"], ROOT,
                          self.rust).stdout.startswith("rustc 1.93.1 "), "unexpected Rust version")
         require(self.run("cargo-version", [self.cargo, "--version"], ROOT,
@@ -167,17 +182,199 @@ def verify_controls(replay):
         require("warm=0 measured=1 calls=5 kept=69" in result.stdout + result.stderr, result)
         require("measured=1 calls=4 kept=4" in result.stdout + result.stderr, result)
 
-    mutant = replay.scratch / "mutant"
+    mutant = zero_count_copy(replay, "control", output)
+    for profile in NATIVE_STOCK_PROFILES:
+        result = replay.rust_tests("zero-count", mutant, profile, "TestAllocationCost", expected=101)
+        require("measured=0 calls=5 kept=69" in result.stdout + result.stderr, result)
+        require(records(result.stderr)[(True, 4, 4, 1, 6, 0)] == 1, result.stderr)
+
+
+def zero_count_copy(replay, label, output):
+    mutant = replay.scratch / f"{label}-mutant"
     shutil.copytree(output, mutant, ignore=shutil.ignore_patterns("target"))
     runtime = mutant / "src/go_allocs_per_run.rs"
     expr = "let average = end.allocations.wrapping_sub(warm_end.allocations) / runs as u64;"
     original = runtime.read_text()
     require(original.count(expr) == 1, "measurement average mutation site changed")
     runtime.write_text(original.replace(expr, "let average = 0;"))
+    return mutant
+
+
+def cell_native(replay, label, source, expected=0):
+    return replay.run(f"{label}-native", [replay.go, "test", "-p", "1", "-count=1", "-v",
+                      "-gcflags=all=-d=variablemakethreshold=0", "."], source,
+                      dict(replay.native, GOMAXPROCS="3"), expected)
+
+
+def cell_variant(replay, label, *, add_go="", add_test="", changes=(), imports=None,
+                 init=False):
+    source = replay.scratch / f"{label}-go"
+    shutil.copytree(ROOT / "oracle/allocs-cell", source)
+    production = source / "allocs.go"
+    test = source / "allocs_test.go"
+    declaration = production.read_text()
+    if init:
+        require(declaration.count("var sink *int64") == 1, declaration)
+        declaration = declaration.replace("var sink *int64", "var sink = makeCell(1)")
+    production.write_text(declaration + add_go)
+    original = test.read_text()
+    if imports:
+        original = original.replace('import "testing"', imports)
+    for before, after in changes:
+        require(original.count(before) == 1, (label, before))
+        original = original.replace(before, after)
+    test.write_text(original + add_test)
+    return source
+
+
+def verify_cells(replay):
+    source = ROOT / "oracle/allocs-cell"
+    positive = {
+        "cell": (source, CELL_RESULT, Counter({(True, 4, 4, 1, 6, 1): 1})),
+        "cell-old-alias": (
+            cell_variant(replay, "cell-old-alias", changes=(
+                ("calls := 0", "if sink != nil { t.Fatal(\"sink was not nil\") }\n\tcalls := 0"),
+                ("\n\tif calls != 5", """
+	old := sink
+	replacementAverage := testing.AllocsPerRun(1, func() { sink = makeCell(69) })
+	if replacementAverage != 1 || old == sink || *old != 69 || *sink != 69 {
+		t.Fatal("cell identity or old alias changed")
+	}
+	if calls != 5"""),
+            )),
+            CELL_RESULT, Counter({(True, 4, 4, 1, 6, 1): 1, (True, 1, 1, 1, 2, 1): 1}),
+        ),
+        "cell-alternate": (
+            cell_variant(replay, "cell-alternate", changes=(
+                ("calls + 64", "calls + 91"), ("*sink != 69", "*sink != 96"),
+            )),
+            "calls=5 average=1 sink=96", Counter({(True, 4, 4, 1, 6, 1): 1}),
+        ),
+        "cell-warm-only": (
+            cell_variant(replay, "cell-warm-only", changes=(
+                ("\t\tsink = makeCell(int64(calls + 64))\n\t\tif calls == 2 {",
+                 "\t\tif calls == 1 {"),
+                ("average != 1 || *sink != 69", "average != 0 || *sink != 120"),
+            )),
+            "calls=5 average=0 sink=120", Counter({(True, 4, 4, 1, 1, 0): 1}),
+        ),
+    }
+    for label, (case, expected_result, expected_records) in positive.items():
+        native = cell_native(replay, label, case)
+        require(native_roots(native.stdout) == Counter([CELL_ROOT]), native.stdout)
+        require(expected_result in native.stdout, native.stdout)
+        output = replay.translate(label, case)
+        selection = json.loads((output / "go2rust-test-selection.json").read_text())
+        require(Counter(row["name"] for row in selection["roots"] if row["selected"]) ==
+                Counter([CELL_ROOT]), selection)
+        for profile in NATIVE_STOCK_PROFILES:
+            result = replay.rust_tests(label, output, profile)
+            require(rust_roots(result.stdout) == Counter([CELL_ROOT]), result.stdout)
+            require(expected_result in result.stdout + result.stderr, result)
+            require(records(result.stderr) == expected_records, result.stderr)
+
+    # Measure native events across the four calls with separate instrumentation.
+    # The checked-in original above still runs byte-for-byte as supplied.
+    observer = cell_variant(replay, "cell-go-events", imports='import ("testing"; "runtime")', changes=(
+        ("calls := 0", "calls := 0\n\tvar start, end runtime.MemStats"),
+        ("calls++", "calls++\n\t\tif calls == 2 { runtime.ReadMemStats(&start) }"),
+        ("\n\t})", "\n\t\tif calls == 5 { runtime.ReadMemStats(&end) }\n\t})"),
+        ("\n\tif calls != 5", """
+	if end.Mallocs-start.Mallocs != 5 {
+		t.Fatalf("measured allocations=%d", end.Mallocs-start.Mallocs)
+	}
+	t.Logf("measured allocations=%d bytes=%d", end.Mallocs-start.Mallocs, end.TotalAlloc-start.TotalAlloc)
+	if calls != 5"""),
+    ))
+    measured = cell_native(replay, "cell-go-events", observer)
+    require(native_roots(measured.stdout) == Counter([CELL_ROOT]), measured.stdout)
+    require("measured allocations=5 bytes=" in measured.stdout and CELL_RESULT in measured.stdout,
+            measured.stdout)
+
+    mutant = zero_count_copy(replay, "cell", replay.scratch / "cell")
     for profile in NATIVE_STOCK_PROFILES:
-        result = replay.rust_tests("zero-count", mutant, profile, "TestAllocationCost", expected=101)
-        require("measured=0 calls=5 kept=69" in result.stdout + result.stderr, result)
-        require(records(result.stderr)[(True, 4, 4, 1, 6, 0)] == 1, result.stderr)
+        result = replay.rust_tests("cell-zero-count", mutant, profile, expected=101)
+        require("calls=5 average=0 sink=69" in result.stdout + result.stderr, result)
+        require(records(result.stderr) == Counter({(True, 4, 4, 1, 6, 0): 1}), result.stderr)
+
+    nil_read = cell_variant(replay, "cell-nil-read", changes=(
+        ("calls := 0", "if *sink == 0 { t.Fatal(\"zero is not a nil panic\") }\n\tcalls := 0"),
+    ))
+    native = cell_native(replay, "cell-nil-read", nil_read, expected=1)
+    require("invalid memory address or nil pointer dereference" in native.stdout, native)
+    output = replay.translate("cell-nil-read", nil_read)
+    for profile in NATIVE_STOCK_PROFILES:
+        result = replay.rust_tests("cell-nil-read", output, profile, expected=101)
+        require("nil Go pointer" in result.stderr and not records(result.stderr), result)
+
+
+def verify_cell_refusals(replay):
+    read_helper = "\nfunc readSink() int64 { if sink == nil { return 0 }; return *sink }\n"
+    two_roots = cell_variant(
+        replay, "cell-two-roots", add_go=read_helper,
+        add_test="\nfunc TestOther(t *testing.T) { _ = readSink() }\n",
+        changes=(("average != 1 || *sink != 69", "average != 1 || readSink() != 69"),),
+    )
+    native = cell_native(replay, "cell-two-roots", two_roots)
+    require(native_roots(native.stdout) == Counter([CELL_ROOT, "TestOther"]), native.stdout)
+    refusals = {
+        "cell-two-roots": two_roots,
+        "cell-init-reader": cell_variant(
+            replay, "cell-init-reader", add_go=read_helper + "var observed = readSink()\n",
+        ),
+        "cell-escape": cell_variant(
+            replay, "cell-escape", add_go="\nfunc escape() *int64 { return sink }\n",
+            changes=(("calls := 0", "_ = escape()\n\tcalls := 0"),),
+        ),
+        "cell-alias-escape": cell_variant(
+            replay, "cell-alias-escape", add_go="\nfunc consume(value *int64) {}\n",
+            changes=(("\n\tif calls != 5", "\n\told := sink\n\tconsume(old)\n\tif calls != 5"),),
+        ),
+        "cell-function-value": cell_variant(
+            replay, "cell-function-value", add_go=read_helper,
+            changes=(("calls := 0", "read := readSink\n\t_ = read()\n\tcalls := 0"),),
+        ),
+        "cell-concurrent": cell_variant(
+            replay, "cell-concurrent", add_go=read_helper,
+            changes=(("calls := 0", "go readSink()\n\tcalls := 0"),),
+        ),
+        "cell-unproven-write": cell_variant(
+            replay, "cell-unproven-write",
+            changes=(("calls := 0", "sink = makeCell(1)\n\tcalls := 0"),),
+        ),
+    }
+    for label, case in refusals.items():
+        result = replay.translate(label, case, expected=2)
+        require(result == {"code": "unsupported", "path": "allocs.go", "line": 3,
+                           "column": 5, "detail": CELL_SCOPE}, (label, result))
+
+    init = cell_variant(replay, "cell-nonzero", init=True)
+    result = replay.translate("cell-nonzero", init, expected=2)
+    require(result == {"code": "unsupported", "path": "allocs.go", "line": 3, "column": 5,
+                       "detail": "package allocation sink requires one private zero-initialized "
+                                 "*int64 in the selected ordinary package"}, result)
+
+    slice_sink = variant(replay, "cell-slice", """func TestSliceSink(t *testing.T) {
+	sink = []int64{1, 2}
+	if len(sink) != 2 { t.Fatal("wrong sink") }
+}""")
+    (slice_sink / "control.go").write_text("package control\nvar sink []int64\n")
+    require(native_roots(cell_native(replay, "cell-slice", slice_sink).stdout) ==
+            Counter(["TestSliceSink"]), "native slice-sink control")
+    result = replay.translate("cell-slice", slice_sink, expected=2)
+    require(result == {"code": "unsupported", "path": "control_test.go", "line": 4,
+                       "column": 2, "detail": "global writes are not lowered"}, result)
+
+    selected = replay.translate("cell-omitted-other-reader", two_roots,
+                                extra=["--omit-unit-root", "TestOther"])
+    selection = json.loads((selected / "go2rust-test-selection.json").read_text())
+    require(Counter((row["name"], row["selected"]) for row in selection["roots"]) ==
+            Counter({(CELL_ROOT, True): 1, ("TestOther", False): 1}), selection)
+    for profile in NATIVE_STOCK_PROFILES:
+        result = replay.rust_tests("cell-omitted-other-reader", selected, profile)
+        require(rust_roots(result.stdout) == Counter([CELL_ROOT]), result.stdout)
+        require(CELL_RESULT in result.stdout + result.stderr and
+                records(result.stderr) == Counter({(True, 4, 4, 1, 6, 1): 1}), result)
 
 
 def variant(replay, name, body):
@@ -303,9 +500,11 @@ def main():
         replay = Replay(args.compiler.resolve(), args.evidence.resolve(), Path(tmp))
         verify_stock(replay)
         verify_controls(replay)
+        verify_cells(replay)
+        verify_cell_refusals(replay)
         verify_refusals(replay)
         verify_panic(replay)
-    print("PASS: original UTF-8 allocation root, scoped serial controls and atomic refusals")
+    print("PASS: original UTF-8 allocation root, serial allocation cells and atomic refusals")
 
 
 if __name__ == "__main__":

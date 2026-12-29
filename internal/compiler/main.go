@@ -6026,6 +6026,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		if out := e.defaultIntPackageAssignment(n); out != "" { return out }
 		if out := e.closedInitAssignment(n); out != "" { return out }
+		if out := e.allocationSinkAssignment(n); out != "" {
+			return out
+		}
 		if out := e.closedCommandBoolAssignment(n); out != "" {
 			return out
 		}

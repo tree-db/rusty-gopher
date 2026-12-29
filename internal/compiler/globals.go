@@ -32,6 +32,9 @@ func globalTableType(t types.Type) bool {
 	return false
 }
 func (e Emitter) globalRead(v *types.Var) string {
+	if e.c.allocationSink(v) != nil {
+		return e.object(v, v.Name()) + ".with(|slot| slot.borrow().clone())"
+	}
 	if p := e.c.wallCalendarFixtures[e.p]; e.test && p != nil && p.tables[v] != nil {
 		return e.wallFixtureTableName(v) + ".with(|rows| rows.clone())"
 	}
@@ -241,6 +244,14 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 	id := s.Names[0]
 	v := e.p.Info.Defs[id].(*types.Var)
 	t := v.Type()
+	if plan := e.c.allocationSink(v); plan != nil {
+		if plan.refusal != "" {
+			e.reject(s, plan.refusal)
+		}
+		leaf := "_rg_alloc_sink_" + name(v.Name())
+		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: std::cell::RefCell<%s> = std::cell::RefCell::new(%s); }\n",
+			leaf, e.valueType(t, s), e.zero(t, s)), leaf + " as " + name(v.Name()), true
+	}
 	if code, symbol := e.stockBufioLineFixtureGlobal(v, s); code != "" {
 		return code, symbol, true
 	}

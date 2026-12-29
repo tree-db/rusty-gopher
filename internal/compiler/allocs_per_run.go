@@ -20,16 +20,19 @@ type allocationTestCall struct {
 	bytes    string
 	sites    map[*ast.CallExpr]*types.Func
 	captures map[*types.Var]ast.Node
+	stores   map[*ast.AssignStmt]*types.Var
 	refusal  string
 }
 
 type allocationTests struct {
 	calls  map[*ast.CallExpr]*allocationTestCall
 	serial bool
+	sink   *allocationSinkPlan
 }
 
 func (c *Compiler) planAllocationTests(packages []*Package, listed map[string]GoPackage) {
 	plan := &allocationTests{calls: make(map[*ast.CallExpr]*allocationTestCall)}
+	var sinkUses []allocationSinkUse
 	var pinned, inspected bool
 	for _, p := range packages {
 		if p == nil {
@@ -63,12 +66,16 @@ func (c *Compiler) planAllocationTests(packages []*Package, listed map[string]Go
 					found := c.planAllocationTestCall(p, call, pinned)
 					plan.calls[call] = found
 					plan.serial = plan.serial || found.refusal == ""
+					if len(found.stores) != 0 {
+						sinkUses = append(sinkUses, allocationSinkUse{p, r.decl, found})
+					}
 					return true
 				})
 			}
 		}
 	}
 	if len(plan.calls) != 0 {
+		plan.sink = c.planAllocationSink(sinkUses)
 		c.allocationTests = plan
 	}
 }
@@ -227,7 +234,11 @@ func (q allocationCallbackProof) block(block *ast.BlockStmt) bool {
 				return false
 			}
 			id, ok := ast.Unparen(s.Lhs[0]).(*ast.Ident)
-			if !ok || (!q.local(id) && id.Name != "_") || !q.expr(s.Rhs[0]) {
+			if !ok {
+				return false
+			}
+			local := q.local(id) || id.Name == "_"
+			if !q.expr(s.Rhs[0]) || (!local && !q.sinkStore(s, id)) {
 				return false
 			}
 		case *ast.IncDecStmt:
