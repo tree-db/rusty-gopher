@@ -142,6 +142,45 @@ func typedIRTestName(name string)bool{
 	return !unicode.IsLower(r)
 }
 
+// Testing replaces the command entry. If it contains the importer's only
+// use of stock fmt, retain its checked body as an ordinary graph root so
+// the real call and argument checks can own the direct startup edge.
+// Never grant startup for a name, a blank import or an unrelated dead body.
+func (p *IRProgram) testCommandFormatRoot() *types.Func {
+	if p.Entry == 0 || int(p.Entry) >= len(p.Symbols) || !p.StockPaths["fmt"] {
+		return nil
+	}
+	f := p.Function(p.Entry)
+	if f == nil || f.Body == nil {
+		return nil
+	}
+	src := p.SourcePackage(f.Package)
+	main, _ := p.Symbols[p.Entry].Object.(*types.Func)
+	if src == nil || src.Info == nil || src.Type == nil || src.Type.Name() != "main" ||
+		main == nil || main.Pkg() != src.Type || src.Type.Scope().Lookup("main") != main {
+		return nil
+	}
+	for _, dep := range src.Type.Imports() {
+		if dep.Path() != "fmt" || p.packageIDs[dep] != 0 || !dep.Complete() {
+			continue
+		}
+		used := false
+		for id, obj := range src.Info.Uses {
+			if obj.Pkg() != dep {
+				continue
+			}
+			if id.Pos() < f.Body.Pos() || id.End() > f.Body.End() {
+				return nil
+			}
+			used = true
+		}
+		if used {
+			return main
+		}
+	}
+	return nil
+}
+
 func prepareTypedIRTestRoots(p *IRProgram,selection *typedIRTestSelection,stockTesting *types.Package)([]typedIRRoot,error){
 	if p==nil||selection==nil||stockTesting==nil||stockTesting.Path()!="testing"||!p.StockPaths[stockTesting.Path()]{return nil,fmt.Errorf("missing actual canonical stock testing package")}
 	tObj,ok:=stockTesting.Scope().Lookup("T").(*types.TypeName)
@@ -153,6 +192,7 @@ func prepareTypedIRTestRoots(p *IRProgram,selection *typedIRTestSelection,stockT
 	tPtr,mPtr:=types.NewPointer(tNamed),types.NewPointer(mObj.Type())
 	p.TestingPackage,p.TestingType=stockTesting,tNamed
 	p.TestRoots=nil
+	p.testCommandProof = p.testCommandFormatRoot()
 	p.Entry=0 // actual Go command main is never the test entry
 	var graphRoots []typedIRRoot
 	for _,metadataID:=range selection.roots{

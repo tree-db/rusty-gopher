@@ -330,6 +330,7 @@ type IRProgram struct {
 	TestingPackage *types.Package // actual selected canonical stock testing package, tests route only
 	TestingType *types.Named // exact canonical testing.T
 	TestRoots []IRTestRoot // actual original typed Test roots, not compiler admission names
+	testCommandProof *types.Func // checked command body only, never a harness entry
 	TestingGoVersion,TestingGoRoot string
 	TestingProfile []byte // exact stock testing provider source custody
 	manualPlan *typedIRManualPlan // explicit source-only manifest, nil on the ordinary route
@@ -693,26 +694,48 @@ func newTypedIRProgramWithOwnedLifecycle(c *Compiler,d *typedIRDependencyCapsule
 		if err!=nil{return nil,err}
 		return p,nil
 	}
-	// Go's package initialization order is dependency first, with source
-	// package import-path ordering independent of the Rust output layout.
-	seen:=map[IRPackageID]bool{}
-	order:=make([]IRPackageID,0,len(p.Packages)-1)
-	for i:=1;i<len(p.Packages);i++{order=append(order,IRPackageID(i))}
-	sort.Slice(order,func(i,j int)bool{return p.Packages[order[i]].Path<p.Packages[order[j]].Path})
-	for len(p.InitPackages)<len(order){
-		found:=false
-		for _,id:=range order {
-			if seen[id]{continue}
-			ready:=true
-			for _,dep:=range p.Packages[id].Source.Type.Imports(){
-				if x:=p.packageIDs[dep];x!=0&&!seen[x]{ready=false;break}
-			}
-			if !ready{continue}
-			seen[id]=true;p.InitPackages=append(p.InitPackages,id);found=true;break
-		}
-		if !found{return nil,fmt.Errorf("typed source package initialization cycle")}
+	var err error
+	p.InitPackages, err = p.ordinaryInitOrder()
+	if err != nil {
+		return nil, err
 	}
 	return p,nil
+}
+
+// ordinaryInitOrder uses Go's first ready package in import-path order.
+// Commands and test binaries rejoin this same checked graph at emission.
+func (p *IRProgram) ordinaryInitOrder() ([]IRPackageID, error) {
+	var order, result []IRPackageID
+	for i := 1; i < len(p.Packages); i++ {
+		pkg := &p.Packages[i]
+		if pkg.ID != IRPackageID(i) || pkg.Source == nil || pkg.Source.Type == nil || p.packageIDs[pkg.Source.Type] != pkg.ID {
+			return nil, fmt.Errorf("invalid typed initialization package")
+		}
+		order = append(order, pkg.ID)
+	}
+	sort.Slice(order, func(i, j int) bool { return p.Packages[order[i]].Path < p.Packages[order[j]].Path })
+	seen := make([]bool, len(p.Packages))
+	for len(result) < len(order) {
+		before := len(result)
+	nextPackage:
+		for _, id := range order {
+			if seen[id] {
+				continue
+			}
+			for _, dep := range p.Packages[id].Source.Type.Imports() {
+				if x := p.packageIDs[dep]; x != 0 && (int(x) >= len(seen) || !seen[x]) {
+					continue nextPackage
+				}
+			}
+			seen[id] = true
+			result = append(result, id)
+			break
+		}
+		if len(result) == before {
+			return nil, fmt.Errorf("typed source package initialization cycle")
+		}
+	}
+	return result, nil
 }
 
 // Standard method providers may expose an opaque receiver representation.
