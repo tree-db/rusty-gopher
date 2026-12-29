@@ -70,6 +70,21 @@ func main() {
 	})
 }
 
+func TestTypedIRRefusalLocationUnnamed(t *testing.T) {
+	checkTypedIRRefusalLocation(t, []refusalLocationFile{
+		{"go.mod", "module example.test/unnamed\n\ngo 1.23\n"},
+		{"binding.go", `package main
+import "bytes"
+func unused(...bytes.Reader){}
+func observe(...bytes.Reader){}
+func main(){observe()}
+`},
+	}, "omit", Reject{
+		Code: "typed-ir-unsupported", Path: "binding.go", Line: 4, Column: 14,
+		Detail: typedIRRefusalLocationBytes,
+	})
+}
+
 func TestTypedIRRefusalLocationFmt(t *testing.T) {
 	const source = `package operand
 import "testing"

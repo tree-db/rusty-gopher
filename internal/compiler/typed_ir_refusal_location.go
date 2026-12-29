@@ -77,7 +77,37 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 			}
 		}
 	}
+	// Unnamed parameters and results have no identifier in Info.Defs.
+	// Join the selected declaration to its signature, by ordinal. A dead
+	// function with an identical signature is not a source witness.
 	var first IRSpan
+	for _, fn := range p.Functions {
+		if fn.Decl == nil || fn.File == 0 || fn.Signature == 0 || !blocked[fn.Signature] {
+			continue
+		}
+		sig, ok := p.Types[fn.Signature].Go.(*types.Signature)
+		if !ok {
+			continue
+		}
+		unnamed := func(fields *ast.FieldList, tuple *types.Tuple, ids []IRTypeID) {
+			if fields == nil || fields.NumFields() != tuple.Len() || len(ids) != tuple.Len() {
+				return
+			}
+			i := 0
+			for _, field := range fields.List {
+				if len(field.Names) == 0 && blocked[ids[i]] && types.Identical(tuple.At(i).Type(), p.Types[ids[i]].Go) {
+					span := p.Span(fn.File, field.Type)
+					if p.earlierRefusalLocation(span, first) {
+						first = span
+					}
+				}
+				i += max(1, len(field.Names))
+			}
+		}
+		typ := p.Types[fn.Signature]
+		unnamed(fn.Decl.Type.Params, sig.Params(), typ.Params)
+		unnamed(fn.Decl.Type.Results, sig.Results(), typ.Results)
+	}
 	for _, file := range p.Files[1:] {
 		owner := p.SourcePackage(file.Package)
 		if file.AST == nil || file.Source == nil || owner == nil || owner.Info == nil {
