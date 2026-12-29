@@ -382,6 +382,29 @@ func TestTypedIRPlainPanicSortIntsCopiedRoster(t *testing.T){
  copied.Inputs[0]=first.instruction.Inputs[0]
  rows[second.index]=copied
  check("copied canonical sort wrong prior same-typed source descriptor",func(){rows[second.index]=original})
+ // Keep the original call, load, value identity and source spans;
+ // retarget only the sampled whole Place to a distinct same-typed slot.
+ loadPlace:=func(v IRValueID)IRPlaceID{
+  t.Helper()
+  var found IRPlaceID
+  for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+   if len(i.Results)==1&&i.Results[0]==v{
+    if found!=0||i.Op!=IRLoad||len(i.Places)!=1{t.Fatal("different actual sort identifier producer")}
+    found=i.Places[0]
+   }
+  }}
+  if found==0||int(found)>=len(f.Places){t.Fatal("missing actual sampled Place")}
+  return found
+ }
+ firstPlace,secondPlace:=loadPlace(first.instruction.Inputs[0]),loadPlace(second.instruction.Inputs[0])
+ priorPlace:=f.Places[secondPlace]
+ sparePlace:=f.Places[firstPlace]
+ if firstPlace==secondPlace||priorPlace.Kind!=IRPlaceSymbol||sparePlace.Kind!=IRPlaceSymbol||
+  priorPlace.Symbol==sparePlace.Symbol||priorPlace.Type!=sparePlace.Type{t.Fatal("different exact same-type local Place controls")}
+ retargeted:=priorPlace
+ retargeted.Symbol=sparePlace.Symbol
+ f.Places[secondPlace]=retargeted
+ check("copied canonical sort load Place retarget",func(){f.Places[secondPlace]=priorPlace})
  // The source still contains the second direct call; merely deleting a
  // void physical invocation must not satisfy the live provider roster.
  f.Blocks[second.block].Instrs=append(append([]IRInstr(nil),rows[:second.index]...),rows[second.index+1:]...)
