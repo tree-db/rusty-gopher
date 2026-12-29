@@ -118,6 +118,61 @@ func TestExternalUnitCallableProof(t *testing.T) {
 	}
 }
 
+func TestExternalUnitCallableLocalAliases(t *testing.T) {
+	const declarations = `type (
+		Word = uint
+		Callback = func(Word, Word, Word) (Word, Word)
+		Record struct { N uint }
+	)
+	_ = Record{N: 1}
+	`
+	source := strings.Replace(unitCallableTestSource, "verify :=", declarations+"verify :=", 1)
+	source = strings.Replace(source, "f func(uint, uint, uint) (z, cout uint)", "f Callback", 1)
+	source = strings.Replace(source, "verify(static, 1, 2, 0)", `verify(static, 1, 2, 0)
+	{
+		type Callback = func(uint, uint, uint) (uint, uint)
+	}`, 1)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "pilot_test.go")
+	fs := token.NewFileSet()
+	p := checkedExternalUnitProofPackage(t, fs, map[string]string{path: source})
+	owner := &Package{Type: types.NewPackage("pilot", "pilot")}
+	p.externalOwner = owner
+	c := &Compiler{
+		root: dir, fs: fs, heapProfileName: heapMode, stockArithmetic: &stockArithmeticPlan{pkg: owner},
+		externalUnitCandidates: map[string][]byte{path: []byte(source)},
+	}
+	c.planExternalUnitProofs(p, c.externalUnitSizeofUses(p))
+	if p.externalUnitCallables == nil || len(p.externalUnitCallables.formals) != 1 {
+		t.Fatal("expected the checked callable to admit its local aliases")
+	}
+	file := p.Files[0]
+	root := file.Decls[len(file.Decls)-1].(*ast.FuncDecl)
+	group := root.Body.List[0].(*ast.DeclStmt).Decl.(*ast.GenDecl)
+	e := Emitter{c: c, p: p, test: true}
+	for _, spec := range group.Specs[:2] {
+		decl := spec.(*ast.TypeSpec)
+		if e.unitCallableAlias(p.Info.Defs[decl.Name].Type()) == nil {
+			t.Fatalf("missing proof for %s", decl.Name)
+		}
+	}
+	if code := e.localTestRecords(group); !strings.Contains(code, "struct _g_test_record_") ||
+		!strings.Contains(code, name("N")+": ") || strings.Contains(code, "type ") {
+		t.Fatalf("expected record emission alone, got %q", code)
+	}
+	block := root.Body.List[len(root.Body.List)-1].(*ast.BlockStmt)
+	shadow := block.List[0].(*ast.DeclStmt).Decl.(*ast.GenDecl)
+	decl := shadow.Specs[0].(*ast.TypeSpec)
+	at := fs.Position(decl.Pos())
+	want := Reject{"unsupported", at.Filename, at.Line, at.Column, "local test types require a method-free flat scalar struct"}
+	defer func() {
+		if got := recover(); got != want {
+			t.Fatalf("same-spelling alias without proof: got %#v, want %#v", got, want)
+		}
+	}()
+	e.localTestRecords(shadow)
+}
+
 func TestExternalUnitCallablePublicationSource(t *testing.T) {
 	root := t.TempDir()
 	testPath := filepath.Join(root, "pilot_test.go")
