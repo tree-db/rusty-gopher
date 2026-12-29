@@ -8,6 +8,7 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -268,10 +269,19 @@ esac
 // A declaration in a formerly unrelated sibling can change the meaning of
 // uint without modifying any file in the original type dependency chain.
 func TestExternalUnitSizeofSiblingPublication(t *testing.T) {
-	t.Setenv("GO111MODULE", "off")
 	for _, phase := range []string{"unchanged", "before-stage", "before-rename"} {
 		t.Run(phase, func(t *testing.T) {
-			root := filepath.Join(t.TempDir(), "src")
+			sdk := t.TempDir()
+			bin := filepath.Join(sdk, "bin")
+			if err := os.Mkdir(bin, 0700); err != nil {
+				t.Fatal(err)
+			}
+			// Publication lists sources with the captured SDK even when the
+			// formatting probe temporarily replaces PATH.
+			if err := os.Symlink(filepath.Join(runtime.GOROOT(), "bin", "go"), filepath.Join(bin, "go")); err != nil {
+				t.Fatal(err)
+			}
+			root := filepath.Join(sdk, "src")
 			dir := filepath.Join(root, "math", "bits")
 			if err := os.MkdirAll(dir, 0700); err != nil {
 				t.Fatal(err)
