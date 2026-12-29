@@ -1,0 +1,274 @@
+name: Actual original lower query with generated BlockGeneric and generated helper chain
+on:
+  pull_request:
+    paths:
+      - 'scripts/verify/qualify-original-node-lower-generated-block-generic.py'
+      - '.github/workflows/treedb-original-node-lower-generated-block-generic.yml'
+      - 'evidence/treedb-original-node-block-generic-executable-2026-12-29/**'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  eligibility:
+    name: Cheap exact new generated fallback snapshot eligibility
+    if: ${{ github.head_ref == 'coverage/m-original-node-leaf-revisions-live' && github.base_ref == 'coverage/m-original-node-leaf-revisions-emitted' && github.event.pull_request.base.sha == '4de44150e2a5d420ae915880fa49f7f2998bfd12' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      eligible: ${{ steps.snapshot.outputs.eligible }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Check exact immutable prior head and seven-path source delta
+        id: snapshot
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          eligible=false
+          delta="$(printf '%s\n' \
+            'A scripts/verify/qualify-original-node-lower-generated-block-generic.py' \
+            'A .github/workflows/treedb-original-node-lower-generated-block-generic.yml' \
+            'A evidence/treedb-original-node-block-generic-executable-2026-12-29/root.rs' \
+            'A evidence/treedb-original-node-block-generic-executable-2026-12-29/go_root_cut_abi.rs' \
+            'A evidence/treedb-original-node-block-generic-executable-2026-12-29/go_memory_types.rs' \
+            'A evidence/treedb-original-node-block-generic-executable-2026-12-29/PUBLIC_RESULT.json' \
+            'M .github/workflows/treedb-original-node-block-generic-executable.yml' | LC_ALL=C sort)"
+          if test "$EVENT_BASE" = 4de44150e2a5d420ae915880fa49f7f2998bfd12 \
+            && test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA" \
+            && test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE" \
+            && test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD" \
+            && test "$(git --no-replace-objects rev-parse "$EVENT_HEAD^")" = ff723ac7f494a69a1ef559f85606fedd4dac12bc \
+            && test "$(git --no-replace-objects rev-parse 'ff723ac7f494a69a1ef559f85606fedd4dac12bc^{tree}')" = b9a2f214d0b9208bad14f2bae519c26c70a64b78 \
+            && test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = eab141928f3a0c0385285d3ef681c051e940635b \
+            && test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")" \
+            && test "$(git diff --name-status --no-renames "$EVENT_HEAD^" "$EVENT_HEAD" | tr '\t' ' ' | LC_ALL=C sort)" = "$delta"; then
+            eligible=true
+          fi
+          printf 'eligible=%s\n' "$eligible" >> "$GITHUB_OUTPUT"
+  checked_live:
+    name: Actual original real14 query with generated BlockMeta and BlockGeneric
+    needs: eligibility
+    if: ${{ needs.eligibility.outputs.eligible == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Authenticate exact frozen logical feature and seven-path executable extension
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 4de44150e2a5d420ae915880fa49f7f2998bfd12
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = eab141928f3a0c0385285d3ef681c051e940635b
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git --no-replace-objects rev-parse "$EVENT_HEAD^")" = ff723ac7f494a69a1ef559f85606fedd4dac12bc
+          test "$(git --no-replace-objects rev-parse 'ff723ac7f494a69a1ef559f85606fedd4dac12bc^{tree}')" = b9a2f214d0b9208bad14f2bae519c26c70a64b78
+          expected="$(printf '%s\n' \
+            '.github/workflows/treedb-original-node-be-primitive-batch.yml' \
+            '.github/workflows/treedb-original-node-block-generic-executable.yml' \
+            '.github/workflows/treedb-original-node-compose-executable.yml' \
+            '.github/workflows/treedb-original-node-leaf-revisions-live.yml' \
+            '.github/workflows/treedb-original-node-lower-generated-block-generic.yml' \
+            '.github/workflows/treedb-original-node-lower-generated-block-with-meta.yml' \
+            '.github/workflows/treedb-original-node-lower-generated-leaf-revisions.yml' \
+            '.github/workflows/treedb-original-node-selected-block-executable.yml' \
+            '.github/workflows/treedb-original-node-selected-block-source.yml' \
+            'evidence/treedb-original-lower-generated-block-with-meta-2026-12-29/PROVENANCE.json' \
+            'evidence/treedb-original-lower-generated-block-with-meta-2026-12-29/RESULT.json' \
+            'evidence/treedb-original-lower-generated-block-with-meta-2026-12-29/composition-source-custody.json' \
+            'evidence/treedb-original-lower-generated-block-with-meta-2026-12-29/leaf_revisions_cut_abi.rs' \
+            'evidence/treedb-original-lower-generated-block-with-meta-2026-12-29/lower_adapter.rs' \
+            'evidence/treedb-original-lower-generated-block-with-meta-2026-12-29/node_leaf_revisions_root.rs' \
+            'evidence/treedb-original-lower-generated-block-with-meta-2026-12-29/node_rawflags_root.rs' \
+            'evidence/treedb-original-lower-generated-block-with-meta-2026-12-29/rawflags_cut_abi.rs' \
+            'evidence/treedb-original-node-block-generic-executable-2026-12-29/PUBLIC_RESULT.json' \
+            'evidence/treedb-original-node-block-generic-executable-2026-12-29/go_memory_types.rs' \
+            'evidence/treedb-original-node-block-generic-executable-2026-12-29/go_root_cut_abi.rs' \
+            'evidence/treedb-original-node-block-generic-executable-2026-12-29/root.rs' \
+            'evidence/treedb-original-node-block-with-meta-executable-2026-12-29/PUBLIC_RESULT.json' \
+            'evidence/treedb-original-node-block-with-meta-executable-2026-12-29/go_memory_types.rs' \
+            'evidence/treedb-original-node-block-with-meta-executable-2026-12-29/go_root_cut_abi.rs' \
+            'evidence/treedb-original-node-block-with-meta-executable-2026-12-29/root.rs' \
+            'evidence/treedb-original-node-compose-executable-2026-12-28/PROVENANCE.json' \
+            'evidence/treedb-original-node-compose-executable-2026-12-28/be16.rs' \
+            'evidence/treedb-original-node-compose-executable-2026-12-28/be32.rs' \
+            'evidence/treedb-original-node-compose-executable-2026-12-28/be64.rs' \
+            'evidence/treedb-original-node-compose-executable-2026-12-28/go_root_observation_abi.rs' \
+            'evidence/treedb-original-node-compose-executable-2026-12-28/root.rs' \
+            'scripts/verify/qualify-original-node-be-primitive-batch.py' \
+            'scripts/verify/qualify-original-node-block-generic-executable.py' \
+            'scripts/verify/qualify-original-node-compose-executable.py' \
+            'scripts/verify/qualify-original-node-leaf-revisions-live.py' \
+            'scripts/verify/qualify-original-node-lower-generated-block-generic.py' \
+            'scripts/verify/qualify-original-node-lower-generated-block-with-meta.py' \
+            'scripts/verify/qualify-original-node-lower-generated-leaf-revisions.py' \
+            'scripts/verify/qualify-original-node-selected-block-executable.py' \
+            'scripts/verify/qualify-treedb-original-node-selected-block-source.py' \
+            'testdata/typed_ir/treedb_original_node_leaf_revisions_live/native_observer.go.txt' \
+            'testdata/typed_ir/treedb_original_node_leaf_revisions_live/native_probe.go' \
+            'testdata/typed_ir/treedb_original_node_leaf_revisions_live/rust_probe.rs' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          delta="$(printf '%s\n' \
+            'A scripts/verify/qualify-original-node-lower-generated-block-generic.py' \
+            'A .github/workflows/treedb-original-node-lower-generated-block-generic.yml' \
+            'A evidence/treedb-original-node-block-generic-executable-2026-12-29/root.rs' \
+            'A evidence/treedb-original-node-block-generic-executable-2026-12-29/go_root_cut_abi.rs' \
+            'A evidence/treedb-original-node-block-generic-executable-2026-12-29/go_memory_types.rs' \
+            'A evidence/treedb-original-node-block-generic-executable-2026-12-29/PUBLIC_RESULT.json' \
+            'M .github/workflows/treedb-original-node-block-generic-executable.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-status --no-renames "$EVENT_HEAD^" "$EVENT_HEAD" | tr '\t' ' ' | LC_ALL=C sort)" = "$delta"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - uses: ./.github/actions/toolchain
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          path: .ci-inputs/original
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 1ad26b859737c90b58f2a090293f5f10331e87cb
+          path: .ci-inputs/lower-qualified-helpers
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 25fbe3b8c8c320cc9812f0297e6510e6c9308751
+          path: .ci-inputs/durable-original-composed-lower-source
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 2cbb08b1af47f1b7b563450771b6f93d9f9568db
+          path: .ci-inputs/durable-generated-get16
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 2665430029b0bdb6e25b94d60fe57fb61512b2f2
+          path: .ci-inputs/fifth-qualified-helpers
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: minio/minlz-rs
+          ref: 46b55a4e86b79c6a11a69af23345277524996004
+          path: .ci-inputs/minlz
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: de1d8cb55c1f69203715112651b74086de0c0665
+          path: .ci-inputs/durable-generated-count
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 51f957d4f9f9985808e77c7fa9de7800c532632e
+          path: .ci-inputs/block-compiler-runtime-source
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Acquire only immutable private historical native reference and frozen DB
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          acquire() {
+            local id="$1" bytes="$2" hash="$3" archive="$4"
+            test ! -e "$archive"
+            curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize "$bytes" --proto '=https' --proto-redir '=https' \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip" -o "$archive"
+            test "$(wc -c < "$archive")" = "$bytes"
+            test "$(stat -c %a "$archive")" = 600
+            printf '%s  %s\n' "$hash" "$archive" | sha256sum --check --strict
+          }
+          acquire 17790590179 23347868 90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6 "$RUNNER_TEMP/lower-writer.zip"
+          acquire 18020046861 110537 24bb21f20f23c4b50a349277d8017a5bb556442fdfd6120ff1b2480613005db8 "$RUNNER_TEMP/prior-lower-native.zip"
+      - name: Fresh Go-free Rust with actual generated BlockGeneric and retained native reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/qualify-original-node-lower-generated-block-generic.py \
+            --repo "$(realpath .)" \
+            --lower-repo "$(realpath .ci-inputs/lower-qualified-helpers)" \
+            --fifth-repo "$(realpath .ci-inputs/fifth-qualified-helpers)" \
+            --prior "$(realpath .ci-inputs/durable-original-composed-lower-source)" \
+            --get16 "$(realpath .ci-inputs/durable-generated-get16)" \
+            --count-repo "$(realpath .ci-inputs/durable-generated-count)" \
+            --original "$(realpath .ci-inputs/original)" \
+            --runtime "$(realpath .ci-inputs/block-compiler-runtime-source)" \
+            --minlz "$(realpath .ci-inputs/minlz)" \
+            --writer "$RUNNER_TEMP/lower-writer.zip" \
+            --native-diagnostic "$RUNNER_TEMP/prior-lower-native.zip" \
+            --work "$RUNNER_TEMP/lower-generated-block-generic-work"
+          test -f "$RUNNER_TEMP/lower-generated-block-generic-work/proof/RESULT.json"
+          test ! -e "$RUNNER_TEMP/lower-generated-block-generic-work/private"
+      - name: Retain exact linked source/ABI and compact Rust parity proof only
+        if: success()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-lower-generated-block-generic-parity
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/lower-generated-block-generic-work/proof/RESULT.json
+            ${{ runner.temp }}/lower-generated-block-generic-work/proof/composition-source-custody.json
+            ${{ runner.temp }}/lower-generated-block-generic-work/proof/*.rs
+            ${{ runner.temp }}/lower-generated-block-generic-work/proof/Cargo.lock
+      - name: Retain bounded first failure metadata only
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-lower-generated-block-generic-parity-failure
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/lower-generated-block-generic-work/proof/RESULT.json
+      - name: Remove exact downloaded private inputs
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f -- "$RUNNER_TEMP/lower-writer.zip" "$RUNNER_TEMP/prior-lower-native.zip"
