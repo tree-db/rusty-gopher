@@ -7,6 +7,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"maps"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -36,9 +37,14 @@ func (c *Compiler) captureExternalUnitSizeofInputs(owner *Package) {
 	}
 }
 
-// Root selection deletes checker facts for removed declarations. Preserve
-// the original uses relevant to import and alias admission before that pass.
-func (c *Compiler) externalUnitSizeofUses(p *Package) map[*ast.Ident]types.Object {
+type externalUnitProofSources struct {
+	layoutUses map[*ast.Ident]types.Object
+	types      *externalUnitTypeInputs
+}
+
+// Preserve original declaration and use facts before root selection prunes
+// the checked package. Planning later visits only the retained test roots.
+func (c *Compiler) externalUnitSizeofUses(p *Package) *externalUnitProofSources {
 	if len(c.externalUnitSizeofInputs) == 0 || p == nil || c.stockArithmetic == nil || c.stockArithmetic.pkg != p.externalOwner {
 		return nil
 	}
@@ -58,11 +64,11 @@ func (c *Compiler) externalUnitSizeofUses(p *Package) map[*ast.Ident]types.Objec
 			uses[id] = obj
 		}
 	}
-	return uses
+	return &externalUnitProofSources{uses, newExternalUnitTypeInputs(c, p, c.externalUnitSizeofInputs)}
 }
 
-func (c *Compiler) planExternalUnitSizeof(p *Package, originalUses map[*ast.Ident]types.Object) {
-	if len(originalUses) == 0 {
+func (c *Compiler) planExternalUnitSizeof(p *Package, sources *externalUnitProofSources) {
+	if sources == nil || len(sources.layoutUses) == 0 {
 		c.externalUnitSizeofInputs = nil
 		return
 	}
@@ -81,24 +87,26 @@ func (c *Compiler) planExternalUnitSizeof(p *Package, originalUses map[*ast.Iden
 				binding.Imported() != types.Unsafe || binding.Name() == "_" || binding.Name() == "." {
 				continue
 			}
-			if uses, ok := c.proveExternalUnitSizeofImport(p, file, binding, originalUses); ok {
+			if uses, files, ok := c.proveExternalUnitSizeofImport(p, file, binding, sources); ok {
 				if p.externalUnitSizeofImports == nil {
 					p.externalUnitSizeofImports = map[*ast.ImportSpec]bool{}
 				}
 				p.externalUnitSizeofImports[spec] = true
 				admitted[path] = c.externalUnitSizeofInputs[path]
+				maps.Copy(admitted, files)
 				for id := range uses {
 					aliasUses[id] = true
 				}
 			}
 		}
 	}
-	c.planExternalUnitSizeofAliases(p, aliasUses, originalUses, admitted)
+	c.planExternalUnitSizeofAliases(p, aliasUses, sources.layoutUses, admitted)
 	c.externalUnitSizeofInputs = admitted
 }
 
 func (c *Compiler) proveExternalUnitSizeofImport(p *Package, file *ast.File, binding *types.PkgName,
-	originalUses map[*ast.Ident]types.Object) (map[*ast.Ident]bool, bool) {
+	sources *externalUnitProofSources) (map[*ast.Ident]bool, map[string][]byte, bool) {
+	proof := sources.types.proof()
 	proven := map[*ast.Ident]bool{}
 	aliasUses := map[*ast.Ident]bool{}
 	for _, root := range c.testFileRoots(p, file) {
@@ -112,6 +120,7 @@ func (c *Compiler) proveExternalUnitSizeofImport(p *Package, file *ast.File, bin
 			case *ast.CallExpr:
 				if id := externalUnitUintSizeof(p.Info, n, binding); id != nil {
 					proven[id] = true
+					proof.requireSyntax(p.Type, n.Args[0])
 					ast.Inspect(n.Args[0], func(arg ast.Node) bool {
 						if name, ok := arg.(*ast.Ident); ok {
 							if tn, ok := p.Info.Uses[name].(*types.TypeName); ok && tn.IsAlias() && tn.Pkg() == p.Type {
@@ -125,15 +134,15 @@ func (c *Compiler) proveExternalUnitSizeofImport(p *Package, file *ast.File, bin
 			return true
 		})
 	}
-	if len(proven) == 0 {
-		return nil, false
+	if !proof.ok || len(proven) == 0 {
+		return nil, nil, false
 	}
-	for id, obj := range originalUses {
+	for id, obj := range sources.layoutUses {
 		if obj == binding && !proven[id] {
-			return nil, false
+			return nil, nil, false
 		}
 	}
-	return aliasUses, true
+	return aliasUses, proof.files, true
 }
 
 // A private direct uint alias has no Rust declaration when all its original
