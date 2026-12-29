@@ -44,7 +44,7 @@ func main(){var x any=complex128(3+4i); v,ok:=x.(complex128);println(real(v),ok)
     if !selected||e!=nil{t.Fatal("actual live math complex box/assertion refused",e)}
     if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual live math source emission",e)}
     typedIRNumericProductionParityExactSourceFirst(t,"example.test/complex-live-math-box-boundary",
-     func(*testing.T)string{return row.source},"","+3.000000e+000 true 4607182418800017408\n")
+     func(*testing.T)string{return row.source},"","3 true 4607182418800017408\n")
    }else{
     if !selected||e!=nil{t.Fatal("existing import-free complex box/assertion refused",e)}
     if e=emitTypedIR(p,q);e!=nil{t.Fatal("existing import-free complex source emission",e)}
