@@ -113,22 +113,32 @@ func (c *Compiler) certifyRebuiltRuntimeTesting(p *Package, x GoPackage, listed 
 	for _, path := range imports {
 		id := resolved[path]
 		row := listed[id]
-		if want, ok := confirmed[id]; !ok || want.BuildID != row.BuildID || want.Export != row.Export {
+		want, ok := confirmed[id]
+		if !ok || want.buildID != row.BuildID {
 			reject("missing or mismatched Go build ID for rebuilt export: " + id)
 		}
 		archive, ok := readRebuiltPackageDefinition(row)
-		if !ok {
+		if !ok || !bytes.Equal(archive, want.archive) {
 			reject("missing or mismatched Go build ID for rebuilt export: " + id)
 		}
-		edges[path] = rebuiltTestExport{id: id, archive: archive}
+		edges[path] = rebuiltTestExport{id: id, archive: want.archive}
 	}
 	return edges
 }
 
-// Re-run the selected build through that SDK's driver. Never derive the
-// expected build ID from the listing that supplied the candidate archive.
-// Go reuses its build cache. Retain only rebuilt exports for this owner.
-func (c *Compiler) confirmRebuiltTestExports(sdk, owner string) map[string]GoPackage {
+type confirmedRebuiltExport struct {
+	buildID string
+	archive []byte
+}
+
+// One cold SDK build covers both imports. Keep only the package definitions
+// read from that build before deleting its private cache.
+func (c *Compiler) confirmRebuiltTestExports(sdk, owner string) map[string]confirmedRebuiltExport {
+	cache, err := os.MkdirTemp("", "go2rust-rebuilt-")
+	if err != nil {
+		return nil
+	}
+	defer os.RemoveAll(cache)
 	args := []string{"list", "-buildvcs=false", "-deps", "-test", "-export", "-json=ImportPath,ForTest,Export,BuildID"}
 	if c.heapProfileName != "" {
 		flag := heapBuildFlag
@@ -139,12 +149,14 @@ func (c *Compiler) confirmRebuiltTestExports(sdk, owner string) map[string]GoPac
 	}
 	cmd := exec.Command(filepath.Join(sdk, "bin", "go"), append(args, owner)...)
 	cmd.Dir = c.root
-	cmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local", "GOROOT="+sdk)
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local", "GOROOT="+sdk,
+		"GOENV=off", "GOFLAGS=", "GOCACHE="+cache, "GOCACHEPROG=")
 	raw, err := cmd.Output()
 	if err != nil {
 		return nil
 	}
-	confirmed := map[string]GoPackage{}
+	confirmed := map[string]confirmedRebuiltExport{}
+	suffix := " [" + owner + ".test]"
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	for {
 		var row GoPackage
@@ -155,11 +167,16 @@ func (c *Compiler) confirmRebuiltTestExports(sdk, owner string) map[string]GoPac
 		if err != nil {
 			return nil
 		}
-		if row.ForTest == owner {
-			if _, dup := confirmed[row.ImportPath]; dup || row.Export == "" || row.BuildID == "" {
+		if row.ForTest == owner && (row.ImportPath == "runtime"+suffix || row.ImportPath == "testing"+suffix) {
+			name, err := filepath.Rel(cache, row.Export)
+			if _, dup := confirmed[row.ImportPath]; dup || err != nil || !filepath.IsLocal(name) {
 				return nil
 			}
-			confirmed[row.ImportPath] = row
+			archive, ok := readRebuiltPackageDefinition(row)
+			if !ok {
+				return nil
+			}
+			confirmed[row.ImportPath] = confirmedRebuiltExport{buildID: row.BuildID, archive: archive}
 		}
 	}
 }
