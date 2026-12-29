@@ -1,0 +1,29 @@
+package bits_test
+
+import (
+	"fmt"
+	. "math/bits"
+	"testing"
+	memory "unsafe"
+)
+
+type machineWord = uint
+
+func TestNativeWordWidth(marker *testing.T) {
+	var measured uint
+	const width uintptr = memory.Sizeof((machineWord(measured)))
+	if derived := width * 8; UintSize != derived {
+		marker.Errorf("word width = %d; sizeof predicts %d", UintSize, derived)
+	}
+}
+
+func TestConstantOperandIsUnevaluated(marker *testing.T) {
+	if width := memory.Sizeof(Rem(1, 0, 0)) * 8; UintSize != width {
+		marker.Errorf("unevaluated width = %d; want %d", width, UintSize)
+	}
+}
+
+func Example() {
+	fmt.Println(UintSize / 8)
+	// Output: 8
+}

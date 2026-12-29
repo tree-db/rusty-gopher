@@ -63,6 +63,8 @@ type Package struct {
 	rebuiltRuntimeTesting map[string]rebuiltTestExport
 	runtimeErrorImports   map[*ast.ImportSpec]bool
 	runtimeErrorRoots     map[*ast.FuncDecl]*externalRuntimeErrorPlan
+	externalUnitSizeofImports map[*ast.ImportSpec]bool
+	externalUnitSizeofAliases map[*ast.TypeSpec]bool
 }
 type Compiler struct {
 	selectedLibrary *Package
@@ -1907,6 +1909,7 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		standard.finish(c, primary)
 	}
 	c.bindStockArithmetic()
+	originalLayoutUses := c.externalUnitSizeofUses(external)
 	if tests == closedSharedValueUnitLoadMode {
 		c.sharedValueUnitGoList = listed
 	}
@@ -1932,6 +1935,7 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		c.checkRebuiltFmtCalls(external)
 		if tests == unitExamplesMode {
 			c.planExternalRuntimeErrors(external)
+			c.planExternalUnitSizeof(external, originalLayoutUses)
 		}
 	}
 	if external != nil || rootSelectionMode(tests) || tests == closedSharedValueUnitLoadMode || externalBenchmarks && primary != nil && primary.Name == "main" && len(primary.GoFiles) == 0 {
@@ -7966,6 +7970,9 @@ func (c *Compiler) emit() {
 							if test && p.runtimeErrorImports[im] {
 								continue
 							}
+							if test && p.externalUnitSizeofImports[im] {
+								continue
+							}
 							if c.stockArithmetic.aliasImport(f, im) {
 								continue
 							}
@@ -7997,6 +8004,9 @@ func (c *Compiler) emit() {
 						if c.isNativeXMLFile(f) || c.isNativeMutexFile(f) { continue }
 						for _, raw := range d.Specs {
 							a := raw.(*ast.TypeSpec)
+							if test && p.externalUnitSizeofAliases[a] {
+								continue
+							}
 							if q := c.closedSharedValueUnit; q != nil {
 								if q.decl == a {
 									body.WriteString(q.layout.rustDecl(q.symbol))
