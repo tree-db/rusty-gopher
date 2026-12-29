@@ -210,7 +210,7 @@ func main(){println(state.N)}
 			{GOVERSION: "go1.26.3", GOFLAGS: "-race", CGO_ENABLED: "1", GOOS: "linux", GOARCH: "amd64"},
 		} {
 			p.ordinaryStartup = nil
-			if !p.bindSourceStartup(nil, profile) || !p.ordinaryStartup.localOnly {
+			if !p.bindSourceStartup(nil, profile, captureTypedIRStartupSDK(p.StockProfile.GoRoot)) || !p.ordinaryStartup.localOnly {
 				t.Fatalf("source startup with %q", profile.GOFLAGS)
 			}
 		}

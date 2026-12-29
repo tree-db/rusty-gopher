@@ -280,6 +280,9 @@ func (plan *typedIRInitializedLibraryPlan) checkLibrarySources(modules *typedIRM
 		graphs = append(graphs, unit)
 	}
 	for _, graph := range graphs {
+		if err := graph.checkStartupSDK(); err != nil {
+			return err
+		}
 		if err := graph.namedLibraryReceipt.checkLive(p.Compiler.root, selector); err != nil {
 			return err
 		}
@@ -309,6 +312,9 @@ func (plan *typedIRInitializedLibraryPlan) checkLibrarySources(modules *typedIRM
 		return fmt.Errorf("changed initialized library source candidates during package selection")
 	}
 	for _, graph := range graphs {
+		if err := graph.checkStartupSDK(); err != nil {
+			return err
+		}
 		if err := graph.namedLibraryReceipt.checkLive(p.Compiler.root, selector); err != nil {
 			return err
 		}
