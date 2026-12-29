@@ -6960,11 +6960,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if namedResultDefer == nil {
 		e.closedLocalCallableSlots = e.planClosedLocalCallableSlots(f)
 	}
-	closureRoot := f
-	if p := e.externalUnitPanic; p != nil {
-		closureRoot = p.closureScan(f)
-	}
-	e.closures = e.findClosures(closureRoot)
+	e.closures = e.findClosures(f)
 	e.useTestCell = isTest && (e.externalUnitPanic != nil || e.rootUsesHelper(f) || e.c.branchGenericOrder)
 	if isTest {
 		e.readableTestRoot = e.planReadableTestRoot(f)

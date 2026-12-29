@@ -92,12 +92,18 @@ func (e Emitter) possibleRecursiveOverlap(f *ast.FuncDecl, found map[*types.Var]
 
 func (e *Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 	e.liveStoredClosureInputs = nil
+	// Specialized observers own their literals. Their writes still affect
+	// ordinary captures, so only filter discovery, never the write scan.
+	discovery := f.Body
+	if p := e.externalUnitPanic; p != nil {
+		discovery = p.closureScan(f).Body
+	}
 	info := e.p.Info
 	found := map[*types.Var]*ast.FuncLit{}
 	owners := map[*ast.FuncLit]*types.Var{}
 	direct := map[*ast.Ident]bool{}
 	var order []*ast.FuncLit
-	ast.Inspect(f.Body, func(n ast.Node) bool {
+	ast.Inspect(discovery, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.CallExpr:
 			if id, ok := ast.Unparen(x.Fun).(*ast.Ident); ok {
@@ -145,7 +151,7 @@ func (e *Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 		return found
 	}
 	var sortBorrowed map[*types.Var]bool
-	ast.Inspect(f.Body, func(n ast.Node) bool {
+	ast.Inspect(discovery, func(n ast.Node) bool {
 		if id, ok := n.(*ast.Ident); ok {
 			if v, ok := info.Uses[id].(*types.Var); ok && found[v] != nil {
 				if e.stockOSExpandRef(id, v) {

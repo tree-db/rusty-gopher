@@ -244,6 +244,20 @@ def main():
     assert hashes(baseline_stock) == input_hashes
 
 
+def capture_controls():
+    read = '\tx := 0\n\tread := func() int { return x }\n'
+    direct = replace(FIXTURE, DIRECT, read + DIRECT.replace('panic("direct")',
+                     'x = 1; panic("direct")') + '\n\tprintln(read())')
+    rows = replace(FIXTURE, '\tvar total uint64', read + '\tvar total uint64')
+    rows = replace(rows, TABLE, TABLE.replace('op(', 'x = 1; op('))
+    rows = replace(rows, '\tif total !=', '\tprintln(read())\n\tif total !=')
+    for name, source in (("direct-write", direct), ("range-write", rows)):
+        assert source.count("x = 1;") == 1
+        line = source[:source.index("x = 1;")].count("\n") + 1
+        column = source.splitlines()[line - 1].index("x = 1;") + 1
+        yield name, source, line, column
+
+
 def qualify(compiler, private, work, fixture, go, native_env, rust_env):
     translate(compiler, private / "src", work / "good", native_env)
     translate(compiler, private / "src", work / "repeat", native_env)
@@ -272,6 +286,14 @@ def qualify(compiler, private, work, fixture, go, native_env, rust_env):
                          '{ eprintln!("' + note + '"); ' + payload + ' }')
         rust_file.write_text(edited)
         compare_rust(output, rust_env, detail=note)
+
+    for name, source, line, column in capture_controls():
+        fixture.write_text(source)
+        native = run([go, "test", "-p", "1", "-count=1", "-v", "math/bits"], native_env)
+        assert re.search(r"^1$", native.stdout, re.MULTILINE), native
+        translate(compiler, private / "src", work / name, native_env,
+                  refusal=refusal(FILENAME, line, column,
+                                  "local inline closure captures a reassigned binding"))
 
     controls = {
         "nil-callback": replace(FIXTURE, DIRECT, "	checkPanic(nil)"),

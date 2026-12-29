@@ -128,6 +128,12 @@ func (c *Compiler) planExternalUnitCallables(p *Package, captured map[string][]b
 	if c.externalUnitSizeofInputs == nil {
 		c.externalUnitSizeofInputs = map[string][]byte{}
 	}
+	// The panic observer, callbacks and any scalar helpers they use
+	// are proved in the root's own file, even without callable arguments.
+	for root := range plan.panicRoots {
+		path := c.fs.File(root.Pos()).Name()
+		c.externalUnitSizeofInputs[path] = captured[path]
+	}
 	// The helper is local to the call's test, but the external target
 	// can live in a different selected file.
 	for call, arg := range plan.arguments {
