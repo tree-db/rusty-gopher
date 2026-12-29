@@ -264,7 +264,7 @@ func main() { produce[*bytes.Reader]() }
 		t.Fatal("missing canonical stock package")
 	}
 	q := &typedIRBytesProvider{program: p, stock: stock}
-	if got, want := q.stockStorageUse(), p.SpanNode(index.Index); got != want {
+	if got, want := q.stockStorageUse(bindings), p.SpanNode(index.Index); got != want {
 		t.Fatalf("original location = %+v, want %+v", got, want)
 	}
 	original := *instruction
@@ -300,7 +300,130 @@ func main() { produce[*bytes.Reader]() }
 				info.Uses[id] = origin
 			})
 			tc.change()
-			if got := q.stockStorageUse(); got != (IRSpan{}) {
+			if got := q.stockStorageUse(bindings); got != (IRSpan{}) {
+				t.Fatalf("inconsistent evidence acquired location %+v", got)
+			}
+		})
+	}
+}
+
+func TestTypedIRRefusalLocationNestedGenericStorage(t *testing.T) {
+	for _, tc := range []struct {
+		name, declaration, wrapper, calls string
+		column                            int
+	}{
+		{"explicit empty variadic", "func consume[T any](...T) {}", "consume[U]()", "wrap[bytes.Reader]()", 30},
+		{"inferred", "func consume[T any](...T) {}", "consume(([]U)(nil)...)", "wrap[bytes.Reader]()", 22},
+		{"multiple owners", "func consume[T any](...T) {}", "consume[U]()", "wrap[int](); wrap[bytes.Reader]()", 30},
+		{"composite slot", "func consume[T any](...*T) {}", "consume[U]()", "wrap[bytes.Reader]()", 22},
+		{"lexical closure", "func consume[T any](...T) {}", "func() { consume[U]() }()", "wrap[bytes.Reader]()", 39},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkTypedIRRefusalLocation(t, []refusalLocationFile{
+				{"go.mod", "module example.test/nested\n\ngo 1.23\n"},
+				{"binding.go", "package main\nimport \"bytes\"\n" + tc.declaration +
+					"\nfunc wrap[U any]() { " + tc.wrapper + " }\nfunc main() { " + tc.calls + " }\n"},
+			}, "omit", Reject{
+				Code: "typed-ir-unsupported", Path: "binding.go", Line: 4, Column: tc.column,
+				Detail: typedIRRefusalLocationBytes,
+			})
+		})
+	}
+}
+
+func TestTypedIRRefusalLocationNestedGenericEvidence(t *testing.T) {
+	typedIRErrorsJoinRequireOrdinaryProfile(t, false)
+	p := readableStraightActualSource(t, `package main
+import "bytes"
+func consume[A, B, T any](...T) {}
+func wrap[A, B, U any]() { consume[A, B, U]() }
+func main() {
+	wrap[int, string, bytes.Reader]()
+	wrap[string, int, bytes.Reader]()
+}
+`)
+	b, err := prepareTypedIRReachableFunctions(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lowerTypedIRInstances(p, b); err != nil {
+		t.Fatal(err)
+	}
+	main := readableStraightActualFunction(t, p, "main")
+	info := p.SourcePackage(main.Package).Info
+	var source *ast.CallExpr
+	var selected, swapped refusalLoweredCall
+	for _, f := range p.Functions {
+		caller := b.Graph.Instance(f.Instance)
+		if caller.Origin == nil || caller.Origin.Name() != "wrap" {
+			continue
+		}
+		source = f.Decl.Body.List[0].(*ast.ExprStmt).X.(*ast.CallExpr)
+		for _, block := range f.Blocks {
+			for _, instr := range block.Instrs {
+				if instr.Op != IRCall || instr.Span != p.SpanNode(source) {
+					continue
+				}
+				call := refusalLoweredCall{owner: f, instr: instr}
+				if types.Identical(caller.Args[0], types.Typ[types.Int]) {
+					selected = call
+				} else {
+					swapped = call
+				}
+			}
+		}
+	}
+	if selected.owner == nil || swapped.owner == nil || selected.instr.Span != swapped.instr.Span ||
+		selected.instr.Instance == swapped.instr.Instance || selected.instr.Type != swapped.instr.Type ||
+		source == nil || len(selected.instr.Results) != 0 {
+		t.Fatal("missing distinct same-signature calls at the same physical syntax")
+	}
+	target := b.Graph.Instance(selected.instr.Instance)
+	expr := ast.Unparen(source.Fun)
+	id, args, generic := refusalInstanceSyntax(info, expr)
+	_, raw := refusalGenericOrigin(info.Uses[id])
+	if !generic || raw == nil || len(args) != 3 {
+		t.Fatal("missing exact checked source use")
+	}
+	slots := []*types.TypeParam{raw.TypeParams().At(2)}
+	for _, call := range []refusalLoweredCall{selected, swapped} {
+		if got, want := p.refusalInstanceUse(b, info, source, call, id, args, slots), p.SpanNode(args[2]); got != want {
+			t.Fatalf("location in instance %d = %+v, want %+v", call.owner.Instance, got, want)
+		}
+	}
+	refs := b.Graph.refs[selected.owner.Instance]
+	originalRef := refs[expr]
+	checkedOrigin, originalArgs := info.Uses[id], target.Args
+	for _, tc := range []struct {
+		name   string
+		change func(*refusalLoweredCall)
+	}{
+		{"missing owner", func(call *refusalLoweredCall) { call.owner = nil }},
+		{"other specialization's owner", func(call *refusalLoweredCall) { call.owner = swapped.owner }},
+		{"missing graph association", func(*refusalLoweredCall) { delete(refs, expr) }},
+		{"missing checked origin", func(*refusalLoweredCall) { delete(info.Uses, id) }},
+		{"forged graph origin", func(*refusalLoweredCall) {
+			ref := originalRef
+			ref.Origin = b.Graph.Instance(main.Instance).Origin
+			refs[expr] = ref
+		}},
+		{"swapped unused target arguments", func(*refusalLoweredCall) {
+			target.Args = b.Graph.Instance(swapped.instr.Instance).Args
+		}},
+		{"forged edge and IR target with identical signature", func(call *refusalLoweredCall) {
+			refs[expr] = b.Graph.refs[swapped.owner.Instance][expr]
+			call.instr = swapped.instr
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Cleanup(func() {
+				refs[expr] = originalRef
+				info.Uses[id] = checkedOrigin
+				target.Args = originalArgs
+			})
+			call := selected
+			tc.change(&call)
+			if got := p.refusalInstanceUse(b, info, source, call, id, args, slots); got != (IRSpan{}) {
 				t.Fatalf("inconsistent evidence acquired location %+v", got)
 			}
 		})

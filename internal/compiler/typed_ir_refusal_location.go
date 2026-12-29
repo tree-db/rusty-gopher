@@ -88,26 +88,51 @@ func (p *IRProgram) refusalDeclarationSlots(fn *IRFunction, blocked []bool, reco
 	return substituted
 }
 
-// Only the selected, lowered invocation can locate a substituted slot.
-// Even two identical concrete signatures can have different origins or
-// explicit arguments, so the signature alone cannot locate either one.
-func (p *IRProgram) refusalInstanceUse(info *types.Info, call *ast.CallExpr, ir IRInstr, id *ast.Ident, args []ast.Expr, slots []*types.TypeParam) IRSpan {
+type refusalLoweredCall struct {
+	owner *IRFunction
+	instr IRInstr
+}
+
+// A physical call can be lowered in several enclosing instances. Rejoin
+// the checked invocation using the lexical instance of this lowered copy
+// before comparing the target's concrete type arguments and signature.
+func (p *IRProgram) refusalInstanceUse(b *typedIRInstanceBindings, info *types.Info, call *ast.CallExpr, lowered refusalLoweredCall, id *ast.Ident, args []ast.Expr, slots []*types.TypeParam) IRSpan {
+	ir := lowered.instr
+	if b == nil || b.Program != p || b.Graph == nil ||
+		ir.Symbol == 0 || int(ir.Symbol) >= len(p.Symbols) || ir.Type == 0 || int(ir.Type) >= len(p.Types) ||
+		ir.Callee != 0 || ir.Receiver != 0 || ir.Closure != 0 || p.SpanNode(call) != ir.Span {
+		return IRSpan{}
+	}
+	if ir.Op != IRCall && ir.Op != IRGo && ir.Op != IRDefer {
+		return IRSpan{}
+	}
 	target := p.Function(ir.Symbol)
-	if target == nil || target.Symbol != ir.Symbol || target.Instance == 0 || target.Instance != ir.Instance ||
-		target.Signature != ir.Type || p.Symbols[ir.Symbol].Type != ir.Type || ir.Callee != 0 ||
-		p.SpanNode(call) != ir.Span {
+	selected := b.Graph.Instance(ir.Instance)
+	if target == nil || target.Symbol != ir.Symbol || target.Instance != ir.Instance ||
+		selected == nil || selected.ID != ir.Instance || selected.External || selected.Decl != target.Decl ||
+		b.functions[ir.Instance] != ir.Symbol || target.Signature != ir.Type || p.Symbols[ir.Symbol].Type != ir.Type {
+		return IRSpan{}
+	}
+	source, caller := typedIRMethodSiteSourceOwner(b, lowered.owner, call)
+	if source == nil || source.Info != info || caller == nil || caller.ID != lowered.owner.Instance || caller.sub == nil ||
+		!p.ownsRefusalSpan(lowered.owner, ir.Span) {
 		return IRSpan{}
 	}
 	origin, raw := refusalGenericOrigin(info.Uses[id])
-	if origin == nil || origin != p.Symbols[ir.Symbol].Object {
+	if origin == nil || origin != selected.Origin || origin != p.Symbols[ir.Symbol].Object {
+		return IRSpan{}
+	}
+	concrete := p.Types[ir.Type].Go
+	ref, ok := b.Graph.Resolve(caller.ID, call.Fun)
+	if !ok || ref.Kind != typedIRDirectFunction || ref.Instance != selected.ID || ref.Origin != origin ||
+		ref.Signature == nil || selected.Signature == nil || concrete == nil ||
+		!types.Identical(ref.Signature, concrete) || !types.Identical(selected.Signature, concrete) {
 		return IRSpan{}
 	}
 	inst, ok := info.Instances[id]
-	concrete := p.Types[ir.Type].Go
 	funType := info.TypeOf(call.Fun)
 	if !ok || inst.TypeArgs.Len() != raw.TypeParams().Len() ||
-		len(args) > inst.TypeArgs.Len() || inst.Type == nil || funType == nil ||
-		!types.Identical(inst.Type, concrete) || !types.Identical(funType, concrete) {
+		len(args) > inst.TypeArgs.Len() || inst.Type == nil || funType == nil {
 		return IRSpan{}
 	}
 	typeArgs := typedIRCopyTypeArgs(inst.TypeArgs)
@@ -120,6 +145,20 @@ func (p *IRProgram) refusalInstanceUse(info *types.Info, call *ast.CallExpr, ir 
 			if !tv.IsType() || !types.Identical(tv.Type, arg) {
 				return IRSpan{}
 			}
+		}
+		actual, err := b.Graph.ActualType(caller.ID, arg)
+		if err != nil || actual == nil {
+			return IRSpan{}
+		}
+		typeArgs[i] = actual
+	}
+	if !typedIRSameArgs(typeArgs, selected.Args) {
+		return IRSpan{}
+	}
+	for _, sig := range []types.Type{inst.Type, funType} {
+		actual, err := b.Graph.ActualType(caller.ID, sig)
+		if err != nil || !types.Identical(actual, concrete) {
+			return IRSpan{}
 		}
 	}
 	checked, err := types.Instantiate(nil, raw, typeArgs, true)
@@ -179,7 +218,7 @@ func refusalInstanceSyntax(info *types.Info, fun ast.Expr) (*ast.Ident, []ast.Ex
 // The bytes admission check works on interned types, which have no
 // location. Find selected lowered uses of those same types (including
 // containing storage), then recover their original checked syntax.
-func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
+func (q *typedIRBytesProvider) stockStorageUse(b *typedIRInstanceBindings) IRSpan {
 	p := q.program
 	if p.Compiler == nil || len(p.Files) < 2 {
 		return IRSpan{}
@@ -224,7 +263,7 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 		}
 	}
 	uses := make(map[IRSpan][]types.Type)
-	calls := make(map[IRSpan][]IRInstr)
+	calls := make(map[IRSpan][]refusalLoweredCall)
 	for _, fn := range p.Functions {
 		observe := func(span IRSpan, id IRTypeID) {
 			if blocked[id] && p.ownsRefusalSpan(fn, span) {
@@ -261,7 +300,7 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 						continue instructions
 					}
 				}
-				calls[call.Span] = append(calls[call.Span], call)
+				calls[call.Span] = append(calls[call.Span], refusalLoweredCall{owner: fn, instr: call})
 			}
 		}
 	}
@@ -335,17 +374,17 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 						break
 					}
 					id, args, generic := refusalInstanceSyntax(info, call.Fun)
-					if generic || slices.ContainsFunc(loweredCalls, func(lowered IRInstr) bool {
-						origin, _ := refusalGenericOrigin(q.symbol(lowered.Symbol))
+					if generic || slices.ContainsFunc(loweredCalls, func(lowered refusalLoweredCall) bool {
+						origin, _ := refusalGenericOrigin(q.symbol(lowered.instr.Symbol))
 						return origin != nil
 					}) {
 						for _, lowered := range loweredCalls {
-							record(p.refusalInstanceUse(info, call, lowered, id, args, substituted[lowered.Symbol]))
+							record(p.refusalInstanceUse(b, info, call, lowered, id, args, substituted[lowered.instr.Symbol]))
 						}
 						break
 					}
-					if got := info.TypeOf(call.Fun); got != nil && slices.ContainsFunc(loweredCalls, func(lowered IRInstr) bool {
-						return types.Identical(got.Underlying(), p.Types[lowered.Type].Go)
+					if got := info.TypeOf(call.Fun); got != nil && slices.ContainsFunc(loweredCalls, func(lowered refusalLoweredCall) bool {
+						return types.Identical(got.Underlying(), p.Types[lowered.instr.Type].Go)
 					}) {
 						record(span)
 					}

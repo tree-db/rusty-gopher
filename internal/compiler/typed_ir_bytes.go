@@ -318,6 +318,10 @@ func(q *typedIRBytesProvider) rejectsStockType(t types.Type)bool{
 }
 
 func prepareTypedIRBytesProvider(p *IRProgram,profile *typedIRBytesSourceProfile)(*typedIRBytesProvider,error){
+    return prepareTypedIRBytesProviderWithBindings(p,profile,nil)
+}
+
+func prepareTypedIRBytesProviderWithBindings(p *IRProgram,profile *typedIRBytesSourceProfile,b *typedIRInstanceBindings)(*typedIRBytesProvider,error){
     if p==nil||len(p.Packages)==0{return nil,fmt.Errorf("missing typed IR program")}
     q:=&typedIRBytesProvider{program:p,profile:profile,owners:map[*types.Package]bool{}}
     imported:=map[*types.Package]bool{}
@@ -336,7 +340,7 @@ func prepareTypedIRBytesProvider(p *IRProgram,profile *typedIRBytesSourceProfile
     }
     for _,t:=range p.Types[1:]{
         if q.rejectsStockType(t.Go) {
-            return nil, irUnsupported(q.stockStorageUse(), "native bytes comparison does not own stock named storage type")
+            return nil, irUnsupported(q.stockStorageUse(b), "native bytes comparison does not own stock named storage type")
         }
     }
     for _,f:=range p.Functions{
