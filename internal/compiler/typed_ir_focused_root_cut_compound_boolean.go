@@ -28,8 +28,17 @@ type typedIRFocusedRootCutCompoundBooleanProof struct{
     source *typedIRArchiveRootCutBytesEqualSource
 }
 func typedIRFocusedRootCutCompoundBooleanCandidate(plan *typedIRArchiveFocusRootCutPlan,local *typedIRArchiveRootCutIRReport)bool{
-    return plan!=nil&&local!=nil&&len(plan.bytesEqual)==1&&len(local.BytesEqualCalls)==1&&local.BytesEqualCalls[0].CompoundGuard!=nil&&
-        local.BytesEqualCalls[0].ResultUse=="compound_nonterminal_guard"&&len(plan.loops)==0&&len(plan.callbacks)==0&&len(plan.targets)==1&&len(local.Calls)==1
+    if plan==nil||local==nil||len(plan.bytesEqual)!=1||len(local.BytesEqualCalls)!=1||local.BytesEqualCalls[0].CompoundGuard==nil||
+        local.BytesEqualCalls[0].ResultUse!="compound_nonterminal_guard"||len(plan.loops)!=0||len(plan.callbacks)!=0||len(plan.targets)!=2||len(local.Calls)!=1{return false}
+    // The existing checked graph roster includes the canonical opaque
+    // stock edge (nil source declaration) separately from the one
+    // selected actual ordinary direct-cut declaration.
+    var stock *types.Func
+    for _,row:=range plan.bytesEqual{if row==nil||row.fn==nil{return false};stock=row.fn}
+    target,found:=plan.targets[stock];if !found||target!=nil{return false}
+    direct:=0
+    for fn,target:=range plan.targets{if fn!=stock{if fn==nil||target==nil||target.origin!=fn{return false};direct++}}
+    return direct==1
 }
 func typedIRFocusedRootCutCompoundBooleanRejoin(l *typedIRLoader,selectedRows []map[string]typedIRSelectedListPackage,
     entries map[string]*typedIRArchiveDiagnosticSourcePackage,p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,

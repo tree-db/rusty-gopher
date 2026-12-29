@@ -726,7 +726,14 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
         }else{cut.Calls=1}
         distinct[row.Symbol]=cut
     }
-    if len(distinct)+metadataCount!=len(plan.targets)||len(r.cutCalls)!=len(local.Calls)+metadataCount{return fail("complete actual unexpanded cut ABI roster")}
+    stockCount:=0
+    if compoundBoolean!=nil{
+        src:=compoundBoolean.source
+        if src==nil||src.fn==nil{return fail("exact canonical stock target roster")}
+        target,found:=plan.targets[src.fn];if !found||target!=nil{return fail("exact canonical opaque stock target")}
+        stockCount=1
+    }
+    if len(distinct)+metadataCount+stockCount!=len(plan.targets)||len(r.cutCalls)!=len(local.Calls)+metadataCount{return fail("complete actual unexpanded cut ABI roster")}
     distinctReads:=map[IRSymbolID]typedIRFocusedRootCutErrorReadABI{}
     readRows:=local.ErrorReads
     sameOwnerRead:=iteration!=nil||countedTuple!=nil

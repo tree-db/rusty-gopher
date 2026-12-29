@@ -114,7 +114,10 @@ func TestTypedIRPrivateRootCutCompoundBooleanNative(t *testing.T){
  a:=report.ArchiveAdmission
  if a==nil||a.TypecheckStarted||a.DiagnosticCheckedSource==nil||a.DiagnosticCheckedSource.FocusedSourceCalls==nil||report.Stage!="source"||report.GraphState!="not_built"{t.Fatal("different exact actual private route")}
  ir:=a.DiagnosticCheckedSource.FocusedSourceCalls.RootCutLocalIR
- if ir==nil||ir.Status!="local_ir_checked"||ir.Root!=typedIRCompoundBooleanNeutralRoot||ir.Fragment==nil||ir.Fragment.Status!="fragment_rendered"{t.Fatalf("compound boolean source/emission refused: %+v",ir)}
+ if ir==nil{t.Fatal("missing exact neutral compound local IR receipt")}
+ if ir.Status!="local_ir_checked"||ir.Root!=typedIRCompoundBooleanNeutralRoot{t.Fatalf("compound boolean source/local IR refused: status=%q failure=%q",ir.Status,ir.Failure)}
+ if ir.Fragment==nil{t.Fatal("missing exact neutral compound fragment receipt")}
+ if ir.Fragment.Status!="fragment_rendered"{t.Fatalf("compound boolean fragment refused: status=%q failure=%q",ir.Fragment.Status,ir.Fragment.Failure)}
  r:=ir.Fragment
  if r.CompoundBoolean==nil||r.CompoundBoolean.Stock.CompoundGuard==nil||len(r.CompoundBoolean.Guard.Logical)!=4||r.CompoundBoolean.Stock.ResultUse!="compound_nonterminal_guard"||
  !r.CompoundBoolean.CallerOwnsCutResults||r.CompoundBoolean.ProviderAuthority||r.CompoundBoolean.ExecutionAuthority||r.FullGoLayout||r.ApplicationAuthority||r.CutImplementationAuthority||
