@@ -378,6 +378,23 @@ python3 scripts/verify/verify-typed-ir.py --binary ./go2rust \
   --source ./my-module --package . --evidence ./new-evidence
 ```
 
+### Bounded string repetition
+
+For one ordinary source package on the pinned Linux amd64 profile, a
+direct checked `strings.Repeat` can use a constant string and constant
+nonnegative count. The compiler checks the selected SDK, call identity,
+constant values and physical operands again before emission. Each count
+and input is bounded by 1,048,576, with at most 1 MiB of repeated bytes
+summed across selected instructions. The limit counts call sites once,
+regardless of runtime loop iterations. Rust repeats the original bytes
+at runtime, including NUL and invalid UTF-8.
+
+Ordinary commands can also use the checked `strings.Index` operation.
+Original unit tests can use repetition with the selected testing profile
+and the original roots. This extension gives no other strings operations
+unit startup authority. Indirect calls, dynamic operands, larger requests,
+negative counts and sibling source packages are outside this path.
+
 ## Explicit local manually owned bodies (opt-in)
 
 For an ordinary local command, an explicit manifest can name selected
