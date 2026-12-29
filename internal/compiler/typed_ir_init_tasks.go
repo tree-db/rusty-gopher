@@ -25,7 +25,7 @@ var typedIRExecutableInitPins = map[string]string{
 func typedIRExecutableInitTasks(rows map[string]typedIRSelectedListPackage, edges map[string][]string, launcher string,
 	canonical func(string) string, profile typedIRGoEnvironment, probe *exec.Cmd) (map[string]string, error) {
 	for name, digest := range typedIRExecutableInitPins {
-		raw, err := externalSourceReadCache(profile.GOROOT, name, 512<<10)
+		raw, err := readTypedIRStartupSDKSource(profile.GOROOT, name)
 		if err != nil || externalSHA(raw) != digest {
 			return nil, fmt.Errorf("different pinned Go executable init-task source: %s", name)
 		}
