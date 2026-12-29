@@ -64,7 +64,7 @@ jobs:
             '979cb716ee869a57cae73bd9334edabd3d4b99d8dd4b226cbec12731b19e74d0' testdata/typed_ir/private_bounded_value_append/main.go \
             '2f7fb6233e702c264fbbe0d21314098081269bc261baffb56547bb22d8a22cba' testdata/typed_ir/private_bounded_value_append/gather.go \
             '5ad87fbea525920863339d214c02ec29664a9389702fcc5f6df103ec64bc0ea7' scripts/verify/verify-private-bounded-value-append.py \
-            'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
+            '9fa58e7b72cd15bc68f6797b92d9a5c4d1d707c97340a83dbf8dd910bd051041' scripts/verify/verify-typed-ir.py \
             '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py | sha256sum --strict --check
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/private-bounded-append-compiler" .
       - name: Verify actual private geometric growth kernel and invalid bounds

@@ -49,7 +49,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s  %s\n' 'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
+          printf '%s  %s\n' '9fa58e7b72cd15bc68f6797b92d9a5c4d1d707c97340a83dbf8dd910bd051041' scripts/verify/verify-typed-ir.py \
             'f46229d23e75b69c9b26b3eb3ec2250b9aaa57f0218fe21bb2a77eaf5e980986' testdata/typed_ir/stock_error_is/go.mod \
             'be85f715719757a1f1d80a1ce3b88ae4feacac2db2e75b096bc81b8670df071c' testdata/typed_ir/stock_error_is/main.go | sha256sum --strict --check
           test "$(find testdata/typed_ir/stock_error_is -mindepth 1 | wc -l)" -eq 2
