@@ -6,9 +6,9 @@ import(
  "testing"
 )
 
-// Stock composition deliberately does not inherit ordinary import-free
-// interface boxing. Only separately authenticated direct complex fmt
-// input boxes may coexist with the live canonical stock imports.
+// The original import-free scalar interface proof remains separate
+// from the new independently sealed ordinary math stock crossing.
+// A live math import alone grants no other native/interface effect.
 func TestTypedIRComplexStockCompositionBoxBoundary(t *testing.T){
  typedIRErrorsJoinRequireOrdinaryProfile(t,false)
  const plain=`package main
@@ -39,7 +39,12 @@ func main(){var x any=complex128(3+4i); v,ok:=x.(complex128);println(real(v),ok)
    if boxes!=1||asserts!=1{t.Fatal("different actual complex box/comma-ok roster",boxes,asserts)}
    selected,e:=prepareTypedIRComplexScalarsWithInterfaces(p,nil,nil,q)
    if row.composed{
-    if selected||e==nil{t.Fatal("unmarked complex box/assertion acquired stock composition",e)}
+    receipt:=typedIRComplexStockInterfaceCrossings(p,q,nil)
+    if receipt==nil||len(receipt.demands)!=0{t.Fatal("missing exact callback-free live math crossing")}
+    if !selected||e!=nil{t.Fatal("actual live math complex box/assertion refused",e)}
+    if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual live math source emission",e)}
+    typedIRNumericProductionParityExactSourceFirst(t,"example.test/complex-live-math-box-boundary",
+     func(*testing.T)string{return row.source},"","+3.000000e+000 true 4607182418800017408\n")
    }else{
     if !selected||e!=nil{t.Fatal("existing import-free complex box/assertion refused",e)}
     if e=emitTypedIR(p,q);e!=nil{t.Fatal("existing import-free complex source emission",e)}

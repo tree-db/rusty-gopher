@@ -9,9 +9,10 @@ import(
 )
 
 // Untouched whole Go1.26.3 generic constrained-record command.
-// Retain the actual global source proof refusal independently in both
-// ordinary public layouts. Native and Rust were not reached; this does not
-// claim whole-command acceptance or add a package/source identity rule.
+// Retain the actual updated default-layout source refusal. Require
+// the same exact diagnostic on the readable route in fresh qualification;
+// that route was not reached by the prior failed default expectation.
+// No native or Rust execution or whole-command acceptance is claimed.
 func TestTypedIRUntouchedOfficialTypeparamAbsDiff2CurrentSourceRefusal(t *testing.T){
  const module="example.test/official_typeparam_absdiff2"
  typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
@@ -39,7 +40,8 @@ func TestTypedIRUntouchedOfficialTypeparamAbsDiff2CurrentSourceRefusal(t *testin
   aliases:map[string]string{module:"official_typeparam_absdiff2"},
   packages:map[string]string{"absdiff2.go":module},
   expectedSourceRefusal:&typedIRReadableNamingSourceRefusal{
-   Code:"typed-ir-unsupported",Detail:"typed complex values require the checked ordinary finite-storage and scalar-map ownership profile",
+   Code:"typed-ir-unsupported",Path:"absdiff2.go",Line:120,Column:3,
+   Detail:"builtin panic with opaque imported package fmt requires the unwind owner",
   },
  })
 }
