@@ -363,3 +363,90 @@ func Frexp(x float64)(float64,int){
         })
     }
 }
+
+func TestTypedIRMathPureOriginalUnitStartupSpawnsRefused(t *testing.T){
+    typedIRMathPureTestProfile(t)
+    // The same math helper is directly Test-reachable. A startup helper
+    // launches that actual helper asynchronously, so synchronous reach
+    // alone must not establish post-initialization math ownership.
+    const fixture=`package checked
+import ("math"; "testing")
+func shared(){println(math.Abs(-1.25))}
+func idle(){}
+func stage(){idle()}
+func init(){stage()}
+func TestValue(t *testing.T){go idle();shared()}
+`
+    load:=func(source string)*IRProgram{
+        t.Helper()
+        dir:=t.TempDir()
+        for name,text:=range map[string]string{
+            "go.mod":"module example.invalid/math-startup-spawn-unit\n\ngo 1.23\n",
+            "unit.go":"package checked\n",
+            "unit_test.go":source,
+        }{
+            if err:=os.WriteFile(filepath.Join(dir,name),[]byte(text),0600);err!=nil{t.Fatal(err)}
+        }
+        p,err:=loadTypedIR(dir,".","unit")
+        if err!=nil{t.Fatal(err)}
+        typedIRMathPureTestLower(t,p)
+        return p
+    }
+    // The actual source control differs only in one ordinary startup
+    // helper body. Its physical IRGo launches shared, not the unrelated
+    // ordinary Test-only spawn.
+    denied:=load(strings.Replace(fixture,"func stage(){idle()}","func stage(){go shared()}",1))
+    deniedTests,deniedStartup,err:=typedIRTestingShortRoots(denied)
+    if err!=nil{t.Fatal(err)}
+    fromTests,_,err:=typedIRTestingShortReach(denied,deniedTests,false);if err!=nil{t.Fatal(err)}
+    fromStartup,unknown,err:=typedIRTestingShortReach(denied,deniedStartup,true);if err!=nil||unknown{t.Fatal("different actual synchronous startup reach",err,unknown)}
+    var shared,stage *IRFunction
+    for _,f:=range denied.Functions{
+        if f.Decl==nil{continue}
+        switch f.Decl.Name.Name{case "shared":shared=f;case "stage":stage=f}
+    }
+    if shared==nil||stage==nil||!fromTests[shared.Symbol]||!fromStartup[stage.Symbol]||fromStartup[shared.Symbol]{t.Fatal("actual asynchronous source is not the independent startup-reach boundary")}
+    actualSpawns:=0
+    for _,block:=range stage.Blocks[1:]{for _,i:=range block.Instrs{
+        if i.Op==IRGo&&i.Symbol==shared.Symbol&&i.Instance==shared.Instance{actualSpawns++}
+    }}
+    if actualSpawns!=1{t.Fatal("different actual startup spawn count",actualSpawns)}
+    const refusal="unproved asynchronous invocation in pure math unit startup graph"
+    if _,err=prepareTypedIRMathPureProvider(denied,denied.StockProfile);err==nil||!strings.Contains(err.Error(),refusal){t.Fatal("actual startup spawn acquired unit math source ownership",err)}
+
+    // Separate ordinary positive source remains admitted: the same
+    // startup helper calls idle synchronously; only the actual Test
+    // root has an unrelated spawn. Copy that real checked IRGo shape
+    // into the actual startup call coordinate, then restore it.
+    p:=load(fixture)
+    q,err:=prepareTypedIRMathPureProvider(p,p.StockProfile)
+    if err!=nil||q==nil||q.unitReach==nil{t.Fatal("actual synchronous startup + Test-only spawn did not preserve math scope",err)}
+    if err=q.revalidate();err!=nil{t.Fatal("actual baseline unit provider",err)}
+    var idle *IRFunction
+    stage=nil
+    for _,f:=range p.Functions{
+        if f.Decl==nil{continue}
+        switch f.Decl.Name.Name{case "idle":idle=f;case "stage":stage=f}
+    }
+    if idle==nil||stage==nil{t.Fatal("missing canonical actual startup helper and target")}
+    var call *IRInstr
+    var spawn *IRInstr
+    for _,f:=range p.Functions{for j:=1;j<len(f.Blocks);j++{for k:=range f.Blocks[j].Instrs{
+        i:=&f.Blocks[j].Instrs[k]
+        if i.Symbol!=idle.Symbol||i.Instance!=idle.Instance{continue}
+        if f==stage&&i.Op==IRCall{if call!=nil{t.Fatal("duplicate actual startup call")};call=i}
+        if f.Symbol==p.TestRoots[0].Symbol&&i.Op==IRGo{if spawn!=nil{t.Fatal("duplicate actual Test spawn")};spawn=i}
+    }}}
+    if call==nil||spawn==nil||len(call.Inputs)+len(call.Results)+len(spawn.Inputs)+len(spawn.Results)!=0{t.Fatal("different actual zero-argument call/spawn geometry")}
+    old:=*call
+    copied:=*spawn
+    copied.Span=old.Span
+    *call=copied
+    defer func(){*call=old}()
+    if err=verifyTypedIR(p);err!=nil{t.Fatal("copied actual async IR must retain ordinary typing",err)}
+    if _,err=prepareTypedIRMathPureProvider(p,p.StockProfile);err==nil||!strings.Contains(err.Error(),refusal){t.Fatal("copied actual startup spawn admitted",err)}
+    if err=q.revalidate();err==nil||!strings.Contains(err.Error(),refusal){t.Fatal("stale prepared math receipt survived copied actual startup spawn",err)}
+    *call=old
+    if err=verifyTypedIR(p);err!=nil{t.Fatal("restored actual ordinary IR",err)}
+    if err=q.revalidate();err!=nil{t.Fatal("restored exact original math unit proof",err)}
+}

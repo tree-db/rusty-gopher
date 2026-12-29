@@ -151,7 +151,23 @@ func typedIRMathPureUnitReach(p *IRProgram,profile *typedIRStockProfile)(map[IRS
     fromStartup,unknown,err:=typedIRTestingShortReach(p,startup,true)
     if err!=nil{return nil,err}
     if unknown{return nil,fmt.Errorf("unproved invocation in pure math unit startup graph")}
-    for id:=range fromStartup{delete(fromTests,id)}
+    // The shared synchronous reach helper intentionally does not follow
+    // asynchronously dispatched bodies. A unit-only stock math profile
+    // cannot treat a startup spawn as an initialization-free call: the
+    // launched body could run before, during, or after Test execution.
+    // Keep the testing.Short helper and the ordinary command profile
+    // unchanged; conservatively refuse every actual startup spawn here.
+    for id:=range fromStartup{
+        f:=p.Function(id)
+        if f==nil||f.Symbol!=id{return nil,fmt.Errorf("different actual pure math unit startup body")}
+        for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+            switch op.Op{
+            case IRGo,IRGoClosure,IRGoIndirect,IRGoMethod:
+                return nil,fmt.Errorf("unproved asynchronous invocation in pure math unit startup graph")
+            }
+        }}
+        delete(fromTests,id)
+    }
     return fromTests,nil
 }
 
