@@ -3343,6 +3343,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if code := e.emitWallStockSelector(n); code != "" {
 			return code
 		}
+		if out := e.emitExternalFixedTableRead(n); out != "" {
+			return out
+		}
 		if out := e.emitClosedRecordFieldRead(n); out != "" {
 			return out
 		}

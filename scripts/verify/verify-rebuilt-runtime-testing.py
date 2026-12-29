@@ -88,9 +88,8 @@ def main():
         work = Path(temp)
         argv = [args.compiler, "translate", "--source", stock, "--stock-stdlib", "--package", f"./{OWNER}",
                 "--tests", "unit-examples", "--append-profile", PROFILE, "--postprocess", "none", "--out"]
-        refuse([*argv, work / "original"], env, "external-test-root",
-               "external test init is not lowered: want one bounded integer range",
-               "math/bits/bits_test.go", 1317, 1)
+        refuse([*argv, work / "original"], env, "unsupported",
+               "unsupported import runtime", "math/bits/bits_test.go", 9, 2)
 
         proxy = work / "go"
         proxy.write_bytes(Path(__file__).read_bytes())

@@ -80,6 +80,9 @@ func (e Emitter) directFixedIntegerAlias(t types.Type) *types.Basic {
 }
 
 func (e Emitter) plainRecordAliasDecl(a *ast.TypeSpec) string {
+	if decl := e.externalFixedAliasDecl(a); decl != "" {
+		return decl
+	}
 	decl, ok := e.p.Info.Defs[a.Name].Type().(*types.Alias)
 	if !ok {
 		e.reject(a, "Go type checker did not materialize the declared alias")
