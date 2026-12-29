@@ -51,6 +51,7 @@ type typedIRReadableNamingParityFixture struct{
  expectedStderr string
  expectedExit int // ordinary success (zero default) or canonical fatal (2)
  canonicalRecover bool // exact separately declared ordinary recovery runtime asset
+ canonicalStockFmt bool // fresh command with independently authenticated stock iter startup
  expectedSourceRefusal *typedIRReadableNamingSourceRefusal // exact source-only regression, never native/Rust
  retainedNative *typedIRReadableRetainedNativeObservation
  verifySources func(*testing.T,func(string,string)[]byte,string,string)
@@ -230,6 +231,7 @@ func sequence(yield func(int)bool){
 func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableNamingParityFixture){
  t.Helper()
  if fixture.expectedExit!=0&&fixture.expectedExit!=2{t.Fatal("different ordinary runtime exit contract")}
+ if fixture.canonicalStockFmt&&(fixture.retainedNative!=nil||fixture.expectedSourceRefusal!=nil){t.Fatal("different fresh stock formatter qualification contract")}
  if fixture.canonicalRecover&&(fixture.retainedNative!=nil||fixture.expectedSourceRefusal!=nil){t.Fatal("different fresh ordinary recovery qualification contract")}
  if refusal:=fixture.expectedSourceRefusal;refusal!=nil{
   if fixture.expectedExit!=0||fixture.expectedStderr!=""||fixture.retainedNative!=nil||fixture.verifySources!=nil||refusal.Code==""||refusal.Detail==""||!refusal.exactLocation(){
@@ -520,7 +522,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
     t.Fatal("different actual canonical emitted channel runtime")
    }
   }
-  if retained:=fixture.retainedNative;retained!=nil&&retained.canonicalStockFmt{
+  if fixture.canonicalStockFmt||(fixture.retainedNative!=nil&&fixture.retainedNative.canonicalStockFmt){
    // This exact stock formatter command adds the independently
    // selected iter private startup and no-work receipts, never
    // arbitrary generated extras. Compare canonical checked asset
@@ -641,6 +643,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
   }
   required:=[]string{"src/main.rs"}
   if fixture.canonicalRecover{required=append(required,"src/go_recover.rs")}
+  if fixture.canonicalStockFmt{required=append(required,"src/go_iter_startup.rs")}
   for _,row:=range manifest.Files{required=append(required,row.Rust)}
   required=append(required,wrappers...)
   for _,profile:=range []string{"debug","release"}{

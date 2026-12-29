@@ -2,6 +2,7 @@ package compiler
 
 import (
     "go/ast"
+    "go/constant"
     "go/types"
     "reflect"
 )
@@ -35,6 +36,131 @@ func typedIRPlainPanicSimpleFmtType(t types.Type)(types.BasicKind,bool,bool){
     return basic.Kind(),slice,true
 }
 
+// A new value aggregate cannot carry a dynamic formatter callback,
+// pointee or live slice/map backing. Use the existing ordinary renderer
+// domain after bounding the recursive shape and checking every method set.
+func typedIRPlainPanicValueAggregate(t types.Type)bool{
+    if t==nil{return false}
+    switch t.Underlying().(type){case *types.Struct,*types.Array:default:return false}
+    remaining:=256
+    active:=map[types.Type]bool{}
+    var visit func(types.Type,int)bool
+    visit=func(t types.Type,depth int)bool{
+        if t==nil||remaining<=0||depth>16{return false}
+        remaining--
+        t=types.Unalias(t)
+        if active[t]||types.NewMethodSet(t).Len()!=0||types.NewMethodSet(types.NewPointer(t)).Len()!=0{return false}
+        active[t]=true;defer delete(active,t)
+        switch u:=t.Underlying().(type){
+        case *types.Basic:
+            return typedIRFmtDefaultScalar(t)&&u.Info()&types.IsUntyped==0
+        case *types.Struct:
+            for j:=0;j<u.NumFields();j++{if !visit(u.Field(j).Type(),depth+1){return false}}
+            return true
+        case *types.Array:return visit(u.Elem(),depth+1)
+        }
+        return false
+    }
+    return visit(t,0)&&typedIRFmtOrdinaryAggregateSupported(t)
+}
+
+// The added directives/value aggregate route is deliberately limited to
+// source literal formats and canonical whole private local/formal samples.
+// Neither an arbitrary expression nor a callback proof is invented here.
+// The ordinary formatter and ordinary IR verifier remain responsible
+// for the value-producing graph outside this exact call.
+func typedIRPlainPanicCheckedNewSprintfArguments(p *IRProgram,q *typedIRInterfacePlanner,d *typedIRFmtDomain,f *IRFunction,call IRInstr,src *Package,source *ast.CallExpr,values []IRValueID,format string)bool{
+    if p==nil||q==nil||d==nil||f==nil||src==nil||src.Info==nil||source==nil||
+        q.familyBindings==nil||q.familyBindings.Graph==nil||len(source.Args)!=len(values)+1||len(call.Inputs)!=2{return false}
+    lit,ok:=ast.Unparen(source.Args[0]).(*ast.BasicLit)
+    if !ok{return false}
+    tv,ok:=src.Info.Types[lit]
+    if !ok||tv.Type==nil||tv.Value==nil||tv.Value.Kind()!=constant.String||constant.StringVal(tv.Value)!=format{return false}
+    type point struct{block IRBlockID;row int}
+    defs:=map[IRValueID]point{};var consumer point
+    for _,b:=range f.Blocks[1:]{
+        for j,op:=range b.Instrs{
+            for _,id:=range op.Results{
+                if id==0||int(id)>=len(f.Values)||defs[id].block!=0{return false}
+                defs[id]=point{b.ID,j}
+            }
+            if op.Op==IRCall&&op.Span==call.Span&&op.Symbol==call.Symbol&&op.Instance==call.Instance&&
+                typedIRRecoverExactInstruction(p,typedIRRecoverSite{owner:f,block:b.ID,index:j},call){
+                if consumer.block!=0{return false};consumer=point{b.ID,j}
+            }
+        }
+    }
+    formatID,packID:=call.Inputs[0],call.Inputs[1]
+    formatAt,packAt:=defs[formatID],defs[packID]
+    formatOp,ok:=d.defs[formatID]
+    if !ok||consumer.block==0||int(consumer.block)>=len(f.Blocks)||formatAt.block!=consumer.block||
+        packAt.block!=consumer.block||formatAt.row>=packAt.row||packAt.row>=consumer.row||
+        formatOp.Op!=IRConst||formatOp.Span!=p.SpanNode(lit)||formatOp.Constant==nil||
+        formatOp.Constant.Kind()!=constant.String||constant.StringVal(formatOp.Constant)!=format||
+        len(formatOp.Results)!=1||formatOp.Results[0]!=formatID||d.uses[formatID]!=1{return false}
+    firstBox:=packAt.row
+    if len(values)>0{firstBox=defs[values[0]].row}
+    lastSample,lastBox:=formatAt.row,-1
+    slots:=map[IRSymbolID]bool{}
+    for j,id:=range values{
+        arg,ok:=ast.Unparen(source.Args[j+1]).(*ast.Ident);if !ok{return false}
+        variable,ok:=src.Info.Uses[arg].(*types.Var)
+        if !ok||variable.Pkg()!=src.Type||variable.Parent()==src.Type.Scope(){return false}
+        box,ok:=d.defs[id]
+        if !ok||box.Op!=IRBox||len(box.Inputs)!=1||d.uses[id]!=1{return false}
+        sample:=box.Inputs[0]
+        op,ok:=d.defs[sample]
+        if !ok||sample==0||int(sample)>=len(f.Values)||op.Op!=IRLoad||len(op.Inputs)!=0||
+            len(op.Results)!=1||op.Results[0]!=sample||len(op.Places)!=1||op.Symbol!=0||
+            op.Type!=f.Values[sample].Type||f.Values[sample].ID!=sample||
+            op.Span!=p.SpanNode(arg)||f.Values[sample].Span!=op.Span||d.uses[sample]!=1{return false}
+        a,b:=defs[sample],defs[id]
+        if a.block!=consumer.block||b.block!=consumer.block||a.row<=lastSample||a.row>=firstBox||
+            b.row<=lastBox||b.row>=packAt.row{return false}
+        actual,err:=irInterfaceValueType(p,f,sample)
+        checkedType:=src.Info.TypeOf(arg)
+        if err!=nil||actual==nil||checkedType==nil{return false}
+        instantiated,err:=q.familyBindings.Graph.ActualType(f.Instance,checkedType)
+        if err!=nil||instantiated==nil||!types.Identical(actual,instantiated){return false}
+        slot:=q.familyBindings.locals[f.Instance][variable];pid:=op.Places[0]
+        if slot==0||int(slot)>=len(p.Symbols)||pid==0||int(pid)>=len(f.Places){return false}
+        symbol,place:=p.Symbols[slot],f.Places[pid]
+        if symbol.ID!=slot||symbol.Object!=variable||symbol.Kind!=IRSymbolVar||symbol.Package!=f.Package||
+            symbol.External||symbol.Global||symbol.Type!=op.Type||place.ID!=pid||place.Kind!=IRPlaceSymbol||
+            place.Symbol!=slot||place.Type!=symbol.Type||place.Parent!=0||place.Base!=0||place.Index!=0||
+            len(place.Field)!=0||place.Span!=p.SpanNode(arg){return false}
+        // No mutable/addressed/captured slot path is newly admitted.
+        // A formal is allowed only when not a captured/addressed cell.
+        formal:=false
+        for _,param:=range f.Params{if param==slot{formal=true}}
+        if !d.locals[slot]&&!formal{return false}
+        if d.escaped[slot]&&!formal{return false}
+        for _,capture:=range append(append([]IRSymbolID{},f.Captures...),f.CapturedCells...){if capture==slot{return false}}
+        slots[slot]=true
+        lastSample,lastBox=a.row,b.row
+    }
+    // In this first new profile the formatter's block itself cannot
+    // write/address these slots. Follow inline parent places; a source
+    // field addressed elsewhere makes the slot escaped above.
+    for _,b:=range f.Blocks[1:]{
+        for _,op:=range b.Instrs{
+            switch op.Op{case IRAddress,IRMakeClosure,IRDefer:default:if b.ID!=consumer.block{continue}}
+            switch op.Op{case IRAddress,IRMakeClosure,IRDefer,IRStore,IRDeclare,IRZero:default:continue}
+            if slots[op.Symbol]{return false}
+            for _,pid:=range op.Places{
+                seen:=map[IRPlaceID]bool{}
+                for pid!=0&&int(pid)<len(f.Places)&&!seen[pid]{
+                    seen[pid]=true
+                    place:=f.Places[pid]
+                    if slots[place.Symbol]{return false}
+                    pid=place.Parent
+                }
+            }
+        }
+    }
+    return true
+}
+
 func typedIRPlainPanicSimpleSprintfLeaf(p *IRProgram,q *typedIRInterfacePlanner,source,imported *types.Package)bool{
     if !typedIRPlainPanicCallbackFreeComposition(p,q)||source==nil||imported==nil||
         imported.Path()!="fmt"||!imported.Complete()||!q.ownsStandardImport(source,imported){return false}
@@ -60,7 +186,7 @@ func typedIRPlainPanicSimpleSprintfLeaf(p *IRProgram,q *typedIRInterfacePlanner,
                 i.Spread||i.Ellipsis||len(i.Places)!=0||len(i.FieldPath)!=0||len(i.Inputs)!=2||len(i.Results)>1||
                 q.stock.checkExternalInstance(i)!=nil{return false}
             if q.familyBindings==nil||q.familyBindings.Graph==nil{return false}
-            _,src,_,ok:=phase.sourceLookup(q,f,i.Span,func(expr ast.Expr)bool{
+            node,src,_,ok:=phase.sourceLookup(q,f,i.Span,func(expr ast.Expr)bool{
                 call,yes:=ast.Unparen(expr).(*ast.CallExpr);if !yes||call.Ellipsis.IsValid(){return false}
                 ref,yes:=q.familyBindings.Graph.Resolve(f.Instance,call.Fun)
                 return yes&&ref.Kind==typedIRDirectFunction&&ref.Origin==origin&&ref.Instance==i.Instance&&
@@ -75,12 +201,12 @@ func typedIRPlainPanicSimpleSprintfLeaf(p *IRProgram,q *typedIRInterfacePlanner,
             pieces,err:=parseTypedIRFmtMode(format,len(values),false);if err!=nil{return false}
             prepared,ok:=q.fmtPieces[typedIRFmtSite{fn:f,format:i.Inputs[0],pack:i.Inputs[1],symbol:i.Symbol}]
             if !ok||!reflect.DeepEqual(prepared,pieces){return false}
-            kinds:=make([]types.BasicKind,len(values));slices:=make([]bool,len(values))
+            kinds:=make([]types.BasicKind,len(values));slices:=make([]bool,len(values));aggregates:=make([]bool,len(values));newCall:=false
             for j,value:=range values{
                 box,ok:=proof.defs[value]
                 if !ok||box.Op!=IRBox||len(box.Inputs)!=1||len(box.Results)!=1||box.Results[0]!=value{return false}
                 t,err:=irInterfaceValueType(p,f,box.Inputs[0]);if err!=nil{return false}
-                kind,slice,yes:=typedIRPlainPanicSimpleFmtType(t);if !yes{return false}
+                kind,slice,yes:=typedIRPlainPanicSimpleFmtType(t);if !yes{if !typedIRPlainPanicValueAggregate(t){return false};aggregates[j]=true;newCall=true}
                 kinds[j],slices[j]=kind,slice
                 target,err:=irInterfaceValueType(p,f,value);if err!=nil{return false}
                 checked,err:=q.Box(t,target)
@@ -91,16 +217,24 @@ func typedIRPlainPanicSimpleSprintfLeaf(p *IRProgram,q *typedIRInterfacePlanner,
                 j:=piece.index
                 if j>=len(values)||piece.spec.flags!=0||piece.spec.width!=-1||piece.spec.precision!=-1{return false}
                 switch piece.spec.verb{
-                case 'v': // scalar or one-dimensional unnamed scalar slice
-                case 'q':if kinds[j]!=types.String{return false}
+                case 'v': // prior scalar/slice or new finite value aggregate
+                case 'q':if aggregates[j]||kinds[j]!=types.String{return false}
                 case 'd':
-                    if slices[j]||types.Typ[kinds[j]].Info()&types.IsInteger==0{return false}
+                    if aggregates[j]||slices[j]||types.Typ[kinds[j]].Info()&types.IsInteger==0{return false}
+                case 'f':
+                    if aggregates[j]||slices[j]||kinds[j]!=types.Float32&&kinds[j]!=types.Float64{return false};newCall=true
+                case 's':
+                    if aggregates[j]||slices[j]||kinds[j]!=types.String{return false};newCall=true
                 default:return false
                 }
                 spec:=piece.spec;proof.spec=&spec
                 if err:=proof.value(values[j]);err!=nil{return false}
             }
             proof.spec=nil
+            if newCall{
+                sourceCall,ok:=ast.Unparen(node).(*ast.CallExpr)
+                if !ok||!typedIRPlainPanicCheckedNewSprintfArguments(p,q,proof,f,i,src,sourceCall,values,format){return false}
+            }
             active=true
         }}
     }
