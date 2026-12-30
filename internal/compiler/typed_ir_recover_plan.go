@@ -484,7 +484,15 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
    if !indexOK||!sliceOK||len(indexSites)==0||sliceIndexes==nil||sliceIndexes.global!=combined.global{return nil}
  }
  stage="exact finite nonnil callable formal source/transfer roster"
- formals,formalOK:=prepareTypedIRRecoverFormal(p,q);if !formalOK||formals!=nil&&(combined!=nil||sliceIndexes!=nil||dataMakes!=nil||len(indexSites)!=0){return nil}
+ formals,formalOK:=prepareTypedIRRecoverFormal(p,q)
+ if !formalOK{
+    // Keep the old exact named source transaction first. The distinct
+    // nonnil captured ordinary literal is admitted only by its own
+    // checked complete private cell/formal receipt.
+    formals,formalOK=prepareTypedIRRecoverFormalWithCaptured(p,q,true)
+    if !formalOK||formals==nil||len(formals.captured)==0{return nil}
+ }
+ if formals!=nil&&(combined!=nil||sliceIndexes!=nil||dataMakes!=nil||len(indexSites)!=0){return nil}
  s:=&typedIRRecoverPlan{program:p,formals:formals,constantReceivers:map[*IRFunction]*typedIRRecoverConstantReceiver{},combinedInit:combined,sliceIndexes:sliceIndexes,literals:map[*IRFunction]typedIRRecoverLiteral{},formations:map[typedIRRecoverSite]typedIRRecoverLiteral{},registrations:map[typedIRRecoverSite]typedIRRecoverLiteral{},literalValues:map[*IRFunction]map[IRValueID]bool{},recoverCalls:map[typedIRRecoverSite]IRInstr{},panicCalls:map[typedIRRecoverSite]IRInstr{},defers:map[typedIRRecoverSite]IRInstr{},nilCalls:map[typedIRRecoverSite]IRInstr{},divisions:map[typedIRRecoverSite]IRInstr{},shifts:map[typedIRRecoverSite]IRInstr{},named:map[*IRFunction]bool{},namedRegistrations:map[typedIRRecoverSite]*IRFunction{},errorProjections:map[*IRFunction]*typedIRRecoverErrorProjection{},errorProjectionSites:map[typedIRRecoverSite]*typedIRRecoverErrorProjection{},interfaceFrames:map[*IRFunction]*typedIRRecoverInterfaceFrame{},interfaceTrapSites:map[typedIRRecoverSite]*typedIRRecoverInterfaceTrap{}}
  // This independent exact scalar interface route never borrows
  // callable-formal, slice, or stock initialization authority.
@@ -522,7 +530,9 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
        frames[f]=&typedIRRecoverFrame{transparentTrap:true}
        continue
     }
-    if f==nil||f.Symbol==0||p.Function(f.Symbol)!=f||f.Receiver!=0||len(f.Results)!=0||len(f.Captures)!=0||len(f.CapturedCells)!=0||
+    captured:=s.formals.capturedFrame(f)
+    if f==nil||f.Symbol==0||p.Function(f.Symbol)!=f||f.Receiver!=0||len(f.Results)!=0||
+       captured==nil&&(len(f.Captures)!=0||len(f.CapturedCells)!=0)||
        f.RangeDeferOwner!=0||f.ManualAdapter!=0||f.localResource!=nil||f.Entry==0||int(f.Entry)>=len(f.Blocks)||
        (!f.InitOwner&&f.Body==nil)||(!f.InitOwner&&f.Closure==0&&(f.Decl==nil||f.Decl.Recv!=nil||f.Decl.Type==nil||f.Decl.Type.TypeParams!=nil&&f.Decl.Type.TypeParams.NumFields()!=0)){return nil}
     frame:=&typedIRRecoverFrame{};frames[f]=frame
@@ -555,6 +565,14 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
     }
     stage,detail="typed formal/local roster",""
     locals:=map[IRSymbolID]bool{}
+    if captured!=nil&&captured.target==f{
+       // This is the proved original shared ordinary scalar cell, not
+       // an ordinary hidden argument or a recovery observation value.
+       id:=captured.slot
+       if len(f.Captures)!=1||f.Captures[0]!=id||id==0||int(id)>=len(p.Symbols)||
+          !typedIRRecoverScalar(typ(p.Symbols[id].Type)){return nil}
+       locals[id]=true
+    }
     for _,id:=range f.Params{if id==0||int(id)>=len(p.Symbols)||!typedIRRecoverScalar(typ(p.Symbols[id].Type))&&!s.formals.owns(f,id){return nil};locals[id]=true}
     for _,id:=range f.Locals{
        if id==0||int(id)>=len(p.Symbols){return nil};row:=p.Symbols[id];t:=typ(row.Type)
@@ -692,6 +710,12 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
              frame.funcTargets=append(frame.funcTargets,target)
           case IRMakeClosure:
              if f.InitOwner||len(i.Results)!=1||!typedIRRecoverCallable(valueType(i.Results[0])){return nil}
+             if s.formals.ordinaryCapturedFormation(p,k,i){
+                // The actual terminal invocation edge is recorded by
+                // the existing formal call census. An ordinary
+                // transferred Func is not a deferred RecoveryLiteral.
+                continue
+             }
           case IRCall:
              if i.Callee!=0{
                 if f.InitOwner||i.Symbol!=0||len(i.Places)!=0||len(i.Inputs)!=0||len(i.Results)!=0||
@@ -796,7 +820,10 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
     }
     // No literal formation can be used in an ordinary callable slot.
     stage="complete literal formation census"
-    for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{if i.Op==IRMakeClosure{if _,ok:=s.formations[typedIRRecoverSite{f,block.ID,j}];!ok{return nil}}}}
+    for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{if i.Op==IRMakeClosure{
+       site:=typedIRRecoverSite{f,block.ID,j}
+       if _,ok:=s.formations[site];!ok&&!s.formals.ordinaryCapturedFormation(p,site,i){return nil}
+    }}}
  }
  observedFrame,observedBlock,observedIndex=0,0,-1
  stage="complete stock provider use census"
@@ -841,7 +868,12 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
  stage="complete ordinary deferred target and literal ownership"
  for f,a:=range frames{
     observedFrame=f.Symbol
-    if f.Closure!=0{if _,ok:=s.literals[f];!ok{return nil}}
+    if f.Closure!=0{
+       if _,ok:=s.literals[f];!ok{
+          captured:=s.formals.capturedFrame(f)
+          if captured==nil||captured.target!=f{return nil}
+       }
+    }
     for _,target:=range append(append([]*IRFunction(nil),a.callbacks...),a.funcTargets...){
        b:=frames[target];if b==nil||len(b.recoverSites)!=0&&!s.named[target]||b.defers!=0{return nil}
     }
@@ -951,6 +983,8 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
        // that no signal escapes the completed recovery.
     }
  }
+ stage="closed ordinary captured formal/real defer observer transaction"
+ if !s.formals.capturedClosed(s,frames,pendingErrorProjections){return nil}
  stage="closed nonnil callable formal profile"
  if s.formals==nil{for _,trap:=range s.interfaceTrapSites{if trap.kind==typedIRRecoverInterfaceMissingMethod{return nil}}}
  if s.formals!=nil{
