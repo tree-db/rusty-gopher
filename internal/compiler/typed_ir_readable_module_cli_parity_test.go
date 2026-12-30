@@ -52,6 +52,7 @@ type typedIRReadableNamingParityFixture struct{
  expectedExit int // ordinary success (zero default) or canonical fatal (2)
  canonicalRecover bool // exact separately declared ordinary recovery runtime asset
  canonicalStockFmt bool // fresh command with independently authenticated stock iter startup
+ canonicalNativeNoInline bool // exact fresh native Go test directive -gcflags=-l only
  expectedSourceRefusal *typedIRReadableNamingSourceRefusal // exact source-only regression, never native/Rust
  retainedNative *typedIRReadableRetainedNativeObservation
  verifySources func(*testing.T,func(string,string)[]byte,string,string)
@@ -231,6 +232,9 @@ func sequence(yield func(int)bool){
 func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableNamingParityFixture){
  t.Helper()
  if fixture.expectedExit!=0&&fixture.expectedExit!=2{t.Fatal("different ordinary runtime exit contract")}
+ if fixture.canonicalNativeNoInline&&(fixture.expectedExit!=0||fixture.canonicalRecover||fixture.canonicalStockFmt||fixture.retainedNative!=nil||fixture.expectedSourceRefusal!=nil){
+  t.Fatal("different exact fresh native noinline qualification contract")
+ }
  if fixture.canonicalStockFmt&&(fixture.retainedNative!=nil||fixture.expectedSourceRefusal!=nil){t.Fatal("different fresh stock formatter qualification contract")}
  if fixture.canonicalRecover&&(fixture.retainedNative!=nil||fixture.expectedSourceRefusal!=nil){t.Fatal("different fresh ordinary recovery qualification contract")}
  if refusal:=fixture.expectedSourceRefusal;refusal!=nil{
@@ -296,6 +300,14 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
  // host/Rust/link-tool eligibility checks above. Ordinary static
  // fixtures still use precisely their original input maps.
  source:=typedIRReadableNamingFixtureSource(t,fixture)
+ if fixture.canonicalNativeNoInline{
+  if len(source)!=2||source["go.mod"]==""{t.Fatal("different exact single SDK noinline command source")}
+  for path,raw:=range source{
+   if path!="go.mod"&&(!strings.HasSuffix(path,".go")||!strings.HasPrefix(raw,"// run -gcflags=\"-l\"\n")){
+    t.Fatal("missing exact original SDK noinline run directive")
+   }
+  }
+ }
  goBin:=filepath.Join(runtime.GOROOT(),"bin","go")
  goCache:=os.Getenv("GOCACHE")
  if !filepath.IsAbs(goCache){raw,_:=run("normal Go cache",repo,os.Environ(),0,15*time.Second,goBin,"env","GOCACHE");goCache=strings.TrimSpace(string(raw))}
@@ -450,7 +462,13 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
   if _,err:=os.Lstat(native);!os.IsNotExist(err){t.Fatal("retained continuation unexpectedly built a native command")}
   t.Logf("retained independently reviewed native outcome: job=%d head=%s source=%s SHA256=%s status=%d stdout=%q stderr=%q; no native executable/transcript file custody, no native replay",retained.jobID,retained.head,retained.sourcePath,retained.sourceSHA256,retained.status,nativeOut,nativeErr)
  }else{
-  run("actual new native Go build",input,goEnv,0,120*time.Second,goBin,"build","-buildvcs=false","-trimpath","-mod=readonly","-o",native,".")
+  if fixture.canonicalNativeNoInline{
+   // This is the fixture's original SDK run directive, applied only
+   // to the fresh native build, not the Go environment or translator.
+   run("actual new native Go noinline build",input,goEnv,0,120*time.Second,goBin,"build","-buildvcs=false","-trimpath","-mod=readonly","-gcflags=-l","-o",native,".")
+  }else{
+   run("actual new native Go build",input,goEnv,0,120*time.Second,goBin,"build","-buildvcs=false","-trimpath","-mod=readonly","-o",native,".")
+  }
   if info,err:=os.Lstat(native);err!=nil||!info.Mode().IsRegular(){t.Fatal("missing actual freshly linked native")}
   checkRunIsolation()
   nativeOut,nativeErr=run("fresh native Go command",empty,runEnv,fixture.expectedExit,10*time.Second,native)
