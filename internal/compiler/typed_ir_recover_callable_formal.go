@@ -37,6 +37,8 @@ type typedIRRecoverFormalPlan struct{
  params map[*IRFunction][]IRSymbolID
  effects map[typedIRRecoverSite]IRInstr
  effectPlaces map[typedIRRecoverSite]IRPlace
+ captured map[typedIRRecoverSite]*typedIRRecoverCapturedFormalReceipt
+ capturedOwners map[*IRFunction]*typedIRRecoverCapturedFormalReceipt
 }
 
 func typedIRRecoverFormalType(p *IRProgram,id IRTypeID)types.Type{
@@ -58,7 +60,11 @@ func typedIRRecoverFormalFrame(f *IRFunction)bool{
 func(s *typedIRRecoverFormalPlan) site(k typedIRRecoverSite)bool{
  if s==nil{return false}
  _,a:=s.calls[k];_,b:=s.formations[k];_,c:=s.incoming[k];_,d:=s.loads[k];_,e:=s.samples[k]
- return a||b||c||d||e
+ if a||b||c||d||e{return true}
+ for _,proof:=range s.captured{
+    if proof!=nil{if _,owned:=proof.effects[k];owned{return true}}
+ }
+ return false
 }
 func typedIRRecoverFormalStandalone(f *IRFunction,call *ast.CallExpr)bool{
  if f==nil||f.Body==nil||call==nil{return false}
@@ -237,7 +243,7 @@ func(s *typedIRRecoverFormalPlan) condition(p *IRProgram,pkg *Package,f *IRFunct
 // Every ordinary formal is bound to its declared Go signature ordinal,
 // not merely to some same-typed storage slot in the frame.
 func(s *typedIRRecoverFormalPlan) parameters(p *IRProgram,pkg *Package,f *IRFunction)bool{
- if !typedIRRecoverFormalFrame(f)||pkg==nil||pkg.Info==nil||pkg.Type==nil||f.Symbol==0||int(f.Symbol)>=len(p.Symbols){return false}
+ if f==nil||(!typedIRRecoverFormalFrame(f)&&s.capturedOwners[f]==nil)||pkg==nil||pkg.Info==nil||pkg.Type==nil||f.Symbol==0||int(f.Symbol)>=len(p.Symbols){return false}
  origin,ok:=p.Symbols[f.Symbol].Object.(*types.Func)
  if !ok||origin==nil||origin.Origin()!=origin||origin.Pkg()!=pkg.Type||pkg.Info.Defs[f.Decl.Name]!=origin||s.bindings.functions[f.Instance]!=f.Symbol{return false}
  sig,ok:=origin.Type().(*types.Signature)
@@ -471,11 +477,21 @@ func(s *typedIRRecoverFormalPlan) scalarArgs(p *IRProgram,f,target *IRFunction,k
 // has none, return inert without inspecting unrelated package domains.
 // The opt-in profile is intentionally import-free and non-captured.
 func prepareTypedIRRecoverFormal(p *IRProgram,q *typedIRInterfacePlanner)(*typedIRRecoverFormalPlan,bool){
+ return prepareTypedIRRecoverFormalWithCaptured(p,q,false)
+}
+
+// Deliberately unselected until the recovery frame/queue transaction
+// independently owns the ordinary captured literal and its call edge.
+func prepareTypedIRRecoverFormalWithCaptured(p *IRProgram,q *typedIRInterfacePlanner,allowCaptured bool)(*typedIRRecoverFormalPlan,bool){
  if p==nil||q==nil||q.familyBindings==nil||q.familyBindings.Program!=p||q.familyBindings.Graph==nil{return nil,false}
  b:=q.familyBindings
  s:=&typedIRRecoverFormalPlan{program:p,bindings:b,owners:map[*IRFunction]typedIRRecoverFormalOwner{},
     calls:map[typedIRRecoverSite]IRInstr{},formations:map[typedIRRecoverSite]IRInstr{},incoming:map[typedIRRecoverSite]IRInstr{},
     loads:map[typedIRRecoverSite]IRInstr{},samples:map[typedIRRecoverSite]IRInstr{},targets:map[*IRFunction][]*IRFunction{},places:map[typedIRRecoverSite]IRPlace{},cfg:map[*IRFunction]typedIRRecoverFormalCFG{},params:map[*IRFunction][]IRSymbolID{},effects:map[typedIRRecoverSite]IRInstr{},effectPlaces:map[typedIRRecoverSite]IRPlace{}}
+ if allowCaptured{
+    s.captured=map[typedIRRecoverSite]*typedIRRecoverCapturedFormalReceipt{}
+    s.capturedOwners=map[*IRFunction]*typedIRRecoverCapturedFormalReceipt{}
+ }
  for _,f:=range p.Functions{
     if f==nil{continue}
     for n,id:=range f.Params{
@@ -525,11 +541,29 @@ func prepareTypedIRRecoverFormal(p *IRProgram,q *typedIRInterfacePlanner)(*typed
        if i.Symbol!=0&&int(i.Symbol)>=len(p.Symbols){return nil,false}
        if target:=p.Function(i.Symbol);target!=nil{
           if targetFormal,selected:=s.owners[target];selected{
-             if !typedIRRecoverFormalFrame(f)||f.Package!=1||i.Op!=IRCall||typedIRRecoverDirect(p,q,f,i)!=target{return nil,false}
+             if !typedIRRecoverFormalFrame(f)&&!allowCaptured||f.Package!=1||i.Op!=IRCall||typedIRRecoverDirect(p,q,f,i)!=target{return nil,false}
              call:=typedIRRecoverSourceCall(p,f,i,false)
              if call==nil||!typedIRRecoverFormalStandalone(f,call)||!typedIRRecoverFormalOrder(k,i)||call.Ellipsis.IsValid()||len(call.Args)!=len(target.Params)||len(i.Inputs)!=len(call.Args)||len(s.calls)+len(s.incoming)>=128{return nil,false}
              name,ok:=ast.Unparen(call.Fun).(*ast.Ident)
              if !ok||pkg.Info.Uses[name]!=targetFormal.origin||seenOwner[name]{return nil,false}
+             if lit,ok:=ast.Unparen(call.Args[targetFormal.ordinal]).(*ast.FuncLit);ok&&allowCaptured{
+                if targetFormal.ordinal!=0||len(call.Args)!=1||s.capturedOwners[f]!=nil||len(s.captured)!=0{return nil,false}
+                v:=i.Inputs[0]
+                if !typedIRRecoverCallable(typedIRRecoverFormalValue(p,f,v)){return nil,false}
+                def,ok:=typedIRRecoverFormalUniqueDef(f,v)
+                if !ok||def.block!=k.block||def.index>=n||!typedIRRecoverFormalSoleUse(f,v,k){return nil,false}
+                op:=typedIRRecoverFormalAt(f,def)
+                if op.Op!=IRMakeClosure||len(op.Results)!=1||op.Results[0]!=v||f.Values[v].Span!=op.Span{return nil,false}
+                proof,ok:=typedIRRecoverCapturedFormalProof(p,q,f,target,lit,def,k)
+                if !ok||proof==nil||proof.target==nil{return nil,false}
+                s.captured[def]=proof;s.capturedOwners[f]=proof
+                if _,dup:=s.formations[def];dup||!s.scalarArgs(p,f,target,k,i,call,targetFormal,def)||!s.path(p,q,pkg,f,k,call){return nil,false}
+                seenOwner[name]=true
+                s.formations[def]=typedIRRecoverCopiedInstruction(op);s.incoming[k]=typedIRRecoverCopiedInstruction(i)
+                s.targets[target]=append(s.targets[target],proof.target)
+                continue
+             }
+             if !typedIRRecoverFormalFrame(f){return nil,false}
              arg,ok:=ast.Unparen(call.Args[targetFormal.ordinal]).(*ast.Ident)
              if !ok{return nil,false}
              ref,ok:=b.Graph.Resolve(f.Instance,arg)
@@ -591,6 +625,14 @@ func prepareTypedIRRecoverFormal(p *IRProgram,q *typedIRInterfacePlanner)(*typed
     called:=false;for site:=range s.calls{if site.owner==f{called=true}}
     if !called{return nil,false}
  }
+ if len(s.captured)!=0{
+    if len(s.captured)!=1||len(s.capturedOwners)!=1||len(s.owners)!=1||
+       len(s.calls)!=1||len(s.incoming)!=1||len(s.formations)!=1{return nil,false}
+    for _,proof:=range s.captured{
+       if proof==nil||len(s.targets[proof.helper])!=1||s.targets[proof.helper][0]!=proof.target{return nil,false}
+       for site:=range s.calls{if site.owner!=proof.helper{return nil,false}}
+    }
+ }
  return s,true
 }
 
@@ -598,8 +640,8 @@ func prepareTypedIRRecoverFormal(p *IRProgram,q *typedIRInterfacePlanner)(*typed
 // signature of the current call instruction.
 func(s *typedIRRecoverFormalPlan) current(p *IRProgram,q *typedIRInterfacePlanner)bool{
  if s==nil||s.program!=p||q==nil||s.bindings!=q.familyBindings{return false}
- actual,ok:=prepareTypedIRRecoverFormal(p,q)
- return ok&&actual!=nil&&reflect.DeepEqual(s.owners,actual.owners)&&reflect.DeepEqual(s.calls,actual.calls)&&
+ actual,ok:=prepareTypedIRRecoverFormalWithCaptured(p,q,s.captured!=nil)
+ return ok&&actual!=nil&&reflect.DeepEqual(s.captured,actual.captured)&&reflect.DeepEqual(s.capturedOwners,actual.capturedOwners)&&reflect.DeepEqual(s.owners,actual.owners)&&reflect.DeepEqual(s.calls,actual.calls)&&
     reflect.DeepEqual(s.formations,actual.formations)&&reflect.DeepEqual(s.incoming,actual.incoming)&&
     reflect.DeepEqual(s.loads,actual.loads)&&reflect.DeepEqual(s.samples,actual.samples)&&reflect.DeepEqual(s.targets,actual.targets)&&reflect.DeepEqual(s.places,actual.places)&&reflect.DeepEqual(s.cfg,actual.cfg)&&
     reflect.DeepEqual(s.params,actual.params)&&reflect.DeepEqual(s.effects,actual.effects)&&reflect.DeepEqual(s.effectPlaces,actual.effectPlaces)
