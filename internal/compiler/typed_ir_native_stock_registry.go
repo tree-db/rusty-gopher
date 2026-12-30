@@ -486,6 +486,10 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         if q.nativeNumError.box!=nil{
             if err:=add("go_parse_uint_core",typedIRParseUintCoreRust);err!=nil{return err}
         }
+        if len(q.nativeNumError.parseFloatSites)!=0{
+            if q.nativeNumError.box==nil||!bytes.Equal(out["LICENSE-Go"],typedIRSlicesEqualLicense){return fmt.Errorf("different ParseFloat runtime carrier or Go license")}
+            if err:=add("go_parse_float_core",typedIRParseFloatCoreRust);err!=nil{return err}
+        }
         if q.nativeNumError.radixUsed{
             if err:=add("go_format_radix_core",typedIRFormatRadixCoreRust);err!=nil{return err}
         }
