@@ -13,6 +13,15 @@ import (
 // canonical selected strconv source and existing startup authority do
 // not change.  Only actual post-bind Test-reachable direct calls count.
 type typedIRItoaUnitPoint struct{ f *IRFunction; block IRBlockID; row int }
+// The same lexical direct call may be instantiated in distinct callers,
+// but one actual caller instance must own exactly one physical call row.
+type typedIRItoaInvocationKey struct{ caller IRInstanceID; call *ast.CallExpr }
+type typedIRItoaInvocationEdge struct{
+    point typedIRItoaUnitPoint
+    source *Package
+    target *typedIRInstance
+    instruction IRInstr
+}
 type typedIRItoaUnitReceipt struct{
     program *IRProgram
     bindings *typedIRInstanceBindings
@@ -23,6 +32,7 @@ type typedIRItoaUnitReceipt struct{
     roots []IRTestRoot
     testing []byte
     reach map[IRSymbolID]bool
+    invocations map[typedIRItoaInvocationKey]typedIRItoaInvocationEdge
     sites map[typedIRItoaUnitPoint]*typedIRCheckedExternalFunctionSite
 }
 
@@ -35,7 +45,7 @@ func(r *typedIRItoaUnitReceipt) matches(o *typedIRNumErrorOwner)bool{
         r.stock==o.stock&&r.origin==o.itoa&&r.source!=nil&&len(p.Packages)==2&&
         p.Packages[1].Source==r.source&&typedIRChannelOrdinaryOwnership(p)&&
         typedIRMathPureOrdinaryUnit(p,r.profile)&&reflect.DeepEqual(r.roots,p.TestRoots)&&
-        bytes.Equal(r.testing,p.TestingProfile)&&len(r.sites)!=0
+        bytes.Equal(r.testing,p.TestingProfile)&&r.invocations!=nil&&len(r.sites)!=0
 }
 func(r *typedIRItoaUnitReceipt) checkedSite(f *IRFunction,block IRBlockID,row int)(*typedIRCheckedExternalFunctionSite,error){
     bad:=func()(*typedIRCheckedExternalFunctionSite,error){return nil,fmt.Errorf("unproved actual ordinary unit Itoa source/sample")}
@@ -85,11 +95,16 @@ func(r *typedIRItoaUnitReceipt) checkSite(o *typedIRNumErrorOwner,f *IRFunction,
 // Indirect calls, deferred calls, method values and closure formation
 // grant no reachability here.
 func typedIRItoaUnitInvocationReach(p *IRProgram,b *typedIRInstanceBindings,possible map[IRSymbolID]bool)(map[IRSymbolID]bool,error){
-    bad:=func() (map[IRSymbolID]bool,error){return nil,fmt.Errorf("different actual direct ordinary unit Itoa invocation graph")}
+    reach,_,err:=typedIRItoaUnitInvocationFacts(p,b,possible)
+    return reach,err
+}
+func typedIRItoaUnitInvocationFacts(p *IRProgram,b *typedIRInstanceBindings,possible map[IRSymbolID]bool)(map[IRSymbolID]bool,map[typedIRItoaInvocationKey]typedIRItoaInvocationEdge,error){
+    bad:=func() (map[IRSymbolID]bool,map[typedIRItoaInvocationKey]typedIRItoaInvocationEdge,error){return nil,nil,fmt.Errorf("different actual direct ordinary unit Itoa invocation graph")}
     if p==nil||b==nil||b.Program!=p||b.Graph==nil||len(possible)==0{return bad()}
     tests,_,err:=typedIRTestingShortRoots(p)
-    if err!=nil{return nil,err}
+    if err!=nil{return nil,nil,err}
     seen:=map[IRSymbolID]bool{}
+    edges:=map[typedIRItoaInvocationKey]typedIRItoaInvocationEdge{}
     work:=append([]IRSymbolID(nil),tests...)
     files:=newTypedIRRecursiveMethodFileIndex(p)
     for head:=0;head<len(work);head++{
@@ -107,7 +122,7 @@ func typedIRItoaUnitInvocationReach(p *IRProgram,b *typedIRInstanceBindings,poss
             // is not an invocation edge from this Test-root body.
             // Both successors of a checked branch remain possible.
             if !blocks[block.ID]{continue}
-            for _,i:=range block.Instrs{
+            for row,i:=range block.Instrs{
                 if i.Op!=IRCall||i.Callee!=0||i.Closure!=0||i.Receiver!=IRReceiverNone{continue}
                 target:=p.Function(i.Symbol)
                 if target==nil||!possible[i.Symbol]{continue}
@@ -119,7 +134,7 @@ func typedIRItoaUnitInvocationReach(p *IRProgram,b *typedIRInstanceBindings,poss
                 if instance==nil||instance.ID!=i.Instance||instance.External||instance.InitOwner||
                     instance.Decl==nil||target.Decl!=instance.Decl||instance.Signature==nil||instance.Origin==nil||
                     p.Symbols[i.Symbol].Object!=instance.Origin{return bad()}
-                _,owner,_,ok:=typedIRWorkerLocalSourceWithFileIndex(b,f,i.Span,func(x ast.Expr)bool{
+                expr,owner,_,ok:=typedIRWorkerLocalSourceWithFileIndex(b,f,i.Span,func(x ast.Expr)bool{
                     call,yes:=ast.Unparen(x).(*ast.CallExpr)
                     if !yes{return false}
                     ref,valid:=b.Graph.Resolve(f.Instance,call.Fun)
@@ -127,12 +142,17 @@ func typedIRItoaUnitInvocationReach(p *IRProgram,b *typedIRInstanceBindings,poss
                         ref.Origin==instance.Origin&&ref.Signature!=nil&&types.Identical(ref.Signature,instance.Signature)&&
                         !ref.Indirect&&!ref.DynamicInterface
                 },files)
-                if !ok||owner!=p.SourcePackage(f.Package){return bad()}
+                if !ok||expr==nil||owner!=p.SourcePackage(f.Package){return bad()}
+                call,ok:=ast.Unparen(expr).(*ast.CallExpr)
+                if !ok||f.Instance==0{return bad()}
+                key:=typedIRItoaInvocationKey{f.Instance,call}
+                if _,duplicate:=edges[key];duplicate{return nil,nil,fmt.Errorf("duplicate physical ordinary unit Itoa invocation source occurrence")}
+                edges[key]=typedIRItoaInvocationEdge{typedIRItoaUnitPoint{f,block.ID,row},owner,instance,typedIRMethodSiteCloneInstruction(i)}
                 if !seen[i.Symbol]{work=append(work,i.Symbol)}
             }
         }
     }
-    return seen,nil
+    return seen,edges,nil
 }
 
 func prepareTypedIRItoaUnitReceipt(o *typedIRNumErrorOwner)(*typedIRItoaUnitReceipt,error){
@@ -158,13 +178,13 @@ func prepareTypedIRItoaUnitReceipt(o *typedIRNumErrorOwner)(*typedIRItoaUnitRece
     if !roots[o.stock]||!roots[p.TestingPackage]{return bad("different actual direct root inverse")}
     possible,err:=typedIRMathPureUnitReach(p,o.profile)
     if err!=nil{return nil,err}
-    reach,err:=typedIRItoaUnitInvocationReach(p,b,possible)
+    reach,invocations,err:=typedIRItoaUnitInvocationFacts(p,b,possible)
     if err!=nil{return nil,err}
     for _,test:=range p.TestRoots{
         if test.Package!=pkg.ID||test.Object==nil||test.Object.Pkg()!=source.Type||!reach[test.Symbol]{return bad("different bound Test root")}
     }
     r:=&typedIRItoaUnitReceipt{p,b,o.profile,source,o.stock,o.itoa,append([]IRTestRoot(nil),p.TestRoots...),
-        append([]byte(nil),p.TestingProfile...),reach,map[typedIRItoaUnitPoint]*typedIRCheckedExternalFunctionSite{}}
+        append([]byte(nil),p.TestingProfile...),reach,invocations,map[typedIRItoaUnitPoint]*typedIRCheckedExternalFunctionSite{}}
     owned:=func(obj types.Object)bool{
         if obj==nil{return false}
         if owner:=obj.Pkg();owner!=nil&&owner.Path()==o.stock.Path(){return true}
@@ -251,7 +271,13 @@ func(r *typedIRItoaUnitReceipt) revalidate(o *typedIRNumErrorOwner)error{
     if !r.matches(o){return fmt.Errorf("different final ordinary unit Itoa source owner")}
     fresh,err:=prepareTypedIRItoaUnitReceipt(o)
     if err!=nil{return err}
-    if fresh.source!=r.source||!reflect.DeepEqual(fresh.reach,r.reach)||len(fresh.sites)!=len(r.sites){return fmt.Errorf("different final ordinary unit Itoa census")}
+    if fresh.source!=r.source||!reflect.DeepEqual(fresh.reach,r.reach)||len(fresh.sites)!=len(r.sites)||
+        len(fresh.invocations)!=len(r.invocations){return fmt.Errorf("different final ordinary unit Itoa census")}
+    for key,saved:=range r.invocations{
+        now,ok:=fresh.invocations[key]
+        if !ok||saved.point!=now.point||saved.source!=now.source||saved.target!=now.target||
+            !reflect.DeepEqual(saved.instruction,now.instruction){return fmt.Errorf("different final ordinary unit Itoa invocation census")}
+    }
     for key,site:=range r.sites{
         if !site.same(fresh.sites[key]){return fmt.Errorf("different final ordinary unit Itoa site")}
     }

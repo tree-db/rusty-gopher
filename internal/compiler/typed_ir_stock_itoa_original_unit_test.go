@@ -248,3 +248,48 @@ func TestTypedIRStockItoaOriginalUnitCFGInvocation(t *testing.T){
         })
     }
 }
+
+func TestTypedIRStockItoaOriginalUnitUniqueInvocation(t *testing.T){
+    // Distinct lexical calls to the same zero-result local function
+    // must remain valid; a second physical row claiming one of those
+    // exact source calls must not inherit its entry authority.
+    library:=typedIRItoaUnitLibrary+`func side(n int){decimal.Itoa(n)}
+`
+    tests:=typedIRItoaUnitTests+`
+func TestDistinctInvocations(t *testing.T){side(8);side(9)}
+`
+    _,p,b:=typedIRStringDirectUnitLoad(t,library,tests)
+    o,err:=typedIRItoaUnitTestOwner(t,p,b)
+    if err!=nil||o==nil||o.unitItoa==nil||o.revalidate()!=nil{t.Fatal("actual distinct lexical invocation owner",err)}
+    possible,err:=typedIRMathPureUnitReach(p,p.StockProfile)
+    if err!=nil{t.Fatal("actual broad Test reach",err)}
+    var target,caller *IRFunction
+    for _,f:=range p.Functions{
+        if f.Decl==nil{continue}
+        switch f.Decl.Name.Name{case "side":target=f;case "TestDistinctInvocations":caller=f}
+    }
+    if target==nil||caller==nil||!possible[target.Symbol]{t.Fatal("missing actual local caller and callee")}
+    var block IRBlockID
+    index:=-1
+    count:=0
+    var first IRInstr
+    for _,bb:=range caller.Blocks[1:]{for j,i:=range bb.Instrs{
+        if i.Op!=IRCall||i.Symbol!=target.Symbol{continue}
+        if i.Instance!=target.Instance||len(i.Results)!=0{t.Fatal("different actual zero-result local invocation",i)}
+        count++
+        if index<0{block,index,first=bb.ID,j,i}else if i.Span==first.Span{t.Fatal("distinct source calls share an unexpected span")}
+    }}
+    if count!=2||index<0{t.Fatal("missing exact two distinct original calls",count)}
+    old:=caller.Blocks[block].Instrs
+    copied:=append(append([]IRInstr(nil),old[:index+1]...),typedIRMethodSiteCloneInstruction(first))
+    copied=append(copied,old[index+1:]...)
+    caller.Blocks[block].Instrs=copied
+    ordinary:=verifyTypedIR(p)
+    _,freshErr:=typedIRItoaUnitInvocationReach(p,b,possible)
+    stale:=o.revalidate()
+    caller.Blocks[block].Instrs=old
+    if ordinary!=nil{t.Fatal("copied resultless local call was not ordinary verifier-valid",ordinary)}
+    if verifyTypedIR(p)!=nil||o.revalidate()!=nil{t.Fatal("restored distinct invocation lost exact source owner")}
+    t.Logf("actual copied matching source/target local IRCall ordinary-valid=true, fresh reach admitted=%t, prepared owner admitted=%t",freshErr==nil,stale==nil)
+    if freshErr==nil||stale==nil{t.Fatal("duplicate physical local call claimed one source invocation",freshErr,stale)}
+}
