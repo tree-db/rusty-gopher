@@ -2,6 +2,7 @@ package compiler
 
 import (
  "go/types"
+ "go/constant"
  "os"
  "path/filepath"
  "strings"
@@ -123,6 +124,50 @@ func TestTypedIRStablePointerLiteralSourceAndPhysical(t *testing.T){
  typedIRNumericProductionParityExactSourceFirst(t,"example.test/stable-pointer-distinct",func(*testing.T)string{return typedIRStablePointerDistinctSource},"","5 7\n")
 }
 
+func TestTypedIRStablePointerLiteralInitializerVariants(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,row:=range []struct{name,fields string}{
+  {"scalar-parens","Value: (7),C:make(chan int,1)"},
+  {"channel-and-cap-parens","Value:7,C:(make(chan int,(1)))"},
+  {"typed-cap","Value:7,C:make(chan int,uint8(1))"},
+ }{t.Run(row.name,func(t *testing.T){
+  candidate:=strings.Replace(typedIRStablePointerLiteralSource,"Value:7,C:make(chan int,1)",row.fields,1)
+  if candidate==typedIRStablePointerLiteralSource{t.Fatal("unchanged actual checked initializer variant")}
+  if row.name=="typed-cap"{
+   p:=readableStraightActualSource(t,candidate)
+   q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
+   if err!=nil||q==nil||verifyTypedIR(p)!=nil{t.Fatal("actual typed capacity IR",err)}
+   original,err:=prepareTypedIRSharedPointers(p,q)
+   if err!=nil||original==nil||!original.pointerLiteral{t.Fatal("actual typed capacity shared proof",err)}
+   owner:=p.Function(p.Entry)
+   var makeOp *IRInstr
+   for _,block:=range owner.Blocks[1:]{for j:=range block.Instrs{
+    if block.Instrs[j].Op==IRMake{
+     if makeOp!=nil{t.Fatal("different exact typed capacity make roster")}
+     makeOp=&block.Instrs[j]
+    }
+   }}
+   if makeOp==nil||len(makeOp.Inputs)!=1{t.Fatal("missing actual typed capacity sample")}
+   capacity:=makeOp.Inputs[0]
+   frame:=typedIRSharedDynamicFrameFor(owner)
+   if frame==nil{t.Fatal("missing actual typed capacity frame")}
+   def,ok:=frame.defs[capacity]
+   if !ok||def.op.Op!=IRConst||def.op.Constant==nil||!types.Identical(p.Types[owner.Values[capacity].Type].Go,types.Typ[types.Uint8]){t.Fatal("different actual checked uint8 capacity producer")}
+   actual:=&owner.Blocks[def.block].Instrs[def.at]
+   old:=actual.Constant
+   actual.Constant=constant.MakeInt64(2) // Same checked uint8 type and legal capacity; not the original sampled constant.
+   ordinary:=verifyTypedIR(p)
+   copied,failure:=prepareTypedIRSharedPointers(p,q)
+   actual.Constant=old
+   restored,restoreErr:=prepareTypedIRSharedPointers(p,q)
+   if ordinary!=nil||copied!=nil||failure==nil||verifyTypedIR(p)!=nil||restoreErr!=nil||restored==nil||!restored.pointerLiteral{
+    t.Fatal("copied typed capacity source constant not refused/restored",ordinary,failure,restoreErr)
+   }
+  }
+  typedIRNumericProductionParityExactSourceFirst(t,"example.test/stable-pointer-initializer-variant",func(*testing.T)string{return candidate},"","10\n")
+ })}
+}
+
 func TestTypedIRStablePointerLiteralAdjacentRefusals(t *testing.T){
  typedIRErrorsJoinRequireOrdinaryProfile(t,false)
  for _,row:=range []struct{name,old,new string}{
@@ -130,6 +175,9 @@ func TestTypedIRStablePointerLiteralAdjacentRefusals(t *testing.T){
   {"root address","go func(){","slot:=&p;_=slot;go func(){"},
   {"pointer alias","go func(){","alias:=p;_=alias;go func(){"},
   {"nil initialization","p:=&State{Value:7,C:make(chan int,1)}","var p *State"},
+  {"typed cap zero","make(chan int,1)","make(chan int,uint8(0))"},
+  {"typed cap above bound","make(chan int,1)","make(chan int,uint8(65))"},
+  {"uintptr cap remains held","make(chan int,1)","make(chan int,uintptr(1))"},
   {"worker pointee store","p.C<-p.Value+3","p.Value=4;p.C<-p.Value+3"},
   {"parent pointee store","println(<-p.C)","p.Value=8;println(<-p.C)"},
   {"second spawned owner","println(<-p.C)","go func(){p.C<-p.Value}();println(<-p.C)"},

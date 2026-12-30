@@ -273,20 +273,26 @@ func typedIRStablePointerCaptureIR(b *typedIRInstanceBindings,owner,target *IRFu
       if len(op.CompositeKeys[j])!=1||op.CompositeKeys[j][0]!=field.index{return false}
       want:=row.Field(field.index).Type()
       key:=op.Inputs[j];sample,ok:=frame.defs[key]
-      if !ok||!frame.pointBefore(sample,producer)||!typedIRStablePointerIRValue(p,f,key,want,p.SpanNode(field.value))||
+      fieldExpr:=ast.Unparen(field.value)
+      if !ok||!frame.pointBefore(sample,producer)||!typedIRStablePointerIRValue(p,f,key,want,p.SpanNode(fieldExpr))||
        valueUses[key]!=1||len(sample.op.Results)!=1||sample.op.Results[0]!=key{return false}
       if field.channel==nil{
-       tv:=source.Info.Types[field.value]
+       tv:=source.Info.Types[fieldExpr]
        if sample.op.Op!=IRConst||sample.op.Constant==nil||tv.Value==nil||sample.op.Constant.Kind()!=tv.Value.Kind()||
         !constant.Compare(sample.op.Constant,token.EQL,tv.Value){return false}
       }else{
        m:=sample.op
        if m.Op!=IRMake||m.Symbol==0||int(m.Symbol)>=len(p.Symbols)||p.Symbols[m.Symbol].Object!=types.Universe.Lookup("make")||
         len(m.Inputs)!=1||len(m.Places)!=0||!typedIRStablePointerIRType(p,m.Type,want){return false}
-       capacity:=m.Inputs[0];capDef,ok:=frame.defs[capacity];cap:=source.Info.Types[field.channel.Args[1]].Value
+       capExpr:=ast.Unparen(field.channel.Args[1])
+       checked:=source.Info.Types[capExpr]
+       if checked.Type==nil{return false}
+       integer,ok:=types.Unalias(checked.Type).Underlying().(*types.Basic)
+       if !ok||integer.Kind()==types.Uintptr||integer.Info()&types.IsUntyped!=0||integer.Info()&types.IsInteger==0{return false}
+       capacity:=m.Inputs[0];capDef,ok:=frame.defs[capacity];cap:=checked.Value
        if !ok||!frame.pointBefore(capDef,sample)||valueUses[capacity]!=1||capDef.op.Op!=IRConst||capDef.op.Constant==nil||cap==nil||
         capDef.op.Constant.Kind()!=constant.Int||cap.Kind()!=constant.Int||!constant.Compare(capDef.op.Constant,token.EQL,cap)||
-        !typedIRStablePointerIRValue(p,f,capacity,types.Typ[types.Int],p.SpanNode(field.channel.Args[1])){return false}
+        !typedIRStablePointerIRValue(p,f,capacity,checked.Type,p.SpanNode(capExpr)){return false}
       }
      }
      values[v]=true;rootPlaces[place]=true;initSeen++;storeSeen++;initPoint=point
