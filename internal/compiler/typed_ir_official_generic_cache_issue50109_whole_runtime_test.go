@@ -27,7 +27,7 @@ func TestTypedIRUntouchedOfficialGenericCacheIssue50109WholeRuntime(t *testing.T
 		t.Run(name, func(t *testing.T) {
 			factory := func(t *testing.T) typedIRNumericParityArchiveFixture {
 				t.Helper()
-				raw := typedIRReadablePinnedOfficialSource(t, "issue50109.go", "30aebb2c948bea6174b5519c6e2f5fa61512f5d0")
+				raw := typedIRReadablePinnedOfficialSource(t, "typeparam/issue50109.go", "30aebb2c948bea6174b5519c6e2f5fa61512f5d0")
 				if len(raw) != 2287 || fmt.Sprintf("%x", sha256.Sum256(raw)) != sourceSHA {
 					t.Fatal("different exact original generic cache SDK command")
 				}
