@@ -122,7 +122,8 @@ func TestTypedIRFmtCrossBlockInterfaceLocalCopiedProof(t *testing.T){
  if yes,e:=prove(first,'d');!yes||e!=nil{t.Fatal("restored exact assigned result",yes,e)}
  // The direct producer dominates both successors, so moving only the
  // typed Store to the untaken arm preserves ordinary SSA structure.
- // It must no longer certify the actual formatter load on all paths.
+ // This specifically violates the checked declaration/store geometry;
+ // the separate edge-bypass control below isolates all-path assignment.
  term:=f.Blocks[a.block].Term
  if term.Kind!=IRBranch||len(term.Targets)!=2||term.Targets[0]!=first.block{t.Fatal("different actual source branch geometry")}
  other:=term.Targets[1]
@@ -137,6 +138,35 @@ func TestTypedIRFmtCrossBlockInterfaceLocalCopiedProof(t *testing.T){
  f.Blocks[other].Instrs=oldOther
  if ordinary!=nil||yes||e==nil{t.Fatal("assignment on another branch admitted",ordinary,yes,e)}
  if yes,e:=prove(first,'d');!yes||e!=nil||verifyTypedIR(p)!=nil{t.Fatal("restored all-path assignment",yes,e)}
+ // Keep the original short-declaration producers, Declare/Store group,
+ // and actual formatter Load completely unchanged. In the preceding
+ // ordinary If, both arms normally jump to the declaration block.
+ // Redirect only its false-arm jump to the existing formatter block:
+ // the true arm still reaches the authenticated assignment and then
+ // the formatter, while the copied false path bypasses assignment.
+ entry:=f.Blocks[f.Entry].Term
+ if entry.Kind!=IRBranch||len(entry.Targets)!=2||
+  entry.Targets[0]==0||int(entry.Targets[0])>=len(f.Blocks)||
+  entry.Targets[1]==0||int(entry.Targets[1])>=len(f.Blocks)||
+  entry.Targets[0]==entry.Targets[1]{t.Fatal("different actual earlier branch geometry")}
+ assignedArm,bypassArm:=entry.Targets[0],entry.Targets[1]
+ assignedJump,originalJump:=f.Blocks[assignedArm].Term,f.Blocks[bypassArm].Term
+ if assignedJump.Kind!=IRJump||len(assignedJump.Targets)!=1||assignedJump.Targets[0]!=a.block||
+  originalJump.Kind!=IRJump||len(originalJump.Targets)!=1||originalJump.Targets[0]!=a.block||
+  assignedArm==a.block||bypassArm==a.block||first.block==a.block||
+  first.block==assignedArm||first.block==bypassArm{
+  t.Fatal("different actual preceding join and checked formatter branch")
+ }
+ bypass:=originalJump
+ bypass.Targets=[]IRBlockID{first.block}
+ f.Blocks[bypassArm].Term=bypass
+ ordinary=verifyTypedIR(p)
+ yes,e=prove(first,'d')
+ f.Blocks[bypassArm].Term=originalJump
+ if ordinary!=nil||yes||e==nil||e.Error()!="typed fmt possibly nil local argument is not yet proved"{
+  t.Fatal("copied edge bypassing unchanged assignment admitted or invalid",ordinary,yes,e)
+ }
+ if yes,e:=prove(first,'d');!yes||e!=nil||verifyTypedIR(p)!=nil{t.Fatal("restored assigned-only CFG",yes,e)}
 }
 
 func TestTypedIRFmtCrossBlockInterfaceLocalAdjacentRefusals(t *testing.T){
