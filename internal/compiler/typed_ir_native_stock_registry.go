@@ -443,6 +443,7 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         path:="go2rust-stock-process-exit.json"
         if _,exists:=out[path];exists{return fmt.Errorf("duplicate ordinary process-exit receipt")}
         out[path]=receipt
+        if err:=s.processExit.appendArgsAsset(s,root,out);err!=nil{return err}
     }
     noopReceipt,err:=s.noopStartup.finalReceipt(p,q);if err!=nil{return err}
     if len(noopReceipt)!=0{

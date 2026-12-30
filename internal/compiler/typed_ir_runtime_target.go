@@ -96,7 +96,7 @@ func authenticateTypedIRRuntimeTarget(profile *typedIRStockProfile)(*typedIRRunt
 }
 
 type typedIRRuntimeTargetReceipt struct {
-    imports,goos,goarch,gosched int
+    imports,goos,goarch,gosched,version int
 }
 
 type typedIRRuntimeTargetProvider struct {
@@ -106,6 +106,10 @@ type typedIRRuntimeTargetProvider struct {
     bindings *typedIRInstanceBindings
     scheduler *typedIRRuntimeSchedulerSource
     schedulerCalls map[*ast.CallExpr]*types.Package
+    version *typedIRRuntimeVersionSource
+    versionCalls map[*ast.CallExpr]*types.Package
+    versionSpans map[IRSpan]*ast.CallExpr
+    versionFolded map[*ast.CallExpr]typedIRRuntimeVersionFolded
     stock *types.Package
     owners map[*types.Package]typedIRRuntimeTargetReceipt
 }
@@ -220,6 +224,9 @@ func(q *typedIRRuntimeTargetProvider) census(pkg IRPackage)(typedIRRuntimeTarget
                 if q.schedulerObject(obj){
                     if err:=q.checkedSchedulerSourceUse(pkg.Source,parents,x,obj);err!=nil{failure=err;return false}
                     receipt.gosched++
+                }else if q.versionObject(obj){
+                    if err:=q.checkedVersionSourceUse(pkg.Source,parents,x,obj);err!=nil{failure=err;return false}
+                    receipt.version++
                 }else{
                     c,err:=q.checkedExpression(info,x,obj)
                     if err!=nil{failure=err;return false}
@@ -241,6 +248,9 @@ func(q *typedIRRuntimeTargetProvider) census(pkg IRPackage)(typedIRRuntimeTarget
                 if q.schedulerObject(obj){
                     if err:=q.checkedSchedulerSourceUse(pkg.Source,parents,x,obj);err!=nil{failure=err;return false}
                     receipt.gosched++
+                }else if q.versionObject(obj){
+                    if err:=q.checkedVersionSourceUse(pkg.Source,parents,x,obj);err!=nil{failure=err;return false}
+                    receipt.version++
                 }else{
                     c,err:=q.checkedExpression(info,x,obj)
                     if err!=nil{failure=err;return false}
@@ -264,7 +274,7 @@ func(q *typedIRRuntimeTargetProvider) census(pkg IRPackage)(typedIRRuntimeTarget
             return receipt,fmt.Errorf("uncensused actual runtime target import use")
         }
     }
-    if receipt.imports==0||receipt.goos+receipt.goarch+receipt.gosched==0{return receipt,fmt.Errorf("runtime import is not a proved target-constant-only use")}
+    if receipt.imports==0||receipt.goos+receipt.goarch+receipt.gosched+receipt.version==0{return receipt,fmt.Errorf("runtime import is not a proved target-constant-only use")}
     return receipt,nil
 }
 
@@ -293,10 +303,14 @@ func(q *typedIRRuntimeTargetProvider) checkConcreteIR()error{
             if q.schedulerObject(obj){
                 if q.scheduler==nil{return fmt.Errorf("runtime.Gosched lacks its actual scheduler source receipt")}
                 if _,err:=q.checkedSchedulerFunction(obj);err!=nil{return err}
+            }else if q.versionObject(obj){
+                if q.version==nil{return fmt.Errorf("runtime.Version lacks its actual direct version source receipt")}
+                if _,err:=q.checkedVersionFunction(obj);err!=nil{return err}
             }else if _,err:=q.checkedConstant(obj);err!=nil{return err}
         }
     }
     for _,f:=range q.program.Functions{
+        seenVersion:=map[*ast.CallExpr]bool{}
         for _,place:=range f.Places[1:]{
             if q.runtimeObject(place.Symbol)!=nil{return irUnsupported(place.Span,"runtime target constants cannot own a runtime place")}
         }
@@ -305,6 +319,12 @@ func(q *typedIRRuntimeTargetProvider) checkConcreteIR()error{
             if obj==nil{continue}
             if q.schedulerObject(obj){
                 if err:=q.checkSchedulerCall(f,i);err!=nil{return err}
+                continue
+            }
+            if q.versionObject(obj){
+                call,err:=q.checkVersionCall(f,i);if err!=nil{return err}
+                if seenVersion[call]{return irUnsupported(i.Span,"duplicate actual runtime.Version source call in one physical owner")}
+                seenVersion[call]=true
                 continue
             }
             c,err:=q.checkedConstant(obj)
@@ -324,6 +344,16 @@ func(q *typedIRRuntimeTargetProvider) checkConcreteIR()error{
                 return irUnsupported(i.Span,"runtime target constant result type differs")
             }
         }}
+        // A physical canonical call must correspond to an independently
+        // checked source occurrence, and every such occurrence in this
+        // emitted owner must survive exactly once. Other owners (including
+        // uninstantiated source) confer no authority on this frame.
+        for call,owner:=range q.versionCalls{
+            source,_:=typedIRMethodSiteSourceOwner(q.bindings,f,call)
+            if source!=nil&&source.Type==owner&&!seenVersion[call]{
+                return irUnsupported(q.program.SpanNode(call),"missing actual runtime.Version source call in physical owner")
+            }
+        }
     }
     return nil
 }
@@ -339,7 +369,7 @@ func prepareTypedIRRuntimeTargetProvider(p *IRProgram,profile *typedIRStockProfi
     var bindings *typedIRInstanceBindings
     if len(concrete)==1{bindings=concrete[0]}
     q:=&typedIRRuntimeTargetProvider{program:p,profile:profile,bindings:bindings,owners:map[*types.Package]typedIRRuntimeTargetReceipt{},
-        schedulerCalls:map[*ast.CallExpr]*types.Package{}}
+        schedulerCalls:map[*ast.CallExpr]*types.Package{},versionCalls:map[*ast.CallExpr]*types.Package{},versionSpans:map[IRSpan]*ast.CallExpr{},versionFolded:map[*ast.CallExpr]typedIRRuntimeVersionFolded{}}
     for _,pkg:=range p.Packages[1:]{
         if pkg.Source==nil||pkg.Source.Type==nil{return nil,fmt.Errorf("missing actual checked source package")}
         for _,dep:=range pkg.Source.Type.Imports(){
@@ -370,7 +400,7 @@ func prepareTypedIRRuntimeTargetProvider(p *IRProgram,profile *typedIRStockProfi
 func(q *typedIRRuntimeTargetProvider) ownsStandardImport(source,dep *types.Package)bool{
     if q==nil||q.source==nil||q.stock==nil||dep!=q.stock||source==nil{return false}
     r,ok:=q.owners[source]
-    return ok&&r.imports>0&&(r.goos+r.goarch>0||r.gosched>0&&q.scheduler!=nil)
+    return ok&&r.imports>0&&(r.goos+r.goarch>0||r.gosched>0&&q.scheduler!=nil||r.version>0&&q.version!=nil)
 }
 
 // Final same-program check before publishing generated output. Do not
@@ -388,6 +418,11 @@ func(q *typedIRRuntimeTargetProvider) revalidate(p *IRProgram,profile *typedIRSt
         len(current.schedulerCalls)!=len(q.schedulerCalls){return fmt.Errorf("different actual runtime scheduler receipt")}
     if q.scheduler!=nil&&*current.scheduler!=*q.scheduler{return fmt.Errorf("different actual runtime scheduler source")}
     for call,source:=range q.schedulerCalls{if current.schedulerCalls[call]!=source{return fmt.Errorf("different actual runtime scheduler call")}}
+    if (current.version==nil)!=(q.version==nil)||len(current.versionCalls)!=len(q.versionCalls)||len(current.versionSpans)!=len(q.versionSpans)||len(current.versionFolded)!=len(q.versionFolded){return fmt.Errorf("different actual runtime version receipt")}
+    if q.version!=nil&&*current.version!=*q.version{return fmt.Errorf("different actual runtime version source")}
+    for call,source:=range q.versionCalls{if current.versionCalls[call]!=source{return fmt.Errorf("different actual runtime version call")}}
+    for span,call:=range q.versionSpans{if current.versionSpans[span]!=call{return fmt.Errorf("different actual runtime version call span")}}
+    for call,folded:=range q.versionFolded{if current.versionFolded[call]!=folded{return fmt.Errorf("different actual folded runtime.Version source occurrence")}}
     for source,receipt:=range q.owners{
         if current.owners[source]!=receipt{return fmt.Errorf("different checked runtime target constant use receipt")}
     }

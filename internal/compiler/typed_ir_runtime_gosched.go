@@ -148,6 +148,9 @@ func(q *typedIRRuntimeTargetProvider) checkSchedulerCall(f *IRFunction,i IRInstr
 }
 
 func(q *typedIRRuntimeTargetProvider) schedulerInstruction(e irRustEmitter,i IRInstr)(string,bool,error){
+    // Preserve the existing shared runtime-target dispatcher seam. Version
+    // is a distinct checked compile-time value leaf, not a scheduler grant.
+    if q.versionSymbol(i.Symbol){return q.versionInstruction(e,i)}
     if !q.schedulerSymbol(i.Symbol){return "",false,nil}
     if e.p!=q.program{return "",true,fmt.Errorf("different prepared runtime.Gosched scheduler program")}
     if err:=q.checkSchedulerCall(e.fn,i);err!=nil{return "",true,err}
@@ -157,8 +160,11 @@ func(q *typedIRRuntimeTargetProvider) schedulerInstruction(e irRustEmitter,i IRI
 // Only the same prepared source/graph receipt may admit this particular
 // non-callback stock leaf in an ordinary generated concurrency command.
 func(q *typedIRRuntimeTargetProvider) ownsConcurrencyLeaf(p *IRProgram,source,dep *types.Package)bool{
-    return q!=nil&&q.program==p&&q.scheduler!=nil&&q.bindings!=nil&&q.bindings.Program==p&&
-        q.ownsStandardImport(source,dep)
+    if q==nil||q.program!=p||q.scheduler==nil||q.bindings==nil||q.bindings.Program!=p||!q.ownsStandardImport(source,dep){return false}
+    // Preserve the exact pre-Version concurrency ownership predicate.
+    // A Version-only source import is not a scheduler/concurrency grant.
+    r:=q.owners[source]
+    return r.goos+r.goarch>0||r.gosched>0
 }
 
 func(e irRustEmitter) concurrencyRuntimeLeaf()*typedIRRuntimeTargetProvider{
