@@ -5,7 +5,7 @@ import (
     "go/types"
 )
 
-// The actual ParseUint provider returns a fresh *NumError on every
+// The actual ParseUint, Atoi, ParseInt and ParseFloat providers return a fresh *NumError on every
 // fault, with immutable input bytes and a built-in nonnil cause. Go's
 // exported fields can subsequently be changed, which makes pointer
 // nonnilness alone insufficient for implicit fmt (which catches panic).
@@ -13,32 +13,58 @@ import (
 // selected concrete NumError access can mutate or expose that result.
 type typedIRNumErrorReturnFamily struct{
     owner *typedIRNumErrorOwner
+    origin *types.Func // exact selected declaration; candidates never grant ownership
 }
 
 func typedIRNumErrorReturnFamilyCandidate(fn *types.Func,ordinal int)bool{
-    return fn!=nil&&fn.Pkg()!=nil&&fn.Pkg().Path()=="strconv"&&fn.Name()=="ParseUint"&&ordinal==1
+    if fn==nil||fn.Pkg()==nil||fn.Pkg().Path()!="strconv"||ordinal!=1{return false}
+    switch fn.Name(){case "ParseUint","Atoi","ParseInt","ParseFloat":return true}
+    return false
+}
+func typedIRNumErrorReturnFamilyOrigin(o *typedIRNumErrorOwner,fn *types.Func)bool{
+    return o!=nil&&fn!=nil&&fn.Pkg()==o.stock&&fn.Origin()==fn&&
+        (fn==o.parse||fn==o.atoi||fn==o.parseInt||fn==o.parseFloat)
 }
 func prepareTypedIRNumErrorReturnFamily(q *typedIRInterfacePlanner,fn *types.Func)(*typedIRNumErrorReturnFamily,error){
     if q==nil||!typedIRNativeReturnedOrdinaryProfile(q.program){return nil,fmt.Errorf("native returned family is outside ordinary generated ownership scope")}
     canonical,err:=q.actualStockPackage("strconv");if err!=nil{return nil,err}
     owner,err:=checkedTypedIRNumError(q,q.program.StockProfile,canonical);if err!=nil{return nil,err}
-    if owner.parse!=fn{return nil,fmt.Errorf("different actual ParseUint return-family declaration")}
+    if !typedIRNumErrorReturnFamilyOrigin(owner,fn){return nil,fmt.Errorf("different actual strconv NumError return-family declaration")}
+    if fn!=owner.parse{
+        // The signed parser's existing checked sampler requires the
+        // actual concrete binding transaction. At this early interface
+        // proof phase retain only that identity, never install q.stock
+        // or confer a prepared provider/startup/emission authority.
+        b:=q.familyBindings
+        if q.stock!=nil||!q.inventoryPending||!q.nativeReturnBuilding||b==nil||b.Program!=q.program||b.Graph==nil{
+            return nil,fmt.Errorf("missing actual provisional signed NumError source binding")
+        }
+        owner.stockTxn=&preparedTypedIRStock{program:q.program,owner:q,bindings:b,profile:owner.profile}
+    }
     if err:=owner.closedFactoryResultProfile();err!=nil{return nil,err}
     if err:=typedIRNativeReturnedClosedEffects(q);err!=nil{return nil,err}
     owner.source,err=authenticateTypedIRNumErrorSource(owner.profile);if err!=nil{return nil,err}
-    return &typedIRNumErrorReturnFamily{owner:owner},nil
+    return &typedIRNumErrorReturnFamily{owner:owner,origin:fn},nil
 }
 func(r *typedIRNumErrorReturnFamily) dynamicID()IRTypeID{return r.owner.pointerID}
 func(r *typedIRNumErrorReturnFamily) mayReturnNil()bool{return true}
 func(r *typedIRNumErrorReturnFamily) checkProducer(f *IRFunction,i IRInstr,ordinal int)error{
-    if ordinal!=1||len(i.Results)!=2{return irUnsupported(i.Span,"invalid actual ParseUint error result ordinal")}
-    return r.owner.checkCall(f,i)
+    return r.checkedProducer(r.owner,f,i,ordinal)
+}
+func(r *typedIRNumErrorReturnFamily) checkedProducer(o *typedIRNumErrorOwner,f *IRFunction,i IRInstr,ordinal int)error{
+    if r==nil||!typedIRNumErrorReturnFamilyOrigin(o,r.origin)||ordinal!=1||len(i.Results)!=2||o.symbol(i.Symbol)!=r.origin{
+        return irUnsupported(i.Span,"invalid actual strconv NumError return-family producer or error result ordinal")
+    }
+    if r.origin==o.parse{return o.checkCall(f,i)}
+    return o.checkSignedParse(f,i)
 }
 func(r *typedIRNumErrorReturnFamily) revalidate(s *preparedTypedIRStock)error{
     a,b:=r.owner,s.owner.nativeNumError
     if a==nil||b==nil||a.q!=s.owner||b.q!=s.owner||b.stockTxn!=s||
         a.profile!=s.profile||b.profile!=s.profile||a.stock!=b.stock||
-        a.parse!=b.parse||a.errorMethod!=b.errorMethod||a.unwrapMethod!=b.unwrapMethod||
+        a.parse!=b.parse||a.atoi!=b.atoi||a.parseInt!=b.parseInt||a.parseFloat!=b.parseFloat||
+        !typedIRNumErrorReturnFamilyOrigin(a,r.origin)||!typedIRNumErrorReturnFamilyOrigin(b,r.origin)||
+        a.errorMethod!=b.errorMethod||a.unwrapMethod!=b.unwrapMethod||
         a.rangeVar!=b.rangeVar||a.syntaxVar!=b.syntaxVar||a.fields!=b.fields||
         a.errorKey!=b.errorKey||a.unwrapKey!=b.unwrapKey||a.recordID!=b.recordID||
         a.pointerID!=b.pointerID||!types.Identical(a.ptr,b.ptr)||!a.source.same(b.source)||
@@ -46,9 +72,13 @@ func(r *typedIRNumErrorReturnFamily) revalidate(s *preparedTypedIRStock)error{
         !types.Identical(b.box.Dynamic.Go,a.ptr){
         return fmt.Errorf("native returned family differs from actual prepared NumError provider")
     }
+    if r.origin!=a.parse&&(a.stockTxn==nil||a.stockTxn==s||a.stockTxn.program!=s.program||
+        a.stockTxn.owner!=s.owner||a.stockTxn.bindings!=s.bindings||a.stockTxn.profile!=s.profile){
+        return fmt.Errorf("different final signed NumError provisional binding receipt")
+    }
     if err:=a.closedFactoryResultProfile();err!=nil{return err}
     if err:=typedIRNativeReturnedClosedEffects(s.owner);err!=nil{return err}
-    return b.revalidate()
+    return b.revalidatePrepared(s)
 }
 
 func(r *typedIRNumErrorReturnFamily) revalidateProducer(s *preparedTypedIRStock,source *types.Package,f *IRFunction,i IRInstr,ordinal int)error{
@@ -57,7 +87,8 @@ func(r *typedIRNumErrorReturnFamily) revalidateProducer(s *preparedTypedIRStock,
     if owner==nil||!owner.owns(s.program,source,owner.stock){
         return irUnsupported(i.Span,"native returned family lacks final prepared producer source owner")
     }
-    return owner.checkCall(f,i)
+    if r.origin==owner.parseFloat&&!owner.matchesParseFloatSite(f,i){return irUnsupported(i.Span,"different final returned ParseFloat site")}
+    return r.checkedProducer(owner,f,i,ordinal)
 }
 func(r *typedIRNumErrorReturnFamily) proveFormatter(d *typedIRFmtDomain)error{
     o:=r.owner
