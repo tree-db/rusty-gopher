@@ -136,6 +136,14 @@ import "fmt"
 type record struct{ Z [0]byte; Tail int64 }
 func main(){r:=record{Tail:9};x:=byte(7);fmt.Printf("%p %p",&r,&x)}
 `},
+  {"direct-fresh-legacy-slice-data",`package main
+import "fmt"
+func main(){x:=7;println([]bool{true});fmt.Printf("%p",&x)}
+`},
+  {"declared-fresh-legacy-slice-data",`package main
+import "fmt"
+func main(){x:=7;var s=[]bool{true};println(s);fmt.Printf("%p",&x)}
+`},
   {"unrelated-legacy-slice-data",`package main
 import "fmt"
 type record struct{ Z [0]byte; Tail int64 }
@@ -198,6 +206,37 @@ type nested struct{ Z [0]byte; Tail int64 }
 type record struct{ Child nested; End int64 }
 func main(){r:=record{Child:nested{Tail:9},End:7};println(r.Child.Z[:]);fmt.Printf("%p",&r)}
 `},
+  {"leading-sibling-zero-array-slice",`package main
+import "fmt"
+type record struct{ Z [0]byte; Tail int64 }
+func main(){r:=record{Tail:9};println(r.Z[:]);fmt.Printf("%p",&r.Tail)}
+`},
+  {"nonleading-sibling-zero-array-slice",`package main
+import "fmt"
+type record struct{ Head int64; Z [0]byte; Tail int64 }
+func main(){r:=record{Head:7,Tail:9};println(r.Z[:]);fmt.Printf("%p",&r.Tail)}
+`},
+  {"empty-fresh-slice-data",`package main
+import "fmt"
+func main(){x:=7;println([]bool{});fmt.Printf("%p",&x)}
+`},
+  {"aliased-slice-data",`package main
+import "fmt"
+func main(){x:=7;s:=[]bool{true};alias:=s;println(alias);fmt.Printf("%p",&x)}
+`},
+  {"resliced-data",`package main
+import "fmt"
+func main(){x:=7;s:=[]bool{true,false};println(s[1:]);fmt.Printf("%p",&x)}
+`},
+  {"forwarded-slice-data",`package main
+import "fmt"
+func show(s []bool){println(s)}
+func main(){x:=7;show([]bool{true});fmt.Printf("%p",&x)}
+`},
+  {"rebound-slice-data",`package main
+import "fmt"
+func main(){x:=7;s:=[]bool{true};s=[]bool{false};println(s);fmt.Printf("%p",&x)}
+`},
   {"existing-builtin-slice-data",`package main
 import "fmt"
 func main(){a:=[2]int{7,9};println(a[:]);fmt.Printf("%p",&a)}
@@ -213,9 +252,23 @@ func main(){a:=named(7);b:=int(9);fmt.Printf("%p %p",&a,&b)}
    b,e:=prepareTypedIRReachableFunctions(p)
    if e!=nil||b==nil{t.Fatal("actual adjacent function graph",e)}
    if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal("actual adjacent source lowers before diagnostic proof",e)}
-   checked:=&typedIRInterfacePlanner{program:p}
+   checked:=&typedIRInterfacePlanner{program:p,familyBindings:b}
    observations,ok:=checked.fmtPointerAddressObservations()
-   if !ok||len(observations)<2||checked.fmtPointerAddressCompatible(){t.Fatal("actual physical address observations did not expose a distinct potentially overlapping pair",observations)}
+   // The prior type-only relation is insufficient for sibling
+   // zero-array views. Require actual fresh backing before admitting
+   // any legacy slice-data observation together with bare %p.
+   unprovedBacking:=map[string]bool{
+    "leading-zero-length-array-slice":true,"nonleading-zero-length-array-slice":true,
+    "nested-zero-length-array-slice":true,"existing-builtin-slice-data":true,
+    "leading-sibling-zero-array-slice":true,"nonleading-sibling-zero-array-slice":true,
+    "empty-fresh-slice-data":true,"aliased-slice-data":true,"resliced-data":true,
+    "forwarded-slice-data":true,"rebound-slice-data":true,
+   }
+   if unprovedBacking[row.name]{
+    if ok||checked.fmtPointerAddressCompatible(){t.Fatal("unproved legacy slice-data backing acquired mixed pointer authority",observations)}
+   }else if !ok||len(observations)<2||checked.fmtPointerAddressCompatible(){
+    t.Fatal("actual physical address observations did not expose a distinct potentially overlapping pair",observations)
+   }
    p=readableStraightActualSource(t,row.program)
    if _,_,e:=typedIRErrorsJoinPrepareOrdinary(p);e==nil{t.Fatal("potentially overlapping distinct pointer address family acquired authority")}
   })
@@ -303,9 +356,22 @@ func main(){r:=record{Tail:9};empty:=r.Z[:];println(len(empty));s:=[]bool{true};
  compatible:=q.fmtPointerAddressCompatible()
  demanded,err:=q.fmtPointerAddressDemand(p,selected)
  row.Inputs[0]=original
- if !ok||len(observations)!=2||compatible||err==nil||demanded{t.Fatal("copied actual empty-array slice-data observation acquired pointer authority",observations,err)}
+ if ok||compatible||err==nil||demanded{t.Fatal("copied actual empty-array slice-data observation acquired pointer authority",observations,err)}
  if e:=verifyTypedIR(p);e!=nil||!q.fmtPointerAddressCompatible(){t.Fatal("restored unrelated source",e)}
  if got,e:=q.fmtPointerAddressDemand(p,selected);e!=nil||!got{t.Fatal("restored actual diagnostic demand",e)}
+}
+
+
+func TestTypedIRBarePointerAddressNoPointerLegacySliceUntouched(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,`package main
+type record struct{ Z [0]byte; Tail int64 }
+func main(){r:=record{Tail:9};println(r.Z[:])}
+`)
+ q,_,e:=typedIRErrorsJoinPrepareOrdinary(p)
+ if e!=nil||q==nil{t.Fatal("existing legacy slice-only source refused",e)}
+ if e:=emitTypedIR(p,q);e!=nil{t.Fatal("existing legacy slice-only source emission",e)}
+ if !bytes.Contains(p.Compiler.files["src/go/main.rs"],[]byte(".diagnostic_header_bytes()")){t.Fatal("missing existing legacy slice diagnostic")}
 }
 
 func TestTypedIRBarePointerAddressNativeRust(t *testing.T){

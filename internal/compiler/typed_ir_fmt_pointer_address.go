@@ -93,6 +93,155 @@ func typedIRFmtAddressPairDisjoint(a,b typedIRFmtAddressObservation)bool{
  return ok&&!related
 }
 
+// Legacy slice diagnostics report a data address, not an address of
+// a descriptor. Even unequal scalar element types do not prove
+// disjointness if a zero-length array field supplies the backing:
+// it may share a Go address with a sibling of an unrelated type.
+// In a command that also admits bare %p, require actual distinct,
+// nonempty fresh owned slice backing, with exact source and physical
+// custody. This is not a new slice renderer or a capacity proof;
+// the existing builtin diagnostic independently checks those.
+func(q *typedIRInterfacePlanner) fmtPointerAddressOwnedSlice(f *IRFunction,call IRInstr,ordinal int,actual types.Type)bool{
+ if q==nil||q.program==nil||q.familyBindings==nil||f==nil||actual==nil{return false}
+ p,b:=q.program,q.familyBindings
+ if b.Program!=p||b.Graph==nil||p.Function(f.Symbol)!=f||f.Closure!=0||f.InitOwner||
+  f.Decl==nil||f.Body==nil||f.Body!=f.Decl.Body||f.ManualAdapter!=0||
+  ordinal<0||ordinal>=len(call.Inputs)||call.Op!=IRCall||call.Symbol==0||int(call.Symbol)>=len(p.Symbols)||
+  !typedIRRetainedPlainLocalEffect(call)||len(call.Places)!=0||len(call.Results)!=0{return false}
+ builtin:=p.Symbols[call.Symbol].Object
+ if builtin!=types.Universe.Lookup("print")&&builtin!=types.Universe.Lookup("println"){return false}
+ slice,ok:=types.Unalias(actual).Underlying().(*types.Slice)
+ if !ok{return false}
+ leaf,ok:=types.Unalias(slice.Elem()).Underlying().(*types.Basic)
+ if !ok||leaf.Info()&types.IsUntyped!=0||leaf.Kind()==types.UnsafePointer||leaf.Kind()==types.Invalid{return false}
+ ix:=newTypedIRStaticCallableIndex(b,f,newTypedIRRecursiveMethodFileIndex(p))
+ if ix==nil||ix.base==nil||ix.base.source==nil||ix.base.source.Info==nil{return false}
+ src:=ix.base.source;info:=src.Info
+ expression,owner,_,ok:=ix.base.sourceLookup(call.Span,func(e ast.Expr)bool{
+  c,ok:=ast.Unparen(e).(*ast.CallExpr);if !ok||c.Ellipsis.IsValid(){return false}
+  id,ok:=ast.Unparen(c.Fun).(*ast.Ident)
+  return ok&&info.Uses[id]==builtin
+ })
+ if !ok||owner!=src{return false}
+ source,ok:=ast.Unparen(expression).(*ast.CallExpr)
+ if !ok||len(source.Args)!=len(call.Inputs){return false}
+ at:=typedIRStaticCallablePosition{};occurrences:=0
+ for _,block:=range f.Blocks[1:]{for j,op:=range block.Instrs{
+  if reflect.DeepEqual(op,call){at=typedIRStaticCallablePosition{block.ID,j};occurrences++}
+ }}
+ if occurrences!=1||at.block==0{return false}
+ value:=call.Inputs[ordinal]
+ census,err:=q.nativeFmtDomainCensus(f);if err!=nil{return false}
+ // The existing census counts actual place/term/ordinary operands.
+ // Include selection-packet uses in the fresh transfer receipt too.
+ uses:=func(id IRValueID)int{
+  n:=census.uses[id]
+  for _,block:=range f.Blocks{for _,op:=range block.Instrs{for _,c:=range op.SelectCases{
+   if c.Channel==id{n++};if c.Send==id{n++}
+  }}}
+  return n
+ }
+ storage:=&typedIRExplicitReceiverStorage{b:b,p:p,f:f,index:ix,source:src,
+  activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{}}
+ arg:=ast.Unparen(source.Args[ordinal])
+ if uses(value)!=1||!typedIRMethodSiteIdentical(storage.actual(arg),actual)||
+  !storage.value(arg,value,actual,at,0,false){return false}
+ fresh:=func(literal *ast.CompositeLit,v IRValueID,before typedIRStaticCallablePosition)bool{
+  if literal==nil||len(literal.Elts)==0||uses(v)!=1{return false}
+  op,ok:=ix.producer(v)
+  return ok&&op.Op==IRComposite&&op.Index>0&&
+   storage.value(literal,v,actual,before,0,false)
+ }
+ if literal,ok:=arg.(*ast.CompositeLit);ok{return fresh(literal,value,at)}
+ ident,ok:=arg.(*ast.Ident);if !ok{return false}
+ variable,ok:=info.Uses[ident].(*types.Var)
+ if !ok||variable==nil||variable.Pkg()!=src.Type||variable.Parent()==src.Type.Scope(){return false}
+ slot:=b.locals[f.Instance][variable]
+ if slot==0||int(slot)>=len(p.Symbols)||!census.locals[slot]||census.escaped[slot]||
+  f.Receiver==slot{return false}
+ sym:=p.Symbols[slot]
+ if sym.ID!=slot||sym.Object!=variable||sym.Kind!=IRSymbolVar||sym.Package!=f.Package||
+  sym.Global||sym.External||!typedIRMethodSiteIdentical(typedIRMethodSiteType(p,sym.Type),actual){return false}
+ var definition *ast.Ident
+ for id,obj:=range info.Defs{if obj==variable{if definition!=nil{return false};definition=id}}
+ if definition==nil{return false}
+ reads:=0
+ for id,obj:=range info.Uses{if obj==variable{if id!=ident{return false};reads++}}
+ if reads!=1{return false}
+ // One source-local short declaration or explicit one-name variable
+ // initializer; no descriptor rebind, alias, view, escape or forwarding.
+ var declNode ast.Node
+ var literal *ast.CompositeLit
+ declarations:=0
+ ast.Inspect(f.Body,func(n ast.Node)bool{
+  if _,ok:=n.(*ast.FuncLit);ok{return false}
+  var rhs ast.Expr
+  switch s:=n.(type){
+  case *ast.AssignStmt:
+   if s.Tok==token.DEFINE&&len(s.Lhs)==1&&len(s.Rhs)==1&&ast.Unparen(s.Lhs[0])==definition{rhs=s.Rhs[0]}
+  case *ast.ValueSpec:
+   if len(s.Names)==1&&len(s.Values)==1&&s.Names[0]==definition{rhs=s.Values[0]}
+  }
+  if rhs!=nil{declarations++;literal,_=ast.Unparen(rhs).(*ast.CompositeLit);declNode=n}
+  return true
+ })
+ if declarations!=1||literal==nil||declNode==nil{return false}
+ localCount:=0
+ for group,ids:=range [][]IRSymbolID{f.Locals,f.Params,f.Results,f.Captures,f.CapturedCells}{
+  for _,id:=range ids{if id==slot{if group!=0{return false};localCount++}}
+ }
+ if localCount!=1{return false}
+ for _,other:=range p.Functions{
+  if other==nil{return false}
+  if other==f{continue}
+  for _,group:=range [][]IRSymbolID{other.Captures,other.CapturedCells}{
+   for _,id:=range group{if id==slot{return false}}
+  }
+  for _,pl:=range other.Places{if pl.Symbol==slot{return false}}
+  for _,block:=range other.Blocks{for _,op:=range block.Instrs{if op.Symbol==slot{return false}}}
+ }
+ declSpan,writeSpan,readSpan:=p.SpanNode(declNode),p.SpanNode(definition),p.SpanNode(ident)
+ var stored IRValueID
+ var declaration,store,load typedIRStaticCallablePosition
+ places:=map[IRPlaceID]IRSpan{}
+ for j,pl:=range f.Places[1:]{
+  if pl.Symbol!=0&&int(pl.Symbol)<len(p.Symbols)&&p.Symbols[pl.Symbol].Object==variable&&pl.Symbol!=slot{return false}
+  if pl.Symbol!=slot{continue}
+  if pl.ID!=IRPlaceID(j+1)||pl.Kind!=IRPlaceSymbol||pl.Type!=sym.Type||pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0||
+   pl.Span!=writeSpan&&pl.Span!=readSpan{return false}
+  places[pl.ID]=pl.Span
+ }
+ if len(places)!=2{return false}
+ for _,pl:=range f.Places{if _,ok:=places[pl.Parent];ok{return false}}
+ used:=map[IRPlaceID]bool{}
+ for _,block:=range f.Blocks[1:]{for j,op:=range block.Instrs{
+  pos:=typedIRStaticCallablePosition{block.ID,j}
+  if op.Symbol!=0&&int(op.Symbol)<len(p.Symbols)&&p.Symbols[op.Symbol].Object==variable{
+   if op.Symbol!=slot||declaration.block!=0||
+    !reflect.DeepEqual(op,IRInstr{Op:IRDeclare,Symbol:slot,Type:sym.Type,Span:declSpan}){return false}
+   declaration=pos
+  }
+  for _,pid:=range op.Places{
+   span,ok:=places[pid];if !ok{continue}
+   if used[pid]||len(op.Places)!=1{return false};used[pid]=true
+   switch op.Op{
+   case IRStore:
+    if span!=writeSpan||store.block!=0||len(op.Inputs)!=1||
+     !reflect.DeepEqual(op,IRInstr{Op:IRStore,Inputs:[]IRValueID{op.Inputs[0]},Places:[]IRPlaceID{pid},Span:declSpan}){return false}
+    stored=op.Inputs[0];store=pos
+   case IRLoad:
+    if span!=readSpan||load.block!=0||
+     !reflect.DeepEqual(op,IRInstr{Op:IRLoad,Results:[]IRValueID{value},Places:[]IRPlaceID{pid},Type:sym.Type,Span:readSpan}){return false}
+    load=pos
+   default:return false
+   }
+  }
+ }}
+ return len(used)==2&&declaration.block!=0&&store.block==declaration.block&&store.index==declaration.index+1&&
+  load.block!=0&&ix.dominates(store,load)&&ix.dominates(load,at)&&stored!=0&&
+  typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,stored),actual)&&fresh(literal,stored,declaration)
+}
+
 // Collect the actual raw address observations, not every pointer type
 // in the program. Ordinary %v pointer aggregate formatting renders the
 // live pointee with an ampersand; it is not a raw-address renderer.
@@ -129,12 +278,12 @@ func(q *typedIRInterfacePlanner) fmtPointerAddressObservations()([]typedIRFmtAdd
    if object!=nil&&object.Pkg()!=nil&&object.Pkg().Path()=="unsafe"{return nil,false}
    if object==types.Universe.Lookup("print")||object==types.Universe.Lookup("println"){
     if call.Op!=IRCall&&call.Op!=IRDefer{return nil,false}
-    for _,input:=range call.Inputs{
+    for ordinal,input:=range call.Inputs{
      actual:=typedIRMethodSiteValueType(p,f,input)
      if actual==nil{return nil,false}
      switch base:=types.Unalias(actual).Underlying().(type){
      case *types.Pointer:if !add(base.Elem(),false){return nil,false}
-     case *types.Slice:if !add(base.Elem(),true){return nil,false}
+     case *types.Slice:if !q.fmtPointerAddressOwnedSlice(f,call,ordinal,actual)||!add(base.Elem(),true){return nil,false}
      }
     }
     continue
