@@ -268,7 +268,10 @@ func(q *typedIRInterfacePlanner) fmtPointerAddressObservations()([]typedIRFmtAdd
   if f==nil||len(f.Values)==0{return nil,false}
   for _,value:=range f.Values[1:]{
    actual:=typedIRMethodSiteValueType(p,f,value.ID)
-   if actual==nil{return nil,false}
+   if actual==nil{
+    if !typedIRClosedOrdinaryRangeState(p,q.familyBindings,f,value){return nil,false}
+    continue
+   }
    if basic,ok:=types.Unalias(actual).Underlying().(*types.Basic);ok&&basic.Kind()==types.UnsafePointer{return nil,false}
   }
   var census *typedIRFmtDomain

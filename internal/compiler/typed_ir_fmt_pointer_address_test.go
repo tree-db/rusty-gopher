@@ -470,3 +470,74 @@ func typedIRBarePointerAddressNativeRust(t *testing.T,program string,oracle func
  }
  for name,want:=range inputs{raw,e:=os.ReadFile(filepath.Join(input,name));if e!=nil||string(raw)!=want{t.Fatal("actual original pointer source changed",name,e)}}
 }
+
+const typedIRPointerAddressRangeNeutral = `package main
+import "fmt"
+type Pair[T any] struct{ Left,Right T }
+func report[T ~int](record *Pair[T], first,second []T){
+ a:=&record.Left
+ alias:=&record.Left
+ other:=&record.Right
+ total:=0
+ for _,v:=range first{total+=int(v)}
+ for _,v:=range second{total+=2*int(v)}
+ fmt.Printf("sum=%d same=%t distinct=%t left=%p alias=%p right=%p\n",total,a==alias,a!=other,a,alias,other)
+}
+func main(){record:=Pair[int]{7,9};report(&record,[]int{1,2,3},[]int{4,5})}
+`
+
+func typedIRPointerAddressRangeOutput(raw []byte)bool{
+ matches:=regexp.MustCompile(`^sum=24 same=true distinct=true left=(0x[1-9a-f][0-9a-f]{0,15}) alias=(0x[1-9a-f][0-9a-f]{0,15}) right=(0x[1-9a-f][0-9a-f]{0,15})\n$`).FindSubmatch(raw)
+ return len(matches)==4&&bytes.Equal(matches[1],matches[2])&&!bytes.Equal(matches[1],matches[3])
+}
+
+func TestTypedIRCanonicalOrdinarySliceRangeStateActualSource(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,typedIRPointerAddressRangeNeutral)
+ q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+ if err!=nil||q==nil||stock==nil||!stock.matches(p,q){t.Fatal("actual ordinary slice range and pointer diagnostic source",err)}
+ var f *IRFunction
+ var states []IRValue
+ for _,fn:=range p.Functions{for _,v:=range fn.Values[1:]{
+  if v.Type==0||int(v.Type)>=len(p.Types)||p.Types[v.Type].Kind!=IRTypeRangeState{continue}
+  if f!=nil&&f!=fn{t.Fatal("different actual source range roster")}
+  f=fn;states=append(states,v)
+ }}
+ if f==nil||len(states)!=2||states[0].Type!=states[1].Type{t.Fatal("different actual two range state roster",states)}
+ proved:=func(v IRValue)bool{return typedIRClosedOrdinaryRangeState(p,q.familyBindings,f,v)}
+ if !proved(states[0])||!proved(states[1]){t.Fatal("actual canonical range receipts")}
+ var firstInit,secondInit,secondNext *IRInstr
+ for bi:=range f.Blocks{for j:=range f.Blocks[bi].Instrs{
+  op:=&f.Blocks[bi].Instrs[j]
+  if op.Op==IRRangeInit&&len(op.Results)==1{
+   if op.Results[0]==states[0].ID{firstInit=op}
+   if op.Results[0]==states[1].ID{secondInit=op}
+  }
+  if op.Op==IRRangeNext&&len(op.Inputs)==1&&op.Inputs[0]==states[1].ID{secondNext=op}
+ }}
+ if firstInit==nil||secondInit==nil||secondNext==nil||firstInit.Inputs[0]==secondInit.Inputs[0]{t.Fatal("different actual source range producer roster")}
+ // Retarget the second source sample to the earlier same-typed
+ // first slice sample: valid physical typing is not source identity.
+ original:=secondInit.Inputs[0]
+ secondInit.Inputs[0]=firstInit.Inputs[0]
+ if err:=verifyTypedIR(p);err!=nil{secondInit.Inputs[0]=original;t.Fatal("copied range sample not ordinary-valid",err)}
+ accepted:=proved(states[1]);secondInit.Inputs[0]=original
+ if accepted||!proved(states[1]){t.Fatal("retargeted range expression accepted or restoration failed")}
+ // A same-type state cannot be shared by another source range, even
+ // if the copied operand is a dominating value of the canonical type.
+ original=secondNext.Inputs[0];secondNext.Inputs[0]=states[0].ID
+ if err:=verifyTypedIR(p);err!=nil{secondNext.Inputs[0]=original;t.Fatal("copied state consumer not ordinary-valid",err)}
+ accepted=proved(states[0])||proved(states[1]);secondNext.Inputs[0]=original
+ if accepted||!proved(states[0])||!proved(states[1]){t.Fatal("noncanonical state use accepted or restoration failed")}
+ // An arbitrary missing Go type is not the synthetic state receipt.
+ row:=p.Types[states[0].Type];p.Types[states[0].Type].Kind=IRTypeSlice
+ accepted=proved(states[0]);p.Types[states[0].Type]=row
+ if accepted||!proved(states[0]){t.Fatal("unknown missing Go type accepted or restoration failed")}
+ if err:=verifyTypedIR(p);err!=nil{t.Fatal("restored actual ordinary range source",err)}
+ if err:=emitTypedIR(p,q);err!=nil{t.Fatal("actual exact range/pointer Rust emission",err)}
+ if !bytes.Contains(p.Compiler.files["src/go/main.rs"],[]byte(".diagnostic_address_bytes()")){t.Fatal("missing actual checked pointer diagnostic emitter")}
+}
+
+func TestTypedIRCanonicalOrdinarySliceRangeStateNativeRust(t *testing.T){
+ typedIRBarePointerAddressNativeRust(t,typedIRPointerAddressRangeNeutral,typedIRPointerAddressRangeOutput)
+}
