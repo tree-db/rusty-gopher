@@ -154,7 +154,7 @@ func(q *typedIRRuntimeTargetProvider) checkedVersionSourceUse(source *Package,pa
     // A checker-proved constant ancestor is lowered without
     // evaluating its operands. Retain this source occurrence separately;
     // no physical Version call or runtime operation is authorized by it.
-    if folded:=typedIRStockFoldedOperand(source,parents,call);folded!=nil{
+    if folded:=typedIRStockFoldedOperandOrClosure(q.program,q.bindings,source,parents,call);folded!=nil{
         if q.version==nil{q.version,err=authenticateTypedIRRuntimeVersion(q);if err!=nil{return err}}
         if q.versionFolded==nil||q.versionFolded[call].constant!=nil||q.versionCalls[call]!=nil||
             q.program.SpanNode(call).File==0||q.program.SpanNode(folded).File==0{return fmt.Errorf("different actual folded runtime.Version source occurrence")}

@@ -178,6 +178,14 @@ func main(){for i,v:=range [1]string{runtime.Version()}{println(i,v)}}
 import("runtime";"unsafe")
 func main(){for range [1]uintptr{unsafe.Sizeof(runtime.Version())}{println(runtime.Version())}}
 `,1,1},
+  {"folded-closure",`package main
+import("runtime";"unsafe")
+func main(){println(int(unsafe.Sizeof(func(){println(runtime.Version())})))}
+`,0,1},
+  {"folded-closure-mixed",`package main
+import("runtime";"unsafe")
+func main(){println(runtime.Version(),int(unsafe.Sizeof(func(){println(runtime.Version())})))}
+`,1,1},
  }{t.Run(row.name,func(t *testing.T){
   p:=readableStraightActualSource(t,row.source)
   q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)

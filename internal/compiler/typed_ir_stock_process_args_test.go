@@ -145,7 +145,7 @@ func TestTypedIRProcessArgsNativeBothLayouts(t *testing.T){
  }
  for _,d:=range []string{linkers,empty}{if _,err=os.Stat(filepath.Join(d,"go"));!os.IsNotExist(err){t.Fatal("runtime/build unexpectedly contains Go",d,err)}}
  type observation struct{out,stderr string;status int}
- run:=func(binary string,args []string,status int)observation{
+ runRaw:=func(binary string,args []string)observation{
   t.Helper()
   ctx,cancel:=context.WithTimeout(context.Background(),12*time.Second);defer cancel()
   cmd:=exec.CommandContext(ctx,binary,args...)
@@ -155,8 +155,14 @@ func TestTypedIRProcessArgsNativeBothLayouts(t *testing.T){
   cmd.Env=[]string{"PATH="+empty,"HOME="+home,"TMPDIR="+tmp,"LC_ALL=C","LANG=C"}
   var out,stderr bytes.Buffer;cmd.Stdout=&out;cmd.Stderr=&stderr
   err:=cmd.Run();got:=0;if e,ok:=err.(*exec.ExitError);ok{got=e.ExitCode()}else if err!=nil{got=-1}
-  if ctx.Err()!=nil||got!=status||stderr.Len()!=0{t.Fatal("actual command failed",binary,got,status,err,stderr.String())}
+  if ctx.Err()!=nil||got<0{t.Fatal("actual command invocation failed",binary,got,err,stderr.String())}
   return observation{out.String(),stderr.String(),got}
+ }
+ run:=func(binary string,args []string,status int)observation{
+  t.Helper()
+  got:=runRaw(binary,args)
+  if got.status!=status||got.stderr!=""{t.Fatal("actual command failed",binary,got,status)}
+  return got
  }
  cases:=[][]string{nil,{""},{"a","b"},{"a","","\xff\x80"},{"--","-2","-v=false"},{"-h","--",""}}
  for _,n:=range []int{7,15,31,32,33,63,64,65,127,128,129,511,512,513,2047,2048}{
@@ -218,6 +224,165 @@ func TestTypedIRProcessArgsNativeBothLayouts(t *testing.T){
   }
   for n,want:=range map[string]string{"go.mod":mod,"main.go":source}{got,err:=os.ReadFile(filepath.Join(fixture,n));if err!=nil||string(got)!=want{t.Fatal("original neutral source changed",n,err)}}
  })}
+ t.Run("range-evaluation",func(t *testing.T){
+  source:=typedIRProcessArgsRangeNativeSource
+  name:="range-evaluation";fixture:=filepath.Join(root,name)
+  if err=os.Mkdir(fixture,0700);err!=nil{t.Fatal(err)}
+  mod:="module example.test/range-native-witness\n\ngo 1.23\n"
+  for n,b:=range map[string]string{"go.mod":mod,"main.go":source}{if err=os.WriteFile(filepath.Join(fixture,n),[]byte(b),0600);err!=nil{t.Fatal(err)}}
+  outputs:=map[bool]string{}
+  for _,readable:=range []bool{false,true}{
+   generated:=filepath.Join(root,fmt.Sprintf("%s-readable-%v",name,readable))
+   if status:=runTypedIRWithOrdinaryResourcesLayout(fixture,".",generated,"none","","omit","","","",typedIRMaintenanceOptions{},typedIRDiagnosticOptions{},false,"","",readable,readable);status!=0{t.Fatal("actual range native witness source refusal",readable,status)}
+   outputs[readable]=generated
+  }
+  native:=filepath.Join(root,name+"-native")
+  cmd:=exec.Command(goTool,"build","-p=2","-mod=readonly","-trimpath","-buildvcs=false","-o",native,".");cmd.Dir=fixture
+  if out,err:=cmd.CombinedOutput();err!=nil{t.Fatal("actual native range build",err,string(out))}
+  // Exact 14-mode independently observed native witness. Fatal
+  // diagnostics differ by language; compare observable order/output,
+  // successful completion vs trap, and the actual trap category.
+  rows:=[]struct{mode,out,goTrap,rustTrap string}{
+   {"map-generic","","index out of range","slice index out of range"},
+   {"map-concrete","body\n","",""},
+   {"literal-generic","","slice bounds out of range","slice bounds out of range"},
+   {"literal-concrete","body\n","",""},
+   {"map-generic-blank","","index out of range","slice index out of range"},
+   {"literal-generic-blank","","slice bounds out of range","slice bounds out of range"},
+   {"map-generic-call","operand\nbody\n","",""},
+   {"map-concrete-call","operand\nbody\n","",""},
+   {"literal-generic-call","operand\nbody\n","",""},
+   {"literal-concrete-call","operand\nbody\n","",""},
+   {"nil-owner-single","body 0\n","",""},
+   {"nil-owner-blank","","nil pointer dereference","nil Go pointer"},
+   {"harmless-blank","body 0\n","",""},
+   {"folded-closure","size 8\nafter\n","",""},
+  }
+  for _,row:=range rows{
+   observed:=runRaw(native,[]string{row.mode})
+   if observed.out!=row.out||row.goTrap==""&&(observed.status!=0||observed.stderr!="")||
+    row.goTrap!=""&&(observed.status!=2||!strings.Contains(observed.stderr,row.goTrap)){t.Fatal("native range oracle differs",row.mode,observed)}
+  }
+  for _,readable:=range []bool{false,true}{for _,release:=range []bool{false,true}{
+   generated:=outputs[readable];binary:=filepath.Join(root,fmt.Sprintf("%s-%v-%v",name,readable,release));dep:=binary+".d"
+   main:=filepath.Join(generated,"src","main.rs")
+   argv:=[]string{"--edition=2021","--crate-name","go2rust_range_parity","--emit=link,dep-info="+dep,"-o",binary,main}
+   if release{argv=append(argv,"-C","opt-level=3")}
+   c:=exec.Command(rustc,argv...);c.Dir=generated;c.Env=[]string{"PATH="+linkers,"HOME="+home,"TMPDIR="+tmp,"LC_ALL=C","LANG=C"}
+   if out,err:=c.CombinedOutput();err!=nil{t.Fatal("actual generated Rust range build",readable,release,err,string(out))}
+   raw,err:=os.ReadFile(dep);if err!=nil{t.Fatal(err)}
+   selected,err:=typedIRBitsDepInfoSelectedPrerequisites(raw,generated,binary);if err!=nil{t.Fatal(err)}
+   seenMain,seenMemory,seenArgs:=false,false,false
+   for _,path:=range selected{if path==main{seenMain=true};if path==filepath.Join(generated,"src","go_memory.rs"){seenMemory=true};if path==filepath.Join(generated,"src","go_process_args.rs"){seenArgs=true}}
+   if !seenMain||!seenMemory||!seenArgs{t.Fatal("actual Rust range linkage lacks expected assets",selected)}
+   for _,row:=range rows{
+    observed:=runRaw(binary,[]string{row.mode})
+    if observed.out!=row.out||row.rustTrap==""&&(observed.status!=0||observed.stderr!="")||
+     row.rustTrap!=""&&(observed.status<=0||!strings.Contains(observed.stderr,row.rustTrap)){t.Fatal("generated range semantics differ",readable,release,row.mode,observed)}
+   }
+  }}
+  for n,want:=range map[string]string{"go.mod":mod,"main.go":source}{got,err:=os.ReadFile(filepath.Join(fixture,n));if err!=nil||string(got)!=want{t.Fatal("original range witness changed",n,err)}}
+ })
+}
+
+const typedIRProcessArgsRangeNativeSource=`package main
+
+import (
+ "fmt"
+ "os"
+ "unsafe"
+)
+
+type holder struct{ A [1]int }
+
+func mapGeneric[T ~[1]int](m map[string]T) {
+ for range m[os.Args[999]] { fmt.Println("body") }
+}
+func mapConcrete(m map[string][1]int) {
+ for range m[os.Args[999]] { fmt.Println("body") }
+}
+func literalGeneric[T ~[1][]string]() {
+ for range (T{os.Args[:999]}) { fmt.Println("body") }
+}
+func literalConcrete() {
+ for range [1][]string{os.Args[:999]} { fmt.Println("body") }
+}
+func mapGenericBlank[T ~[1]int](m map[string]T) {
+ for i,_:=range m[os.Args[999]] { fmt.Println("body",i) }
+}
+func literalGenericBlank[T ~[1][]string]() {
+ for i,_:=range (T{os.Args[:999]}) { fmt.Println("body",i) }
+}
+func keyCall() string {
+ fmt.Println("operand")
+ return "x"
+}
+func argCall() []string {
+ fmt.Println("operand")
+ return nil
+}
+func mapGenericCall[T ~[1]int](m map[string]T) {
+ for range m[keyCall()] { fmt.Println("body") }
+}
+func mapConcreteCall(m map[string][1]int) {
+ for range m[keyCall()] { fmt.Println("body") }
+}
+func literalGenericCall[T ~[1][]string]() {
+ for range (T{argCall()}) { fmt.Println("body") }
+}
+func literalConcreteCall() {
+ for range [1][]string{argCall()} { fmt.Println("body") }
+}
+func nilOwnerSingle() {
+ var p *holder
+ for i:=range p.A { fmt.Println("body",i) }
+}
+func nilOwnerBlank() {
+ var p *holder
+ for i,_:=range p.A { fmt.Println("body",i) }
+}
+func harmlessBlank() {
+ for i,_:=range [1][]string{os.Args} { fmt.Println("body",i) }
+}
+func main() {
+ switch os.Args[1] {
+ case "map-generic": mapGeneric[[1]int](nil)
+ case "map-concrete": mapConcrete(nil)
+ case "literal-generic": literalGeneric[[1][]string]()
+ case "literal-concrete": literalConcrete()
+ case "map-generic-blank": mapGenericBlank[[1]int](nil)
+ case "literal-generic-blank": literalGenericBlank[[1][]string]()
+ case "map-generic-call": mapGenericCall[[1]int](nil)
+ case "map-concrete-call": mapConcreteCall(nil)
+ case "literal-generic-call": literalGenericCall[[1][]string]()
+ case "literal-concrete-call": literalConcreteCall()
+ case "nil-owner-single": nilOwnerSingle()
+ case "nil-owner-blank": nilOwnerBlank()
+ case "harmless-blank": harmlessBlank()
+ case "folded-closure":
+  fmt.Println("size",unsafe.Sizeof(func(){fmt.Println("closure",os.Args[999])}))
+  fmt.Println("after")
+ }
+}
+`
+
+func TestTypedIRProcessArgsRangeWitnessSource(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,typedIRProcessArgsRangeNativeSource)
+ q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
+ if err!=nil||q==nil||s==nil||s.processExit==nil||s.processExit.args==nil||verifyTypedIR(p)!=nil{t.Fatal("actual native range witness source",err)}
+ proof:=s.processExit.args
+ if len(proof.source)!=5||len(proof.folded)!=4||s.processExit.revalidate(s)!=nil{t.Fatal("different actual native range witness source roster",len(proof.source),len(proof.folded))}
+ count:=0
+ for _,rows:=range proof.physical{count+=len(rows)}
+ if count!=5{t.Fatal("different actual native range witness evaluated load census",count)}
+ if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual native range witness source emission",err)}
+ dir:=t.TempDir()
+ for n,b:=range map[string]string{"go.mod":"module example.test/range-native-witness\n\ngo 1.23\n","main.go":typedIRProcessArgsRangeNativeSource}{if err=os.WriteFile(filepath.Join(dir,n),[]byte(b),0600);err!=nil{t.Fatal(err)}}
+ for _,readable:=range []bool{false,true}{
+  generated:=filepath.Join(t.TempDir(),"out")
+  if status:=runTypedIRWithOrdinaryResourcesLayout(dir,".",generated,"none","","omit","","","",typedIRMaintenanceOptions{},typedIRDiagnosticOptions{},false,"","",readable,readable);status!=0{t.Fatal("actual native range witness both-layout source",readable,status)}
+ }
 }
 
 func TestTypedIRProcessArgsFoldedSourceAndAsset(t *testing.T){
@@ -275,6 +440,34 @@ func main(){for range [1]int{0}{fmt.Println(len(os.Args))};os.Exit(7)}
   {"range-mixed",`package main
 import("fmt";"os")
 func main(){for range [1][]string{os.Args}{fmt.Println(len(os.Args))};os.Exit(7)}
+`,1,1},
+  {"range-generic-map",`package main
+import("fmt";"os")
+func walk[T ~[1]int](m map[string]T){for range m[os.Args[0]]{fmt.Println(1)}}
+func main(){walk[[1]int](nil);os.Exit(7)}
+`,1,0},
+  {"range-generic-literal",`package main
+import("fmt";"os")
+func walk[T ~[1][]string](){for range (T{os.Args}){fmt.Println(1)}}
+func main(){walk[[1][]string]();os.Exit(7)}
+`,1,0},
+  {"range-blank-trap-source",`package main
+import("fmt";"os")
+type owner struct{Array [1]int}
+func main(){var owners [256]*owner;for i,_:=range owners[os.Args[0][0]].Array{fmt.Println(i)};os.Exit(7)}
+`,1,0},
+  {"range-key-trap-source-omitted",`package main
+import("fmt";"os")
+type owner struct{Array [1]int}
+func main(){var owners [256]*owner;for i:=range owners[os.Args[0][0]].Array{fmt.Println(i)};os.Exit(7)}
+`,0,1},
+  {"folded-closure",`package main
+import("fmt";"os";"unsafe")
+func main(){fmt.Println(int(unsafe.Sizeof(func(){_ = os.Args})));os.Exit(7)}
+`,0,1},
+  {"folded-closure-mixed",`package main
+import("fmt";"os";"unsafe")
+func main(){fmt.Println(len(os.Args),int(unsafe.Sizeof(func(){_ = os.Args})));os.Exit(7)}
 `,1,1},
  }{t.Run(row.name,func(t *testing.T){
   p:=readableStraightActualSource(t,row.source)

@@ -152,7 +152,7 @@ func(q *typedIRProcessArgs) addSource(source *Package,parents map[ast.Node]ast.N
  }
  span:=p.SpanNode(expr)
  if span.File==0||q.allowed[id]||q.source[expr]!=nil||q.folded[expr].constant!=nil||q.spans[span]!=nil{return bad()}
- if constant:=typedIRStockFoldedOperand(source,parents,expr);constant!=nil{
+ if constant:=typedIRStockFoldedOperandOrClosure(p,q.transaction.bindings,source,parents,expr);constant!=nil{
   if p.SpanNode(constant).File==0{return bad()}
   q.allowed[id]=true;q.folded[expr]=typedIRProcessArgsFolded{source:source,constant:constant}
   return nil

@@ -32,3 +32,15 @@ func typedIRStockFoldedOperand(source *Package,parents map[ast.Node]ast.Node,ope
   node=parent
  }
 }
+
+// A nested literal body is a distinct lexical owner, not a child
+// expression of its creation. Only an independently proven absent
+// graph/physical closure and a checked folded creation site may make
+// a checked operation within that body source-only. Never infer this
+// from a missing physical stock load alone.
+func typedIRStockFoldedOperandOrClosure(p *IRProgram,b *typedIRInstanceBindings,source *Package,parents map[ast.Node]ast.Node,operand ast.Expr)ast.Expr{
+ if folded:=typedIRStockFoldedOperand(source,parents,operand);folded!=nil{return folded}
+ literal,ok:=typedIRNearestOwner(parents,operand).(*ast.FuncLit)
+ if !ok||literal==nil||!typedIRGlobalUnemittedLexicalOwner(p,b,source,parents,literal){return nil}
+ return typedIRStockFoldedOperand(source,parents,literal)
+}

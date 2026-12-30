@@ -777,7 +777,7 @@ func(l *irASTLower) rangeStmt(x *ast.RangeStmt,label *types.Label){
     // range expression when len(x) is constant (no nonconstant calls or
     // receives); otherwise preserve the actual single evaluation.
     if fixed!=nil&&arity<=1{
-        if !typedIRIndexOnlyArrayRangeElidesOperand(l.p,x,t){l.single(x.X)}
+        if !typedIRIndexOnlyArrayRangeElidesOperand(l.p,x,l.p.Info.TypeOf(x.X)){l.single(x.X)}
         bound:=l.constValue(x,types.Typ[types.Int],constant.MakeInt64(fixed.Len()))
         l.countRange(x,label,types.Typ[types.Int],bound);return
     }
@@ -977,10 +977,10 @@ func(l *irASTLower) rangeBody(c *typedIRClosure){
     }
 }
 
-// Shared checked array-range operand decision. The ordinary lowerer
-// supplies the actual concrete range type; source-only consumers can
-// supply the original checked type where its fixed array shape is known.
-// Do not infer non-evaluation for unknown/type-parameter carrier shapes.
+// Shared checked array-range operand decision. Use the original Go
+// checker type, not the instantiated carrier. Pinned Go 1.26.3 evaluates
+// a type-parameter range operand even when specialized to a fixed array.
+// The concrete carrier still determines the counted-loop length.
 func typedIRIndexOnlyArrayRangeElidesOperand(source *Package,r *ast.RangeStmt,t types.Type)bool{
     if source==nil||source.Info==nil||r==nil||r.X==nil||t==nil||irRangeArity(r)>1{return false}
     switch u:=t.Underlying().(type){
@@ -989,7 +989,42 @@ func typedIRIndexOnlyArrayRangeElidesOperand(source *Package,r *ast.RangeStmt,t 
         if _,ok:=u.Elem().Underlying().(*types.Array);!ok{return false}
     default:return false
     }
-    return typedIRConstantArrayLength(source,r.X)
+    if !typedIRConstantArrayLength(source,r.X){return false}
+    // Pinned Go 1.26.3 preserves potentially trapping evaluation when
+    // a second blank binding is syntactically present, unlike a one-key
+    // range. Skip only a separately proven inert operand in that case.
+    return r.Value==nil||typedIRArrayRangeOperandNontrapping(source,r.X)
+}
+
+// This is deliberately a small source proof of nontrapping value
+// formation, not general purity or a proof of nil/index bounds.
+func typedIRArrayRangeOperandNontrapping(source *Package,x ast.Expr)bool{
+    if source==nil||source.Info==nil||x==nil{return false}
+    x=ast.Unparen(x)
+    tv,ok:=source.Info.Types[x]
+    if !ok||tv.Type==nil||tv.IsType(){return false}
+    if tv.Value!=nil{return true}
+    switch n:=x.(type){
+    case *ast.Ident:
+        _,ok:=source.Info.Uses[n].(*types.Var);return ok
+    case *ast.SelectorExpr:
+        id,_:=ast.Unparen(n.X).(*ast.Ident);if id==nil||source.Info.Selections[n]!=nil{return false}
+        pkg,_:=source.Info.Uses[id].(*types.PkgName)
+        v,_:=source.Info.Uses[n.Sel].(*types.Var)
+        return pkg!=nil&&pkg.Pkg()==source.Type&&v!=nil&&v.Pkg()==pkg.Imported()
+    case *ast.CompositeLit:
+        if _,ok:=tv.Type.Underlying().(*types.Array);!ok{return false}
+        for _,value:=range n.Elts{
+            if pair,ok:=value.(*ast.KeyValueExpr);ok{
+                key:=source.Info.Types[ast.Unparen(pair.Key)]
+                if key.Value==nil{return false}
+                value=pair.Value
+            }
+            if !typedIRArrayRangeOperandNontrapping(source,value){return false}
+        }
+        return true
+    default:return false
+    }
 }
 
 func typedIRConstantArrayLength(source *Package,x ast.Expr)bool{
