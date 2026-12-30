@@ -111,6 +111,7 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
  writes:=map[IRSpan]typedIRRecoverCapturedFormalWrite{}
  reads:=map[IRSpan]typedIRRecoverCapturedFormalRead{}
  sourceSeen:=map[*ast.Ident]bool{}
+ sourcePanics:=map[IRSpan]*ast.CallExpr{}
  declarations:=0
  // First source domain: the exact declared private scalar is read
  // directly by ordinary print/println, written by original constant
@@ -127,7 +128,12 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
    case *ast.GoStmt,*ast.DeferStmt:
     valid=false;return false
    case *ast.CallExpr:
-    if id,ok:=ast.Unparen(x.Fun).(*ast.Ident);ok&&pkg.Info.Uses[id]==types.Universe.Lookup("recover"){
+    if id,ok:=ast.Unparen(x.Fun).(*ast.Ident);ok&&pkg.Info.Uses[id]==types.Universe.Lookup("panic"){
+      span:=p.SpanNode(x)
+      if owner!=target||span.File==0||span.End<=span.Start||sourcePanics[span]!=nil||len(sourcePanics)!=0||len(x.Args)!=1||x.Ellipsis.IsValid()||!typedIRRecoverFormalStandalone(owner,x){valid=false;return false}
+      sourcePanics[span]=x
+     }
+     if id,ok:=ast.Unparen(x.Fun).(*ast.Ident);ok&&pkg.Info.Uses[id]==types.Universe.Lookup("recover"){
      valid=false;return false
     }
    }
@@ -171,6 +177,7 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
  if sourceCount!=len(sourceSeen){return fail()}
  seenWrites:=map[IRSpan]bool{}
  seenReads:=map[IRSpan]bool{}
+ seenPanics:=map[IRSpan]bool{}
  seenPlace:=map[*IRFunction]map[IRPlaceID]bool{}
  declareAt:=-1
  seenCompound:=map[typedIRRecoverSite]bool{}
@@ -197,6 +204,11 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
   for _,block:=range owner.Blocks[1:]{for j,i:=range block.Instrs{
    at:=typedIRRecoverSite{owner,block.ID,j}
    if i.Symbol==target.Symbol&&at!=formation{return fail()}
+    if i.Op==IRCall&&i.Symbol!=0&&int(i.Symbol)<len(p.Symbols)&&p.Symbols[i.Symbol].Object==types.Universe.Lookup("panic"){
+     source:=sourcePanics[i.Span]
+     if owner!=target||source==nil||seenPanics[i.Span]||p.Symbols[i.Symbol].Kind!=IRSymbolBuiltin||len(i.Inputs)!=1||len(i.Results)+len(i.Places)!=0||typedIRRecoverSourceCall(p,owner,i,false)!=source||!typedIRRecoverBuiltinSource(p,owner,i,types.Universe.Lookup("panic"))||!mark(at){return fail()}
+     seenPanics[i.Span]=true
+    }
    if i.Symbol==slot{
     w:=writes[i.Span]
     if owner!=f||!w.declaration||i.Op!=IRDeclare||i.Type!=row.Type||len(i.Inputs)+len(i.Results)+len(i.Places)!=0||
@@ -273,7 +285,7 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
   }}
   for _,pl:=range owner.Places[1:]{if pl.Symbol==slot&&!seenPlace[owner][pl.ID]{return fail()}}
  }
- if declareAt<0||len(seenWrites)!=len(writes)||len(seenReads)!=len(reads)||len(seenCompound)!=0{return fail()}
+ if declareAt<0||len(seenWrites)!=len(writes)||len(seenReads)!=len(reads)||len(seenPanics)!=len(sourcePanics)||len(seenCompound)!=0{return fail()}
  return receipt,true
 }
 

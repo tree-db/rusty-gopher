@@ -95,6 +95,33 @@ func TestTypedIRPrivateCapturedFormalCopiedProof(t *testing.T){
  span:=place.Span;place.Span=p.SpanNode(proof.owner.Body.List[0]);check();place.Span=span
  if verifyTypedIR(p)!=nil||!r.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("original exact captured source not restored")}
 }
+func TestTypedIRPrivateCapturedFormalCopiedPanic(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,typedIRCapturedFormalPanicSource)
+ q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
+ if err!=nil||q==nil||verifyTypedIR(p)!=nil{t.Fatal("actual ordinary copied panic source",err)}
+ plan:=prepareTypedIRRecover(p,q)
+ if plan==nil||plan.formals==nil||len(plan.formals.captured)!=1||len(plan.panicCalls)!=1{t.Fatal("missing actual captured panic plan")}
+ var proof *typedIRRecoverCapturedFormalReceipt
+ for _,v:=range plan.formals.captured{proof=v}
+ var site typedIRRecoverSite
+ for at:=range plan.panicCalls{site=at}
+ if proof==nil||site.owner!=proof.target||site.index<0{t.Fatal("missing actual captured target panic")}
+ original:=site.owner.Blocks[site.block].Instrs
+ if site.index>=len(original)||original[site.index].Op!=IRCall||len(original[site.index].Results)!=0{t.Fatal("different actual resultless panic call")}
+ copied:=append([]IRInstr(nil),original[:site.index]...)
+ copied=append(copied,original[site.index+1:]...)
+ site.owner.Blocks[site.block].Instrs=copied
+ if err:=verifyTypedIR(p);err!=nil{t.Fatal("copied ordinary panic removal not verifier-valid",err)}
+ if fresh,yes:=prepareTypedIRRecoverFormalWithCaptured(p,q,true);yes||fresh!=nil||plan.formals.current(p,q)||prepareTypedIRRecover(p,q)!=nil{
+    t.Fatal("source panic disappeared without losing recovery custody")
+ }
+ e:=irRustEmitter{p:p,fn:proof.owner,interfaces:q,recoverPlan:plan,block:proof.formation.block,instructionIndex:proof.formation.index}
+ if _,handled,err:=e.recoverInstruction(typedIRRecoverFormalAt(proof.owner,proof.formation));!handled||err==nil{t.Fatal("stale emitter accepted missing source panic")}
+ site.owner.Blocks[site.block].Instrs=original
+ restored:=prepareTypedIRRecover(p,q)
+ if verifyTypedIR(p)!=nil||!plan.formals.current(p,q)||restored==nil||len(restored.panicCalls)!=1{t.Fatal("actual original panic not restored")}
+}
 func TestTypedIRPrivateCapturedFormalAdjacentProof(t *testing.T){
  typedIRErrorsJoinRequireOrdinaryProfile(t,false)
  for _,row:=range []struct{name,source string}{
