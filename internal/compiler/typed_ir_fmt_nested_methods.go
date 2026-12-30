@@ -58,7 +58,12 @@ func(d *typedIRFmtDomain) proveNestedOrdinaryAggregate(root *typedIRDynamicType)
             }
             // Reuse the same exact source-body total-return predicate
             // that already controls implicit root formatting callbacks.
-            if err=d.proveFormatterCallback(actual);err!=nil{return err}
+            if err=d.proveFormatterCallback(actual);err!=nil{
+                // A separately checked total local lookup body may be
+                // provisionally selected as a direct nested value method.
+                // It cannot register a generic fmt recovery/catcher grant.
+                if typedIRFmtNestedLookupSource(q.program,q,actual,chosen)==nil{return err}
+            }
             owner,declaring,fields,dynamic,err:=typedIRRootForSelection(chosen.Selection)
             if err!=nil{return err}
             if dynamic||len(fields)!=0||declaring==nil||!types.Identical(declaring,actual.Go)||
@@ -139,6 +144,12 @@ func(e *irRustEmitter) fmtNestedMethodExpression(t types.Type,ref string)(string
         f:=e.p.Function(local)
         if f==nil||f.Receiver==0||f.Instance==0||len(f.Params)!=0||len(f.Results)!=1{
             return "",fmt.Errorf("missing final actual nested formatter method body")
+        }
+        // New nested total lookup admission is only provisional until
+        // its complete live method frame is rejoined at final emission.
+        // Keep the original simple total method contract unchanged.
+        if !typedIRTotalStringMethod(e.p,m.Method)&&!typedIRFmtNestedLookupPhysical(e.p,q,actual,&m,f){
+            return "",fmt.Errorf("typed fmt nested total lookup method lacks exact source and physical proof")
         }
         call:=e.symbol(local)+"((*("+ref+")).clone())"
         return "crate::go_fmt_scalar::aggregate_text("+call+", spec)",nil
