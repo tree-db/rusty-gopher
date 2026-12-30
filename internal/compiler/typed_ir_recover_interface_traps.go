@@ -101,12 +101,15 @@ func typedIRRecoverInterfaceDataFrame(p *IRProgram,q *typedIRInterfacePlanner,f 
  return typedIRRecoverInterfaceDataFrameWithTransfers(p,q,f,nil)
 }
 func typedIRRecoverInterfaceDataFrameWithTransfers(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,transfers map[typedIRRecoverSite]*typedIRRecoverTransparentTransfer)(*typedIRRecoverInterfaceFrame,bool){
+ return typedIRRecoverInterfaceDataFrameWithCarrier(p,q,f,transfers,nil)
+}
+func typedIRRecoverInterfaceDataFrameWithCarrier(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,transfers map[typedIRRecoverSite]*typedIRRecoverTransparentTransfer,capture *typedIRRecoverCapturedFormalReceipt)(*typedIRRecoverInterfaceFrame,bool){
  fail:=func()(*typedIRRecoverInterfaceFrame,bool){return nil,false}
  if p==nil||q==nil||f==nil||p.Function(f.Symbol)!=f{return fail()}
  boxes:=0
  for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{if i.Op==IRBox{boxes++}}}
  if boxes==0{return nil,true}
- if transfers==nil&&boxes==1{if known,ok:=typedIRRecoverKnownMissingMethodFrame(p,q,f);ok&&known!=nil{return known,true}}
+ if transfers==nil&&capture==nil&&boxes==1{if known,ok:=typedIRRecoverKnownMissingMethodFrame(p,q,f);ok&&known!=nil{return known,true}}
  // Start with complete straight-line ordinary source frames; never
  // infer a finite dynamic type across a branch/reentry. All unrelated
  // operations continue through the original recovery planner below.
@@ -143,7 +146,8 @@ func typedIRRecoverInterfaceDataFrameWithTransfers(p *IRProgram,q *typedIRInterf
   }
   if matched<0||matched<previousStatement{return fail()};previousStatement=matched
  }
- for _,i:=range body{
+ for j,i:=range body{
+  if i.Op==IRMakeClosure&&capture!=nil&&capture.owner==f&&capture.formation==(typedIRRecoverSite{f,1,j}){continue}
   if i.Op==IRCallInterface||i.Op==IRMethodRef||i.Op==IRMakeClosure||i.Op==IRFuncRef{return fail()}
   if i.Op==IRCall&&i.Symbol!=0&&int(i.Symbol)<len(p.Symbols)&&p.Symbols[i.Symbol].Object==types.Universe.Lookup("recover"){return fail()}
  }
@@ -155,10 +159,18 @@ func typedIRRecoverInterfaceDataFrameWithTransfers(p *IRProgram,q *typedIRInterf
  }
  out:=&typedIRRecoverInterfaceFrame{owner:f,locals:map[IRSymbolID]bool{},values:map[IRValueID]bool{},
   indexed:map[IRPlaceID]IRPlace{},operations:map[typedIRRecoverSite]IRInstr{},traps:map[typedIRRecoverSite]*typedIRRecoverInterfaceTrap{}}
- mark:=func(j int)bool{
+ markChecked:=func(j int,checkedConstant constant.Value)bool{
   if j<0||j>=len(body){return false};at:=site(j);i:=body[j]
-  if old,ok:=out.operations[at];ok{return reflect.DeepEqual(old,i)}
   plain:=i
+  // The carrier's independently checked scalar constant is a real
+  // sampled value, not plain local effect metadata. Normalize only the
+  // envelope tested below; retain its full original typed instruction.
+  if checkedConstant!=nil{
+   if capture==nil||i.Op!=IRConst||i.Constant==nil||i.Constant.Kind()!=checkedConstant.Kind()||
+      !constant.Compare(i.Constant,token.EQL,checkedConstant)||len(i.Inputs)+len(i.Places)!=0||len(i.Results)!=1||i.Symbol!=0{return false}
+   plain.Constant=nil
+  }
+  if old,ok:=out.operations[at];ok{return reflect.DeepEqual(old,i)}
   if plain.Op==IRBinary&&(plain.Token==token.EQL||plain.Token==token.NEQ){plain.Token=token.ILLEGAL}
   if !typedIRRetainedPlainLocalEffect(plain)||!typedIRRecoverExactInstruction(p,at,i){return false}
   out.operations[at]=typedIRRecoverCopiedInstruction(i)
@@ -166,6 +178,7 @@ func typedIRRecoverInterfaceDataFrameWithTransfers(p *IRProgram,q *typedIRInterf
   for _,v:=range i.Results{if valueType(v)==nil{return false};out.values[v]=true}
   return true
  }
+ mark:=func(j int)bool{return markChecked(j,nil)}
  exact:=func(op IROp,node ast.Node)(int,IRInstr,bool){
   if node==nil{return 0,IRInstr{},false}
   count,j:=0,0;span:=p.SpanNode(node)
@@ -194,7 +207,7 @@ func typedIRRecoverInterfaceDataFrameWithTransfers(p *IRProgram,q *typedIRInterf
   bindings[o]=typedIRRecoverInterfaceBinding{node,id,o,rhs,declType}
  }
  ast.Inspect(f.Body,func(n ast.Node)bool{
-  if _,nested:=n.(*ast.FuncLit);nested{sourceValid=false;return false}
+  if lit,nested:=n.(*ast.FuncLit);nested{if capture==nil||capture.owner!=f||capture.literal!=lit{sourceValid=false};return false}
   switch x:=n.(type){
   case *ast.AssignStmt:
    if x.Tok==token.DEFINE&&len(x.Lhs)==1&&len(x.Rhs)==1{
@@ -250,6 +263,8 @@ func typedIRRecoverInterfaceDataFrameWithTransfers(p *IRProgram,q *typedIRInterf
    for _,pl:=range i.Places{if whole(pl,id,want){
     if len(i.Places)!=1{return 0,nil,false}
     switch i.Op{
+    case IRMakeClosure:
+     if capture==nil||capture.owner!=f||capture.object!=o||capture.slot!=id||capture.formation!=(typedIRRecoverSite{f,1,j})||!reflect.DeepEqual(capture.places[capture.formation],f.Places[pl]){return 0,nil,false}
     case IRStore:
      if store!=-1||i.Symbol!=0||i.Span!=span||len(i.Inputs)!=1||i.Inputs[0]!=value||len(i.Results)!=0{return 0,nil,false};store=j
     case IRLoad:
@@ -260,6 +275,7 @@ func typedIRRecoverInterfaceDataFrameWithTransfers(p *IRProgram,q *typedIRInterf
    }}
   }
   if decl<0||store<0||producer<0||producer>=store||decl>=store||!directUse(value,store)||
+     capture!=nil&&capture.object==o&&capture.formation.index<=store||
      zero&&!(decl+1==producer&&producer+1==store)||
      !zero&&!(producer+1==decl&&decl+1==store){return 0,nil,false}
   if !mark(decl)||!mark(store){return 0,nil,false}
@@ -293,7 +309,7 @@ func typedIRRecoverInterfaceDataFrameWithTransfers(p *IRProgram,q *typedIRInterf
  dynamicType:=types.Default(checked)
  if dynamicType==nil||!types.AssignableTo(checked,anyType)||same(dynamicType,anyType){return fail()}
  if !typedIRRecoverScalar(dynamicType)&&!typedIRRecoverInterfaceZeroRecord(dynamicType,source.Type){return fail()}
- if transfers!=nil&&!typedIRRecoverTransparentScalar(dynamicType){return fail()}
+ if (transfers!=nil||capture!=nil)&&!typedIRRecoverTransparentScalar(dynamicType){return fail()}
  dynamicName,ok:=typedIRRecoverInterfaceTypeName(dynamicType);if !ok{return fail()}
  // The existing checked concrete type and demand census remain the
  // ordinary interface ABI authority; no guessed dynamic tag.
@@ -329,7 +345,15 @@ func typedIRRecoverInterfaceDataFrameWithTransfers(p *IRProgram,q *typedIRInterf
      !whole(sample.Places[0],recordSlot,dynamicType)||!mark(zeroAt){return fail()}
  }
  if !mark(boxAt){return fail()}
- _,boxLoads,ok:=oneStore(boxed.object,boxed,boxAt,box.Results[0],false)
+ boxSlot,boxLoads,ok:=oneStore(boxed.object,boxed,boxAt,box.Results[0],false)
+ if capture!=nil{
+  checkedSample,known:=source.Info.Types[ast.Unparen(concreteSource)]
+  if transfers!=nil||capture.carrier==nil||capture.owner!=f||capture.object!=boxed.object||capture.slot!=boxSlot||!ok||len(boxLoads)!=0||len(sourceUses[boxed.object])!=0||
+     !known||checkedSample.Value==nil||!markChecked(sampleAt,checkedSample.Value){return fail()}
+  capture.carrier.dynamic=dynamicType
+  capture.carrier.binding=boxed.node
+  return out,true
+ }
  if !ok||len(boxLoads)==0||len(boxLoads)!=len(sourceUses[boxed.object]){return fail()}
  seenValues:=map[IRValueID]bool{};seenSource:=map[*ast.Ident]bool{}
  sampleBox:=func(v IRValueID,expr ast.Expr,at int)bool{

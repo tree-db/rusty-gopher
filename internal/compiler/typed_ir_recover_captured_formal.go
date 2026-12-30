@@ -20,6 +20,7 @@ type typedIRRecoverCapturedFormalReceipt struct{
  formation,transfer typedIRRecoverSite
  effects map[typedIRRecoverSite]IRInstr
  places map[typedIRRecoverSite]IRPlace
+ carrier *typedIRRecoverCapturedInterfaceReceipt
 }
 type typedIRRecoverCapturedFormalWrite struct{
  frame *IRFunction
@@ -70,11 +71,11 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
  if !ok||declaration==nil||capture.Var==nil||capture.Iteration!=typedIRCaptureOrdinary||
     capture.Owner!=f.Decl||!capture.SharedCell||b.Graph.captureFrame(f.Instance,capture)!=f.Decl||
     target.Captures[0]!=slot||slot==0||int(slot)>=len(p.Symbols)||pkg.Info.Defs[declaration]!=capture.Var||
-    b.locals[f.Instance][capture.Var]!=slot||!types.Identical(capture.Type,types.Typ[types.Int]){return fail()}
+    b.locals[f.Instance][capture.Var]!=slot||(!types.Identical(capture.Type,types.Typ[types.Int])&&!typedIRRecoveryObservationType(capture.Type)){return fail()}
  obj:=capture.Var
  row:=p.Symbols[slot]
  if row.ID!=slot||row.Object!=obj||row.Kind!=IRSymbolVar||row.Global||row.External||
-    !types.Identical(typedIRRecoverFormalType(p,row.Type),types.Typ[types.Int]){return fail()}
+    !types.Identical(typedIRRecoverFormalType(p,row.Type),capture.Type){return fail()}
  localCount:=0
  for _,id:=range f.Locals{if id==slot{localCount++}}
  if localCount!=1{return fail()}
@@ -92,7 +93,7 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
  }
  if captures!=1{return fail()}
  receipt:=&typedIRRecoverCapturedFormalReceipt{f,target,helper,slot,obj,literal,formation,transfer,
-  map[typedIRRecoverSite]IRInstr{},map[typedIRRecoverSite]IRPlace{}}
+  map[typedIRRecoverSite]IRInstr{},map[typedIRRecoverSite]IRPlace{},nil}
  mark:=func(at typedIRRecoverSite)bool{
   i:=typedIRRecoverFormalAt(at.owner,at)
   if !typedIRRecoverExactInstruction(p,at,i){return false}
@@ -108,6 +109,10 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
  capturedPlace,ok:=whole(f,ctor.Places[0])
  if !ok||capturedPlace.Span!=p.SpanNode(literal)||!mark(formation)||!mark(transfer){return fail()}
  receipt.places[formation]=capturedPlace
+ if typedIRRecoveryObservationType(capture.Type){
+  if !typedIRRecoverCapturedInterfaceCarrier(p,q,receipt,mark)||!typedIRRecoverCapturedFormalObserver(p,q,helper,mark){return fail()}
+  return receipt,true
+ }
  writes:=map[IRSpan]typedIRRecoverCapturedFormalWrite{}
  reads:=map[IRSpan]typedIRRecoverCapturedFormalRead{}
  sourceSeen:=map[*ast.Ident]bool{}
@@ -406,7 +411,7 @@ func(s *typedIRRecoverFormalPlan) ordinaryCapturedFormation(p *IRProgram,k typed
 func(s *typedIRRecoverFormalPlan) capturedClosed(plan *typedIRRecoverPlan,frames map[*IRFunction]*typedIRRecoverFrame,pending map[*IRFunction]*typedIRRecoverErrorProjection)bool{
  if s==nil||len(s.captured)==0{return true}
  if plan==nil||plan.program!=s.program||plan.formals!=s||len(s.captured)!=1||len(s.capturedOwners)!=1||
-    plan.transparent!=nil||plan.combinedInit!=nil||plan.sliceIndexes!=nil||
+    plan.combinedInit!=nil||plan.sliceIndexes!=nil||
     len(plan.constantReceivers)+len(plan.interfaceFrames)+len(plan.interfaceTrapSites)+len(plan.errorProjections)+len(pending)+
     len(plan.named)+len(plan.namedRegistrations)+len(plan.nilCalls)+len(plan.divisions)+len(plan.shifts)!=0||
     len(plan.literals)!=1||len(plan.formations)!=1||len(plan.registrations)!=1||len(plan.defers)!=1||
@@ -414,10 +419,13 @@ func(s *typedIRRecoverFormalPlan) capturedClosed(plan *typedIRRecoverPlan,frames
  for _,proof:=range s.captured{
     if proof==nil||proof.owner==nil||proof.target==nil||proof.helper==nil||
        s.capturedOwners[proof.owner]!=proof{return false}
+    carrier:=proof.carrier
+    if carrier==nil&&plan.transparent!=nil||carrier!=nil&&(plan.transparent==nil||plan.transparent.carrier!=carrier||len(plan.panicCalls)!=0){return false}
     owner,helper,target:=frames[proof.owner],frames[proof.helper],frames[proof.target]
     if owner==nil||helper==nil||target==nil||len(helper.calls)!=1||helper.calls[0]!=proof.target||
        helper.defers!=1||len(helper.literals)!=1||len(helper.callbacks)!=0||
-       len(target.calls)+len(target.callbacks)+len(target.funcTargets)+len(target.literals)+len(target.recoverSites)!=0||target.defers!=0{return false}
+       len(target.callbacks)+len(target.funcTargets)+len(target.literals)+len(target.recoverSites)!=0||target.defers!=0{return false}
+    if carrier==nil&&len(target.calls)!=0||carrier!=nil&&(len(target.calls)!=1||target.calls[0]!=carrier.leaf.owner){return false}
     outgoing:=0
     for _,callee:=range owner.calls{if callee==proof.helper{outgoing++}}
     if outgoing!=1{return false}
@@ -429,7 +437,7 @@ func(s *typedIRRecoverFormalPlan) capturedClosed(plan *typedIRRecoverPlan,frames
     if observer==nil||observer.defers!=0||len(observer.recoverSites)!=1||
        len(observer.calls)+len(observer.callbacks)+len(observer.funcTargets)+len(observer.literals)+len(observer.panicSites)!=0{return false}
     for f,frame:=range frames{
-       if frame==nil||len(frame.nilSites)+len(frame.callNilSites)!=0||frame.transparentTrap||
+       if frame==nil||len(frame.nilSites)+len(frame.callNilSites)!=0||frame.transparentTrap!=(carrier!=nil&&f==carrier.leaf.owner)||
           len(frame.divisionSites)+len(frame.shiftSites)+len(frame.sliceIndexSites)+len(frame.sliceViewSites)+len(frame.interfaceTrapSites)!=0{return false}
        if f!=proof.helper&&frame.defers!=0||f!=literal&&len(frame.recoverSites)!=0||
           f!=proof.target&&len(frame.panicSites)!=0{return false}
