@@ -439,19 +439,26 @@ func TestTypedIRUntouchedOfficialTypeparamSetsExactHeapSourceFirst(t *testing.T)
  typedIRNumericProductionParityExactHeapSourceFirst(t,typedIRPlainPanicOfficialSetsModule,typedIRPlainPanicOfficialSetsSource,"","")
 }
 
-// Retain the independently observed ordinary empty-profile boundary
-// in both public naming layouts. No native or Rust claim on refusal.
-func TestTypedIRUntouchedOfficialTypeparamSetsDefaultSourceRefusal(t *testing.T){
+// The unchanged original now has an independently checked ordinary
+// no-growth map-range append. Require native Go and Go-free Rust D/R in
+// both layouts, without the authenticated heap profile. The explicit
+// heap-profile qualification and its readable refusal remain separate.
+func TestTypedIRUntouchedOfficialTypeparamSetsOrdinaryBothLayouts(t *testing.T){
  const module=typedIRPlainPanicOfficialSetsModule
  typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
-  layout:"readable",
+  layout:"readable",canonicalStockFmt:true,
   sourceLoader:func(t *testing.T)map[string]string{
    return map[string]string{"go.mod":"module "+module+"\n\ngo 1.23\n","main.go":typedIRPlainPanicOfficialSetsSource(t)}
   },
   aliases:map[string]string{module:"plain_panic_snapshot"},packages:map[string]string{"main.go":module},
-  expectedSourceRefusal:&typedIRReadableNamingSourceRefusal{
-   Code:"typed-ir-unsupported",Path:"main.go",Line:69,Column:7,
-   Detail:"typed memory: append needs the authenticated Go target heap-growth profile",
+  expectedStderr:"",expectedExit:0,
+  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+   t.Helper()
+   for _,dir:=range []string{plain,readable}{
+    raw:=readFile(dir,"src/go/main.rs")
+    if bytes.Count(raw,[]byte("checked ordinary no-growth append proof reached growth"))!=1||
+       bytes.Contains(raw,[]byte("qualified_heap_capacity(")){t.Fatal("different actual unchanged sets ordinary append authority",dir)}
+   }
   },
  })
 }

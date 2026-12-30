@@ -24,6 +24,13 @@ type typedIRCheckedNoGrowthAppendProof struct {
     DynamicSpread bool `json:"DynamicSpread,omitempty"`
     SourceSliceSlot IRSymbolID `json:"SourceSliceSlot,omitempty"`
     CheckedDirectCallers int
+    MapRange bool `json:"MapRange,omitempty"`
+    RangeMapSlot IRSymbolID `json:"RangeMapSlot,omitempty"`
+    RangeProjected bool `json:"RangeProjected,omitempty"`
+    RangeFieldIndex int `json:"RangeFieldIndex,omitempty"`
+    RangeInitBlock IRBlockID `json:"RangeInitBlock,omitempty"`
+    RangeNextBlock IRBlockID `json:"RangeNextBlock,omitempty"`
+    RangeSelectedValue bool `json:"RangeSelectedValue,omitempty"`
 }
 type typedIRNoGrowthPoint struct{
     block IRBlockID
@@ -400,7 +407,8 @@ func typedIRNoGrowthCheckedCallers(p *IRProgram,b *typedIRInstanceBindings,targe
 }
 
 func (e irRustEmitter) checkedOrdinaryNoGrowthAppend(i IRInstr)*typedIRCheckedNoGrowthAppendProof{
-    return e.checkedOrdinaryNoGrowthAppendDiagnostic(i,nil)
+    if proof:=e.checkedOrdinaryNoGrowthAppendDiagnostic(i,nil);proof!=nil{return proof}
+    return e.checkedOrdinaryMapRangeNoGrowthAppend(i)
 }
 func (e irRustEmitter) checkedOrdinaryNoGrowthAppendDiagnostic(i IRInstr,report func(string))*typedIRCheckedNoGrowthAppendProof{
     refuse:=func(reason string)*typedIRCheckedNoGrowthAppendProof{if report!=nil{report(reason)};return nil}
