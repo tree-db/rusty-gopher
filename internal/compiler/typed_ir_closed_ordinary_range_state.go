@@ -89,11 +89,14 @@ func typedIRClosedOrdinaryRangeState(p *IRProgram,b *typedIRInstanceBindings,f *
   if !ok||ix.positions[id]!=nextAt||!reflect.DeepEqual(producer,next){return false}
  }
  first,last:=f.Blocks[initAt.block],f.Blocks[nextAt.block]
+ // Ordinary range lowering allocates next, body, done consecutively
+ // before emitting the branch. Do not derive semantic branch order
+ // from the very target list being authenticated.
+ body,done:=nextAt.block+1,nextAt.block+2
+ if body<=nextAt.block||done<=body||int(done)>=len(f.Blocks)||f.Blocks[body].ID!=body||f.Blocks[done].ID!=done{return false}
  if initAt.block==nextAt.block||initAt.index!=len(first.Instrs)-1||nextAt.index!=0||len(last.Instrs)!=1||
   !reflect.DeepEqual(first.Term,IRTerminator{Kind:IRJump,Targets:[]IRBlockID{nextAt.block},Span:state.Span})||
-  len(last.Term.Targets)!=2||last.Term.Targets[0]==last.Term.Targets[1]||
-  !reflect.DeepEqual(last.Term,IRTerminator{Kind:IRBranch,Inputs:[]IRValueID{next.Results[0]},Targets:last.Term.Targets,Span:state.Span})||
+  !reflect.DeepEqual(last.Term,IRTerminator{Kind:IRBranch,Inputs:[]IRValueID{next.Results[0]},Targets:[]IRBlockID{body,done},Span:state.Span})||
   !ix.dominates(initAt,nextAt){return false}
- for _,target:=range last.Term.Targets{if target==0||int(target)>=len(f.Blocks){return false}}
  return true
 }

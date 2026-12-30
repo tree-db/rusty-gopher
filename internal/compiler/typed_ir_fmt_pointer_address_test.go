@@ -505,34 +505,57 @@ func TestTypedIRCanonicalOrdinarySliceRangeStateActualSource(t *testing.T){
  }}
  if f==nil||len(states)!=2||states[0].Type!=states[1].Type{t.Fatal("different actual two range state roster",states)}
  proved:=func(v IRValue)bool{return typedIRClosedOrdinaryRangeState(p,q.familyBindings,f,v)}
- if !proved(states[0])||!proved(states[1]){t.Fatal("actual canonical range receipts")}
+ if !proved(states[0])||!proved(states[1])||!q.fmtPointerAddressCompatible(){t.Fatal("actual canonical range receipts")}
  var firstInit,secondInit,secondNext *IRInstr
+ var secondNextBlock *IRBlock
  for bi:=range f.Blocks{for j:=range f.Blocks[bi].Instrs{
   op:=&f.Blocks[bi].Instrs[j]
   if op.Op==IRRangeInit&&len(op.Results)==1{
    if op.Results[0]==states[0].ID{firstInit=op}
    if op.Results[0]==states[1].ID{secondInit=op}
   }
-  if op.Op==IRRangeNext&&len(op.Inputs)==1&&op.Inputs[0]==states[1].ID{secondNext=op}
+  if op.Op==IRRangeNext&&len(op.Inputs)==1&&op.Inputs[0]==states[1].ID{secondNext=op;secondNextBlock=&f.Blocks[bi]}
  }}
- if firstInit==nil||secondInit==nil||secondNext==nil||firstInit.Inputs[0]==secondInit.Inputs[0]{t.Fatal("different actual source range producer roster")}
+ if firstInit==nil||secondInit==nil||secondNext==nil||secondNextBlock==nil||firstInit.Inputs[0]==secondInit.Inputs[0]{t.Fatal("different actual source range producer roster")}
  // Retarget the second source sample to the earlier same-typed
  // first slice sample: valid physical typing is not source identity.
  original:=secondInit.Inputs[0]
  secondInit.Inputs[0]=firstInit.Inputs[0]
  if err:=verifyTypedIR(p);err!=nil{secondInit.Inputs[0]=original;t.Fatal("copied range sample not ordinary-valid",err)}
- accepted:=proved(states[1]);secondInit.Inputs[0]=original
- if accepted||!proved(states[1]){t.Fatal("retargeted range expression accepted or restoration failed")}
+ accepted:=proved(states[1])||q.fmtPointerAddressCompatible();secondInit.Inputs[0]=original
+ if accepted||!proved(states[1])||!q.fmtPointerAddressCompatible(){t.Fatal("retargeted range expression accepted or restoration failed")}
  // A same-type state cannot be shared by another source range, even
  // if the copied operand is a dominating value of the canonical type.
  original=secondNext.Inputs[0];secondNext.Inputs[0]=states[0].ID
  if err:=verifyTypedIR(p);err!=nil{secondNext.Inputs[0]=original;t.Fatal("copied state consumer not ordinary-valid",err)}
- accepted=proved(states[0])||proved(states[1]);secondNext.Inputs[0]=original
- if accepted||!proved(states[0])||!proved(states[1]){t.Fatal("noncanonical state use accepted or restoration failed")}
+ accepted=proved(states[0])||proved(states[1])||q.fmtPointerAddressCompatible();secondNext.Inputs[0]=original
+ if accepted||!proved(states[0])||!proved(states[1])||!q.fmtPointerAddressCompatible(){t.Fatal("noncanonical state use accepted or restoration failed")}
+ // The branch body/exit order is load-bearing even though swapping
+ // these two edges preserves the ordinary CFG's reach and dominance.
+ targets:=secondNextBlock.Term.Targets
+ if len(targets)!=2{t.Fatal("missing actual range branch target order")}
+ secondNextBlock.Term.Targets=[]IRBlockID{targets[1],targets[0]}
+ if err:=verifyTypedIR(p);err!=nil{secondNextBlock.Term.Targets=targets;t.Fatal("copied ordered range edges not ordinary-valid",err)}
+ accepted=proved(states[1])||q.fmtPointerAddressCompatible()
+ secondNextBlock.Term.Targets=targets
+ if accepted||!proved(states[1])||!q.fmtPointerAddressCompatible(){t.Fatal("swapped range body and exit retained fresh receipt or restoration failed")}
+ // The Rust iterator carrier still uses the physical RangeState kind.
+ // Neither a forged ordinary Go type nor that metadata combined with
+ // a same-typed substituted source sample can bypass the census.
+ metadata:=p.Types[states[0].Type]
+ p.Types[states[0].Type].Go=types.Typ[types.Int]
+ if err:=verifyTypedIR(p);err!=nil{p.Types[states[0].Type]=metadata;t.Fatal("copied nonnil range Go metadata not ordinary-valid",err)}
+ accepted=proved(states[0])||proved(states[1])||q.fmtPointerAddressCompatible()
+ if accepted{p.Types[states[0].Type]=metadata;t.Fatal("forged ordinary Go metadata hid actual range state")}
+ original=secondInit.Inputs[0];secondInit.Inputs[0]=firstInit.Inputs[0]
+ if err:=verifyTypedIR(p);err!=nil{p.Types[states[0].Type]=metadata;secondInit.Inputs[0]=original;t.Fatal("copied forged range metadata and source not ordinary-valid",err)}
+ accepted=proved(states[0])||proved(states[1])||q.fmtPointerAddressCompatible()
+ p.Types[states[0].Type]=metadata;secondInit.Inputs[0]=original
+ if accepted||!proved(states[0])||!proved(states[1])||!q.fmtPointerAddressCompatible(){t.Fatal("forged metadata and retarget retained fresh receipt or restoration failed")}
  // An arbitrary missing Go type is not the synthetic state receipt.
  row:=p.Types[states[0].Type];p.Types[states[0].Type].Kind=IRTypeSlice
- accepted=proved(states[0]);p.Types[states[0].Type]=row
- if accepted||!proved(states[0]){t.Fatal("unknown missing Go type accepted or restoration failed")}
+ accepted=proved(states[0])||q.fmtPointerAddressCompatible();p.Types[states[0].Type]=row
+ if accepted||!proved(states[0])||!q.fmtPointerAddressCompatible(){t.Fatal("unknown missing Go type accepted or restoration failed")}
  if err:=verifyTypedIR(p);err!=nil{t.Fatal("restored actual ordinary range source",err)}
  if err:=emitTypedIR(p,q);err!=nil{t.Fatal("actual exact range/pointer Rust emission",err)}
  if !bytes.Contains(p.Compiler.files["src/go/main.rs"],[]byte(".diagnostic_address_bytes()")){t.Fatal("missing actual checked pointer diagnostic emitter")}

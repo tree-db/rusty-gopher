@@ -267,11 +267,16 @@ func(q *typedIRInterfacePlanner) fmtPointerAddressObservations()([]typedIRFmtAdd
  for _,f:=range p.Functions{
   if f==nil||len(f.Values)==0{return nil,false}
   for _,value:=range f.Values[1:]{
-   actual:=typedIRMethodSiteValueType(p,f,value.ID)
-   if actual==nil{
+   if value.Type==0||int(value.Type)>=len(p.Types)||p.Types[value.Type].ID!=value.Type{return nil,false}
+   // The physical iterator carrier is selected by its IR kind, not
+   // by the absence of Go metadata. The receipt independently
+   // requires the synthetic type's Go field to be nil.
+   if p.Types[value.Type].Kind==IRTypeRangeState{
     if !typedIRClosedOrdinaryRangeState(p,q.familyBindings,f,value){return nil,false}
     continue
    }
+   actual:=typedIRMethodSiteValueType(p,f,value.ID)
+   if actual==nil{return nil,false}
    if basic,ok:=types.Unalias(actual).Underlying().(*types.Basic);ok&&basic.Kind()==types.UnsafePointer{return nil,false}
   }
   var census *typedIRFmtDomain
