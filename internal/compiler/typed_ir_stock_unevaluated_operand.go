@@ -15,6 +15,13 @@ func typedIRStockFoldedOperand(source *Package,parents map[ast.Node]ast.Node,ope
   if !ok||parent==nil{return nil}
   expr:=ast.Unparen(parent)
   if tv,known:=source.Info.Types[expr];known&&tv.Type!=nil&&tv.Value!=nil{return expr}
+  // Layout queries with a type-parameter-dependent size may not have
+  // a checker constant until concrete lowering. The same ordinary
+  // lowerer recognizes these exact checked unsafe builtin objects and
+  // computes their specialized layout without evaluating the operand.
+  if call,ok:=expr.(*ast.CallExpr);ok{
+   if _,checked:=typedIRGoLayoutCall(source,call);checked&&node==call.Args[0]{return call}
+  }
   node=parent
  }
 }

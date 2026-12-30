@@ -2,6 +2,7 @@ package compiler
 
 import (
  "fmt"
+ "go/ast"
  "go/constant"
  "os"
  "path/filepath"
@@ -155,12 +156,25 @@ func main(){println(int(size),int(unsafe.Sizeof(runtime.Version())))}
 import("runtime";"unsafe")
 func main(){println(runtime.Version(),int(unsafe.Sizeof(runtime.Version())))}
 `,1,1},
+  {"generic-folded-only",`package main
+import("runtime";"unsafe")
+func size[T any]() uintptr{return unsafe.Sizeof(struct{x T;s string}{s:runtime.Version()})}
+func main(){println(int(size[int8]()),int(size[[32]byte]()))}
+`,0,1},
+  {"generic-mixed",`package main
+import("runtime";"unsafe")
+func size[T any]() uintptr{return unsafe.Sizeof(struct{x T;s string}{s:runtime.Version()})}
+func main(){println(runtime.Version(),int(size[int8]()),int(size[[32]byte]()))}
+`,1,1},
  }{t.Run(row.name,func(t *testing.T){
   p:=readableStraightActualSource(t,row.source)
   q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
   if err!=nil||q==nil||s==nil||s.runtimeTarget==nil||verifyTypedIR(p)!=nil{t.Fatal("actual checker-folded Version source",err)}
   provider:=s.runtimeTarget
   if len(provider.versionCalls)!=row.evaluated||len(provider.versionFolded)!=row.folded||provider.checkConcreteIR()!=nil{t.Fatal("different evaluated/folded Version roster")}
+  if strings.HasPrefix(row.name,"generic-"){
+   for _,site:=range provider.versionFolded{typedIRStockTestRequireGenericFoldedLayout(t,p,s.bindings,site.constant,24,48)}
+  }
   loads:=0
   for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for j:=range block.Instrs{
    i:=&block.Instrs[j]
@@ -181,4 +195,28 @@ func main(){println(runtime.Version(),int(unsafe.Sizeof(runtime.Version())))}
   if loads!=row.evaluated{t.Fatal("different actual physical Version call count",loads,row.evaluated)}
   if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual checker-folded Version emission",err)}
  })}
+}
+
+func typedIRStockTestRequireGenericFoldedLayout(t *testing.T,p *IRProgram,b *typedIRInstanceBindings,expr ast.Expr,wantA,wantB uint64){
+ t.Helper()
+ call,ok:=expr.(*ast.CallExpr)
+ if !ok{t.Fatal("generic folded source is not a layout call")}
+ seen:=map[uint64]int{}
+ frames:=0
+ for _,f:=range p.Functions{
+  source,instance:=typedIRMethodSiteSourceOwner(b,f,expr)
+  if source==nil||instance==nil{continue}
+  frames++
+  op,checked:=typedIRGoLayoutCall(source,call)
+  if !checked||op!=typedIRGoSizeof||source.Info.Types[call].Value!=nil{t.Fatal("expected actual nonconstant checked generic layout")}
+  found:=0
+  for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+   if i.Op!=IRConst||i.Span!=p.SpanNode(call){continue}
+   u,ok:=constant.Uint64Val(i.Constant)
+   if !ok{t.Fatal("actual specialized layout is not an unsigned constant")}
+   seen[u]++;found++
+  }}
+  if found!=1{t.Fatal("different concrete layout constant census",found)}
+ }
+ if frames!=2||len(seen)!=2||seen[wantA]!=1||seen[wantB]!=1{t.Fatal("different actual layout instances/constants",frames,seen)}
 }

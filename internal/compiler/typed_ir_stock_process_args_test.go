@@ -237,6 +237,16 @@ func main(){fmt.Println(int(size),int(unsafe.Sizeof(os.Args)),count);os.Exit(7)}
 import("fmt";"os";"unsafe")
 func main(){fmt.Println(len(os.Args),int(unsafe.Sizeof(os.Args)));os.Exit(7)}
 `,1,1},
+  {"generic-folded-exit",`package main
+import("fmt";"os";"unsafe")
+func size[T any]() uintptr{return unsafe.Sizeof(struct{x T;s []string}{s:os.Args})}
+func main(){fmt.Println(int(size[int8]()),int(size[[32]byte]()));os.Exit(7)}
+`,0,1},
+  {"generic-mixed",`package main
+import("fmt";"os";"unsafe")
+func size[T any]() uintptr{return unsafe.Sizeof(struct{x T;s []string}{s:os.Args})}
+func main(){fmt.Println(len(os.Args),int(size[int8]()),int(size[[32]byte]()));os.Exit(7)}
+`,1,1},
  }{t.Run(row.name,func(t *testing.T){
   p:=readableStraightActualSource(t,row.source)
   q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
@@ -264,6 +274,10 @@ func main(){fmt.Println(len(os.Args),int(unsafe.Sizeof(os.Args)));os.Exit(7)}
     found++
    }}
    if found!=row.evaluated{t.Fatal("different evaluated Args load roster",found)}
+  }
+  if strings.HasPrefix(row.name,"generic-"){
+   proof:=owner.args;if proof==nil{proof=owner.foldedArgs}
+   for _,site:=range proof.folded{typedIRStockTestRequireGenericFoldedLayout(t,p,s.bindings,site.constant,32,56)}
   }
   if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual checker-folded Args emission",err)}
   // Preserve the exact protected ordinary memory bytes. The older
