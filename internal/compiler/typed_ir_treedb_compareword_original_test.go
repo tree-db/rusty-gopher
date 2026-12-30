@@ -286,9 +286,14 @@ func TestTypedIROriginalTreeDBCompareLeafKeyFromWord(t *testing.T){
   cmp,matched:=compareLeafKeyFromWord(a,b,skip)
   println(cmp,matched,len(a),cap(a),len(b),cap(b),a==nil,b==nil,bytes.Equal(ab,ac),bytes.Equal(bb,bc))
  }
- func main(){
 `)
+ // Keep every original observation and the native oracle, but don't put
+ // 137 expanded compound-literal fixtures in a single generated Rust
+ // function: pinned rustc 1.93.1 overflowed its own stack on that caller.
+ // Four rows per ordinary helper bounds the individual emitted frames.
+ const perHelper=4
  for i,row:=range rows{
+  if i%perHelper==0{fmt.Fprintf(&source,"func observeGroup%d(){\n",i/perHelper)}
   cmp,matched:=typedIRTreeDBCompareWordOracle(t,row)
   a,alo,ahi,alim:=typedIRTreeDBCompareWordBacking(row.a,i)
   b,blo,bhi,blim:=typedIRTreeDBCompareWordBacking(row.b,i+1)
@@ -297,7 +302,10 @@ func TestTypedIROriginalTreeDBCompareLeafKeyFromWord(t *testing.T){
   astr,bstr:=typedIRTreeDBCompareWordLiteral(a),typedIRTreeDBCompareWordLiteral(b)
   fmt.Fprintf(&source,"{ var ab []byte=%s; var bb []byte=%s; observe(%s,%s,ab,bb,%s,%s,%d) }\n",astr,bstr,av,bv,astr,bstr,row.skip)
   fmt.Fprintf(&expected,"%d %d %d %d %d %d %t %t true true\n",cmp,matched,len(row.a),alim-alo,len(row.b),blim-blo,row.a==nil,row.b==nil)
+  if i%perHelper==perHelper-1||i==len(rows)-1{source.WriteString("}\n")}
  }
+ source.WriteString("func main(){\n")
+ for i:=0;i<len(rows);i+=perHelper{fmt.Fprintf(&source,"observeGroup%d()\n",i/perHelper)}
  source.WriteString("}\n")
  typedIRNumericProductionParityExactSourceFirst(t,"example.test/treedb-original-compareword",func(*testing.T)string{return source.String()},"",expected.String())
 }
