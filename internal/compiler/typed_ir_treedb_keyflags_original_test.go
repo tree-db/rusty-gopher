@@ -19,7 +19,7 @@ import (
 // dependencies, not a complete original package translation.
 // The same exact synthetic main ran natively against the full original
 // package on Go 1.26.3 linux/amd64; its stdout was empty, stderr matches
-// the pinned 44-row oracle below. The combined page is the immutable
+// the pinned 72-row oracle below. The combined page is the immutable
 // existing native Builder output; the other five format pages are
 // explicitly authored known wire inputs, and invalid-type is authored.
 // Original source blobs: leaf.go 913593ff4c8dfe486f62f51879f3d9b9e090bce6,
@@ -669,14 +669,24 @@ func combined(){
  for _,i:=range []uint16{0,1,1,15,16,17,2,18}{
   k,f,err:=n.GetLeafKeyFlagsView(i)
   println("combined",i,string(k),f,err==nil,err==node.ErrCorruptedNode,err==node.ErrInvalidType)
+  if i==0 {println("direct-alias","combined",i,aliasAt(k,data,4055),aliasAt(k,data,4056))}
+  if i==16 {println("direct-alias","combined",i,aliasAt(k,data,4083),aliasAt(k,data,4084))}
  }
 }
 
-func observe(label string,data []byte){
+func aliasAt(k,data []byte,off int)bool{
+ return len(k)>0&&off>=0&&off<len(data)&& &k[0]==&data[off]
+}
+func observe(label string,data []byte,first,second,scratchSuffix int){
  n:=node.NewNode(data)
  for _,i:=range []uint16{0,1,1,0,1,2}{
   k,f,err:=n.GetLeafKeyFlagsView(i)
   println(label,i,string(k),f,err==nil,err==node.ErrCorruptedNode,err==node.ErrInvalidType)
+  off:=-1
+  if i==0 {off=first}
+  if i==1 {off=second}
+  if off>=0 {println("direct-alias",label,i,aliasAt(k,data,off),aliasAt(k,data,off+1))}
+  if i==1&&scratchSuffix>=0 {println("scratch-control",label,i,aliasAt(k,data,scratchSuffix))}
  }
 }
 func known0(){
@@ -684,81 +694,116 @@ func known0(){
  copy(data[12:],[]byte{68,0,2,0,100,0,140,0})
  copy(data[100:],[]byte{5,0,3,0,0,0,0,97,108,112,104,97,11,12,13,7,0,0,0,0,0,0,0})
  copy(data[140:],[]byte{6,0,0,0,0,0,2,97,108,112,105,110,101,7,0,0,0,0,0,0,0})
- observe("plain-revision",data)
+ observe("plain-revision",data,107,147,-1)
 }
 func known1(){
  data:=make([]byte,4096)
  copy(data[12:],[]byte{4,64,2,0,100,0,140,0})
  copy(data[100:],[]byte{5,0,3,0,0,0,0,11,12,13,97,108,112,104,97})
  copy(data[140:],[]byte{6,0,0,0,0,0,2,97,108,112,105,110,101})
- observe("columnar-v1",data)
+ observe("columnar-v1",data,110,147,-1)
 }
 func known2(){
  data:=make([]byte,4096)
  copy(data[12:],[]byte{4,128,2,0,100,0,140,0})
  copy(data[100:],[]byte{0,0,5,0,3,0,0,0,0,97,108,112,104,97,11,12,13})
  copy(data[140:],[]byte{3,0,3,0,0,0,0,0,2,105,110,101})
- observe("prefix-v1",data)
+ observe("prefix-v1",data,109,-1,149)
 }
 func known3(){
  data:=make([]byte,4096)
  copy(data[12:],[]byte{4,160,2,0,100,0,140,0})
  copy(data[100:],[]byte{0,5,0,3,97,108,112,104,97,11,12,13})
  copy(data[140:],[]byte{3,3,2,105,110,101})
- observe("prefix-v2",data)
+ observe("prefix-v2",data,104,-1,143)
 }
 func known4(){
  data:=make([]byte,4096)
  copy(data[12:],[]byte{4,68,2,0,245,15,250,15,0,1,3,1,0,2})
  copy(data[256:],[]byte{11,12,13})
  copy(data[4085:],[]byte("alphaalpine"))
- observe("columnar-v2",data)
+ observe("columnar-v2",data,4085,4090,-1)
 }
 func known5(){
  data:=make([]byte,4096)
  copy(data[12:],[]byte{3,0,0,0})
- observe("invalid-type",data)
+ observe("invalid-type",data,-1,-1,-1)
 }
-func main(){combined();known0();known1();known2();known3();known4();known5()}
+func plainTruncatedRevision(){
+ data:=make([]byte,4096)
+ copy(data[12:],[]byte{68,0,1,0,234,15})
+ copy(data[4074:],[]byte{5,0,3,0,0,0,0,97,108,112,104,97,11,12,13,7,0,0,0,0,0,0})
+ n:=node.NewNode(data)
+ k,f,err:=n.GetLeafKeyFlagsView(0)
+ println("plain-truncated-revision",k==nil,f,err==node.ErrCorruptedNode)
+}
+func main(){combined();known0();known1();known2();known3();known4();known5();plainTruncatedRevision()}
 `
 
 const typedIRTreeDBKeyFlagsNativeOracle = `combined 0 meta-key-000 0 true false false
+direct-alias combined 0 true false
 combined 1 meta-key-001 1 true false false
 combined 1 meta-key-001 1 true false false
 combined 15 meta-key-015 0 true false false
 combined 16 meta-key-016 1 true false false
+direct-alias combined 16 true false
 combined 17 meta-key-017 2 true false false
 combined 2 meta-key-002 2 true false false
 combined 18  0 false true false
 plain-revision 0 alpha 0 true false false
+direct-alias plain-revision 0 true false
 plain-revision 1 alpine 2 true false false
+direct-alias plain-revision 1 true false
 plain-revision 1 alpine 2 true false false
+direct-alias plain-revision 1 true false
 plain-revision 0 alpha 0 true false false
+direct-alias plain-revision 0 true false
 plain-revision 1 alpine 2 true false false
+direct-alias plain-revision 1 true false
 plain-revision 2  0 false false false
 columnar-v1 0 alpha 0 true false false
+direct-alias columnar-v1 0 true false
 columnar-v1 1 alpine 2 true false false
+direct-alias columnar-v1 1 true false
 columnar-v1 1 alpine 2 true false false
+direct-alias columnar-v1 1 true false
 columnar-v1 0 alpha 0 true false false
+direct-alias columnar-v1 0 true false
 columnar-v1 1 alpine 2 true false false
+direct-alias columnar-v1 1 true false
 columnar-v1 2  0 false false false
 prefix-v1 0 alpha 0 true false false
+direct-alias prefix-v1 0 true false
 prefix-v1 1 alpine 2 true false false
+scratch-control prefix-v1 1 false
 prefix-v1 1 alpine 2 true false false
+scratch-control prefix-v1 1 false
 prefix-v1 0 alpha 0 true false false
+direct-alias prefix-v1 0 true false
 prefix-v1 1 alpine 2 true false false
+scratch-control prefix-v1 1 false
 prefix-v1 2  0 false false false
 prefix-v2 0 alpha 0 true false false
+direct-alias prefix-v2 0 true false
 prefix-v2 1 alpine 2 true false false
+scratch-control prefix-v2 1 false
 prefix-v2 1 alpine 2 true false false
+scratch-control prefix-v2 1 false
 prefix-v2 0 alpha 0 true false false
+direct-alias prefix-v2 0 true false
 prefix-v2 1 alpine 2 true false false
+scratch-control prefix-v2 1 false
 prefix-v2 2  0 false false false
 columnar-v2 0 alpha 0 true false false
+direct-alias columnar-v2 0 true false
 columnar-v2 1 alpine 2 true false false
+direct-alias columnar-v2 1 true false
 columnar-v2 1 alpine 2 true false false
+direct-alias columnar-v2 1 true false
 columnar-v2 0 alpha 0 true false false
+direct-alias columnar-v2 0 true false
 columnar-v2 1 alpine 2 true false false
+direct-alias columnar-v2 1 true false
 columnar-v2 2  0 false true false
 invalid-type 0  0 false false true
 invalid-type 1  0 false false true
@@ -766,6 +811,7 @@ invalid-type 1  0 false false true
 invalid-type 0  0 false false true
 invalid-type 1  0 false false true
 invalid-type 2  0 false false true
+plain-truncated-revision true 0 true
 `
 
 func TestTypedIROriginalTreeDBKeyFlagsWholeDispatch(t *testing.T) {
@@ -788,7 +834,7 @@ func TestTypedIROriginalTreeDBKeyFlagsWholeDispatch(t *testing.T) {
         "internal/node/node.go":"359569707b62724e59e3b5a9cac9472c70f447f4e1cb3f379bc538c46b20bee6",
         "internal/node/internal.go":"d9839a8251ea856635f93f15fa53838924a7fc32850f3b63764df3f23d311de0",
         "internal/node/leaf.go":"012cc67779554fb77a2407f0cdd266345e80ea86ad92626db07d0572b5415d36",
-        "main.go":"93dfea405aefda724beb22b8ebe3904032758964588d974bad21830f81fabf61",
+        "main.go":"ffd16ea03e9ac8eabc3792ed3e32c61db8fa80b95d364a77b9845c835b032517",
         "internal/node/leaf_prefix_v2.go":"c23f1ac75921a51ca9c9adee5ef2e62b785e699ba54f4f3c9eb693177c5a81d3",
         "internal/node/leaf_columnar.go":"fe86ffaa72f474af60f74267e86a55e31c88d22d671d3ed36924e0d3348ee5c7",
         "internal/node/leaf_valueptr.go":"98f2c11c12cfd386409e02d5308cd7dddfa27a827a53f173175595ff2de3910f",
@@ -814,14 +860,17 @@ func TestTypedIROriginalTreeDBKeyFlagsWholeDispatch(t *testing.T) {
     literal,_,closed:=strings.Cut(literal,`")`)
     decoded,err:=strconv.Unquote("\""+literal+"\"")
     if !ok||!closed||err!=nil||actualPage==nil||decoded!=string(actualPage){t.Fatal("different actual Builder page in pinned unchanged source main",err)}
-    const rows=44
+    const rows=72
     expectedStream:=typedIRTreeDBKeyFlagsNativeOracle
-    if strings.Count(expectedStream,"\n")!=rows||fmt.Sprintf("%x",sha256.Sum256([]byte(expectedStream)))!="2d8e4479c0ab1bd121dd0edd07ef54db88dcad2d20bd06252dd67304187ae200"{t.Fatal("different pinned full native KeyFlags oracle")}
-    wantCounts:=map[string]int{"combined":8,"plain-revision":6,"columnar-v1":6,"prefix-v1":6,"prefix-v2":6,"columnar-v2":6,"invalid-type":6}
+    if strings.Count(expectedStream,"\n")!=rows||fmt.Sprintf("%x",sha256.Sum256([]byte(expectedStream)))!="b3878913aad06d067466ab2a24fc6692ede9c8e85e9bffe66d8f9090f990d3db"{t.Fatal("different pinned full native KeyFlags oracle")}
+    wantCounts:=map[string]int{"combined":8,"plain-revision":6,"columnar-v1":6,"prefix-v1":6,"prefix-v2":6,"columnar-v2":6,"invalid-type":6,"direct-alias":21,"scratch-control":6,"plain-truncated-revision":1}
     gotCounts:=map[string]int{}
     for _,line:=range strings.Split(strings.TrimSuffix(expectedStream,"\n"),"\n"){
         label,_,ok:=strings.Cut(line," ")
         if !ok||wantCounts[label]==0{t.Fatal("different KeyFlags observation",line)}
+        if label=="direct-alias"&&!strings.HasSuffix(line," true false"){t.Fatal("different actually measured direct backing identity",line)}
+        if label=="scratch-control"&&!strings.HasSuffix(line," false"){t.Fatal("different actually measured scratch view control",line)}
+        if label=="plain-truncated-revision"&&line!="plain-truncated-revision true 0 true"{t.Fatal("different actually measured truncated revision",line)}
         gotCounts[label]++
     }
     for label,count:=range wantCounts{
