@@ -350,9 +350,15 @@ func typedIRRecoverCapturedFormalObserver(p *IRProgram,q *typedIRInterfacePlanne
   binding=actual;count++
  }
  if count!=1||!typedIRRecoverCapturedFormalFrame(binding.target)||binding.target.Body!=literal.Body{return false}
- f:=binding.target
+ return typedIRRecoverObservationPrint(p,binding.target,mark)
+}
+
+// Exact observation print is independent of how this frame was entered.
+// Its direct or ordinary/nonactive role is authenticated by the caller.
+func typedIRRecoverObservationPrint(p *IRProgram,f *IRFunction,mark func(typedIRRecoverSite)bool)bool{
+ if !typedIRRecoverCapturedFormalFrame(f)||len(f.Body.List)!=1{return false}
  pkg:=p.SourcePackage(f.Package)
- stmt,ok:=literal.Body.List[0].(*ast.ExprStmt)
+ stmt,ok:=f.Body.List[0].(*ast.ExprStmt)
  if !ok||pkg==nil||pkg.Info==nil{return false}
  print,ok:=ast.Unparen(stmt.X).(*ast.CallExpr)
  if !ok||len(print.Args)!=2||print.Ellipsis.IsValid(){return false}

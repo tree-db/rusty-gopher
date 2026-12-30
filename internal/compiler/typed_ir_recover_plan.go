@@ -490,7 +490,7 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
     // nonnil captured ordinary literal is admitted only by its own
     // checked complete private cell/formal receipt.
     formals,formalOK=prepareTypedIRRecoverFormalWithCaptured(p,q,true)
-    if !formalOK||formals==nil||len(formals.captured)==0{return nil}
+    if !formalOK||formals==nil||len(formals.captured)+len(formals.ordinaryLiterals)==0{return nil}
  }
  if formals!=nil&&(combined!=nil||sliceIndexes!=nil||dataMakes!=nil||len(indexSites)!=0){return nil}
  s:=&typedIRRecoverPlan{program:p,formals:formals,constantReceivers:map[*IRFunction]*typedIRRecoverConstantReceiver{},combinedInit:combined,sliceIndexes:sliceIndexes,literals:map[*IRFunction]typedIRRecoverLiteral{},formations:map[typedIRRecoverSite]typedIRRecoverLiteral{},registrations:map[typedIRRecoverSite]typedIRRecoverLiteral{},literalValues:map[*IRFunction]map[IRValueID]bool{},recoverCalls:map[typedIRRecoverSite]IRInstr{},panicCalls:map[typedIRRecoverSite]IRInstr{},defers:map[typedIRRecoverSite]IRInstr{},nilCalls:map[typedIRRecoverSite]IRInstr{},divisions:map[typedIRRecoverSite]IRInstr{},shifts:map[typedIRRecoverSite]IRInstr{},named:map[*IRFunction]bool{},namedRegistrations:map[typedIRRecoverSite]*IRFunction{},errorProjections:map[*IRFunction]*typedIRRecoverErrorProjection{},errorProjectionSites:map[typedIRRecoverSite]*typedIRRecoverErrorProjection{},interfaceFrames:map[*IRFunction]*typedIRRecoverInterfaceFrame{},interfaceTrapSites:map[typedIRRecoverSite]*typedIRRecoverInterfaceTrap{}}
@@ -713,7 +713,7 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
              frame.funcTargets=append(frame.funcTargets,target)
           case IRMakeClosure:
              if f.InitOwner||len(i.Results)!=1||!typedIRRecoverCallable(valueType(i.Results[0])){return nil}
-             if s.formals.ordinaryCapturedFormation(p,k,i){
+             if s.formals.ordinaryCapturedFormation(p,k,i)||s.formals.ordinaryLiteralFormation(p,k,i){
                 // The actual terminal invocation edge is recorded by
                 // the existing formal call census. An ordinary
                 // transferred Func is not a deferred RecoveryLiteral.
@@ -825,7 +825,7 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
     stage="complete literal formation census"
     for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{if i.Op==IRMakeClosure{
        site:=typedIRRecoverSite{f,block.ID,j}
-       if _,ok:=s.formations[site];!ok&&!s.formals.ordinaryCapturedFormation(p,site,i){return nil}
+       if _,ok:=s.formations[site];!ok&&!s.formals.ordinaryCapturedFormation(p,site,i)&&!s.formals.ordinaryLiteralFormation(p,site,i){return nil}
     }}}
  }
  observedFrame,observedBlock,observedIndex=0,0,-1
@@ -874,7 +874,7 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
     if f.Closure!=0{
        if _,ok:=s.literals[f];!ok{
           captured:=s.formals.capturedFrame(f)
-          if captured==nil||captured.target!=f{return nil}
+          if (captured==nil||captured.target!=f)&&!s.formals.ordinaryLiteralTarget(f){return nil}
        }
     }
     for _,target:=range append(append([]*IRFunction(nil),a.callbacks...),a.funcTargets...){
@@ -987,7 +987,7 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
     }
  }
  stage="closed ordinary captured formal/real defer observer transaction"
- if !s.formals.capturedClosed(s,frames,pendingErrorProjections){return nil}
+ if !s.formals.capturedClosed(s,frames,pendingErrorProjections)||!s.formals.ordinaryLiteralClosed(s,frames,pendingErrorProjections){return nil}
  stage="closed nonnil callable formal profile"
  if s.formals==nil{for _,trap:=range s.interfaceTrapSites{if trap.kind==typedIRRecoverInterfaceMissingMethod{return nil}}}
  if s.formals!=nil{
