@@ -1,0 +1,332 @@
+package compiler
+
+import (
+ "go/ast"
+ "go/constant"
+ "go/token"
+ "go/types"
+ "reflect"
+)
+
+// A private source/physical cell custody receipt for the actual
+// directly transferred ordinary FuncLiteral, not a deferred recovery
+// literal or new panic grant. The public recovery plan does not select
+// this receipt until its distinct owner/queue integration is checked.
+type typedIRRecoverCapturedFormalReceipt struct{
+ owner,target,helper *IRFunction
+ slot IRSymbolID
+ object *types.Var
+ literal *ast.FuncLit
+ formation,transfer typedIRRecoverSite
+ effects map[typedIRRecoverSite]IRInstr
+ places map[typedIRRecoverSite]IRPlace
+}
+type typedIRRecoverCapturedFormalWrite struct{
+ frame *IRFunction
+ source *ast.AssignStmt
+ lhs *ast.Ident
+ rhs ast.Expr
+ declaration bool
+}
+type typedIRRecoverCapturedFormalRead struct{
+ frame *IRFunction
+ source *ast.CallExpr
+ arg *ast.Ident
+ ordinal int
+}
+func typedIRRecoverCapturedFormalFrame(f *IRFunction)bool{
+ return f!=nil&&!f.InitOwner&&f.Receiver==0&&f.RangeDeferOwner==0&&f.ManualAdapter==0&&f.localResource==nil&&
+  f.Body!=nil&&len(f.Params)==0&&len(f.Results)==0&&len(f.Blocks)==2&&f.Entry==1&&f.Blocks[1].ID==1&&
+  f.Blocks[1].Term.Kind==IRReturn&&!f.Blocks[1].Term.UseResultSlots&&len(f.Blocks[1].Term.Inputs)+len(f.Blocks[1].Term.Targets)==0
+}
+func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f,helper *IRFunction,
+ literal *ast.FuncLit,formation,transfer typedIRRecoverSite)(*typedIRRecoverCapturedFormalReceipt,bool){
+ fail:=func()(*typedIRRecoverCapturedFormalReceipt,bool){return nil,false}
+ if p==nil||q==nil||q.program!=p||q.familyBindings==nil||q.familyBindings.Program!=p||q.familyBindings.Graph==nil||
+    !typedIRRecoverCapturedFormalFrame(f)||!typedIRRecoverFormalFrame(helper)||p.Function(f.Symbol)!=f||
+    p.Function(helper.Symbol)!=helper||f.Symbol!=p.Entry||f.Closure!=0||f.Decl==nil||f.Decl.Body!=f.Body||
+    len(f.Captures)!=0||len(f.CapturedCells)!=1||f.Package!=helper.Package||literal==nil||
+    formation.owner!=f||transfer.owner!=f||formation.block!=1||transfer.block!=1||
+    formation.index<0||transfer.index!=formation.index+1||transfer.index>=len(f.Blocks[1].Instrs){return fail()}
+ b:=q.familyBindings
+ pkg:=p.SourcePackage(f.Package)
+ if pkg==nil||pkg.Info==nil||pkg.Type==nil||!typedIRWorkerLocalCells(b,f){return fail()}
+ ctor,call:=typedIRRecoverFormalAt(f,formation),typedIRRecoverFormalAt(f,transfer)
+ if ctor.Op!=IRMakeClosure||ctor.Span!=p.SpanNode(literal)||len(ctor.Results)!=1||len(ctor.Places)!=1||
+    call.Op!=IRCall||len(call.Inputs)!=1||len(call.Results)!=0||call.Inputs[0]!=ctor.Results[0]||
+    typedIRRecoverDirect(p,q,f,call)!=helper||!typedIRRecoverFormalSoleUse(f,ctor.Results[0],transfer){return fail()}
+ direct:=typedIRRecoverSourceCall(p,f,call,false)
+ if direct==nil||len(direct.Args)!=1||ast.Unparen(direct.Args[0])!=literal||!typedIRRecoverFormalStandalone(f,direct)||
+    !typedIRRecoverFormalOrder(transfer,call){return fail()}
+ target,sig,err:=typedIRWorkerLocalClosure(b,f,ctor)
+ if err!=nil||!typedIRRecoverCapturedFormalFrame(target)||!typedIRRecoverCallable(sig)||target.Closure==0||
+    target.Decl!=nil||target.Body!=literal.Body||target.Package!=f.Package||len(target.Captures)!=1||
+    len(target.CapturedCells)!=0||!typedIRWorkerLocalCells(b,target){return fail()}
+ closure:=b.Graph.Closure(target.Closure)
+ if closure==nil||closure.Literal!=literal||closure.Range!=nil||closure.Parent!=0||len(closure.Captures)!=1{return fail()}
+ capture:=closure.Captures[0]
+ declaration,ok:=capture.Declaration.(*ast.Ident)
+ slot:=f.CapturedCells[0]
+ if !ok||declaration==nil||capture.Var==nil||capture.Iteration!=typedIRCaptureOrdinary||
+    capture.Owner!=f.Decl||!capture.SharedCell||b.Graph.captureFrame(f.Instance,capture)!=f.Decl||
+    target.Captures[0]!=slot||slot==0||int(slot)>=len(p.Symbols)||pkg.Info.Defs[declaration]!=capture.Var||
+    b.locals[f.Instance][capture.Var]!=slot||!types.Identical(capture.Type,types.Typ[types.Int]){return fail()}
+ obj:=capture.Var
+ row:=p.Symbols[slot]
+ if row.ID!=slot||row.Object!=obj||row.Kind!=IRSymbolVar||row.Global||row.External||
+    !types.Identical(typedIRRecoverFormalType(p,row.Type),types.Typ[types.Int]){return fail()}
+ localCount:=0
+ for _,id:=range f.Locals{if id==slot{localCount++}}
+ if localCount!=1{return fail()}
+ // Exactly one checked lexical capture, not a borrowed cell from an
+ // unentered/nested/other retained literal.
+ captures:=0
+ for _,other:=range b.Graph.closures{
+  if other==nil{return fail()}
+  for _,v:=range other.Captures{
+   if v.Var==obj{
+    if other!=closure||v.Owner!=f.Decl||!v.SharedCell{return fail()}
+    captures++
+   }
+  }
+ }
+ if captures!=1{return fail()}
+ receipt:=&typedIRRecoverCapturedFormalReceipt{f,target,helper,slot,obj,literal,formation,transfer,
+  map[typedIRRecoverSite]IRInstr{},map[typedIRRecoverSite]IRPlace{}}
+ mark:=func(at typedIRRecoverSite)bool{
+  i:=typedIRRecoverFormalAt(at.owner,at)
+  if !typedIRRecoverExactInstruction(p,at,i){return false}
+  if prior,ok:=receipt.effects[at];ok{return reflect.DeepEqual(prior,i)}
+  receipt.effects[at]=typedIRRecoverCopiedInstruction(i)
+  return true
+ }
+ whole:=func(owner *IRFunction,id IRPlaceID)(IRPlace,bool){
+  if id==0||int(id)>=len(owner.Places){return IRPlace{},false}
+  pl:=owner.Places[id]
+  return pl,pl.ID==id&&pl.Kind==IRPlaceSymbol&&pl.Symbol==slot&&pl.Parent==0&&pl.Base==0&&pl.Index==0&&len(pl.Field)==0&&pl.Type==row.Type
+ }
+ capturedPlace,ok:=whole(f,ctor.Places[0])
+ if !ok||capturedPlace.Span!=p.SpanNode(literal)||!mark(formation)||!mark(transfer){return fail()}
+ receipt.places[formation]=capturedPlace
+ writes:=map[IRSpan]typedIRRecoverCapturedFormalWrite{}
+ reads:=map[IRSpan]typedIRRecoverCapturedFormalRead{}
+ sourceSeen:=map[*ast.Ident]bool{}
+ declarations:=0
+ // First source domain: the exact declared private scalar is read
+ // directly by ordinary print/println, written by original constant
+ // assign or += constant, and captured by the actual literal. No
+ // arbitrary computed input/address/alias or hidden lexical use.
+ for _,owner:=range []*IRFunction{f,target}{
+  valid:=true
+  ast.Inspect(owner.Body,func(n ast.Node)bool{
+   if !valid{return false}
+   switch x:=n.(type){
+   case *ast.FuncLit:
+    if owner!=f||x!=literal{valid=false}
+    return false
+   case *ast.GoStmt,*ast.DeferStmt:
+    valid=false;return false
+   case *ast.CallExpr:
+    if id,ok:=ast.Unparen(x.Fun).(*ast.Ident);ok&&pkg.Info.Uses[id]==types.Universe.Lookup("recover"){
+     valid=false;return false
+    }
+   }
+   return true
+  })
+  if !valid{return fail()}
+  for _,stmt:=range owner.Body.List{
+   switch x:=stmt.(type){
+   case *ast.AssignStmt:
+    if len(x.Lhs)!=1{continue}
+    id,ok:=ast.Unparen(x.Lhs[0]).(*ast.Ident)
+    if !ok||pkg.Info.Uses[id]!=obj&&pkg.Info.Defs[id]!=obj{continue}
+    isDecl:=pkg.Info.Defs[id]==obj
+    if len(x.Rhs)!=1||isDecl!=(x.Tok==token.DEFINE)||
+       !isDecl&&x.Tok!=token.ASSIGN&&x.Tok!=token.ADD_ASSIGN{return fail()}
+    if isDecl{if owner!=f||id!=declaration||x.End()>direct.Pos(){return fail()};declarations++}
+    rhs:=x.Rhs[0];tv,ok:=pkg.Info.Types[rhs]
+    span:=p.SpanNode(x)
+    if !ok||tv.Value==nil||tv.Type==nil||!types.AssignableTo(tv.Type,obj.Type())||span.File==0||
+       writes[span].source!=nil||sourceSeen[id]{return fail()}
+    writes[span]=typedIRRecoverCapturedFormalWrite{owner,x,id,rhs,isDecl}
+    if !isDecl{sourceSeen[id]=true}
+   case *ast.ExprStmt:
+    c,ok:=ast.Unparen(x.X).(*ast.CallExpr);if !ok{continue}
+    id,ok:=ast.Unparen(c.Fun).(*ast.Ident);if !ok{continue}
+    builtin:=pkg.Info.Uses[id]
+    if builtin!=types.Universe.Lookup("print")&&builtin!=types.Universe.Lookup("println"){continue}
+    for j,arg:=range c.Args{
+     aid,ok:=ast.Unparen(arg).(*ast.Ident);if !ok||pkg.Info.Uses[aid]!=obj{continue}
+     span:=p.SpanNode(aid)
+     if span.File==0||reads[span].source!=nil||sourceSeen[aid]{return fail()}
+     reads[span]=typedIRRecoverCapturedFormalRead{owner,c,aid,j};sourceSeen[aid]=true
+    }
+   }
+  }
+ }
+ if declarations!=1||len(reads)==0||len(writes)<2{return fail()}
+ for id,actual:=range pkg.Info.Uses{if actual==obj&&!sourceSeen[id]{return fail()}}
+ sourceCount:=0
+ for id:=range sourceSeen{if pkg.Info.Uses[id]!=obj{return fail()};sourceCount++}
+ if sourceCount!=len(sourceSeen){return fail()}
+ seenWrites:=map[IRSpan]bool{}
+ seenReads:=map[IRSpan]bool{}
+ seenPlace:=map[*IRFunction]map[IRPlaceID]bool{}
+ declareAt:=-1
+ seenCompound:=map[typedIRRecoverSite]bool{}
+ for _,owner:=range p.Functions{
+  if owner==nil||p.Function(owner.Symbol)!=owner{return fail()}
+  allowed:=owner==f||owner==target
+  for _,ids:=range [][]IRSymbolID{owner.Params,owner.Results,owner.Locals,owner.CapturedCells,owner.Captures}{
+   for _,id:=range ids{if id==slot&&!allowed{return fail()}}
+  }
+  seenPlace[owner]=map[IRPlaceID]bool{}
+  previous:=-1
+  if allowed{
+   for _,i:=range owner.Blocks[1].Instrs{
+    match:=-1
+    for k,stmt:=range owner.Body.List{
+     span:=p.SpanNode(stmt)
+     if span.File!=0&&i.Span.File==span.File&&i.Span.Start>=span.Start&&i.Span.End<=span.End&&i.Span.End>i.Span.Start{
+      if match!=-1{return fail()};match=k
+     }
+    }
+    if match<0||match<previous{return fail()};previous=match
+   }
+  }
+  for _,block:=range owner.Blocks[1:]{for j,i:=range block.Instrs{
+   at:=typedIRRecoverSite{owner,block.ID,j}
+   if i.Symbol==target.Symbol&&at!=formation{return fail()}
+   if i.Symbol==slot{
+    w:=writes[i.Span]
+    if owner!=f||!w.declaration||i.Op!=IRDeclare||i.Type!=row.Type||len(i.Inputs)+len(i.Results)+len(i.Places)!=0||
+       declareAt!=-1||!typedIRRetainedPlainLocalEffect(i)||j>=formation.index||!mark(at){return fail()}
+    declareAt=j
+   }
+   for _,pid:=range i.Places{
+    if pid==0||int(pid)>=len(owner.Places){return fail()}
+    pl:=owner.Places[pid]
+    if pl.Symbol!=slot{continue}
+    if !allowed||len(i.Places)!=1{return fail()}
+    exact,ok:=whole(owner,pid);if !ok{return fail()}
+    seenPlace[owner][pid]=true
+    if prior,ok:=receipt.places[at];ok&&!reflect.DeepEqual(prior,exact){return fail()}
+    receipt.places[at]=exact
+    switch i.Op{
+    case IRMakeClosure:
+     if at!=formation{return fail()}
+    case IRLoad:
+     if w,ok:=writes[i.Span];ok&&w.source.Tok==token.ADD_ASSIGN{
+      if w.frame!=owner||pl.Span!=p.SpanNode(w.lhs)||len(i.Inputs)!=0||len(i.Results)!=1||i.Type!=row.Type||
+         i.Symbol!=0||!typedIRRetainedPlainLocalEffect(i)||!mark(at){return fail()}
+      seenCompound[at]=true
+      continue
+     }
+     read:=reads[i.Span]
+     if read.source==nil||read.frame!=owner||seenReads[i.Span]||pl.Span!=i.Span||len(i.Inputs)!=0||
+        len(i.Results)!=1||i.Symbol!=0||i.Type!=row.Type||!typedIRRetainedPlainLocalEffect(i){return fail()}
+     count:=0
+     for k,op:=range block.Instrs{
+      if op.Op!=IRCall||op.Span!=p.SpanNode(read.source){continue}
+      site:=typedIRRecoverSite{owner,block.ID,k}
+      if read.ordinal>=len(op.Inputs)||op.Inputs[read.ordinal]!=i.Results[0]||k<=j||
+         !typedIRRecoverFormalSoleUse(owner,i.Results[0],site)||op.Symbol==0||int(op.Symbol)>=len(p.Symbols){return fail()}
+      builtin:=p.Symbols[op.Symbol].Object
+      if builtin!=types.Universe.Lookup("print")&&builtin!=types.Universe.Lookup("println"){return fail()}
+      expected:=make([]types.Type,len(op.Inputs))
+      for m,v:=range op.Inputs{expected[m]=typedIRRecoverFormalValue(p,owner,v)}
+      if !typedIRRecoverBuiltinSource(p,owner,op,builtin)||
+         !typedIRRecoverSampledScalarValues(p,owner,site,op.Inputs,read.source.Args,expected)||!mark(site){return fail()}
+      count++
+     }
+     if count!=1||!mark(at){return fail()}
+     seenReads[i.Span]=true
+    case IRStore:
+     w:=writes[i.Span]
+     if w.source==nil||w.frame!=owner||seenWrites[i.Span]||pl.Span!=p.SpanNode(w.lhs)||
+        len(i.Inputs)!=1||len(i.Results)!=0||i.Symbol!=0||!typedIRRetainedPlainLocalEffect(i){return fail()}
+     if w.declaration&&(owner!=f||declareAt<0||declareAt>=j||j>=formation.index){return fail()}
+     v:=i.Inputs[0]
+     def,ok:=typedIRRecoverFormalUniqueDef(owner,v)
+     if !ok||def.block!=block.ID||def.index>=j||!typedIRRecoverFormalSoleUse(owner,v,at){return fail()}
+     constantAt:=def
+     if w.source.Tok==token.ADD_ASSIGN{
+      binary:=typedIRRecoverFormalAt(owner,def)
+      if def.index!=j-1||def.index<2||binary.Op!=IRBinary||binary.Token!=token.ADD||binary.Span!=i.Span||binary.Type!=row.Type||
+         len(binary.Inputs)!=2||len(binary.Results)!=1||binary.Results[0]!=v{return fail()}
+      left,leftOK:=typedIRRecoverFormalUniqueDef(owner,binary.Inputs[0])
+      right,rightOK:=typedIRRecoverFormalUniqueDef(owner,binary.Inputs[1])
+      if !leftOK||!rightOK||left.block!=block.ID||right.block!=block.ID||
+         left.index!=def.index-1||right.index!=def.index-2||!seenCompound[left]||
+         !typedIRRecoverFormalSoleUse(owner,binary.Inputs[0],def)||!typedIRRecoverFormalSoleUse(owner,binary.Inputs[1],def)||
+         !mark(def){return fail()}
+      delete(seenCompound,left);constantAt=right
+     }
+     c:=typedIRRecoverFormalAt(owner,constantAt);tv:=pkg.Info.Types[w.rhs]
+     if c.Op!=IRConst||c.Span!=p.SpanNode(ast.Unparen(w.rhs))||len(c.Results)!=1||c.Constant==nil||c.Constant.Kind()!=tv.Value.Kind()||
+        !constant.Compare(c.Constant,token.EQL,tv.Value)||!types.Identical(typedIRRecoverFormalValue(p,owner,c.Results[0]),obj.Type())||
+        !mark(constantAt)||!mark(at){return fail()}
+     seenWrites[i.Span]=true
+    default:return fail()
+    }
+   }
+  }}
+  for _,pl:=range owner.Places[1:]{if pl.Symbol==slot&&!seenPlace[owner][pl.ID]{return fail()}}
+ }
+ if declareAt<0||len(seenWrites)!=len(writes)||len(seenReads)!=len(reads)||len(seenCompound)!=0{return fail()}
+ return receipt,true
+}
+
+func(s *typedIRRecoverFormalPlan) capturedFrame(f *IRFunction)*typedIRRecoverCapturedFormalReceipt{
+ if s==nil||f==nil{return nil}
+ if proof:=s.capturedOwners[f];proof!=nil{return proof}
+ for _,proof:=range s.captured{if proof!=nil&&proof.target==f{return proof}}
+ return nil
+}
+func(s *typedIRRecoverFormalPlan) ordinaryCapturedFormation(p *IRProgram,k typedIRRecoverSite,i IRInstr)bool{
+ if s==nil{return false}
+ proof:=s.captured[k]
+ return proof!=nil&&proof.formation==k&&proof.owner==k.owner&&proof.target!=nil&&i.Op==IRMakeClosure&&
+    reflect.DeepEqual(s.formations[k],i)&&typedIRRecoverExactInstruction(p,k,i)
+}
+
+// This new ordinary capture route proves only its original one-shot
+// helper and directly deferred recover observation. The generic outer
+// frame/operation, queue and acyclic call census still owns all actual
+// unrelated effects and does not borrow this cell receipt as authority.
+func(s *typedIRRecoverFormalPlan) capturedClosed(plan *typedIRRecoverPlan,frames map[*IRFunction]*typedIRRecoverFrame,pending map[*IRFunction]*typedIRRecoverErrorProjection)bool{
+ if s==nil||len(s.captured)==0{return true}
+ if plan==nil||plan.program!=s.program||plan.formals!=s||len(s.captured)!=1||len(s.capturedOwners)!=1||
+    plan.transparent!=nil||plan.combinedInit!=nil||plan.sliceIndexes!=nil||
+    len(plan.constantReceivers)+len(plan.interfaceFrames)+len(plan.interfaceTrapSites)+len(plan.errorProjections)+len(pending)+
+    len(plan.named)+len(plan.namedRegistrations)+len(plan.nilCalls)+len(plan.divisions)+len(plan.shifts)!=0||
+    len(plan.literals)!=1||len(plan.formations)!=1||len(plan.registrations)!=1||len(plan.defers)!=1||
+    len(plan.recoverCalls)!=1||len(plan.panicCalls)>1{return false}
+ for _,proof:=range s.captured{
+    if proof==nil||proof.owner==nil||proof.target==nil||proof.helper==nil||
+       s.capturedOwners[proof.owner]!=proof{return false}
+    owner,helper,target:=frames[proof.owner],frames[proof.helper],frames[proof.target]
+    if owner==nil||helper==nil||target==nil||len(helper.calls)!=1||helper.calls[0]!=proof.target||
+       helper.defers!=1||len(helper.literals)!=1||len(helper.callbacks)!=0||
+       len(target.calls)+len(target.callbacks)+len(target.funcTargets)+len(target.literals)+len(target.recoverSites)!=0||target.defers!=0{return false}
+    outgoing:=0
+    for _,callee:=range owner.calls{if callee==proof.helper{outgoing++}}
+    if outgoing!=1{return false}
+    literal:=helper.literals[0]
+    binding,ok:=plan.literals[literal]
+    if !ok||literal==proof.target||binding.target!=literal||binding.registration.owner!=proof.helper||
+       plan.registrations[binding.registration]!=binding{return false}
+    observer:=frames[literal]
+    if observer==nil||observer.defers!=0||len(observer.recoverSites)!=1||
+       len(observer.calls)+len(observer.callbacks)+len(observer.funcTargets)+len(observer.literals)+len(observer.panicSites)!=0{return false}
+    for f,frame:=range frames{
+       if frame==nil||len(frame.nilSites)+len(frame.callNilSites)!=0||frame.transparentTrap||
+          len(frame.divisionSites)+len(frame.shiftSites)+len(frame.sliceIndexSites)+len(frame.sliceViewSites)+len(frame.interfaceTrapSites)!=0{return false}
+       if f!=proof.helper&&frame.defers!=0||f!=literal&&len(frame.recoverSites)!=0||
+          f!=proof.target&&len(frame.panicSites)!=0{return false}
+    }
+    for site:=range plan.panicCalls{if site.owner!=proof.target{return false}}
+    for site:=range plan.recoverCalls{if site.owner!=literal{return false}}
+ }
+ return true
+}
