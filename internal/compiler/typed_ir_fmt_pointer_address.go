@@ -1,0 +1,227 @@
+package compiler
+
+import (
+ "fmt"
+ "go/ast"
+ "go/constant"
+ "go/token"
+ "go/types"
+ "reflect"
+)
+
+// Bare diagnostic addresses are not the recursive ordinary %v pointer
+// aggregate profile, and do not authorize address arithmetic or a
+// different carrier. The selected complete command is worker-free.
+func typedIRFmtPointerAddressSpec(s *typedIRFmtSpec)bool{
+ return s!=nil&&s.verb=='p'&&s.flags==0&&s.width==-1&&s.precision==-1
+}
+func typedIRFmtPointerAddressNonzero(t types.Type,budget *int,depth int)bool{
+ if t==nil||depth>16||*budget<=0{return false};*budget--
+ switch u:=types.Unalias(t).Underlying().(type){
+ case *types.Basic:return typedIRFmtDefaultScalar(t)&&u.Info()&types.IsUntyped==0
+ case *types.Pointer:return true // ordinary owned Ptr has nonzero storage
+ case *types.Struct:
+  for i:=0;i<u.NumFields();i++{if typedIRFmtPointerAddressNonzero(u.Field(i).Type(),budget,depth+1){return true}}
+ case *types.Array:return u.Len()>0&&typedIRFmtPointerAddressNonzero(u.Elem(),budget,depth+1)
+ }
+ return false
+}
+func typedIRFmtPointerAddressType(p *IRProgram,t types.Type)bool{
+ if p==nil||t==nil||p.IntBits!=64||p.GoSizes==nil||p.StockProfile==nil||
+  p.StockProfile.GoVersion!="go1.26.3"||p.StockProfile.GoOS!="linux"||p.StockProfile.GoArch!="amd64"||
+  p.StockProfile.GoAMD64!="v1"||!typedIRFmtPlainPointerProgram(p){return false}
+ ptr,ok:=types.Unalias(t).(*types.Pointer)
+ if !ok||typedIRFmtChildMethods(t){return false}
+ layout,ok:=concreteGoMemoryLayout(ptr.Elem(),p.GoSizes)
+ budget:=256
+ return ok&&layout.Width>0&&typedIRFmtPointerAddressNonzero(ptr.Elem(),&budget,0)
+}
+
+// The existing domain reaches the actual direct box with its unique
+// active value and origin. Do not inherit this diagnostic permission
+// through a forwarded interface, conversion, or stored dynamic value.
+func(d *typedIRFmtDomain) pointerAddressOperand(actual *typedIRDynamicType,origin IRValueID)bool{
+ if d==nil||d.q==nil||actual==nil||origin==0||len(d.active)!=1||!typedIRFmtPointerAddressSpec(d.spec)||
+  !typedIRFmtPointerAddressType(d.q.program,actual.Go){return false}
+ var boxed IRValueID
+ for v:=range d.active{boxed=v}
+ op,ok:=d.defs[boxed]
+ if !ok||op.Op!=IRBox||len(op.Inputs)!=1||op.Inputs[0]!=origin{return false}
+ var site IRInstr
+ found:=0
+ for _,block:=range d.fn.Blocks[1:]{for _,call:=range block.Instrs{
+  if call.Op!=IRCall||len(call.Inputs)!=2{continue}
+  pack,ok:=d.defs[call.Inputs[1]]
+  if !ok||pack.Op!=IRComposite{continue}
+  for _,v:=range pack.Inputs{if v==boxed{found++;site=call}}
+ }}
+ return found==1&&d.pointerAddressSite(site,boxed,origin,actual.Go,*d.spec)
+}
+
+// Rejoin precisely the original canonical call, literal and positional
+// box/pack, including the sampled pointer's actual source storage. The
+// only new address-to-text consumer is a terminal diagnostic: discarded
+// Printf, or direct Sprintf immediately consumed by builtin panic.
+func(d *typedIRFmtDomain) pointerAddressSite(call IRInstr,boxed,origin IRValueID,want types.Type,spec typedIRFmtSpec)bool{
+ if d==nil||d.q==nil||d.fn==nil||d.q.program==nil||!typedIRFmtPointerAddressSpec(&spec){return false}
+ q,p,f:=d.q,d.q.program,d.fn
+ b:=q.familyBindings
+ if b==nil||b.Program!=p||b.Graph==nil||p.Function(f.Symbol)!=f||!typedIRFmtPointerAddressType(p,want)||
+  call.Op!=IRCall||call.Symbol==0||int(call.Symbol)>=len(p.Symbols)||call.Callee!=0||call.Closure!=0||
+  call.Receiver!=IRReceiverNone||call.DeclaringReceiver!=0||len(call.Places)!=0||len(call.FieldPath)!=0||
+  call.Spread||call.Ellipsis||call.Token!=token.ILLEGAL||call.Constant!=nil||call.Index!=0||
+  call.BoundMask!=0||len(call.CompositeKeys)!=0||len(call.SelectCases)!=0||call.SelectDefault||len(call.Inputs)!=2||
+  checkTypedIRStockExternalInstance(p,b,call)!=nil{return false}
+ imported,e:=q.actualStockPackage("fmt")
+ row:=p.Symbols[call.Symbol]
+ method,ok:=row.Object.(*types.Func)
+ if e!=nil||imported==nil||!imported.Complete()||!ok||method==nil||method.Pkg()!=imported||
+  method.Origin()!=method||imported.Scope().Lookup(method.Name())!=method||!row.External{return false}
+ if method.Name()!="Printf"&&method.Name()!="Sprintf"{return false}
+ sig,ok:=method.Type().(*types.Signature)
+ if !ok||!typedIRMethodSiteIdentical(typedIRMethodSiteType(p,call.Type),sig){return false}
+ args:=[]types.Type{types.Typ[types.String],types.NewSlice(types.Universe.Lookup("any").Type())}
+ if method.Name()=="Printf"{
+  if !irStdSignature(sig,true,args,[]types.Type{types.Typ[types.Int],types.Universe.Lookup("error").Type()})||len(call.Results)!=0{return false}
+ }else if !irStdSignature(sig,true,args,[]types.Type{types.Typ[types.String]})||len(call.Results)!=1||
+  !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,call.Results[0]),types.Typ[types.String]){return false}
+ phase:=newTypedIRDirectSprintPhase(q)
+ if phase==nil{return false}
+ expr,src,inst,ok:=phase.sourceLookup(q,f,call.Span,func(expr ast.Expr)bool{
+  c,yes:=ast.Unparen(expr).(*ast.CallExpr)
+  if !yes||c.Ellipsis.IsValid(){return false}
+  ref,yes:=b.Graph.Resolve(f.Instance,c.Fun)
+  return yes&&ref.Kind==typedIRDirectFunction&&ref.Origin==method&&ref.Instance==call.Instance&&
+   ref.Signature!=nil&&types.Identical(ref.Signature,sig)
+ })
+ if !ok||src==nil||src.Info==nil||inst==nil||src!=p.SourcePackage(f.Package){return false}
+ source,ok:=ast.Unparen(expr).(*ast.CallExpr)
+ if !ok||len(source.Args)<2{return false}
+ fmtLit,ok:=ast.Unparen(source.Args[0]).(*ast.BasicLit)
+ tv:=src.Info.Types[ast.Unparen(source.Args[0])]
+ if !ok||fmtLit.Kind!=token.STRING||tv.Value==nil||tv.Value.Kind()!=constant.String{return false}
+ format,err:=d.formatLiteral(call.Inputs[0],map[IRValueID]bool{})
+ values,e2:=d.packedValues(call.Inputs[1])
+ if err!=nil||e2!=nil||format!=constant.StringVal(tv.Value)||len(values)!=len(source.Args)-1{return false}
+ formatOp,ok:=d.defs[call.Inputs[0]]
+ if !ok||formatOp.Op!=IRConst||formatOp.Constant==nil||formatOp.Constant.Kind()!=constant.String||
+  !constant.Compare(tv.Value,token.EQL,formatOp.Constant)||len(formatOp.Results)!=1||formatOp.Results[0]!=call.Inputs[0]||
+  formatOp.Span!=p.SpanNode(fmtLit){return false}
+ pieces,e:=parseTypedIRFmtMode(format,len(values),false);if e!=nil{return false}
+ ordinal:=-1
+ for j,v:=range values{if v==boxed{if ordinal>=0{return false};ordinal=j}}
+ if ordinal<0||d.uses[boxed]!=1||d.uses[call.Inputs[1]]!=1{return false}
+ selected:=0
+ for _,piece:=range pieces{if piece.index==ordinal&&piece.spec==spec{selected++}}
+ if selected==0{return false}
+ box,ok:=d.defs[boxed];pack,pok:=d.defs[call.Inputs[1]]
+ plainPack:=pack;plainPack.Index=0;plainPack.CompositeKeys=nil
+ anyType:=types.Universe.Lookup("any").Type()
+ if !ok||!pok||box.Op!=IRBox||box.Symbol!=0||!typedIRRetainedPlainLocalEffect(box)||box.Span!=call.Span||
+  len(box.Places)!=0||len(box.Inputs)!=1||box.Inputs[0]!=origin||len(box.Results)!=1||box.Results[0]!=boxed||
+  !typedIRMethodSiteIdentical(typedIRMethodSiteType(p,box.Type),anyType)||
+  !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,boxed),anyType)||
+  !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,origin),want)||
+  pack.Op!=IRComposite||pack.Symbol!=0||!typedIRRetainedPlainLocalEffect(plainPack)||pack.Span!=call.Span||
+  len(pack.Places)!=0||len(pack.Results)!=1||pack.Results[0]!=call.Inputs[1]||
+  !typedIRMethodSiteIdentical(typedIRMethodSiteType(p,pack.Type),types.NewSlice(anyType)){return false}
+ // Exact frame source and unique physical producers, not a same-typed
+ // lookalike pointer slot. The original formatter evaluates format and
+ // operands before ordered boxes and the checked sequential pack.
+ ix:=newTypedIRStaticCallableIndex(b,f,phase.files)
+ if ix==nil||ix.base.source!=src{return false}
+ at:=typedIRStaticCallablePosition{}
+ found:=0
+ for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
+  if reflect.DeepEqual(i,call){at=typedIRStaticCallablePosition{block.ID,j};found++}
+ }}
+ if found!=1||at.block==0{return false}
+ fmtAt,from,boxAt,packAt:=ix.positions[call.Inputs[0]],ix.positions[origin],ix.positions[boxed],ix.positions[call.Inputs[1]]
+ if fmtAt.block!=at.block||from.block!=at.block||boxAt.block!=at.block||packAt.block!=at.block||
+  fmtAt.index>=from.index||from.index>=boxAt.index||boxAt.index>=packAt.index||packAt.index>=at.index{return false}
+ lastSample,lastBox:=fmtAt.index,-1
+ firstBox:=ix.positions[values[0]].index
+ for j,v:=range values{
+  op,ok:=d.defs[v]
+  if !ok||op.Op!=IRBox||len(op.Inputs)!=1||len(op.Results)!=1||op.Results[0]!=v||d.uses[v]!=1{return false}
+  sample,boxing:=ix.positions[op.Inputs[0]],ix.positions[v]
+  producer,ok:=d.defs[op.Inputs[0]]
+  if !ok||sample.block!=at.block||boxing.block!=at.block||sample.index<=lastSample||sample.index>=firstBox||
+   boxing.index<=lastBox||boxing.index>=packAt.index||
+   (producer.Span!=p.SpanNode(source.Args[j+1])&&producer.Span!=p.SpanNode(ast.Unparen(source.Args[j+1]))){return false}
+  lastSample,lastBox=sample.index,boxing.index
+ }
+ storage:=&typedIRExplicitReceiverStorage{b:b,p:p,f:f,index:ix,source:src,activeValues:map[IRValueID]bool{},
+  activePlaces:map[IRPlaceID]bool{},after:fmtAt,operandBlock:at.block}
+ arg:=source.Args[ordinal+1]
+ if !typedIRMethodSiteIdentical(storage.actual(arg),want)||!storage.value(arg,origin,want,boxAt,0,false){return false}
+ // Match the actual source parent as well as the physical result use.
+ if method.Name()=="Printf"{
+  if len(call.Results)!=0{return false}
+  _,_,roots:=typedIRMethodSiteSourceRoots(b,f)
+  count:=0
+  for _,root:=range roots{if root!=nil{ast.Inspect(root,func(n ast.Node)bool{
+   if _,literal:=n.(*ast.FuncLit);literal{return false}
+   s,ok:=n.(*ast.ExprStmt);if ok&&ast.Unparen(s.X)==source{count++};return true
+  })}}
+  return count==1
+ }
+ if len(call.Results)!=1||d.uses[call.Results[0]]!=1{return false}
+ block:=f.Blocks[at.block]
+ if at.index+1>=len(block.Instrs)||at.index+1!=len(block.Instrs)-1{return false}
+ panicOp:=block.Instrs[at.index+1]
+ if panicOp.Op!=IRCall||panicOp.Symbol==0||int(panicOp.Symbol)>=len(p.Symbols)||
+  p.Symbols[panicOp.Symbol].Kind!=IRSymbolBuiltin||p.Symbols[panicOp.Symbol].Object!=types.Universe.Lookup("panic")||
+  !typedIRRetainedPlainLocalEffect(panicOp)||len(panicOp.Places)!=0||
+  len(panicOp.Inputs)!=1||panicOp.Inputs[0]!=call.Results[0]||len(panicOp.Results)!=0{return false}
+ _,owner,_,ok:=phase.sourceLookup(q,f,panicOp.Span,func(expr ast.Expr)bool{
+  outer,yes:=ast.Unparen(expr).(*ast.CallExpr)
+  if !yes||outer.Ellipsis.IsValid()||len(outer.Args)!=1||ast.Unparen(outer.Args[0])!=source{return false}
+  ident,yes:=ast.Unparen(outer.Fun).(*ast.Ident)
+  return yes&&src.Info.Uses[ident]==types.Universe.Lookup("panic")
+ })
+ return ok&&owner==src
+}
+
+// The existing finalized per-site format pieces are the only demand
+// receipt. Rejoin all actual p sites, read-only, before attaching a
+// concrete pointer capability to its static box. Never mutate q.Box or
+// borrow the ordinary %v pointer aggregate's authorization.
+func(q *typedIRInterfacePlanner) fmtPointerAddressDemand(p *IRProgram,t types.Type)(bool,error){
+ if q==nil||q.program!=p||q.inventoryPending||t==nil{return false,nil}
+ selected:=false
+ if len(q.fmtPieces)==0{return false,nil}
+ for site,pieces:=range q.fmtPieces{
+  has:=false
+  for _,piece:=range pieces{if piece.index>=0&&piece.spec.verb=='p'{has=true}}
+  if !has{continue}
+  if q.stock==nil||!q.stock.matches(p,q){return false,fmt.Errorf("different finalized stock pointer diagnostic owner")}
+  f:=site.fn
+  if f==nil||p.Function(f.Symbol)!=f{return false,fmt.Errorf("different actual pointer diagnostic function")}
+  d,err:=q.nativeFmtDomainCensus(f)
+  if err!=nil{return false,err}
+  var call IRInstr;count:=0
+  for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+   if op.Op==IRCall&&op.Symbol==site.symbol&&len(op.Inputs)==2&&op.Inputs[0]==site.format&&op.Inputs[1]==site.pack{call=op;count++}
+  }}
+  values,err:=d.packedValues(site.pack)
+  format,e:=d.formatLiteral(site.format,map[IRValueID]bool{})
+  actual,e2:=parseTypedIRFmtMode(format,len(values),false)
+  if count!=1||err!=nil||e!=nil||e2!=nil||!reflect.DeepEqual(actual,pieces){return false,fmt.Errorf("different actual finalized pointer diagnostic format/pack")}
+  for _,piece:=range pieces{
+   if piece.index<0||piece.spec.verb!='p'{continue}
+   if piece.index>=len(values){return false,fmt.Errorf("different actual pointer diagnostic ordinal")}
+   v:=values[piece.index];box,ok:=d.defs[v]
+   if !ok||len(box.Inputs)!=1{return false,fmt.Errorf("different actual pointer diagnostic box")}
+   origin:=box.Inputs[0]
+   want,err:=irInterfaceValueType(p,f,origin)
+   if err!=nil||want==nil{return false,fmt.Errorf("different actual pointer diagnostic concrete type")}
+   descriptor:=q.fmtConcreteAlready(want)
+   if descriptor==nil||!q.boxed[descriptor.ID]||!d.pointerAddressSite(call,v,origin,want,piece.spec){
+    return false,fmt.Errorf("different actual finalized pointer diagnostic source proof")
+   }
+   if types.Identical(want,t){selected=true}
+  }
+ }
+ return selected,nil
+}
