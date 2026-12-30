@@ -186,6 +186,35 @@ func main(){println(int(unsafe.Sizeof(func(){println(runtime.Version())})))}
 import("runtime";"unsafe")
 func main(){println(runtime.Version(),int(unsafe.Sizeof(func(){println(runtime.Version())})))}
 `,1,1},
+  {"nested-folded-closure",`package main
+import("runtime";"unsafe")
+func main(){println(int(unsafe.Sizeof(func(){_ = func(){println(runtime.Version())}})))}
+`,0,1},
+  {"nested-folded-closure-mixed",`package main
+import("runtime";"unsafe")
+func main(){println(runtime.Version(),int(unsafe.Sizeof(func(){_ = func(){println(runtime.Version())}})))}
+`,1,1},
+  {"range-folded-literal",`package main
+import "runtime"
+func main(){for range [1]func(){func(){println(runtime.Version())}}{println(1)}}
+`,0,1},
+  {"range-evaluated-literal",`package main
+import "runtime"
+func main(){for _,f:=range [1]func(){func(){println(runtime.Version())}}{f()}}
+`,1,0},
+  {"range-active-literal-body",`package main
+import "runtime"
+func main(){for range [1]int{0}{func(){println(runtime.Version())}()}}
+`,1,0},
+  {"range-transitive-capture",`package main
+import "runtime"
+func main(){x:=5;f:=func(){for range [1]func(){func(){println(x,runtime.Version())}}{println(1)}};f()}
+`,0,1},
+  {"range-callback-capture",`package main
+import "runtime"
+func seq(yield func(int)bool){if !yield(2){return}}
+func main(){x:=5;for i:=range seq{for range [1]func(){func(){println(x,runtime.Version())}}{println(i)}}}
+`,0,1},
  }{t.Run(row.name,func(t *testing.T){
   p:=readableStraightActualSource(t,row.source)
   q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
@@ -195,6 +224,7 @@ func main(){println(runtime.Version(),int(unsafe.Sizeof(func(){println(runtime.V
   if strings.HasPrefix(row.name,"generic-"){
    for _,site:=range provider.versionFolded{typedIRStockTestRequireGenericFoldedLayout(t,p,s.bindings,site.constant,24,48)}
   }
+  typedIRStockTestRequireFoldedClosureGraph(t,p,s.bindings,row.name)
   loads:=0
   for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for j:=range block.Instrs{
    i:=&block.Instrs[j]
@@ -239,4 +269,21 @@ func typedIRStockTestRequireGenericFoldedLayout(t *testing.T,p *IRProgram,b *typ
   if found!=1{t.Fatal("different concrete layout constant census",found)}
  }
  if frames!=2||len(seen)!=2||seen[wantA]!=1||seen[wantB]!=1{t.Fatal("different actual layout instances/constants",frames,seen)}
+}
+
+func typedIRStockTestRequireFoldedClosureGraph(t *testing.T,p *IRProgram,b *typedIRInstanceBindings,name string){
+ t.Helper()
+ want:=-1
+ switch name{
+ case "nested-folded-closure","nested-folded-closure-mixed","range-folded-literal":want=0
+ case "range-evaluated-literal","range-active-literal-body","range-transitive-capture","range-callback-capture":want=1
+ }
+ if want<0{return}
+ graph:=b.Graph.Closures()
+ physical:=0
+ for _,f:=range p.Functions{if f.Closure!=0{physical++}}
+ if len(graph)!=want||physical!=want{t.Fatal("different actual graph/physical closure census",name,len(graph),physical,want)}
+ if name=="range-transitive-capture"||name=="range-callback-capture"{
+  if len(graph[0].Captures)!=0{t.Fatal("unevaluated range operand created a transitive capture",name,graph[0].Captures)}
+ }
 }

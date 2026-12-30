@@ -3,11 +3,14 @@ package compiler
 import(
  "bytes"
  "context"
+ "encoding/json"
  "fmt"
  "os"
  "os/exec"
  "path/filepath"
+ "reflect"
  "runtime"
+ "go/types"
  "strings"
  "testing"
  "time"
@@ -469,11 +472,32 @@ func main(){fmt.Println(int(unsafe.Sizeof(func(){_ = os.Args})));os.Exit(7)}
 import("fmt";"os";"unsafe")
 func main(){fmt.Println(len(os.Args),int(unsafe.Sizeof(func(){_ = os.Args})));os.Exit(7)}
 `,1,1},
+  {"nested-folded-closure",`package main
+import("fmt";"os";"unsafe")
+func main(){fmt.Println(int(unsafe.Sizeof(func(){_ = func(){_ = os.Args}})));os.Exit(7)}
+`,0,1},
+  {"nested-folded-closure-mixed",`package main
+import("fmt";"os";"unsafe")
+func main(){fmt.Println(len(os.Args),int(unsafe.Sizeof(func(){_ = func(){_ = os.Args}})));os.Exit(7)}
+`,1,1},
+  {"range-folded-literal",`package main
+import("fmt";"os")
+func main(){for range [1]func(){func(){fmt.Println(len(os.Args))}}{fmt.Println(1)};os.Exit(7)}
+`,0,1},
+  {"range-evaluated-literal",`package main
+import("fmt";"os")
+func main(){for _,f:=range [1]func(){func(){fmt.Println(len(os.Args))}}{f()};os.Exit(7)}
+`,1,0},
+  {"range-active-literal-body",`package main
+import("fmt";"os")
+func main(){for range [1]int{0}{func(){fmt.Println(len(os.Args))}()};os.Exit(7)}
+`,1,0},
  }{t.Run(row.name,func(t *testing.T){
   p:=readableStraightActualSource(t,row.source)
   q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
   if err!=nil||q==nil||s==nil||s.processExit==nil||!s.processExit.exit||verifyTypedIR(p)!=nil{t.Fatal("actual checker-folded os.Args/Exit source",err)}
   owner:=s.processExit
+  typedIRStockTestRequireFoldedClosureGraph(t,p,s.bindings,row.name)
   if row.evaluated==0{
    if owner.args!=nil||row.folded==0&&owner.foldedArgs!=nil||row.folded!=0&&(owner.foldedArgs==nil||len(owner.foldedArgs.source)!=0||len(owner.foldedArgs.folded)!=row.folded){t.Fatal("different folded-only Args source receipt")}
   }else{
@@ -527,5 +551,83 @@ func main(){fmt.Println(len(os.Args),int(unsafe.Sizeof(func(){_ = os.Args})));os
   if row.evaluated==0{
    if !os.IsNotExist(err)||bytes.Contains(root,[]byte("mod go_process_args;")){t.Fatal("folded-only/absent Args acquired runtime asset",err)}
   }else if err!=nil||!bytes.Equal(asset,typedIRProcessArgsRuntime)||bytes.Count(root,[]byte("mod go_process_args;"))!=1{t.Fatal("missing actual unique optional Args runtime asset",err)}
+ })}
+}
+
+func TestTypedIRProcessArgsFoldedImportOwners(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ const module="example.test/folded-import-owner"
+ const helperFolded=`package helper
+import("fmt";"os")
+func Value() int{fmt.Println("helper");return len([1][]string{os.Args})}
+`
+ const mainExit=`package main
+import("fmt";"os";"example.test/folded-import-owner/helper")
+func main(){fmt.Println(helper.Value());os.Exit(7)}
+`
+ for _,row:=range []struct{name,main,helper,foldedPath string;args,exit,reject bool}{
+  {"source-only",`package main
+import("fmt";"os")
+func main(){fmt.Println(len([1][]string{os.Args}))}
+`,"",module,false,false,false},
+  {"mixed-exit",mainExit,helperFolded,module+"/helper",false,true,false},
+  {"mixed-args",`package main
+import("fmt";"os";"example.test/folded-import-owner/helper")
+func main(){fmt.Println(len(os.Args),helper.Value())}
+`,helperFolded,module+"/helper",true,false,false},
+  {"missing-helper-fmt",mainExit,`package helper
+import "os"
+func Value()int{return len([1][]string{os.Args})}
+`,"",false,true,true},
+  {"other-unentered-os-source",mainExit,`package helper
+import("fmt";"os")
+func dormant(){_ = os.Stdout}
+func Value()int{fmt.Println("helper");return len([1][]string{os.Args})}
+`,"",false,true,true},
+  {"blank-helper-os-import",mainExit,`package helper
+import("fmt";_ "os")
+func Value()int{fmt.Println("helper");return 1}
+`,"",false,true,true},
+ }{t.Run(row.name,func(t *testing.T){
+  dir:=t.TempDir()
+  mod:="module "+module+"\n\ngo 1.23\n"
+  for n,body:=range map[string]string{"go.mod":mod,"main.go":row.main}{if err:=os.WriteFile(filepath.Join(dir,n),[]byte(body),0600);err!=nil{t.Fatal(err)}}
+  if row.helper!=""{
+   sub:=filepath.Join(dir,"helper");if err:=os.Mkdir(sub,0700);err!=nil{t.Fatal(err)}
+   if err:=os.WriteFile(filepath.Join(sub,"helper.go"),[]byte(row.helper),0600);err!=nil{t.Fatal(err)}
+  }
+  p,err:=loadTypedIR(dir,".","omit")
+  if row.reject{
+   if err==nil&&p!=nil{
+    q,_,prepareErr:=typedIRErrorsJoinPrepareOrdinary(p);err=prepareErr
+    if err==nil&&q!=nil{err=emitTypedIR(p,q)}
+   }
+   if err==nil{t.Fatal("unproved os source-only importer admitted")}
+   return
+  }
+  if err!=nil||p==nil{t.Fatal("actual folded-only os source",err)}
+  q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
+  if err!=nil||q==nil||s==nil||s.processExit==nil||verifyTypedIR(p)!=nil{t.Fatal("actual prepared folded-only os import",err)}
+  owner:=s.processExit
+  if (owner.args!=nil)!=row.args||owner.exit!=row.exit||len(owner.foldedOwners)!=1{t.Fatal("different actual operation roles/source-only import census")}
+  var source *types.Package
+  for src,count:=range owner.foldedOwners{if src.Path()==row.foldedPath&&count==1{source=src}}
+  if source==nil||q.standardUses[source][owner.os]||!q.ownsStandardImport(source,owner.os)||owner.revalidate(s)!=nil{t.Fatal("source-only os importer incorrectly needs or lacks physical role")}
+  old:=owner.foldedOwners[source];delete(owner.foldedOwners,source)
+  bad:=owner.revalidate(s);accepted:=q.ownsStandardImport(source,owner.os)
+  owner.foldedOwners[source]=old
+  if bad==nil||accepted||owner.revalidate(s)!=nil||!q.ownsStandardImport(source,owner.os){t.Fatal("missing final folded-only os import owner not refused/restored",bad,accepted)}
+  if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual folded-only os importer emission",err)}
+  for _,readable:=range []bool{false,true}{
+   generated:=filepath.Join(t.TempDir(),"out")
+   if status:=runTypedIRWithOrdinaryResourcesLayout(dir,".",generated,"none","","omit","","","",typedIRMaintenanceOptions{},typedIRDiagnosticOptions{},false,"","",readable,readable);status!=0{t.Fatal("actual folded-only os import source",readable,status)}
+   raw,err:=os.ReadFile(filepath.Join(generated,"go2rust-stock-process-exit.json"));if err!=nil{t.Fatal(err)}
+   var receipt struct{Operations []string `json:"operations"`;FoldedOwners []string `json:"args_folded_only_startup_owners"`}
+   if err=json.Unmarshal(raw,&receipt);err!=nil{t.Fatal(err)}
+   want:=[]string{};if row.args{want=append(want,"os.Args")};if row.exit{want=append(want,"os.Exit(int)")}
+   if !reflect.DeepEqual(receipt.Operations,want)||len(receipt.FoldedOwners)!=1||receipt.FoldedOwners[0]!=row.foldedPath{t.Fatal("different actual source-only startup receipt",string(raw))}
+   asset,err:=os.ReadFile(filepath.Join(generated,"src","go_process_args.rs"))
+   if row.args{if err!=nil||!bytes.Equal(asset,typedIRProcessArgsRuntime){t.Fatal("missing evaluated Args runtime asset",err)}}else if !os.IsNotExist(err){t.Fatal("source-only importer acquired Args runtime asset",err)}
+  }
  })}
 }

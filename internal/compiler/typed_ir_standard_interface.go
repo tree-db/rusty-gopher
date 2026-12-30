@@ -321,6 +321,12 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
     if dep.Path()=="strings"&&q.stock!=nil&&q.stock.stringIndex!=nil{
         return q.standardUses[source][dep]&&q.stock.matches(q.program,q)&&q.stock.stringIndex.owns(source,dep)
     }
+    // An independently checked ordinary folded-only os.Args importer
+    // has no executable os operation and must own its redundant startup
+    // edge separately. Preserve the generic/dormant fallback below.
+    if dep.Path()=="os"&&q.stock!=nil&&q.stock.matches(q.program,q)&&q.stock.processExit!=nil&&q.stock.processExit.foldedOwners[source]>0{
+        return q.stock.processExit.ownsFoldedStandardImport(q.stock,source,dep)
+    }
     if !q.standardUses[source][dep]{return false}
     if dep.Path()=="io"&&(q.stock==nil||!q.stock.matches(q.program,q)||!q.stock.ioStartup.owns(q.program,dep)){
         return false

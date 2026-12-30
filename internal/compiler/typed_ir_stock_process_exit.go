@@ -295,6 +295,7 @@ type typedIRProcessExitProvider struct {
     exit bool
     args *typedIRProcessArgs
     foldedArgs *typedIRProcessArgs // exact source facts only; no process argument runtime asset
+    foldedOwners map[*types.Package]int // independent source-only os startup edges, never physical operations
 }
 
 func typedIRProcessExitOrdinary(p *IRProgram) bool {
@@ -423,6 +424,79 @@ func typedIRProcessExitDemand(p *IRProgram,target *types.Package)bool{
     return false
 }
 
+
+func(u *typedIRProcessExitProvider) prepareFoldedImportOwners()(map[*types.Package]int,error){
+    bad:=func()(map[*types.Package]int,error){return nil,fmt.Errorf("different actual folded-only os.Args importer or admitted fmt-to-os source edge")}
+    if u==nil||u.transaction==nil||u.transaction.program==nil||u.transaction.owner==nil{return bad()}
+    s:=u.transaction;p:=s.program
+    proof:=u.args;if proof==nil{proof=u.foldedArgs}
+    out:=map[*types.Package]int{}
+    if proof==nil||len(proof.folded)==0{return out,nil}
+    // A genuine operation in one importer never grants another
+    // importer's source-only edge. Derive physical owners from the
+    // exact existing checked Args/Exit operation geometry, not from
+    // the standardUses ledger.
+    physical:=map[*types.Package]bool{}
+    if u.args!=nil{for f,rows:=range u.args.physical{
+        for _,site:=range rows{
+            src:=p.SourcePackage(f.Package)
+            if src==nil||src!=site.source||src.Type==nil{return bad()}
+            physical[src.Type]=true
+        }
+    }}
+    for _,f:=range p.Functions{for _,b:=range f.Blocks[1:]{for _,i:=range b.Instrs{
+        if !u.matches(i.Symbol){continue}
+        if !u.exit||u.checkCall(f,i)!=nil{return bad()}
+        src:=p.SourcePackage(f.Package);if src==nil||src.Type==nil{return bad()}
+        physical[src.Type]=true
+    }}}
+    bySource:=map[*Package]map[*ast.Ident]bool{}
+    for expr,site:=range proof.folded{
+        source:=site.source
+        if source==nil||source.Type==nil||source.Info==nil||site.constant==nil||
+            p.SourcePackage(p.packageIDs[source.Type])!=source{return bad()}
+        if physical[source.Type]{continue}
+        var id *ast.Ident
+        switch x:=ast.Unparen(expr).(type){
+        case *ast.Ident:id=x
+        case *ast.SelectorExpr:id=x.Sel
+        }
+        if id==nil||source.Info.Uses[id]!=proof.variable||!proof.allowed[id]{return bad()}
+        if bySource[source]==nil{bySource[source]=map[*ast.Ident]bool{}}
+        if bySource[source][id]{return bad()};bySource[source][id]=true
+    }
+    for source,ids:=range bySource{
+        if s.owner.standardUses[source.Type][u.os]||!s.owner.ownsStandardImport(source.Type,u.console){return bad()}
+        actual:=false
+        for _,dep:=range source.Type.Imports(){if dep==u.os{actual=true}}
+        if !actual{return bad()}
+        // No other os source observation (including an unentered
+        // source function or an unrelated dormant Exit call) gets
+        // permission from this independent folded-only import edge.
+        for id,obj:=range source.Info.Uses{
+            if obj!=nil&&obj.Pkg()==u.os&&!ids[id]{return bad()}
+        }
+        for _,owner:=range proof.source{if owner==source{return bad()}}
+        imports:=0
+        for _,file:=range source.Files{for _,im:=range file.Imports{
+            pn:=source.Info.PkgNameOf(im)
+            if pn!=nil&&pn.Imported()==u.os{
+                if pn.Pkg()!=source.Type||pn.Name()=="_"{return bad()}
+                imports++
+            }
+        }}
+        if imports==0||len(ids)==0{return bad()}
+        out[source.Type]=len(ids)
+    }
+    return out,nil
+}
+
+func(u *typedIRProcessExitProvider) ownsFoldedStandardImport(s *preparedTypedIRStock,source,dep *types.Package)bool{
+    return u!=nil&&s!=nil&&u.transaction==s&&s.owner!=nil&&s.owner.stock==s&&
+        source!=nil&&dep==u.os&&u.foldedOwners[source]>0&&
+        !s.owner.standardUses[source][dep]&&u.revalidate(s)==nil
+}
+
 func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProvider, error) {
 	p := s.program
 	var target *types.Package
@@ -445,8 +519,14 @@ func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProv
 	}
     active:=typedIRProcessExitDemand(p,target)
     argsActive:=typedIRProcessArgsDemand(p,target)
+    var foldedOnly *typedIRProcessArgs
 	if !active&&!argsActive {
-		return nil, nil // no new import or startup authority
+        if !typedIRProcessExitOrdinary(p){return nil,nil}
+        var err error
+        foldedOnly,err=typedIRProcessArgsSourceFor(s,target)
+        if err!=nil{return nil,err}
+        if foldedOnly==nil||len(foldedOnly.folded)==0{return nil,nil}
+        if len(foldedOnly.source)!=0{return nil,fmt.Errorf("missing actual evaluated os.Args physical demand")}
 	}
 	if !typedIRProcessExitOrdinary(p) {
 		return nil, fmt.Errorf("ordinary os.Exit requires a complete ordinary command without test, manual or native source substitutions")
@@ -467,8 +547,11 @@ func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProv
             if err:=s.owner.recordStandardUse(f.Package,f.Places[pid].Symbol);err!=nil{return nil,err}
         }}
     }else{
-        u.foldedArgs,err=typedIRProcessArgsSourceFor(s,target)
-        if err!=nil{return nil,err}
+        u.foldedArgs=foldedOnly
+        if u.foldedArgs==nil{
+            u.foldedArgs,err=typedIRProcessArgsSourceFor(s,target)
+            if err!=nil{return nil,err}
+        }
         if u.foldedArgs!=nil&&len(u.foldedArgs.source)!=0{return nil,fmt.Errorf("missing actual evaluated os.Args physical demand")}
     }
 	if err := u.checkedSourceCensus(); err != nil {
@@ -493,6 +576,9 @@ func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProv
 	if err != nil {
 		return nil, err
 	}
+    u.foldedOwners,err=u.prepareFoldedImportOwners()
+    if err!=nil{return nil,err}
+    if !u.exit&&u.args==nil&&len(u.foldedOwners)==0{return nil,fmt.Errorf("missing actual source-only os.Args import owner")}
 	return u, nil
 }
 
@@ -541,6 +627,9 @@ func (u *typedIRProcessExitProvider) revalidate(s *preparedTypedIRStock) error {
         if err!=nil{return err}
         if fresh!=nil&&len(fresh.source)!=0||!u.foldedArgs.same(fresh){return fmt.Errorf("different actual final folded-only os.Args source receipt")}
     }
+    current,err:=u.prepareFoldedImportOwners()
+    if err!=nil||len(current)!=len(u.foldedOwners){return fmt.Errorf("different actual final folded-only os.Args import owners")}
+    for source,count:=range current{if u.foldedOwners[source]!=count{return fmt.Errorf("different actual final folded-only os.Args import owner")}}
 	return u.checkedSourceCensus()
 }
 
@@ -557,6 +646,12 @@ func (u *typedIRProcessExitProvider) receipt(s *preparedTypedIRStock) ([]byte, e
 			owners = append(owners, source.Path())
 		}
 	}
+    foldedOwners:=[]string{}
+    for source:=range u.foldedOwners{
+        foldedOwners=append(foldedOwners,source.Path())
+        owners=append(owners,source.Path())
+    }
+    sort.Strings(foldedOwners)
 	sort.Strings(owners)
 	if len(owners) == 0 {
 		return nil, fmt.Errorf("missing actual ordinary process-exit owner")
@@ -569,7 +664,7 @@ func (u *typedIRProcessExitProvider) receipt(s *preparedTypedIRStock) ([]byte, e
         operations:=[]string{"os.Args"}
         if u.exit{operations=append(operations,"os.Exit(int)")}
         count:=0;for _,rows:=range u.args.physical{count+=len(rows)}
-        return json.MarshalIndent(map[string]any{
+        receipt:=map[string]any{
             "schema":"go2rust-ordinary-process/v2",
             "operations":operations,
             "startup":"existing_admitted_direct_fmt_to_os_edge_redundant",
@@ -582,15 +677,19 @@ func (u *typedIRProcessExitProvider) receipt(s *preparedTypedIRStock) ([]byte, e
             "args_actual_physical_loads":count,
             "args_storage":"shared_process_slice_raw_unix_bytes_authenticated_escaping_append_capacity",
             "test_coverage_and_race_hooks":"absent_in_selected_ordinary_profile",
-        },"","  ")
+        }
+        if len(foldedOwners)!=0{receipt["args_folded_only_startup_owners"]=foldedOwners}
+        return json.MarshalIndent(receipt,"","  ")
     }
     // Preserve the original Exit-only receipt for ordinary programs
     // with no Args source. Folded-only Args remain a checked source
     // observation, not an independently prepared process operation.
     if u.foldedArgs!=nil{
-        return json.MarshalIndent(map[string]any{
+        operations:=[]string{}
+        if u.exit{operations=append(operations,"os.Exit(int)")}
+        receipt:=map[string]any{
             "schema":"go2rust-ordinary-process/v2",
-            "operations":[]string{"os.Exit(int)"},
+            "operations":operations,
             "startup":"existing_admitted_direct_fmt_to_os_edge_redundant",
             "owners":owners,
             "selected_source_hook_census_sha256":u.sourceProof,
@@ -598,8 +697,10 @@ func (u *typedIRProcessExitProvider) receipt(s *preparedTypedIRStock) ([]byte, e
             "args_actual_folded_source_sites":len(u.foldedArgs.folded),
             "args_actual_physical_loads":0,
             "test_coverage_and_race_hooks":"absent_in_selected_ordinary_profile",
-            "exit_status":"linux_amd64_int32_process_exit",
-        },"","  ")
+        }
+        if u.exit{receipt["exit_status"]="linux_amd64_int32_process_exit"}
+        if len(foldedOwners)!=0{receipt["args_folded_only_startup_owners"]=foldedOwners}
+        return json.MarshalIndent(receipt,"","  ")
     }
 	return json.MarshalIndent(map[string]any{
 		"schema": "go2rust-ordinary-process-exit/v1",
