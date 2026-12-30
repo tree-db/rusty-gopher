@@ -5,6 +5,7 @@ import (
  "go/types"
  "os"
  "path/filepath"
+ "strings"
  "testing"
 )
 
@@ -40,7 +41,7 @@ func TestTypedIRFmtSignedDecimalIntSliceBothLayouts(t *testing.T){
    t.Helper()
    for _,dir:=range []string{plain,readable}{
     raw:=readFile(dir,"src/go/main.rs")
-    for _,marker:=range []string{"aggregate_signed_decimal(item, spec)","aggregate_bytes(","aggregate_raw_string(&item, spec)","aggregate_quoted_string(&item, spec)"}{
+    for _,marker:=range []string{"aggregate_signed_decimal(i64::from(item), spec)","aggregate_bytes(","aggregate_raw_string(&item, spec)","aggregate_quoted_string(&item, spec)"}{
      if !bytes.Contains(raw,[]byte(marker)){t.Fatal("missing actual preserved or new aggregate formatter",marker,dir)}
     }
    }
@@ -175,4 +176,52 @@ func main(){println(fmt.Sprintf("%d",any(nil)))}
    if _,e:=os.Stat(out);!os.IsNotExist(e){t.Fatal("adjacent refused source generated output",e)}
   })
  }
+}
+
+
+// This exercises only the emitter's width-independent expression.
+// The public typed-IR loader still requires Linux/amd64; a synthetic
+// IntBits value is not a supported public 32-bit translation profile.
+func TestTypedIRFmtSignedDecimalIntSliceEmitterWidthNormalization(t *testing.T){
+ typ:=types.NewSlice(types.Typ[types.Int])
+ for _,bits:=range []int{32,64}{
+  e:=irRustEmitter{p:&IRProgram{IntBits:bits}}
+  branches,err:=e.staticAggregateFmtBranches(typ,"value")
+  if err!=nil{t.Fatal("different checked slice formatter expression",bits,err)}
+  source:=strings.Join(branches,"\n")
+  if strings.Count(source,"aggregate_signed_decimal(i64::from(item), spec)")!=1||
+   strings.Contains(source,"aggregate_signed_decimal(item, spec)"){
+   t.Fatal("missing explicit sign-preserving widening in emitted slice callback",bits,source)
+  }
+ }
+}
+
+// Even without a fmt import or a format call, Rust type-checks the
+// attached boxed dynamic formatter callback. Keep an independently
+// observable ordinary box/assertion and require its emitted widening
+// in both supported naming layouts.
+func TestTypedIRFmtSignedDecimalIntSliceBoxOnlyBothLayouts(t *testing.T){
+ const module="example.test/boxed-int-slice-without-fmt"
+ const program=`package main
+func main(){
+ v:=any([]int{-2147483648,2147483647})
+ got,ok:=v.([]int)
+ println(ok,len(got),got[0],got[1])
+}
+`
+ typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+  layout:"readable",
+  source:map[string]string{"go.mod":"module "+module+"\n\ngo 1.23\n","main.go":program},
+  aliases:map[string]string{module:"boxed_int_slice_without_fmt"},packages:map[string]string{"main.go":module},
+  expectedStderr:"true 2 -2147483648 2147483647\n",
+  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+   t.Helper()
+   for _,dir:=range []string{plain,readable}{
+    raw:=readFile(dir,"src/go/main.rs")
+    if bytes.Count(raw,[]byte("aggregate_signed_decimal(i64::from(item), spec)"))!=1{
+     t.Fatal("missing exact boxed slice callback widening without fmt use",dir)
+    }
+   }
+  },
+ })
 }

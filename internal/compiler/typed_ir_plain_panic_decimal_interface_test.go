@@ -41,7 +41,7 @@ func TestTypedIRPlainPanicDecimalInterfaceBothLayouts(t *testing.T){
      for _,dir:=range []string{plain,readable}{
       raw:=readFile(dir,"src/go/main.rs")
       if bytes.Count(raw,[]byte("crate::typed_ir_runtime::write_bytes(&go_panic_message)"))!=2||
-       !bytes.Contains(raw,[]byte("aggregate_signed_decimal(item, spec)")){
+       !bytes.Contains(raw,[]byte("aggregate_signed_decimal(i64::from(item), spec)")){
        t.Fatal("different actual dynamic decimal/panic source markers",dir)
       }
      }
@@ -173,7 +173,7 @@ func TestTypedIROfficialIfaceconvWholeCommandBothLayouts(t *testing.T){
    for _,dir:=range []string{plain,readable}{
     raw:=readFile(dir,"src/go/main.rs")
     if bytes.Count(raw,[]byte("crate::typed_ir_runtime::write_bytes(&go_panic_message)"))!=7||
-     bytes.Count(raw,[]byte("aggregate_signed_decimal(item, spec)"))!=4{
+     bytes.Count(raw,[]byte("aggregate_signed_decimal(i64::from(item), spec)"))!=4{
      t.Fatal("different official ifaceconv checked decimal and panic source markers",dir)
     }
    }

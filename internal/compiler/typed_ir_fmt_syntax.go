@@ -223,7 +223,7 @@ func(e *irRustEmitter) staticAggregateFmtBranches(t types.Type,ref string)([]str
         // local does not change the boxed length. Nil and empty both
         // have zero visible elements. Reuse the existing bare decimal
         // predicate, also used by the byte aggregate formatter.
-        parts=append(parts,"if spec.byte_decimal() { let mut out = vec![b'[']; for at in 0..("+ref+").len() { if at != 0 { out.push(b' '); } let item = ("+ref+").get(at); out.extend(crate::go_fmt_scalar::aggregate_signed_decimal(item, spec)?); } out.push(b']'); return Ok(out); }")
+        parts=append(parts,"if spec.byte_decimal() { let mut out = vec![b'[']; for at in 0..("+ref+").len() { if at != 0 { out.push(b' '); } let item = ("+ref+").get(at); out.extend(crate::go_fmt_scalar::aggregate_signed_decimal(i64::from(item), spec)?); } out.push(b']'); return Ok(out); }")
     }
     if typedIRFmtByteElement(t)!=nil{
         expression,err:=e.byteFmtExpression(t,ref);if err!=nil{return nil,err}
