@@ -27,6 +27,7 @@ impl Spec {
     pub fn byte_text(self)->bool{matches!(self.verb,b's'|b'q'|b'x'|b'X')}
     pub fn byte_decimal(self)->bool{self.verb==b'd'&&self.flags==0&&self.width.is_none()&&self.precision.is_none()}
     pub fn quoted_string_slice(self)->bool{self.verb==b'q'&&self.flags==0&&self.width.is_none()&&self.precision.is_none()}
+    pub fn raw_string_slice(self)->bool{self.verb==b's'&&self.flags==0&&self.width.is_none()&&self.precision.is_none()}
     fn has(self,flag:u8)->bool{self.flags&flag!=0}
     fn without(self,flag:u8)->Self{Self{flags:self.flags&!flag,..self}}
 }
@@ -455,6 +456,14 @@ pub fn aggregate_syntax_scalar(value:ScalarAtom,spec:Spec)->Result<Vec<u8>,Scala
 pub fn aggregate_quoted_string(bytes:&[u8],spec:Spec)->Result<Vec<u8>,ScalarFormatFault>{
     if !spec.quoted_string_slice(){return Err(ScalarFormatFault::Unsupported);}
     Ok(quote_string(bytes,spec))
+}
+
+// One visible element of the same checked unnamed []string descriptor
+// under bare %s. Raw bytes (including invalid UTF-8 and NUL) go through
+// the existing scalar text formatter; no modifier is authorized here.
+pub fn aggregate_raw_string(bytes:&[u8],spec:Spec)->Result<Vec<u8>,ScalarFormatFault>{
+    if !spec.raw_string_slice(){return Err(ScalarFormatFault::Unsupported);}
+    render_text(bytes,spec)
 }
 
 // For actual uint8-kind arrays/slices the stock fmt byte special case
