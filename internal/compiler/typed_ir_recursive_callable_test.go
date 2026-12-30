@@ -929,3 +929,211 @@ func main(){
     active,reached=typedIRRecursiveCallableRootProjection(p,bind,all);if len(active)!=0||reached==nil{t.Fatal("restored literal roots")}
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual restored literal source",err)}
 }
+
+
+func TestTypedIRRecursiveNamedCallableRangeStringSamplesSource(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    for _,tc:=range []struct{name,source string;dormant bool;states int}{
+        {"literal-ordinary",`package main
+func main(){
+    for range "a雪" {println("tick")}
+    for i:=range "a雪" {println(i)}
+    for i,r:=range "a雪" {println(i,r)}
+}
+`,false,3},
+        {"literal-dormant",`package main
+func main(){
+    type Dormant func() Dormant
+    for range "a雪" {println("tick")}
+    for i:=range "a雪" {println(i)}
+    for i,r:=range "a雪" {println(i,r)}
+}
+`,true,3},
+        {"defer-helper-ordinary",`package main
+func text()string{return "a雪"}
+func done(){println("done")}
+func main(){
+    defer done()
+    for _,r:=range text(){println(r)}
+}
+`,false,1},
+        {"defer-helper-dormant",`package main
+func text()string{return "a雪"}
+func done(){println("done")}
+func main(){
+    type Dormant func() Dormant
+    defer done()
+    for _,r:=range text(){println(r)}
+}
+`,true,1},
+        {"concat-ordinary",`package main
+func main(){
+    s,t:="a","雪"
+    for _,r:=range s+t {println(r)}
+}
+`,false,1},
+        {"concat-dormant",`package main
+func main(){
+    type Dormant func([]int) Dormant
+    s,t:="a","雪"
+    for _,r:=range s+t {println(r)}
+}
+`,true,1},
+    }{
+        for _,readable:=range []bool{false,true}{
+            name:=tc.name+"/default";if readable{name=tc.name+"/readable"}
+            t.Run(name,func(t *testing.T){
+                p:=readableStraightActualSource(t,tc.source)
+                p.Compiler.typedIRReadableLocals=readable;p.Compiler.typedIRReadableModules=readable
+                q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+                b:=q.familyBindings
+                want:=0;if tc.dormant{want=1}
+                all,err:=typedIRRecursiveCallableMembers(p);if err!=nil||len(all)!=want{t.Fatal("different actual dormant roster",len(all),err)}
+                states:=0
+                for _,f:=range p.Functions{for _,v:=range f.Values[1:]{
+                    if p.Types[v.Type].Kind!=IRTypeRangeState{continue};states++
+                    if !typedIRRecursiveCallableClosedRangeState(p,b,f,v)||!typedIRRecursiveCallableSyntheticRange(p,b,v.Type){t.Fatal("unproved actual string source sample",v.ID)}
+                }}
+                if states!=tc.states{t.Fatal("different actual range state census",states)}
+                active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+                if len(active)!=0||tc.dormant&&reached==nil{t.Fatal("dormant recursive type activated",len(active))}
+                plan,err:=prepareTypedIRRecursiveCallables(p,b);if err!=nil||plan!=nil{t.Fatal("unexpected nominal plan",err)}
+                if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual string range source emission",err)}
+            })
+        }
+    }
+}
+
+func TestTypedIRRecursiveNamedCallableRangeDefaultedConstantIdentity(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    p:=readableStraightActualSource(t,`package main
+func main(){
+    type Dormant func() Dormant
+    for _,r:=range "a雪"{println(r)}
+    for _,r:=range "other"{println(r)}
+}
+`)
+    q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+    b:=q.familyBindings;all,err:=typedIRRecursiveCallableMembers(p);if err!=nil||len(all)!=1{t.Fatal("actual dormant census",err)}
+    var fn *IRFunction
+    var states []IRValue
+    var converts,constants []*IRInstr
+    for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+        if i.Op!=IRRangeInit{continue}
+        if len(i.Inputs)!=1||len(i.Results)!=1{t.Fatal("different actual range init")}
+        producer:=func(id IRValueID)*IRInstr{
+            var out *IRInstr
+            for bi:=1;bi<len(f.Blocks);bi++{for j:=range f.Blocks[bi].Instrs{
+                op:=&f.Blocks[bi].Instrs[j];for _,v:=range op.Results{if v==id{
+                    if out!=nil{t.Fatal("multiple actual producers")};out=op
+                }}
+            }}
+            return out
+        }
+        cv:=producer(i.Inputs[0])
+        if cv==nil||cv.Op!=IRConvert||len(cv.Inputs)!=1{t.Fatal("missing actual defaulting conversion")}
+        cn:=producer(cv.Inputs[0]);if cn==nil||cn.Op!=IRConst||cn.Constant==nil{t.Fatal("missing actual string constant")}
+        if fn!=nil&&fn!=f{t.Fatal("different frame")};fn=f
+        states=append(states,f.Values[i.Results[0]]);converts=append(converts,cv);constants=append(constants,cn)
+    }}}
+    if len(states)!=2||len(converts)!=2||len(constants)!=2||constants[0].Constant.ExactString()==constants[1].Constant.ExactString()||constants[0].Type!=constants[1].Type{t.Fatal("missing distinct same-type string constants")}
+    good:=func(){
+        for _,state:=range states{if !typedIRRecursiveCallableClosedRangeState(p,b,fn,state)||verifyTypedIR(p)!=nil{t.Fatal("actual defaulting sample inverse")}}
+        active,reached:=typedIRRecursiveCallableRootProjection(p,b,all);if len(active)!=0||reached==nil{t.Fatal("restored constant roots")}
+    }
+    bad:=func()bool{
+        active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+        return !typedIRRecursiveCallableClosedRangeState(p,b,fn,states[0])&&len(active)==1&&reached==nil
+    }
+    good()
+    old:=*constants[0];copyConstant:=typedIRRecoverCopiedInstruction(old);copyConstant.Constant=constants[1].Constant;*constants[0]=copyConstant
+    ordinary:=verifyTypedIR(p);refused:=bad();*constants[0]=old
+    if ordinary!=nil{t.Fatal("same-type copied constant unexpectedly ordinary-invalid",ordinary)}
+    if !refused{t.Fatal("copied constant value accepted")};good()
+    // These next controls deliberately malformed the exact lowering
+    // geometry. Unlike the copied scalar value, no verifier-valid claim.
+    old=*converts[0];copied:=typedIRRecoverCopiedInstruction(old);copied.Span=constants[0].Span;*converts[0]=copied
+    refused=bad();*converts[0]=old
+    if !refused{t.Fatal("copied operand-span defaulting anchor accepted")};good()
+    copied=typedIRRecoverCopiedInstruction(old);copied.Type=constants[0].Type;*converts[0]=copied
+    refused=bad();*converts[0]=old
+    if !refused{t.Fatal("copied untyped defaulting target accepted")};good()
+    copied=typedIRRecoverCopiedInstruction(old);copied.Inputs[0]=converts[1].Inputs[0];*converts[0]=copied
+    refused=bad();*converts[0]=old
+    if !refused{t.Fatal("copied other constant producer accepted")};good()
+    // The original constant is not retained through another conversion.
+    other:=*converts[1];copied=typedIRRecoverCopiedInstruction(other);copied.Inputs[0]=old.Inputs[0];*converts[1]=copied
+    refused=bad();*converts[1]=other
+    if !refused{t.Fatal("extra copied inner constant consumer accepted")};good()
+    if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual restored defaulting source",err)}
+}
+
+func TestTypedIRRecursiveNamedCallableRangeConcatOperandIdentity(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    p:=readableStraightActualSource(t,`package main
+func main(){
+    type Dormant func([]int) Dormant
+    s,t,u:="a","雪","z"
+    for _,r:=range s+t{println(r)}
+    for _,r:=range (s+t)+u{println(r)}
+}
+`)
+    q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+    b:=q.familyBindings;all,err:=typedIRRecursiveCallableMembers(p);if err!=nil||len(all)!=1{t.Fatal("actual dormant census",err)}
+    var fn *IRFunction
+    var states []IRValue
+    var binaries []*IRInstr
+    for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+        if i.Op!=IRRangeInit{continue}
+        if len(i.Inputs)!=1||len(i.Results)!=1{t.Fatal("different actual range init")}
+        var bin *IRInstr
+        for bi:=1;bi<len(f.Blocks);bi++{for j:=range f.Blocks[bi].Instrs{
+            op:=&f.Blocks[bi].Instrs[j]
+            if len(op.Results)!=1||op.Results[0]!=i.Inputs[0]{continue}
+            if bin!=nil||op.Op!=IRBinary||len(op.Inputs)!=2{t.Fatal("different actual binary producer")}
+            bin=op
+        }}
+        if bin==nil||fn!=nil&&fn!=f{t.Fatal("missing actual binary/frame")}
+        fn=f;binaries=append(binaries,bin);states=append(states,f.Values[i.Results[0]])
+    }}}
+    if len(states)!=2||len(binaries)!=2{t.Fatal("missing simple and nested actual string trees")}
+    good:=func(){
+        for _,state:=range states{if !typedIRRecursiveCallableClosedRangeState(p,b,fn,state)||verifyTypedIR(p)!=nil{t.Fatal("actual string tree inverse")}}
+        active,reached:=typedIRRecursiveCallableRootProjection(p,b,all);if len(active)!=0||reached==nil{t.Fatal("restored string roots")}
+    }
+    bad:=func()bool{
+        active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+        return !typedIRRecursiveCallableClosedRangeState(p,b,fn,states[0])&&len(active)==1&&reached==nil
+    }
+    good()
+    old:=*binaries[0];copied:=typedIRRecoverCopiedInstruction(old)
+    copied.Inputs[0],copied.Inputs[1]=copied.Inputs[1],copied.Inputs[0];*binaries[0]=copied
+    ordinary:=verifyTypedIR(p);refused:=bad();*binaries[0]=old
+    if ordinary!=nil{t.Fatal("same-type copied concat order unexpectedly invalid",ordinary)}
+    if !refused{t.Fatal("copied concat operand order accepted")};good()
+    var places []IRPlaceID
+    for _,id:=range old.Inputs{
+        var place IRPlaceID
+        for _,block:=range fn.Blocks[1:]{for _,op:=range block.Instrs{
+            if len(op.Results)!=1||op.Results[0]!=id{continue}
+            if op.Op!=IRLoad||len(op.Places)!=1||place!=0{t.Fatal("different actual sampled local")}
+            place=op.Places[0]
+        }}
+        if place==0{t.Fatal("missing actual sampled place")};places=append(places,place)
+    }
+    a,z:=fn.Places[places[0]],fn.Places[places[1]]
+    if a.Kind!=IRPlaceSymbol||z.Kind!=IRPlaceSymbol||a.Symbol==z.Symbol||a.Type!=z.Type{t.Fatal("missing distinct same-type local source")}
+    other:=a;other.Symbol=z.Symbol;fn.Places[places[0]]=other
+    ordinary=verifyTypedIR(p);refused=bad();fn.Places[places[0]]=a
+    if ordinary!=nil{t.Fatal("same-type copied concat local unexpectedly invalid",ordinary)}
+    if !refused{t.Fatal("copied concat source local accepted")};good()
+    copied=typedIRRecoverCopiedInstruction(old);copied.Token=0;*binaries[0]=copied
+    refused=bad();*binaries[0]=old
+    if !refused{t.Fatal("copied malformed concat token accepted")};good()
+    // Extra operand use is malformed source lineage, not a
+    // verifier-validity assertion; leave original consumer intact.
+    nested:=*binaries[1];copied=typedIRRecoverCopiedInstruction(nested);copied.Inputs[1]=old.Inputs[0];*binaries[1]=copied
+    refused=bad();*binaries[1]=nested
+    if !refused{t.Fatal("copied extra concat operand use accepted")};good()
+    if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual restored concat source",err)}
+}

@@ -3,6 +3,7 @@ package compiler
 import (
     "fmt"
     "go/ast"
+    "go/constant"
     "go/types"
     "go/token"
     "reflect"
@@ -434,36 +435,8 @@ func typedIRRecursiveCallableClosedRangeState(p *IRProgram,b *typedIRInstanceBin
   activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{}}
  sample:=init.Inputs[0]
  if sample==0||int(sample)>=len(f.Values)||f.Values[sample].ID!=sample||f.Values[sample].Type!=row.RangeSource||
-  !typedIRMethodSiteIdentical(storage.actual(source.X),sourceType){return false}
- // The actual sampled whole source is either the existing checked
- // storage/value path, or a direct checked generated call. The latter
- // has its actual target and operands authenticated by the existing
- // computed storage proof; never re-evaluate an expression or accept an
- // arbitrary computed value just because its result type matches.
- producer,ok:=ix.producer(sample)
- if !ok{return false}
- computed:=producer.Op==IRCall
- if computed{
-  call,ok:=ast.Unparen(source.X).(*ast.CallExpr)
-  if !ok||call.Ellipsis.IsValid()||producer.Callee!=0{return false}
-  target,ok:=typedIRRegionDirectTarget(b,f,producer)
-  if !ok||target==nil{return false}
- }
- if !storage.value(source.X,sample,sourceType,initAt,0,computed){return false}
- // A fresh sampled value has exactly its original RangeInit consumer.
- // In particular a copied computed result cannot be reused or retained
- // through another physical operation or storage/address path.
- sampleUses:=0
- for _,place:=range f.Places[1:]{if place.Base==sample||place.Index==sample{return false}}
- for _,block:=range f.Blocks[1:]{for j,op:=range block.Instrs{
-  if op.Callee==sample{return false}
-  for _,choice:=range op.SelectCases{if choice.Channel==sample||choice.Send==sample{return false}}
-  for _,input:=range op.Inputs{if input==sample{
-   if (typedIRStaticCallablePosition{block.ID,j})!=initAt||!reflect.DeepEqual(op,init){return false}
-   sampleUses++
-  }}
- };for _,input:=range block.Term.Inputs{if input==sample{return false}}}
- if sampleUses!=1{return false}
+  !typedIRRecursiveCallableRangeSample(storage,source,sample,sourceType,initAt)||
+  !typedIRRecursiveCallableRangeSampleOnlyUse(f,sample,initAt,init){return false}
  seen:=map[IRValueID]bool{state.ID:true}
  for i,id:=range next.Results{
   if id==0||int(id)>=len(f.Values)||seen[id]||f.Values[id].ID!=id||f.Values[id].Span!=state.Span{return false}
@@ -486,6 +459,91 @@ func typedIRRecursiveCallableClosedRangeState(p *IRProgram,b *typedIRInstanceBin
   !reflect.DeepEqual(last.Term,IRTerminator{Kind:IRBranch,Inputs:[]IRValueID{next.Results[0]},Targets:[]IRBlockID{body,done},Span:state.Span})||
   !ix.dominates(initAt,nextAt){return false}
  return true
+}
+// A fresh source sample (or an internal producer within that sample)
+// has exactly its original physical consumer, never an unproved
+// additional call, storage/address observation, or terminator use.
+func typedIRRecursiveCallableRangeSampleOnlyUse(f *IRFunction,id IRValueID,at typedIRStaticCallablePosition,consumer IRInstr)bool{
+ if f==nil||id==0{return false}
+ uses:=0
+ for _,place:=range f.Places[1:]{if place.Base==id||place.Index==id{return false}}
+ for _,block:=range f.Blocks[1:]{for j,op:=range block.Instrs{
+  if op.Callee==id{return false}
+  for _,choice:=range op.SelectCases{if choice.Channel==id||choice.Send==id{return false}}
+  for _,input:=range op.Inputs{if input==id{
+   if (typedIRStaticCallablePosition{block.ID,j})!=at||!reflect.DeepEqual(op,consumer){return false}
+   uses++
+  }}
+ };for _,input:=range block.Term.Inputs{if input==id{return false}}}
+ return uses==1
+}
+// Rejoin a source sample to its actual checked evaluation. Ordinary typed
+// operands and direct generated calls retain the existing storage proof.
+// A range over an untyped string constant deliberately evaluates its
+// original constant, then defaults it at the actual range statement.
+func typedIRRecursiveCallableRangeSample(x *typedIRExplicitReceiverStorage,source *ast.RangeStmt,id IRValueID,want types.Type,before typedIRStaticCallablePosition)bool{
+ if x==nil||x.p==nil||x.f==nil||x.index==nil||x.source==nil||x.source.Info==nil||source==nil||want==nil||
+  id==0||int(id)>=len(x.f.Values){return false}
+ expr:=ast.Unparen(source.X);actual:=x.actual(expr)
+ if typedIRMethodSiteIdentical(actual,want){
+  return typedIRRecursiveCallableRangeTypedSample(x,expr,id,want,before,0)
+ }
+ // Authenticate the exact checker constant/defaulting pair, not a
+ // general conversion to a matching runtime type or a literal spelling.
+ tv,ok:=x.source.Info.Types[expr]
+ if !ok||actual==nil||tv.Value==nil||tv.Value.Kind()!=constant.String||
+    !types.Identical(actual,types.Typ[types.UntypedString])||
+    !types.Identical(types.Default(actual),want)||!types.AssignableTo(actual,want){return false}
+ op,ok:=x.index.producer(id);at:=x.index.positions[id]
+ if !ok||len(op.Inputs)!=1||len(op.Results)!=1||op.Results[0]!=id||
+    !x.index.dominates(at,before)||
+    !reflect.DeepEqual(op,IRInstr{Op:IRConvert,Type:x.f.Values[id].Type,Span:x.p.SpanNode(source),Inputs:op.Inputs,Results:[]IRValueID{id}}){return false}
+ inner:=op.Inputs[0]
+ if inner==0||inner==id||int(inner)>=len(x.f.Values)||x.f.Values[inner].ID!=inner||
+    !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,inner),actual){return false}
+ origin,ok:=x.index.producer(inner)
+ if !ok||origin.Constant==nil||origin.Constant.Kind()!=constant.String||
+    !constant.Compare(origin.Constant,token.EQL,tv.Value){return false}
+ plain:=origin;plain.Constant=nil
+ if !reflect.DeepEqual(plain,IRInstr{Op:IRConst,Type:x.f.Values[inner].Type,Span:x.p.SpanNode(expr),Results:[]IRValueID{inner}})||
+    !x.value(expr,inner,actual,at,0,false)||
+    !typedIRRecursiveCallableRangeSampleOnlyUse(x.f,inner,at,op){return false}
+ return true
+}
+// The checked string addition uses one ordered physical binary result.
+// Each original typed source operand is independently sampled; recursively
+// prove the same string tree under a bounded depth and an ordered producer
+// corridor. No contextual conversion or unrelated expression grant.
+func typedIRRecursiveCallableRangeTypedSample(x *typedIRExplicitReceiverStorage,expr ast.Expr,id IRValueID,want types.Type,before typedIRStaticCallablePosition,depth int)bool{
+ if x==nil||expr==nil||want==nil||depth>32||id==0||int(id)>=len(x.f.Values)||x.f.Values[id].ID!=id||
+    !typedIRMethodSiteIdentical(x.actual(expr),want)||
+    !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,id),want){return false}
+ expr=ast.Unparen(expr)
+ producer,ok:=x.index.producer(id);at:=x.index.positions[id]
+ if !ok||!x.index.dominates(at,before)||x.after.block!=0&&!x.index.dominates(x.after,at){return false}
+ if binary,ok:=expr.(*ast.BinaryExpr);ok&&x.source.Info.Types[expr].Value==nil{
+  basic,stringType:=types.Unalias(want).Underlying().(*types.Basic)
+  if stringType&&basic.Info()&types.IsString!=0{
+   if binary.Op!=token.ADD||len(producer.Inputs)!=2||producer.Inputs[0]==producer.Inputs[1]||
+      !reflect.DeepEqual(producer,IRInstr{Op:IRBinary,Token:token.ADD,Type:x.f.Values[id].Type,Span:x.p.SpanNode(binary),Inputs:producer.Inputs,Results:[]IRValueID{id}}){return false}
+   left,right:=producer.Inputs[0],producer.Inputs[1]
+   previous:=x.after;defer func(){x.after=previous}()
+   if !typedIRRecursiveCallableRangeTypedSample(x,binary.X,left,want,at,depth+1){return false}
+   x.after=x.index.positions[left]
+   if !typedIRRecursiveCallableRangeTypedSample(x,binary.Y,right,want,at,depth+1){return false}
+   return typedIRRecursiveCallableRangeSampleOnlyUse(x.f,left,at,producer)&&typedIRRecursiveCallableRangeSampleOnlyUse(x.f,right,at,producer)
+  }
+ }
+ // The actual direct checked generated helper proof retains its
+ // independently authenticated target and evaluated arguments.
+ computed:=producer.Op==IRCall
+ if computed{
+  call,ok:=expr.(*ast.CallExpr)
+  if !ok||call.Ellipsis.IsValid()||producer.Callee!=0{return false}
+  target,ok:=typedIRRegionDirectTarget(x.b,x.f,producer)
+  if !ok||target==nil{return false}
+ }
+ return x.value(expr,id,want,before,0,computed)
 }
 // Preserve the narrower non-slice receipt used by the earlier independent
 // source tests; the general projection now also recognizes slice frames
