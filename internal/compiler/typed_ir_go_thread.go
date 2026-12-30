@@ -176,7 +176,7 @@ func typedIRGoWorkerGraphWithAtomicInt32(p *IRProgram,root *IRFunction,valueRece
     if scalarArrays!=nil&&(scalarArrays.program!=p||scalarArrays.worker!=root||shared!=nil||frozen!=nil||complexChannel||valueReceiver||closureRoot){return fmt.Errorf("different checked shared scalar array worker")}
     if frozen!=nil&&(frozen.program!=p||!frozen.worker(root)||valueReceiver||closureRoot||shared!=nil){return fmt.Errorf("different actual frozen-array worker authority")}
     if complexChannel&&(shared!=nil||valueReceiver||closureRoot){return fmt.Errorf("different or unsupported direct complex-channel worker authority")}
-    if shared!=nil&&(shared.program!=p||valueReceiver||(closureRoot&&(!shared.emptyInterface||root==nil||shared.spawned[root.Symbol]!=root))){return fmt.Errorf("different or unsupported shared worker authority")}
+    if shared!=nil&&(shared.program!=p||valueReceiver||(closureRoot&&!shared.ownsSpawnedLiteral(root))){return fmt.Errorf("different or unsupported shared worker authority")}
 
     if len(schedulers)>1{return fmt.Errorf("multiple runtime scheduler authorities")}
     var scheduler *typedIRRuntimeTargetProvider
@@ -197,7 +197,7 @@ func typedIRGoWorkerGraphWithAtomicInt32(p *IRProgram,root *IRFunction,valueRece
     var thread func(*IRFunction,bool,bool)error
     thread=func(threadRoot *IRFunction,rootReceiver,rootLiteral bool)error{
         if threadRoot==nil{return fmt.Errorf("go worker requires a direct generated body without captures or opaque/deferred ownership")}
-        if shared!=nil&&rootLiteral&&(!shared.emptyInterface||shared.spawned[threadRoot.Symbol]!=threadRoot){return fmt.Errorf("different actual shared spawned literal owner")}
+        if shared!=nil&&rootLiteral&&!shared.ownsSpawnedLiteral(threadRoot){return fmt.Errorf("different actual shared spawned literal owner")}
         threadKey:=frameKey{threadRoot.Symbol,rootReceiver,rootLiteral,false}
         if seenThreads[threadKey]{return nil}
         seenThreads[threadKey]=true
