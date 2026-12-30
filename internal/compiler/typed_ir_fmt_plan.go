@@ -105,8 +105,11 @@ func parseTypedIRFmtMode(s string,argc int,wrap bool)([]typedIRFmtPiece,error){
         }
         if i>=len(s){return nil,fmt.Errorf("typed fmt incomplete directive")}
         spec.verb=s[i];i++
-        if !strings.ContainsRune("vTtbdoxXOcqUsfFeEgG",rune(spec.verb))&&!(wrap&&spec.verb=='w'){
+        if !strings.ContainsRune("vTtbdoxXOcqUsfFeEgGp",rune(spec.verb))&&!(wrap&&spec.verb=='w'){
             return nil,fmt.Errorf("typed fmt directive %%%c is not yet implemented",spec.verb)
+        }
+        if spec.verb=='p'&&!typedIRFmtPointerAddressSpec(&spec){
+            return nil,fmt.Errorf("typed fmt pointer address requires the bare %%p directive")
         }
         if spec.verb=='v'&&spec.flags&irFmtSharp!=0&&!typedIRFmtGoSyntaxSpec(&spec){
             return nil,fmt.Errorf("typed fmt Go-syntax requires the ordinary %%#v directive")
@@ -231,6 +234,10 @@ func (d *typedIRFmtDomain) concreteFormattedWithPointerOrigin(t types.Type,origi
     }
     if methods[d.plan.formatter]{
         return fmt.Errorf("typed-ir native fmt custom Formatter of %s is not yet implemented",t)
+    }
+    if d.spec!=nil&&d.spec.verb=='p'{
+        if d.pointerAddressOperand(actual,origin){return nil}
+        return fmt.Errorf("typed fmt pointer address requires an exact ordinary diagnostic consumer")
     }
     if typedIRFmtGoSyntaxSpec(d.spec){
         // Go syntax suppresses ordinary Error/Stringer and may instead

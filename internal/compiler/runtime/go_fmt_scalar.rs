@@ -26,6 +26,7 @@ impl Spec {
     pub fn go_syntax(self)->bool{self.verb==b'v'&&self.flags==SHARP&&self.width.is_none()&&self.precision.is_none()}
     pub fn byte_text(self)->bool{matches!(self.verb,b's'|b'q'|b'x'|b'X')}
     pub fn byte_decimal(self)->bool{self.verb==b'd'&&self.flags==0&&self.width.is_none()&&self.precision.is_none()}
+    pub fn bare_pointer_address(self)->bool{self.verb==b'p'&&self.flags==0&&self.width.is_none()&&self.precision.is_none()}
     pub fn quoted_string_slice(self)->bool{self.verb==b'q'&&self.flags==0&&self.width.is_none()&&self.precision.is_none()}
     pub fn raw_string_slice(self)->bool{self.verb==b's'&&self.flags==0&&self.width.is_none()&&self.precision.is_none()}
     fn has(self,flag:u8)->bool{self.flags&flag!=0}
@@ -382,6 +383,12 @@ pub fn argument(value:&InterfaceValue,spec:Spec,keys:FormatKeys)->Result<Vec<u8>
     }
     if value.is_nil(){
         return if spec.verb==b'v'{Ok(pad(b"<nil>".to_vec(),spec))}else{Err(ScalarFormatFault::Unsupported)};
+    }
+    // Go handles %p before custom formatting methods. Only the exact
+    // concrete typed pointer diagnostic demand installs this branch.
+    if spec.verb==b'p'{
+        if !spec.bare_pointer_address(){return Err(ScalarFormatFault::Unsupported);}
+        return value.aggregate_render(spec).unwrap_or(Err(ScalarFormatFault::Unsupported));
     }
     if spec.verb==b'v'&&spec.has(SHARP)&&!spec.go_syntax(){return Err(ScalarFormatFault::Unsupported);}
     if value.implements(&[keys.formatter]){return Err(ScalarFormatFault::Unsupported);}
