@@ -110,6 +110,32 @@ func TestTypedIRStablePointerLiteralSourceAndPhysical(t *testing.T){
   !frame.pointBefore(a,b){t.Fatal("different actual ordered stable pointer reads")}
  oldDeref:=*derefB;derefB.Base=derefA.Base
  refuse("copied earlier pointer sample for later dereference",func(){*derefB=oldDeref},true)
+ // Exact ordinary-valid copied chronology from the measured old proof:
+ // retain the declaration/span and initializer, but execute the
+ // declaration after its same-block store. The root must not be reset.
+ var declBlock,storeBlock IRBlockID
+ declAt,storeAt:=-1,-1
+ for _,bb:=range owner.Blocks[1:]{for j,op:=range bb.Instrs{
+  if op.Op==IRDeclare&&op.Symbol==slot{
+   if declAt!=-1{t.Fatal("duplicate actual captured-root declaration")}
+   declBlock,declAt=bb.ID,j
+  }
+  if op.Op==IRStore&&len(op.Places)==1{
+   place:=owner.Places[op.Places[0]]
+   if place.Kind==IRPlaceSymbol&&place.Symbol==slot{
+    if storeAt!=-1{t.Fatal("duplicate actual captured-root store")}
+    storeBlock,storeAt=bb.ID,j
+   }
+  }
+ }}
+ if declBlock==0||declBlock!=storeBlock||declAt<0||storeAt<=declAt{t.Fatal("different actual declaration/store chronology")}
+ declOwner:=&owner.Blocks[declBlock]
+ originalRows:=declOwner.Instrs
+ copiedRows:=append([]IRInstr(nil),originalRows...)
+ copy(copiedRows[declAt:storeAt],originalRows[declAt+1:storeAt+1])
+ copiedRows[storeAt]=originalRows[declAt]
+ declOwner.Instrs=copiedRows
+ refuse("copied declaration after its initializer store",func(){declOwner.Instrs=originalRows},true)
  if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual stable pointer literal emission",err)}
  body:=readableStraightFunctionText(t,p,owner)
  targetBody:=readableStraightFunctionText(t,p,worker)

@@ -228,7 +228,7 @@ func typedIRStablePointerCaptureIR(b *typedIRInstanceBindings,owner,target *IRFu
  declSpan:=p.SpanNode(proof.declaration)
  literalSpan:=p.SpanNode(proof.worker)
  initSeen,declareSeen,storeSeen,captureSeen,launchSeen:=0,0,0,0,0
- var initPoint,launchPoint typedIRSharedDynamicPoint
+ var declarePoint,initPoint,launchPoint typedIRSharedDynamicPoint
  for _,f:=range []*IRFunction{owner,target}{
   frame:=typedIRSharedDynamicFrameFor(f);if frame==nil{return false}
   values:=map[IRValueID]bool{}
@@ -250,7 +250,7 @@ func typedIRStablePointerCaptureIR(b *typedIRInstanceBindings,owner,target *IRFu
    point:=typedIRSharedDynamicPoint{block:block.ID,at:at}
    if i.Symbol==slot{
     if f!=owner||i.Op!=IRDeclare||i.Span!=declSpan||i.Type!=p.Symbols[slot].Type||len(i.Results)+len(i.Inputs)+len(i.Places)!=0||declareSeen!=0{return false}
-    declareSeen++
+    declareSeen++;declarePoint=point
    }
    if i.Op==IRGoClosure{
     if f!=owner||launchSeen!=0||!typedIRRecoverExactInstruction(p,typedIRRecoverSite{owner:f,block:block.ID,index:at},launch){return false}
@@ -360,7 +360,8 @@ func typedIRStablePointerCaptureIR(b *typedIRInstanceBindings,owner,target *IRFu
    if id!=slot{continue};if f==owner&&(group==1||group==5)||f==target&&group==4{continue};return false
   }}
   if f==owner{
-   if storeSeen!=1||declareSeen!=1||initSeen!=1||launchSeen!=1||captureSeen!=1||!frame.pointBefore(initPoint,launchPoint)||
+   if storeSeen!=1||declareSeen!=1||initSeen!=1||launchSeen!=1||captureSeen!=1||
+    declarePoint.block!=initPoint.block||declarePoint.at>=initPoint.at||!frame.pointBefore(initPoint,launchPoint)||
     !typedIRSharedDynamicNoRevisit(f,initPoint.block){return false}
    for _,pt:=range parentReads{if !frame.pointBefore(initPoint,pt){return false}}
   }
