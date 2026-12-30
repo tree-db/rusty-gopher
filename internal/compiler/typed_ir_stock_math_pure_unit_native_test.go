@@ -57,6 +57,7 @@ type typedIRMathUnitFixture struct{
     roots map[string]typedIRMathUnitTestRoot
     nativePackage string
     stockIter bool
+    packageArg string // optional exact relative nested package; empty keeps original root route
 }
 func TestTypedIRMathPureOriginalUnitProductionParity(t *testing.T){
     typedIRMathPureOriginalUnitParity(t,func(t *testing.T)typedIRMathUnitFixture{
@@ -174,17 +175,27 @@ func typedIRMathPureOriginalUnitParity(t *testing.T,makeFixture func(*testing.T)
     original:=makeFixture(t)
     source,rootWant:=original.source,original.roots
     if source["go.mod"]==""||len(rootWant)==0||original.nativePackage==""{t.Fatal("incomplete actual original unit fixture")}
+    packageArg:=original.packageArg
+    if packageArg==""{packageArg="."}
     expectedGoFiles:=0
-    for name:=range source{
-        if filepath.Base(name)!=name||name=="."||name==".."{t.Fatal("different original unit file path",name)}
-        if strings.HasSuffix(name,".go"){expectedGoFiles++}
-    }
-    for name,data:=range source{if err=os.WriteFile(filepath.Join(fixture,name),[]byte(data),0600);err!=nil{t.Fatal(err)}}
-    requireUnchanged:=func(){
-        t.Helper()
-        entries,err:=os.ReadDir(fixture);if err!=nil||len(entries)!=len(source){t.Fatal("changed fresh unit source roster",err)}
-        for name,want:=range source{
-            raw,err:=os.ReadFile(filepath.Join(fixture,name));if err!=nil||string(raw)!=want{t.Fatal("changed original unit input",name,err)}
+    var requireUnchanged func()
+    if original.packageArg!=""{
+        var check func()error
+        expectedGoFiles,check,err=typedIRNestedUnitWrite(fixture,packageArg,source)
+        if err!=nil||check==nil{t.Fatal("different actual nested unit fixture",err)}
+        requireUnchanged=func(){t.Helper();if err:=check();err!=nil{t.Fatal(err)}}
+    }else{
+        for name:=range source{
+            if filepath.Base(name)!=name||name=="."||name==".."{t.Fatal("different original unit file path",name)}
+            if strings.HasSuffix(name,".go"){expectedGoFiles++}
+        }
+        for name,data:=range source{if err=os.WriteFile(filepath.Join(fixture,name),[]byte(data),0600);err!=nil{t.Fatal(err)}}
+        requireUnchanged=func(){
+            t.Helper()
+            entries,err:=os.ReadDir(fixture);if err!=nil||len(entries)!=len(source){t.Fatal("changed fresh unit source roster",err)}
+            for name,want:=range source{
+                raw,err:=os.ReadFile(filepath.Join(fixture,name));if err!=nil||string(raw)!=want{t.Fatal("changed original unit input",name,err)}
+            }
         }
     }
     // Actual source admission first, before any native test is executed.
@@ -195,7 +206,7 @@ func typedIRMathPureOriginalUnitParity(t *testing.T,makeFixture func(*testing.T)
                 panic(recovered)
             }
         }()
-        if status:=runTypedIR(fixture,".",generated,"none","","unit");status!=0{t.Fatal("actual ordinary math unit translation",status)}
+        if status:=runTypedIR(fixture,packageArg,generated,"none","","unit");status!=0{t.Fatal("actual ordinary math unit translation",status)}
     }()
     requireUnchanged()
     readJSON:=func(path string,dst any){
@@ -243,7 +254,7 @@ func typedIRMathPureOriginalUnitParity(t *testing.T,makeFixture func(*testing.T)
     actualProfile,readErr:=os.ReadFile(filepath.Join(generated,"go2rust-testing-profile.json"))
     if err!=nil||readErr!=nil||!bytes.Equal(wantProfile,actualProfile){t.Fatal("different actual original stock testing source receipt",err,readErr)}
     if original.stockIter{linked[typedIRMathUnitOriginalIterStartup(t,generated,harness,original.nativePackage)]=true}
-    cmd:=exec.Command(goTool,"test","-json","-mod=readonly","-count=1","-parallel=1","-run","^Test",".")
+    cmd:=exec.Command(goTool,"test","-json","-mod=readonly","-count=1","-parallel=1","-run","^Test",packageArg)
     cmd.Dir=fixture
     var stdout,stderr bytes.Buffer
     cmd.Stdout=&stdout;cmd.Stderr=&stderr
