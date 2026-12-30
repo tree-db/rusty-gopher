@@ -177,14 +177,28 @@ func typedIRCheckerConstant(p *Package,n ast.Node)bool {
 func typedIRRuntimePreorder(p *Package,root ast.Node)iter.Seq[ast.Node] {
 	return func(yield func(ast.Node)bool) {
 		more:=true
-		ast.Inspect(root,func(n ast.Node)bool {
-			if !more||n==nil||typedIRCheckerConstant(p,n){return false}
-			more=yield(n)
-			if call,ok:=n.(*ast.CallExpr);ok{
-				if _,layout:=typedIRGoLayoutCall(p,call);layout{return false}
-			}
-			return more
-		})
+		var walk func(ast.Node)
+		walk=func(root ast.Node){
+			if root==nil||!more{return}
+			ast.Inspect(root,func(n ast.Node)bool {
+				if !more||n==nil||typedIRCheckerConstant(p,n){return false}
+				more=yield(n)
+				if !more{return false}
+				if call,ok:=n.(*ast.CallExpr);ok{
+					if _,layout:=typedIRGoLayoutCall(p,call);layout{return false}
+				}
+				if rangeStmt,ok:=n.(*ast.RangeStmt);ok&&p!=nil&&p.Info!=nil&&
+					typedIRIndexOnlyArrayRangeElidesOperand(p,rangeStmt,p.Info.TypeOf(rangeStmt.X)){
+					// Capture traversal has the same boundary as lowerer and
+					// callable graph. Only X is unevaluated, not the
+					// actual iteration binding or loop body.
+					for _,child:=range []ast.Node{rangeStmt.Key,rangeStmt.Value,rangeStmt.Body}{walk(child)}
+					return false
+				}
+				return true
+			})
+		}
+		walk(root)
 	}
 }
 
@@ -495,7 +509,8 @@ func(q *typedIRInstanceGraph) scan(inst *typedIRInstance,root ast.Node,parent IR
 	info:=inst.Package.Info
 	skips:=map[*ast.Ident]bool{}
 	var failure error
-	ast.Inspect(root,func(n ast.Node)bool {
+	var visit func(ast.Node)bool
+	visit=func(n ast.Node)bool {
 		if failure!=nil||typedIRCheckerConstant(inst.Package,n) {return false}
 		// A checked layout query has no evaluated callee or operand,
 		// even when the original generic checker result was variable.
@@ -511,7 +526,20 @@ func(q *typedIRInstanceGraph) scan(inst *typedIRInstance,root ast.Node,parent IR
 		case *ast.RangeStmt:
 			yield,isRange,err:=typedIRRangeYield(inst,x)
 			if err!=nil {failure=err;return false}
-			if !isRange{return true}
+			if !isRange{
+				if typedIRIndexOnlyArrayRangeElidesOperand(inst.Package,x,info.TypeOf(x.X)){
+					// The fixed-array lowerer omits only X. Do not
+					// root a literal/call/reference solely in that
+					// unevaluated operand; bindings/body stay in
+					// the actual existing enclosing frame.
+					for _,child:=range []ast.Node{x.Key,x.Value,x.Body}{
+						if child!=nil{ast.Inspect(child,visit)}
+						if failure!=nil{return false}
+					}
+					return false
+				}
+				return true
+			}
 			// Iterator expression remains evaluated in the original
 			// frame; only assignment/body execute in the callback.
 			if err=q.scan(inst,x.X,parent);err!=nil{failure=err;return false}
@@ -579,7 +607,8 @@ func(q *typedIRInstanceGraph) scan(inst *typedIRInstance,root ast.Node,parent IR
 			if yes {q.refs[inst.ID][x]=ref}
 		}
 		return true
-	})
+	}
+	ast.Inspect(root,visit)
 	return failure
 }
 
