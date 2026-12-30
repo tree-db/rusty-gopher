@@ -197,3 +197,98 @@ func typedIRStockOriginalNumberParsingSource(t *testing.T)string{
     }
     return string(raw)
 }
+
+// Compact independent decimal-bit regression through actual ordinary
+// generated code. Expected bits come from dyadic midpoint and adjacent
+// representable-value boundaries, not the Rust converter or text formatting.
+// The 801-digit integer case independently exercises Go's capped decimal
+// fallback (the mathematical input would otherwise be close to one).
+func typedIRStockParseFloatDecimalBitsFixture()(string,string){
+    long:="1"+strings.Repeat("0",799)+"1e-800"
+    rows:=[]struct{label,text string;width int;bits uint64;kind string}{
+        {"tie32-below","1.000000059604644775390624",32,0x3ff0000000000000,"nil"},
+        {"tie32","1.000000059604644775390625",32,0x3ff0000000000000,"nil"},
+        {"tie32-above","1.000000059604644775390626",32,0x3ff0000020000000,"nil"},
+        {"tie64-below","1.00000000000000011102230246251565404236316680908203124",64,0x3ff0000000000000,"nil"},
+        {"tie64","1.00000000000000011102230246251565404236316680908203125",64,0x3ff0000000000000,"nil"},
+        {"tie64-above","1.00000000000000011102230246251565404236316680908203126",64,0x3ff0000000000001,"nil"},
+        {"underflow32-below","7.006492321624085e-46",32,0x0000000000000000,"nil"},
+        {"underflow32-above","7.006492321624086e-46",32,0x36a0000000000000,"nil"},
+        {"underflow32-negative","-7.006492321624085e-46",32,0x8000000000000000,"nil"},
+        {"underflow64-below","2.4703282292062327e-324",64,0x0000000000000000,"nil"},
+        {"underflow64-above","2.4703282292062328e-324",64,0x0000000000000001,"nil"},
+        {"underflow64-negative","-2.4703282292062327e-324",64,0x8000000000000000,"nil"},
+        {"normal32-below","1.17549428e-38",32,0x380fffffc0000000,"nil"},
+        {"normal32-above","1.17549429e-38",32,0x3810000000000000,"nil"},
+        {"normal64-below","2.2250738585072011e-308",64,0x000fffffffffffff,"nil"},
+        {"normal64-above","2.2250738585072012e-308",64,0x0010000000000000,"nil"},
+        {"overflow32-below","3.4028235677973366e38",32,0x47efffffe0000000,"nil"},
+        {"overflow32-above","3.4028235677973367e38",32,0x7ff0000000000000,"range"},
+        {"overflow64-below","1.7976931348623158e308",64,0x7fefffffffffffff,"nil"},
+        {"overflow64-above","1.7976931348623159e308",64,0x7ff0000000000000,"range"},
+        {"syntax32","1e+",32,0x0000000000000000,"syntax"},
+        {"syntax64","1e99999x",64,0x0000000000000000,"syntax"},
+        {"fallback32",long,32,0x3fb99999a0000000,"nil"},
+        {"fallback64",long,64,0x3fb999999999999a,"nil"},
+    }
+    var source,expected strings.Builder
+    source.WriteString(`package main
+import("math";"strconv")
+func observe(label,s string,w int){
+    n,e:=strconv.ParseFloat(s,w)
+    bits:=math.Float64bits(n)
+    if e==nil {println(label,w,bits,"nil");return}
+    record,ok:=e.(*strconv.NumError)
+    if !ok||record==nil {println(label,w,bits,"wrong-carrier");return}
+    if record.Func!="ParseFloat"||record.Num!=s||record.Unwrap()!=record.Err {
+        println(label,w,bits,"wrong-payload");return
+    }
+    if record.Err==strconv.ErrSyntax {println(label,w,bits,"syntax");return}
+    if record.Err==strconv.ErrRange {println(label,w,bits,"range");return}
+    println(label,w,bits,"wrong-cause")
+}
+func main(){
+`)
+    for _,row:=range rows{
+        fmt.Fprintf(&source,"observe(%q,%q,%d)\n",row.label,row.text,row.width)
+        fmt.Fprintf(&expected,"%s %d %d %s\n",row.label,row.width,row.bits,row.kind)
+    }
+    source.WriteString("}\n")
+    return source.String(),expected.String()
+}
+
+func TestTypedIRStockParseFloatDecimalBitsSource(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    source,_:=typedIRStockParseFloatDecimalBitsFixture()
+    p:=readableStraightActualSource(t,source)
+    q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+    if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||q.nativeNumError==nil||verifyTypedIR(p)!=nil{
+        t.Fatal("actual decimal bit observation source preparation",err)
+    }
+    o:=q.nativeNumError
+    f:=readableStraightActualFunction(t,p,"observe")
+    if len(o.parseFloatSites)!=1||len(o.parseFloatSites[f])!=1||o.revalidateParseFloatSites()!=nil{
+        t.Fatal("actual dynamic decimal ParseFloat observer occurrence")
+    }
+    if err:=emitTypedIR(p,q);err!=nil{t.Fatal("actual linked decimal bit/error observer source",err)}
+    body:=p.Compiler.files["src/go/main.rs"]
+    if bytes.Count(body,[]byte("crate::go_parse_float_core::parse_float("))!=1||
+        !bytes.Contains(body,[]byte(".to_bits()"))||
+        !bytes.Equal(p.Compiler.files["src/go_parse_float_core.rs"],typedIRParseFloatCoreRust)||
+        !bytes.Equal(p.Compiler.files["src/go_parse_uint_core.rs"],typedIRParseUintCoreRust){
+        t.Fatal("different actual direct runtime bit observation and parser asset")
+    }
+}
+
+func TestTypedIRStockParseFloatDecimalBitsProductionParity(t *testing.T){
+    source,expected:=typedIRStockParseFloatDecimalBitsFixture()
+    if strings.Count(expected,"\n")!=24{t.Fatal("different compact decimal boundary roster")}
+    for _,readable:=range []bool{false,true}{
+        t.Run(fmt.Sprintf("readable=%v",readable),func(t *testing.T){
+            fixture:=func(t *testing.T)typedIRNumericParityArchiveFixture{
+                return typedIRStockParseFloatLinkedFixture(t,"example.test/ordinary-parse-float-decimal-bits",source)
+            }
+            typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t,"","",nil,24,"",&expected,true,fixture,"",readable)
+        })
+    }
+}
