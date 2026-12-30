@@ -206,3 +206,75 @@ func TestTypedIRClosedIndexedInterfaceFormalProductionParity(t *testing.T){
   })
  }
 }
+
+const typedIRClosedIndexedSelectedNeutral = `package main
+import "fmt"
+func report[T comparable](tag T,xs []any){
+ for i:=0;i<len(xs);i++{fmt.Printf("%v:%v\n",tag,xs[i])}
+}
+func enter[T comparable](tag T){report(tag,[]any{11,"x"})}
+func DormantFamily(){report(7,[]any{struct{N int}{9}})}
+func DormantRetained(){f:=report[int];f(7,[]any{1})}
+func main(){enter(7);enter("next")}
+`
+
+func TestTypedIRClosedIndexedSelectedSourceOccurrences(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,typedIRClosedIndexedSelectedNeutral)
+ q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+ if err!=nil||q==nil||stock==nil||!stock.matches(p,q){t.Fatal("actual selected caller source with independent dormant family",err)}
+ var target *IRFunction;var load IRInstr
+ var otherCaller *IRFunction
+ for _,f:=range p.Functions{
+  if f==nil||f.Decl==nil{continue}
+  if f.Decl.Name.Name=="DormantFamily"||f.Decl.Name.Name=="DormantRetained"{t.Fatal("different demand graph, dormant owner selected")}
+  if f.Decl.Name.Name=="enter"&&len(f.Params)==1&&types.Identical(p.Types[p.Symbols[f.Params[0]].Type].Go,types.Typ[types.String]){otherCaller=f}
+  if f.Decl.Name.Name!="report"||len(f.Params)!=2||!types.Identical(p.Types[p.Symbols[f.Params[0]].Type].Go,types.Typ[types.Int]){continue}
+  for _,b:=range f.Blocks{for _,op:=range b.Instrs{if op.Op==IRLoad&&len(op.Places)==1&&f.Places[op.Places[0]].Kind==IRPlaceIndex{target,load=f,op}}}
+ }
+ if target==nil||otherCaller==nil||len(load.Results)!=1{t.Fatal("different two-instantiation selected source roster")}
+ family,ok:=q.closedIndexedInterfaceFormalFamily(target,load.Results[0],load)
+ if !ok||len(family)!=2{t.Fatal("dormant disjoint family included or selected family lost",family)}
+ // A physical caller list copied without one demanded specialization
+ // does not make that lexical owner unentered. Its other selected
+ // specialization shares the same lexical direct call identifier.
+ original:=p.Functions
+ copied:=make([]*IRFunction,0,len(original)-1)
+ for _,f:=range original{if f!=otherCaller{copied=append(copied,f)}}
+ if len(copied)!=len(original)-1{t.Fatal("different copied selected caller inventory")}
+ p.Functions=copied
+ _,admitted:=q.closedIndexedInterfaceFormalFamily(target,load.Results[0],load)
+ p.Functions=original
+ if admitted{t.Fatal("missing demanded physical specialization accepted as unentered")}
+ if err:=verifyTypedIR(p);err!=nil{t.Fatal("restored actual selected graph",err)}
+ if _,ok:=q.closedIndexedInterfaceFormalFamily(target,load.Results[0],load);!ok{t.Fatal("restored source family refused")}
+ if err:=emitTypedIR(p,q);err!=nil{t.Fatal("actual selected source Rust emission",err)}
+}
+
+func TestTypedIRClosedIndexedSelectedSourceAdjacent(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,row:=range []struct{name,source string}{
+  {"entered-disjoint-family",strings.Replace(typedIRClosedIndexedSelectedNeutral,`enter("next")`,`enter("next");DormantFamily()`,1)},
+  {"entered-retained-reference",strings.Replace(typedIRClosedIndexedSelectedNeutral,`enter("next")`,`enter("next");DormantRetained()`,1)},
+  {"unresolved-nested-literal",typedIRClosedIndexedSelectedNeutral+"func dormantNested(){_=func(){report(7,[]any{1})}}\n"},
+ }{
+  t.Run(row.name,func(t *testing.T){
+   p:=readableStraightActualSource(t,row.source)
+   _,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
+   if err==nil||!strings.Contains(err.Error(),"native fmt dynamic nonlocal storage is not yet proved"){t.Fatal("different selected source occurrence boundary",err)}
+  })
+ }
+}
+
+func TestTypedIRClosedIndexedSelectedSourceProductionParity(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ const expected="7:11\n7:x\nnext:11\nnext:x\n"
+ const module="example.test/selected-indexed-interface-source"
+ load:=func(t *testing.T)string{return typedIRClosedIndexedSelectedNeutral}
+ for _,row:=range []struct{name string;readable bool}{{"default",false},{"readable",true}}{
+  t.Run(row.name,func(t *testing.T){
+   stderr:=""
+   typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t,module,"",load,0,expected,&stderr,true,nil,"",row.readable)
+  })
+ }
+}

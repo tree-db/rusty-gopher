@@ -217,6 +217,108 @@ func typedIRClosedIndexedLiteral(q *typedIRInterfacePlanner,caller *IRFunction,i
  return family,len(family)!=0
 }
 
+// A source occurrence is not a runtime caller merely because the
+// package checker retained its lexical declaration. Restrict this
+// exception to ordinary complete commands in their own entry package;
+// retain the prior all-source-use requirement for other profiles.
+func typedIRClosedIndexedSourceOccurrences(p *IRProgram,b *typedIRInstanceBindings,src *Package,owner IRPackageID,origin *types.Func)(map[*ast.Ident]bool,bool){
+ uses:=map[*ast.Ident]bool{}
+ if p==nil||b==nil||b.Program!=p||b.Graph==nil||src==nil||src.Info==nil||origin==nil{return nil,false}
+ for id,obj:=range src.Info.Uses{if obj==origin{uses[id]=false}}
+ if len(uses)==0||len(uses)>4096{return nil,false}
+ g:=b.Graph
+ if p.Entry==0||src.Type==nil||src.Type.Name()!="main"||owner==0||int(owner)>=len(p.Packages)||
+  p.Packages[owner].Source!=src||g.packages[src.Type]!=src||g.selectedSourceProgram!=nil||g.manualPlan!=nil{return uses,true}
+ entry:=p.Function(p.Entry)
+ if entry==nil||entry.Package!=owner||!typedIRStaticCallableFamilyBody(b,entry)||g.expanded!=len(g.instances){return uses,true}
+ pkg:=p.Packages[owner]
+ if len(pkg.Files)!=len(src.Files){return uses,true}
+ parents:=map[ast.Node]ast.Node{}
+ files:=map[*ast.File]bool{}
+ for _,id:=range pkg.Files{
+  if id==0||int(id)>=len(p.Files)||p.Files[id].Package!=owner||p.Files[id].AST==nil{return uses,true}
+  file:=p.Files[id].AST;actual:=0
+  for _,x:=range src.Files{if x==file{actual++}}
+  if actual!=1||files[file]{return uses,true}
+  files[file]=true
+  for child,parent:=range parentNodes(file){if _,dup:=parents[child];dup{return uses,true};parents[child]=parent}
+ }
+ if len(files)!=len(src.Files){return uses,true}
+
+ // Reuse the existing complete demand-graph lexical-owner proof.
+ // Additionally retain the exact reverse physical instance/closure
+ // census for every selected body of this source package: a copied
+ // missing concrete specialization cannot look like unentered source.
+ entered:=map[*IRFunction]bool{}
+ for j,inst:=range g.Instances(){
+  if inst==nil||inst.ID!=IRInstanceID(j+1)||g.Instance(inst.ID)!=inst{return uses,true}
+  if inst.Package!=src||inst.External{continue}
+  sym:=b.functions[inst.ID]
+  f:=p.Function(sym)
+  if sym==0||f==nil||entered[f]||f.Symbol!=sym||f.Package!=owner||f.Instance!=inst.ID||
+   f.Closure!=0||f.InitOwner!=inst.InitOwner||f.Decl!=inst.Decl{return uses,true}
+  if inst.Decl!=nil&&f.Body!=inst.Decl.Body||inst.Decl==nil&&!inst.InitOwner{return uses,true}
+  entered[f]=true
+ }
+ for j,c:=range g.Closures(){
+  if c==nil||c.ID!=IRClosureID(j+1)||g.Closure(c.ID)!=c{return uses,true}
+  if c.Package!=src{continue}
+  sym:=b.closures[c.ID];f:=p.Function(sym)
+  if sym==0||f==nil||entered[f]||f.Symbol!=sym||f.Package!=owner||f.Instance!=c.Instance||
+   f.Closure!=c.ID||f.Decl!=nil||f.InitOwner||(c.Literal==nil)==(c.Range==nil){return uses,true}
+  body:=f.Body
+  if body==nil||c.Literal!=nil&&body!=c.Literal.Body||c.Range!=nil&&body!=c.Range.Body{return uses,true}
+  entered[f]=true
+ }
+ for id:=range b.functions{if g.Instance(id)==nil{return uses,true}}
+ for id:=range b.closures{if g.Closure(id)==nil{return uses,true}}
+ physical:=map[*IRFunction]bool{}
+ for _,f:=range p.Functions{
+  if f==nil{return uses,true}
+  if f.Package!=owner{continue}
+  if !entered[f]||physical[f]||p.Function(f.Symbol)!=f{return uses,true}
+  physical[f]=true
+ }
+ if len(physical)!=len(entered){return uses,true}
+
+ // Only an exact ordinary declaration BODY can be absent. Keep
+ // initializer, type context, nested literal and unresolved ownership
+ // in the unchanged active census, where they still fail closed.
+ inBody:=func(id *ast.Ident,fn *ast.FuncDecl)bool{
+  for n:=ast.Node(id);n!=nil;n=parents[n]{if n==fn.Body{return true}}
+  return false
+ }
+ unentered:=func(id *ast.Ident)(*types.Func,bool){
+  fn,ok:=typedIRNearestOwner(parents,id).(*ast.FuncDecl)
+  if !ok||fn==nil||fn.Body==nil||!inBody(id,fn){return nil,false}
+  obj,ok:=src.Info.Defs[fn.Name].(*types.Func)
+  if !ok||obj==nil||obj.Pkg()!=src.Type||obj.Origin()!=obj||obj.Name()=="init"{return nil,false}
+  sig,ok:=obj.Type().(*types.Signature)
+  if !ok||sig.Recv()!=nil||!typedIRGlobalUnemittedLexicalOwner(p,b,src,parents,fn){return nil,false}
+  for _,refs:=range g.refs{for _,ref:=range refs{
+   if ref.Origin!=nil&&ref.Origin.Origin()==obj{return nil,false}
+  }}
+  for _,sym:=range p.Symbols[1:]{
+   if actual,ok:=sym.Object.(*types.Func);ok&&actual!=nil&&actual.Origin()==obj{return nil,false}
+  }
+  return obj,true
+ }
+ for id:=range uses{
+  obj,ok:=unentered(id);if !ok{continue}
+  // An incoming occurrence in an active or unresolved lexical frame
+  // is not an unentered declaration receipt, even when a separate
+  // constant-folding proof removed that physical occurrence.
+  clear:=true
+  for ref,use:=range src.Info.Uses{
+   fn,ok:=use.(*types.Func)
+   if !ok||fn==nil||fn.Origin()!=obj{continue}
+   if _,ok:=unentered(ref);!ok{clear=false;break}
+  }
+  if clear{delete(uses,id)}
+ }
+ return uses,len(uses)!=0
+}
+
 // All active direct callers of the exact instantiated declaration,
 // joined against all checked source occurrences of its lexical origin.
 // Any retained/unentered/unknown occurrence denies the whole receipt.
@@ -225,9 +327,8 @@ func typedIRClosedIndexedCallers(q *typedIRInterfacePlanner,target *IRFunction,o
  inst:=b.Graph.Instance(target.Instance)
  if inst==nil||inst.Origin==nil||inst.Origin.Exported()||inst.Package==nil||inst.Package.Info==nil{return nil,false}
  origin,source:=inst.Origin,inst.Package
- allUses:=map[*ast.Ident]bool{}
- for id,obj:=range source.Info.Uses{if obj==origin{allUses[id]=false}}
- if len(allUses)==0||len(allUses)>4096{return nil,false}
+ allUses,ok:=typedIRClosedIndexedSourceOccurrences(p,b,source,target.Package,origin)
+ if !ok{return nil,false}
  family:=typedIRDirectFamily{}
  callerCount:=0
  files:=newTypedIRRecursiveMethodFileIndex(p)
@@ -271,7 +372,9 @@ func typedIRClosedIndexedCallers(q *typedIRInterfacePlanner,target *IRFunction,o
    ref,ok:=b.Graph.Resolve(caller.Instance,call.Fun)
    if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin!=origin||ref.Instance!=actual.Instance||ref.Closure!=0||ref.DynamicInterface||!types.Identical(ref.Signature,actualInst.Signature){return nil,false}
    seen[op.Span]=true
-   allUses[typedIRClosedIndexedCallIdent(call)]=true
+   ident:=typedIRClosedIndexedCallIdent(call)
+   if _,present:=allUses[ident];!present{return nil,false}
+   allUses[ident]=true
    if actual!=target{if isTarget{return nil,false};continue}
    if !isTarget||ordinal>=len(call.Args)||ordinal>=len(op.Inputs)||call.Ellipsis.IsValid(){return nil,false}
    if ix==nil{ix=newTypedIRStaticCallableIndex(b,caller,files);if ix==nil||ix.base.source!=source{return nil,false};edges=typedIRClosedIndexedEdges(caller)}
