@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dedicated hosted qualification of generated original key/flags and values in real bounded reader.
+"""Dedicated hosted qualification of generated original key/flags, values and point search in real bounded reader.
 
 One fresh original writer/reference and one fresh native public observer;
 two current compiler source layouts; one pinned authenticated dependency
@@ -18,7 +18,7 @@ MINLZ="46b55a4e86b79c6a11a69af23345277524996004"
 MINLZ_TREE="b6980d45264f6c9950c6780bcb576e6d26f6fa07"
 PACKAGE="treedb-readonly-generated-keyflags"
 ASSEMBLER="scripts/verify/qualify-treedb-original-generated-keyflags.py"
-ASSEMBLER_SHA="19b11a77a9f9d80df2fb05a441f9bc9f8d3dbd119e6a3b247c1f40a4ce5bee89"
+ASSEMBLER_SHA="9e1cda07de98910dd22c39952f8612e6b5d1eaf032531b31dce51e27d97a2114"
 NATIVE_HELPER="scripts/verify/prepare-treedb-generated-keyflags-native.py"
 NATIVE_HELPER_SHA="2c8d534cfc9800549eb176df5b7f987150247670df7e1646edc83c4fa2d3c109"
 GENERATOR="scripts/verify/treedb-original-writer-source/main.go"
@@ -236,12 +236,13 @@ def source_assemblies(repo,r,go,env,logs):
     probe_stdout,probe_stderr=run(logs,"source-probe-native",[native_probe],source,
         {"PATH":"/usr/bin:/bin","HOME":env["HOME"],"TMPDIR":env["TMPDIR"],"LC_ALL":"C","TZ":"UTC"})
     probe_rows=probe_stderr.splitlines()
-    req(probe_stdout==b"" and len(probe_rows)==82 and
+    req(probe_stdout==b"" and len(probe_rows)==110 and sha(probe_stderr)=="3cf37919d958e54ebd7bf11df8423147b5efa6eb8661de21375dbf9f94490be8" and
+        sum(x.startswith(b"restart-search ") for x in probe_rows)==28 and
         sum(x.startswith(b"value-meta-revision ") for x in probe_rows)==8 and
         sum(x.startswith(b"packed-value ") for x in probe_rows)==2 and
         b"value-meta-revision 1 1 3974 3986 1001 true true" in probe_rows and
         b"packed-value 1 4227 17 4" in probe_rows and b"packed-value 16 6192 32 19" in probe_rows,
-        "different actual native revision/packed-pointer source oracle")
+        "different actual native revision/packed-pointer/restart-search source oracle")
     compiler=r/"compiler"
     run(logs,"build-current-compiler",[go,"build","-p=1","-buildvcs=false","-o",compiler,"."],repo,env)
     for layout in ("default","readable"):
@@ -310,23 +311,29 @@ def offline_metadata(logs,cargo,crate,env,minlz,vendor,registry,licenses,layout)
 
 def ledger(path,positive):
     lines=raw(path).decode("ascii").splitlines()
-    req(lines and lines[0]=="RG_GENERATED_KEYFLAGS_VALUES_V2\tpage_sha256\tpage_count\tpage_reads\tgenerated_calls\tdirect_alias_rows\tvalue_meta_calls\trevision_calls\tpacked_pointer_calls\texpected_packed_pointer_calls\tnonzero_revision_rows",
+    req(lines and lines[0]=="RG_GENERATED_KEYFLAGS_VALUES_SEARCH_V3\tpage_sha256\tpage_count\tpage_reads\tgenerated_calls\tdirect_alias_rows\tvalue_meta_calls\trevision_calls\tpacked_pointer_calls\texpected_packed_pointer_calls\tnonzero_revision_rows\tsearch_calls\texpected_search_calls\tsearch_hits\tsearch_misses\tsearch_at_end",
         "different actual private generated invocation ledger")
-    seen=set();pages=calls=aliases=metas=revisions=packed=expected_packed=nonzero=0
+    seen=set();pages=calls=aliases=metas=revisions=packed=expected_packed=nonzero=searches=expected_searches=hits=misses=at_end=0
     for line in lines[1:]:
-        label,digest,count,reads,used,direct,meta,revision,pointer,expected,nonzero_rows=line.split("\t")
-        c,n,k,a,m,v,p,e,z=map(int,(count,reads,used,direct,meta,revision,pointer,expected,nonzero_rows))
+        label,digest,count,reads,used,direct,meta,revision,pointer,expected,nonzero_rows,search,expected_search,hit,miss,atend=line.split("\t")
+        c,n,k,a,m,v,p,e,z,t,q,h,w,j=map(int,(count,reads,used,direct,meta,revision,pointer,expected,nonzero_rows,search,expected_search,hit,miss,atend))
         req(label=="page" and bool(re.fullmatch("[0-9a-f]{64}",digest)) and (digest,c) not in seen and c>=0 and n>0
-            and k==c*n==m==v and 0<=a<=k and 0<=p==e<=k and 0<=z<=k,
+            and k==c*n==m==v and 0<=a<=k and 0<=p==e<=k and 0<=z<=k
+            and 0<=t==q<=n and h>=0 and w>=0 and h+w==t and 0<=j<=w,
             "different actual generated call/physical leaf row coverage")
         seen.add((digest,c));pages+=n;calls+=k;aliases+=a;metas+=m;revisions+=v;packed+=p;expected_packed+=e;nonzero+=z
+        searches+=t;expected_searches+=q;hits+=h;misses+=w;at_end+=j
     if positive:
         req(len(seen)>1 and pages>0 and calls>=597 and aliases>0 and metas==revisions==calls and packed==expected_packed and packed>0,
             "missing real generated key/value/revision/packed-pointer path")
+        req(searches==expected_searches==4*(597+7) and hits>=4*597 and hits+misses==searches and misses>0 and at_end>0,
+            "missing exact generated point Get/Has search coverage")
     else:req(not seen,"generated page completions on rejected Open")
     return {"distinct_page_count":len(seen),"page_decodes":pages,"generated_keyflags_calls":calls,"direct_alias_rows":aliases,
         "generated_value_meta_calls":metas,"generated_revision_calls":revisions,"generated_packed_pointer_calls":packed,
-        "expected_packed_pointer_calls":expected_packed,"nonzero_revision_rows":nonzero}
+        "expected_packed_pointer_calls":expected_packed,"nonzero_revision_rows":nonzero,
+        "generated_search_calls":searches,"expected_search_calls":expected_searches,
+        "generated_search_hits":hits,"generated_search_misses":misses,"generated_search_at_end":at_end}
 
 def controls(r,logs,db,exe,env,tag):
     # Same exact known original bounded-reader refusal profile, but fresh
@@ -406,7 +413,7 @@ def rust_runtime(r,logs,proof,native,minlz):
             req(wanted<=linked and not any(name.endswith(".go") for name in linked),"missing actual generated or host Rust counterpart linkage")
             probe_stdout,probe_stderr=run(logs,tag+"-source-probe",[exe,"--qualify-original-source-probe"],r,run_base,timeout=180)
             req(probe_stdout==raw(logs/"source-probe-native.stdout") and probe_stderr==raw(logs/"source-probe-native.stderr")
-                and len(probe_stderr.splitlines())==82,"actual generated standalone value-source probe differs from native")
+                and len(probe_stderr.splitlines())==110,"actual generated standalone value/search source probe differs from native")
             ledger_path=logs/(tag+".ledger")
             stdout,stderr=run(logs,tag+"-reader",[exe,db,proof/"keys-only.hex"],r,dict(run_base,RG_KEYFLAGS_LEDGER=str(ledger_path)),timeout=180)
             req(stdout==b"" and stderr==expected and len(stderr.splitlines())==4405,"actual Rust full reader differs from fresh native oracle")
@@ -417,7 +424,7 @@ def rust_runtime(r,logs,proof,native,minlz):
             refusals=controls(r,logs,db,exe,run_base,tag)
             req(tree(crate)==before and tree(vendor)==vendor_before and tree(minlz)==min_before and raw(crate/"Cargo.lock")==lock
                 and native.census(db)==database_before,"actual source, locked dependencies or frozen DB changed")
-            profiles.append({"layout":layout,"mode":mode,"status":0,"actual_native_rows_equal":4405,"actual_standalone_source_probe_rows_equal":82,
+            profiles.append({"layout":layout,"mode":mode,"status":0,"actual_native_rows_equal":4405,"actual_standalone_source_probe_rows_equal":110,"actual_standalone_restart_search_rows_equal":28,
                 "actual_standalone_nonzero_revision_and_packed_oracle":True,"go_in_build_or_runtime_path":False,
                 "linked_local_rust_files":len(wanted),"actual_registry_packages":package_count,"generated_keyflags":measured,"actual_open_refusals":refusals,
                 "binary":pin(raw(exe))})
@@ -456,7 +463,7 @@ def main():
     req(sys.platform=="linux" and os.uname().machine=="x86_64" and repo not in r.parents and repo not in evidence.parents,
         "different hosted bounded qualification scope")
     os.umask(0o077);mkdir(r);mkdir(evidence);logs=r/"private-logs";mkdir(logs)
-    result={"schema":"treedb-bounded-generated-keyflags-values-runtime/v2","status":"FAIL","full_original_transpilation":False,
+    result={"schema":"treedb-bounded-generated-keyflags-values-restart-search-runtime/v3","status":"FAIL","full_original_transpilation":False,
             "specialized_combined_iterator_claim":False,"private_raw_database_or_transcript_published":False}
     try:
         PHASE="native_original_source_and_reference"
