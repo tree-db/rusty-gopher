@@ -777,7 +777,7 @@ func(l *irASTLower) rangeStmt(x *ast.RangeStmt,label *types.Label){
     // range expression when len(x) is constant (no nonconstant calls or
     // receives); otherwise preserve the actual single evaluation.
     if fixed!=nil&&arity<=1{
-        if !l.constantArrayLength(x.X){l.single(x.X)}
+        if !typedIRIndexOnlyArrayRangeElidesOperand(l.p,x,t){l.single(x.X)}
         bound:=l.constValue(x,types.Typ[types.Int],constant.MakeInt64(fixed.Len()))
         l.countRange(x,label,types.Typ[types.Int],bound);return
     }
@@ -977,12 +977,27 @@ func(l *irASTLower) rangeBody(c *typedIRClosure){
     }
 }
 
-func(l *irASTLower) constantArrayLength(x ast.Expr)bool{
+// Shared checked array-range operand decision. The ordinary lowerer
+// supplies the actual concrete range type; source-only consumers can
+// supply the original checked type where its fixed array shape is known.
+// Do not infer non-evaluation for unknown/type-parameter carrier shapes.
+func typedIRIndexOnlyArrayRangeElidesOperand(source *Package,r *ast.RangeStmt,t types.Type)bool{
+    if source==nil||source.Info==nil||r==nil||r.X==nil||t==nil||irRangeArity(r)>1{return false}
+    switch u:=t.Underlying().(type){
+    case *types.Array:
+    case *types.Pointer:
+        if _,ok:=u.Elem().Underlying().(*types.Array);!ok{return false}
+    default:return false
+    }
+    return typedIRConstantArrayLength(source,r.X)
+}
+
+func typedIRConstantArrayLength(source *Package,x ast.Expr)bool{
     constantLength:=true
     ast.Inspect(x,func(n ast.Node)bool{
         if !constantLength{return false}
         if expr,ok:=n.(ast.Expr);ok{
-            tv:=l.p.Info.Types[expr]
+            tv:=source.Info.Types[expr]
             if tv.IsType()||tv.Value!=nil{return false}
         }
         switch a:=n.(type){
@@ -992,7 +1007,7 @@ func(l *irASTLower) constantArrayLength(x ast.Expr)bool{
         case *ast.UnaryExpr:
             if a.Op==token.ARROW{constantLength=false}
         case *ast.CallExpr:
-            if !l.p.Info.Types[a.Fun].IsType()&&l.p.Info.Types[a].Value==nil{constantLength=false}
+            if !source.Info.Types[a.Fun].IsType()&&source.Info.Types[a].Value==nil{constantLength=false}
         }
         return constantLength
     })

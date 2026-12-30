@@ -247,6 +247,35 @@ import("fmt";"os";"unsafe")
 func size[T any]() uintptr{return unsafe.Sizeof(struct{x T;s []string}{s:os.Args})}
 func main(){fmt.Println(len(os.Args),int(size[int8]()),int(size[[32]byte]()));os.Exit(7)}
 `,1,1},
+  {"range-zero-variable",`package main
+import("fmt";"os")
+func main(){for range [1][]string{os.Args}{fmt.Println(1)};os.Exit(7)}
+`,0,1},
+  {"range-index-and-blank",`package main
+import("fmt";"os")
+func main(){for i,_:=range [1][]string{os.Args}{fmt.Println(i)};os.Exit(7)}
+`,0,1},
+  {"range-two-value",`package main
+import("fmt";"os")
+func main(){for i,a:=range [1][]string{os.Args}{fmt.Println(i,len(a))};os.Exit(7)}
+`,1,0},
+  {"range-nonconstant-call",`package main
+import("fmt";"os")
+func other()[]string{return nil}
+func main(){for range [2][]string{os.Args,other()}{fmt.Println(1)};os.Exit(7)}
+`,1,0},
+  {"range-receive",`package main
+import("fmt";"os")
+func main(){c:=make(chan []string,1);c<-nil;for range [2][]string{os.Args,<-c}{fmt.Println(1)};os.Exit(7)}
+`,1,0},
+  {"range-active-body",`package main
+import("fmt";"os")
+func main(){for range [1]int{0}{fmt.Println(len(os.Args))};os.Exit(7)}
+`,1,0},
+  {"range-mixed",`package main
+import("fmt";"os")
+func main(){for range [1][]string{os.Args}{fmt.Println(len(os.Args))};os.Exit(7)}
+`,1,1},
  }{t.Run(row.name,func(t *testing.T){
   p:=readableStraightActualSource(t,row.source)
   q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
@@ -266,11 +295,13 @@ func main(){fmt.Println(len(os.Args),int(size[int8]()),int(size[[32]byte]()));os
    for f,rows:=range args.physical{for pid,site:=range rows{
     i:=&f.Blocks[site.block].Instrs[site.index]
     place:=&f.Places[pid];value:=&f.Values[site.result]
-    old,oldPlace,oldValue:=i.Span,place.Span,value.Span
-    i.Span,place.Span,value.Span=foldedSpan,foldedSpan,foldedSpan
-    ordinary,bad:=verifyTypedIR(p),owner.revalidate(s)
-    i.Span,place.Span,value.Span=old,oldPlace,oldValue
-    if ordinary!=nil||bad==nil||verifyTypedIR(p)!=nil||owner.revalidate(s)!=nil{t.Fatal("copied Args load at folded source site not refused/restored",ordinary,bad)}
+    if row.folded>0{
+     old,oldPlace,oldValue:=i.Span,place.Span,value.Span
+     i.Span,place.Span,value.Span=foldedSpan,foldedSpan,foldedSpan
+     ordinary,bad:=verifyTypedIR(p),owner.revalidate(s)
+     i.Span,place.Span,value.Span=old,oldPlace,oldValue
+     if ordinary!=nil||bad==nil||verifyTypedIR(p)!=nil||owner.revalidate(s)!=nil{t.Fatal("copied Args load at folded source site not refused/restored",ordinary,bad)}
+    }
     found++
    }}
    if found!=row.evaluated{t.Fatal("different evaluated Args load roster",found)}

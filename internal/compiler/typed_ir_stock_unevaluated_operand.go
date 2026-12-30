@@ -11,6 +11,13 @@ import "go/ast"
 func typedIRStockFoldedOperand(source *Package,parents map[ast.Node]ast.Node,operand ast.Expr)ast.Expr{
  if source==nil||source.Info==nil||operand==nil{return nil}
  for node:=ast.Node(operand);;{
+  // Fixed index-only array ranges may skip their checked X operand.
+  // Require the exact direct expression ancestry and use the identical
+  // source/type/arity/call/receive predicate as ordinary range lowering.
+  if r,ok:=parents[node].(*ast.RangeStmt);ok{
+   if node==r.X&&typedIRIndexOnlyArrayRangeElidesOperand(source,r,source.Info.TypeOf(r.X)){return r.X}
+   return nil
+  }
   parent,ok:=parents[node].(ast.Expr)
   if !ok||parent==nil{return nil}
   expr:=ast.Unparen(parent)

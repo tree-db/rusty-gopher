@@ -166,6 +166,18 @@ import("runtime";"unsafe")
 func size[T any]() uintptr{return unsafe.Sizeof(struct{x T;s string}{s:runtime.Version()})}
 func main(){println(runtime.Version(),int(size[int8]()),int(size[[32]byte]()))}
 `,1,1},
+  {"range-nonconstant-call",`package main
+import "runtime"
+func main(){for range [1]string{runtime.Version()}{println(1)}}
+`,1,0},
+  {"range-two-value",`package main
+import "runtime"
+func main(){for i,v:=range [1]string{runtime.Version()}{println(i,v)}}
+`,1,0},
+  {"range-folded-layout-mixed-body",`package main
+import("runtime";"unsafe")
+func main(){for range [1]uintptr{unsafe.Sizeof(runtime.Version())}{println(runtime.Version())}}
+`,1,1},
  }{t.Run(row.name,func(t *testing.T){
   p:=readableStraightActualSource(t,row.source)
   q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
@@ -180,7 +192,7 @@ func main(){println(runtime.Version(),int(size[int8]()),int(size[[32]byte]()))}
    i:=&block.Instrs[j]
    if !provider.versionSymbol(i.Symbol){continue}
    loads++
-   if row.evaluated==1{
+   if row.evaluated==1&&row.folded>0{
     var foldedSpan IRSpan
     for call:=range provider.versionFolded{foldedSpan=p.SpanNode(call)}
     if foldedSpan.File==0||len(i.Results)!=1{t.Fatal("missing actual folded Version control")}
