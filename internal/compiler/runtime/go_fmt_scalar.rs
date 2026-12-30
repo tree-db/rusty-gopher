@@ -466,6 +466,14 @@ pub fn aggregate_raw_string(bytes:&[u8],spec:Spec)->Result<Vec<u8>,ScalarFormatF
     render_text(bytes,spec)
 }
 
+// One visible element of the checked unnamed []int bare %d formatter.
+// The existing bare decimal predicate and signed scalar integer
+// implementation keep negative values (including i64::MIN) exact.
+pub fn aggregate_signed_decimal(value:i64,spec:Spec)->Result<Vec<u8>,ScalarFormatFault>{
+    if !spec.byte_decimal(){return Err(ScalarFormatFault::Unsupported);}
+    integer(value as u64,true,spec)
+}
+
 // For actual uint8-kind arrays/slices the stock fmt byte special case
 // uses the same raw string formatting routines for s/q/x/X. Plain d
 // renders successive bounded numeric elements, not a string.

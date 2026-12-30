@@ -1410,7 +1410,7 @@ func (d *typedIRFmtDomain) value(v IRValueID)error{
         if place.Symbol==0||int(place.Symbol)>=len(d.q.program.Symbols)||!d.locals[place.Symbol]||d.escaped[place.Symbol]||d.q.program.Symbols[place.Symbol].Global{
             return fmt.Errorf("native fmt dynamic value from escaped/nonlocal storage is not yet proved")
         }
-        if !d.nilFmtSupported()&&!d.definite[v]{return fmt.Errorf("typed fmt possibly nil local argument is not yet proved")}
+        if !d.nilFmtSupported()&&!d.definite[v]&&!d.checkedInterfaceLocalAssignment(v,place.Symbol){return fmt.Errorf("typed fmt possibly nil local argument is not yet proved")}
         // A nonescaping local is initially nil. Every typed Store to
         // that exact slot must belong to the supported dynamic family.
         for _,source:=range d.writes[place.Symbol]{
