@@ -1,0 +1,355 @@
+package compiler
+
+import (
+    "fmt"
+    "go/ast"
+    "go/types"
+    "go/token"
+    "reflect"
+    "sort"
+    "strings"
+)
+
+// A bounded nominal closure of actual direct recursive function signatures.
+// The existing Func runtime owns callable storage and invocation.
+type typedIRRecursiveCallableMember struct {
+    id, signature IRTypeID
+    named *types.Named
+}
+type typedIRRecursiveCallablePlan struct {
+    program *IRProgram
+    bindings *typedIRInstanceBindings
+    members map[IRTypeID]typedIRRecursiveCallableMember
+    related map[IRTypeID]bool
+}
+
+func typedIRRecursiveCallableType(p *IRProgram,id IRTypeID) types.Type{
+    if p==nil||id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil}
+    return p.Types[id].Go
+}
+func typedIRRecursiveCallableLeaf(t types.Type)bool{
+    if t==nil{return false}
+    x,ok:=types.Unalias(t).Underlying().(*types.Basic);if !ok{return false}
+    switch x.Kind(){case types.Bool,types.String,types.Int,types.Int8,types.Int16,types.Int32,types.Int64,types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64,types.Uintptr,types.Float32,types.Float64:return true}
+    return false
+}
+func typedIRRecursiveCallableSource(p *IRProgram,n *types.Named)bool{
+    if n==nil||n.Obj()==nil||n.Obj().Pkg()==nil{return false}
+    owner:=n.Obj().Pkg();count:=0
+    for _,pkg:=range p.Packages[1:]{
+        if pkg.Source==nil||pkg.Source.Type!=owner||pkg.Source.Info==nil{continue}
+        for _,id:=range pkg.Files{
+            if id==0||int(id)>=len(p.Files){return false}
+            row:=p.Files[id];if row.ID!=id||row.Package!=pkg.ID||row.AST==nil{return false}
+            ast.Inspect(row.AST,func(node ast.Node)bool{
+                if spec,ok:=node.(*ast.TypeSpec);ok&&spec.Name!=nil&&pkg.Source.Info.Defs[spec.Name]==n.Obj(){count++}
+                return true
+            })
+        }
+    }
+    return count==1
+}
+func typedIRRecursiveCallableCandidates(p *IRProgram)(map[IRTypeID]typedIRRecursiveCallableMember,map[IRTypeID][]IRTypeID,error){
+    members:=map[IRTypeID]typedIRRecursiveCallableMember{}
+    edges:=map[IRTypeID][]IRTypeID{}
+    if p==nil{return members,edges,nil}
+    if len(p.Types)==0{return members,edges,nil}
+rows:
+    for j,row:=range p.Types[1:]{
+        if row.Kind!=IRTypeNamed||row.Go==nil{continue}
+        n,ok:=types.Unalias(row.Go).(*types.Named);if !ok{continue}
+        sig,ok:=n.Underlying().(*types.Signature);if !ok{continue}
+        if row.ID!=IRTypeID(j+1)||row.Underlying==0||int(row.Underlying)>=len(p.Types){continue}
+        u:=p.Types[row.Underlying]
+        if u.ID!=row.Underlying||u.Kind!=IRTypeSignature||u.Go==nil||!types.Identical(sig,u.Go)||u.Receiver!=0||
+            len(u.Params)!=sig.Params().Len()||len(u.Results)!=sig.Results().Len()||u.Variadic!=sig.Variadic(){continue}
+        var direct []IRTypeID
+        for k,group:=range [][]IRTypeID{u.Params,u.Results}{
+            tuple:=sig.Params();if k==1{tuple=sig.Results()}
+            for i,id:=range group{
+                actual:=typedIRRecursiveCallableType(p,id)
+                if actual==nil||!types.Identical(actual,tuple.At(i).Type()){continue rows}
+                if p.Types[id].Kind==IRTypeNamed{direct=append(direct,id)}
+            }
+        }
+        members[row.ID]=typedIRRecursiveCallableMember{row.ID,u.ID,n};edges[row.ID]=direct
+    }
+    return members,edges,nil
+}
+func typedIRRecursiveCallableMembers(p *IRProgram)(map[IRTypeID]typedIRRecursiveCallableMember,error){
+    candidates,edges,err:=typedIRRecursiveCallableCandidates(p);if err!=nil{return nil,err}
+    // Only closed direct named-signature cycles; bounded by actual known
+    // type rows, with deterministic finite searches. Nonrecursive names
+    // remain the existing structural callable representation.
+    out:=map[IRTypeID]typedIRRecursiveCallableMember{}
+    for start,row:=range candidates{
+        seen:=map[IRTypeID]bool{}
+        queue:=append([]IRTypeID(nil),edges[start]...)
+        for len(queue)!=0{
+            at:=queue[0];queue=queue[1:]
+            if at==start{out[start]=row;break}
+            if seen[at]{continue};seen[at]=true
+            if _,ok:=candidates[at];ok{queue=append(queue,edges[at]...)}
+        }
+    }
+    return out,nil
+}
+func(r *typedIRRecursiveCallablePlan)relatedGo(t types.Type,seen map[types.Type]bool)bool{
+    if t==nil{return false};t=types.Unalias(t);if seen[t]{return false};seen[t]=true
+    for _,m:=range r.members{if types.Identical(t,m.named){return true}}
+    has:=func(x types.Type)bool{return r.relatedGo(x,seen)}
+    switch v:=t.Underlying().(type){
+    case *types.Array:return has(v.Elem())
+    case *types.Slice:return has(v.Elem())
+    case *types.Pointer:return has(v.Elem())
+    case *types.Map:return has(v.Key())||has(v.Elem())
+    case *types.Chan:return has(v.Elem())
+    case *types.Struct:for j:=0;j<v.NumFields();j++{if has(v.Field(j).Type()){return true}}
+    case *types.Tuple:for j:=0;j<v.Len();j++{if has(v.At(j).Type()){return true}}
+    case *types.Signature:return v.Recv()!=nil&&has(v.Recv().Type())||has(v.Params())||has(v.Results())
+    case *types.Interface:
+        for j:=0;j<v.NumMethods();j++{if has(v.Method(j).Type()){return true}}
+        for j:=0;j<v.NumEmbeddeds();j++{if has(v.EmbeddedType(j)){return true}}
+    case *types.Union:for j:=0;j<v.Len();j++{if has(v.Term(j).Type()){return true}}
+    }
+    return false
+}
+func(r *typedIRRecursiveCallablePlan)leaf(id IRTypeID)bool{
+    if _,ok:=r.members[id];ok{return true}
+    return typedIRRecursiveCallableLeaf(typedIRRecursiveCallableType(r.program,id))
+}
+func(r *typedIRRecursiveCallablePlan)signature(id IRTypeID)bool{
+    p:=r.program;goType:=typedIRRecursiveCallableType(p,id);if goType==nil{return false}
+    row:=p.Types[id]
+    sig,ok:=types.Unalias(goType).Underlying().(*types.Signature)
+    if !ok||sig.Recv()!=nil||sig.Variadic()||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{return false}
+    if row.Kind==IRTypeNamed{
+        m,ok:=r.members[id];if !ok||m.signature!=row.Underlying||row.Underlying==0||int(row.Underlying)>=len(p.Types){return false}
+        row=p.Types[row.Underlying]
+        if row.ID!=m.signature||!types.Identical(m.named,goType){return false}
+    }
+    if row.Kind!=IRTypeSignature||row.Variadic||row.Receiver!=0||row.Go==nil||!types.Identical(row.Go,sig)||
+        len(row.Params)!=sig.Params().Len()||len(row.Results)!=sig.Results().Len(){return false}
+    // Independently rejoin every named or anonymous IR signature row to
+    // the exact checker parameter/result count, order and type identity.
+    for k,group:=range [][]IRTypeID{row.Params,row.Results}{
+        tuple:=sig.Params();if k==1{tuple=sig.Results()}
+        for j,v:=range group{
+            actual:=typedIRRecursiveCallableType(p,v)
+            if actual==nil||!types.Identical(actual,tuple.At(j).Type())||!r.leaf(v){return false}
+        }
+    }
+    return true
+}
+func(r *typedIRRecursiveCallablePlan)call(f *IRFunction,i IRInstr)bool{
+    p,b:=r.program,r.bindings
+    expr,_,_,ok:=typedIRWorkerLocalSource(b,f,i.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.CallExpr);return yes})
+    if !ok{return false};c:=expr.(*ast.CallExpr)
+    if c.Ellipsis.IsValid()||len(c.Args)!=len(i.Inputs)||!r.signature(i.Type){return false}
+    ref,ok:=b.Graph.Resolve(f.Instance,c.Fun);if !ok||ref.Signature==nil||ref.DynamicInterface{return false}
+    if !types.Identical(ref.Signature,typedIRRecursiveCallableType(p,i.Type)){return false}
+    val:=func(id IRValueID)(IRValue,bool){if id==0||int(id)>=len(f.Values)||f.Values[id].ID!=id{return IRValue{},false};return f.Values[id],true}
+    sameSpan:=func(id IRValueID,e ast.Expr)bool{v,ok:=val(id);return ok&&v.Span==p.SpanNode(e)}
+    for j,v:=range i.Inputs{if !sameSpan(v,c.Args[j]){return false}}
+    if i.Callee!=0{
+        if ref.Kind!=typedIRIndirectFunction||!sameSpan(i.Callee,c.Fun){return false}
+        _,err:=typedIRWorkerLocalIndirect(b,f,i);return err==nil
+    }
+    if ref.Kind!=typedIRDirectFunction||ref.Instance!=i.Instance||ref.Origin==nil{return false}
+    fn,_,valid:=typedIRWorkerLocalGeneratedTarget(b,i,ref.Origin)
+    return valid&&fn.Receiver==0&&len(fn.Captures)==0&&i.Closure==0&&i.Receiver==IRReceiverNone&&len(i.Places)==0
+}
+// A local ValueSpec anchors all implicit argument coercions and stores
+// to the declaration, not an ast.Expr. Rejoin the actual lexical source
+// declaration and one-to-one initializer ordinal to its unique physical
+// producer, conversion, declaration, destination Place and store.
+// Multi-result tuple expansion and non-ValueSpec contexts remain refused.
+func(r *typedIRRecursiveCallablePlan)valueSpecConvert(f *IRFunction,i IRInstr,a,z types.Type)bool{
+    p,b:=r.program,r.bindings
+    if p==nil||b==nil||f==nil||f.Body==nil||f.Closure!=0||i.Span.File==0||int(i.Span.File)>=len(p.Files)||
+        !types.AssignableTo(a,z)||len(i.Inputs)!=1||len(i.Results)!=1{return false}
+    file:=p.Files[i.Span.File]
+    if file.ID!=i.Span.File||file.AST==nil||file.Source==nil||file.Package!=f.Package||p.fileIDs[file.AST]!=file.ID{return false}
+    var spec *ast.ValueSpec
+    found:=0
+    ast.Inspect(f.Body,func(n ast.Node)bool{
+        if _,ok:=n.(*ast.FuncLit);ok{return false}
+        g,ok:=n.(*ast.GenDecl);if !ok||g.Tok!=token.VAR{return true}
+        for _,raw:=range g.Specs{
+            v,ok:=raw.(*ast.ValueSpec);if ok&&p.SpanNode(v)==i.Span{spec=v;found++}
+        }
+        return true
+    })
+    if found!=1||spec==nil||spec.Type==nil||len(spec.Names)==0||len(spec.Names)!=len(spec.Values){return false}
+    from,to:=f.Values[i.Inputs[0]],f.Values[i.Results[0]]
+    if from.ID!=i.Inputs[0]||to.ID!=i.Results[0]||to.Span!=i.Span||
+        !reflect.DeepEqual(i,IRInstr{Op:IRConvert,Type:to.Type,Span:i.Span,Inputs:[]IRValueID{from.ID},Results:[]IRValueID{to.ID}}){return false}
+    ordinal:=-1
+    for j,rhs:=range spec.Values{
+        if p.SpanNode(rhs)!=from.Span{continue}
+        if ordinal!=-1{return false};ordinal=j
+    }
+    if ordinal<0{return false}
+    rhs:=spec.Values[ordinal];id:=spec.Names[ordinal]
+    if id==nil||id.Name=="_"{return false}
+    expr,source,_,ok:=typedIRWorkerLocalSource(b,f,p.SpanNode(rhs),func(e ast.Expr)bool{return e==rhs})
+    if !ok||expr!=rhs||source==nil||source.Info==nil||!types.Identical(source.Info.TypeOf(rhs),a)||
+        !types.Identical(source.Info.TypeOf(spec.Type),z){return false}
+    varObj,ok:=source.Info.Defs[id].(*types.Var)
+    if !ok||varObj==nil||!types.Identical(varObj.Type(),z){return false}
+    slot:=b.locals[f.Instance][varObj]
+    if slot==0||int(slot)>=len(p.Symbols){return false}
+    sym:=p.Symbols[slot]
+    if sym.ID!=slot||sym.Object!=varObj||sym.Type!=to.Type||sym.Kind!=IRSymbolVar||sym.Global||sym.External||
+        sym.Package!=f.Package{return false}
+    localCount:=0;for _,v:=range f.Locals{if v==slot{localCount++}}
+    if localCount!=1{return false}
+    var producer IRInstr
+    var producerBlock,convertBlock,declBlock,storeBlock IRBlockID
+    pi,ci,di,si:=-1,-1,-1,-1
+    prodCount,convertCount,declCount,storeCount:=0,0,0,0
+    for _,block:=range f.Blocks[1:]{
+        for j,op:=range block.Instrs{
+            for _,v:=range op.Results{
+                if v==from.ID{producer=op;producerBlock=block.ID;pi=j;prodCount++}
+                if v==to.ID{
+                    if !reflect.DeepEqual(op,i){return false}
+                    convertBlock=block.ID;ci=j;convertCount++
+                }
+            }
+            if op.Op==IRDeclare&&op.Symbol==slot{
+                if !reflect.DeepEqual(op,IRInstr{Op:IRDeclare,Symbol:slot,Type:to.Type,Span:i.Span}){return false}
+                declBlock=block.ID;di=j;declCount++
+            }
+            for _,v:=range op.Inputs{
+                if v!=to.ID{continue}
+                if op.Op!=IRStore||len(op.Places)!=1||op.Places[0]==0||int(op.Places[0])>=len(f.Places){return false}
+                pl:=f.Places[op.Places[0]]
+                if !reflect.DeepEqual(pl,IRPlace{ID:op.Places[0],Kind:IRPlaceSymbol,Symbol:slot,Type:to.Type,Span:p.SpanNode(id)})||
+                    !reflect.DeepEqual(op,IRInstr{Op:IRStore,Span:i.Span,Inputs:[]IRValueID{to.ID},Places:[]IRPlaceID{pl.ID}}){return false}
+                storeBlock=block.ID;si=j;storeCount++
+            }
+        }
+        for _,v:=range block.Term.Inputs{if v==to.ID{return false}}
+    }
+    if prodCount!=1||convertCount!=1||declCount!=1||storeCount!=1||producerBlock!=convertBlock||
+        convertBlock!=declBlock||declBlock!=storeBlock||pi>=ci||ci>=di||di>=si||producer.Span!=from.Span{return false}
+    // For the initially supported plain local read, independently join
+    // the sampled source identifier through checker object to its Place.
+    // Other admitted direct/indirect call and ref producers have the
+    // existing source-bound operation proofs. Never re-evaluate the RHS.
+    switch producer.Op{
+    case IRLoad:
+        ident,ok:=rhs.(*ast.Ident);if !ok||len(producer.Places)!=1||producer.Places[0]==0||int(producer.Places[0])>=len(f.Places){return false}
+        v,ok:=source.Info.Uses[ident].(*types.Var);if !ok||!types.Identical(v.Type(),a){return false}
+        srcSlot:=b.locals[f.Instance][v]
+        if srcSlot==0||int(srcSlot)>=len(p.Symbols)||p.Symbols[srcSlot].Object!=v||p.Symbols[srcSlot].Type!=from.Type{return false}
+        pl:=f.Places[producer.Places[0]]
+        return reflect.DeepEqual(pl,IRPlace{ID:producer.Places[0],Kind:IRPlaceSymbol,Symbol:srcSlot,Type:from.Type,Span:from.Span})&&
+            reflect.DeepEqual(producer,IRInstr{Op:IRLoad,Type:from.Type,Span:from.Span,Places:[]IRPlaceID{pl.ID},Results:[]IRValueID{from.ID}})
+    case IRFuncRef:
+        _,_,err:=typedIRWorkerLocalFuncRef(b,f,producer);return err==nil
+    case IRCall:return r.call(f,producer)
+    }
+    return false
+}
+func(r *typedIRRecursiveCallablePlan)convert(f *IRFunction,i IRInstr)bool{
+    p:=r.program
+    if f==nil||len(i.Inputs)!=1||len(i.Results)!=1||i.Inputs[0]==0||i.Results[0]==0||
+       int(i.Inputs[0])>=len(f.Values)||int(i.Results[0])>=len(f.Values){return false}
+    from,to:=f.Values[i.Inputs[0]].Type,f.Values[i.Results[0]].Type
+    if !r.signature(from)||!r.signature(to){return false}
+    a,z:=typedIRRecursiveCallableType(p,from),typedIRRecursiveCallableType(p,to)
+    if a==nil||z==nil||!types.Identical(a.Underlying(),z.Underlying()){return false}
+    if !types.AssignableTo(a,z)&&!types.ConvertibleTo(a,z){return false}
+    expr,source,_,ok:=typedIRWorkerLocalSource(r.bindings,f,i.Span,func(e ast.Expr)bool{return true})
+    if !ok||source==nil||source.Info==nil{return r.valueSpecConvert(f,i,a,z)}
+    if call,yes:=expr.(*ast.CallExpr);yes&&source.Info.Types[call.Fun].IsType(){
+        return len(call.Args)==1&&types.Identical(source.Info.TypeOf(call),z)&&
+            types.Identical(source.Info.TypeOf(call.Args[0]),a)&&f.Values[i.Inputs[0]].Span==p.SpanNode(call.Args[0])
+    }
+    return types.AssignableTo(a,z)&&types.Identical(source.Info.TypeOf(expr),a)&&f.Values[i.Inputs[0]].Span==p.SpanNode(expr)
+}
+func prepareTypedIRRecursiveCallables(p *IRProgram,b *typedIRInstanceBindings)(*typedIRRecursiveCallablePlan,error){
+    members,err:=typedIRRecursiveCallableMembers(p);if err!=nil{return nil,err};if len(members)==0{return nil,nil}
+    fail:=func()(*typedIRRecursiveCallablePlan,error){return nil,fmt.Errorf("recursive named callable requires exact ordinary direct nominal SCC profile")}
+    if b==nil||b.Program!=p||b.Graph==nil||p.Entry==0||len(p.TestRoots)!=0||p.archiveSource!=nil||p.manualPlan!=nil||
+        p.ownedV7!=nil||p.IntBits!=64||p.GoSizes==nil||!typedIRChannelOrdinaryOwnership(p)||p.Compiler==nil||(p.Compiler.typedIRReadableLocals||p.Compiler.typedIRReadableModules){return fail()}
+    if len(members)>32{return fail()}
+    for _,pkg:=range p.Packages[1:]{if pkg.Source==nil||pkg.Source.Type==nil||len(pkg.Source.Type.Imports())!=0{return fail()}}
+    r:=&typedIRRecursiveCallablePlan{p,b,members,map[IRTypeID]bool{}}
+    for id,m:=range members{
+        if m.named.TypeParams().Len()!=0||m.named.TypeArgs().Len()!=0||!typedIRRecursiveCallableSource(p,m.named)||!r.signature(id){return fail()}
+    }
+    for _,row:=range p.Types[1:]{if r.relatedGo(row.Go,map[types.Type]bool{}){r.related[row.ID]=true}}
+    for id:=range r.related{
+        row:=p.Types[id];if r.leaf(id)||r.signature(id){continue}
+        if row.Kind!=IRTypeTuple{return fail()}
+        for _,field:=range row.Fields{if !r.leaf(field.Type){return fail()}}
+    }
+    for _,sym:=range p.Symbols[1:]{if r.related[sym.Type]&&sym.Kind==IRSymbolVar&&(sym.Global||sym.External){return fail()}}
+    for _,f:=range p.Functions{
+        if f==nil||f.ManualAdapter!=0||f.localResource!=nil{return fail()}
+        if r.related[f.Signature]&&(f.Receiver!=0||f.Closure!=0||f.InitOwner||len(f.Captures)!=0||f.RangeDeferOwner!=0){return fail()}
+        for _,id:=range append(append([]IRSymbolID(nil),f.Captures...),f.CapturedCells...){
+            if id==0||int(id)>=len(p.Symbols)||r.related[p.Symbols[id].Type]{return fail()}
+        }
+        for _,pl:=range f.Places[1:]{if r.related[pl.Type]&&pl.Kind!=IRPlaceSymbol&&pl.Kind!=IRPlaceBlank{return fail()}}
+        for _,block:=range f.Blocks[1:]{
+            for _,i:=range block.Instrs{
+                switch i.Op{case IRGo,IRGoMethod,IRGoClosure,IRGoIndirect,IRDefer:return fail()}
+                related:=r.related[i.Type]||r.related[i.DeclaringReceiver]
+                for _,v:=range append(append(append([]IRValueID(nil),i.Inputs...),i.Results...),i.Callee){
+                    if v==0{continue};if int(v)>=len(f.Values)||f.Values[v].ID!=v{return fail()};related=related||r.related[f.Values[v].Type]
+                }
+                for _,pl:=range i.Places{if pl==0||int(pl)>=len(f.Places){return fail()};related=related||r.related[f.Places[pl].Type]}
+                if i.Symbol!=0{if int(i.Symbol)>=len(p.Symbols){return fail()};related=related||r.related[p.Symbols[i.Symbol].Type]}
+                if !related{continue}
+                switch i.Op{
+                case IRDeclare,IRZero,IRLoad,IRStore,IRTuple,IRExtract,IRIsNil:
+                case IRFuncRef:if _,_,err:=typedIRWorkerLocalFuncRef(b,f,i);err!=nil{return fail()}
+                case IRConvert:if !r.convert(f,i){return fail()}
+                case IRCall:if !r.call(f,i){return fail()}
+                default:return fail()
+                }
+            }
+        }
+    }
+    return r,nil
+}
+func(e irRustEmitter) recursiveCallableMember(id IRTypeID)bool{
+    r:=e.recursiveCallables;if r==nil||r.program!=e.p{return false};_,ok:=r.members[id];return ok
+}
+func(e irRustEmitter) recursiveCallableCarrier(id IRTypeID)string{return fmt.Sprintf("crate::go_memory_types::RecursiveCallable_%d",id)}
+func(e irRustEmitter) recursiveCallableModule()(string,error){
+    r:=e.recursiveCallables;if r==nil{return "",nil}
+    if r.program!=e.p{return "",fmt.Errorf("different recursive callable program")}
+    fresh,err:=prepareTypedIRRecursiveCallables(e.p,r.bindings)
+    if err!=nil||fresh==nil||len(fresh.members)!=len(r.members){return "",fmt.Errorf("different recursive callable proof")}
+    ids:=make([]IRTypeID,0,len(r.members))
+    for id,m:=range r.members{if fresh.members[id]!=m{return "",fmt.Errorf("different recursive callable member")};ids=append(ids,id)}
+    sort.Slice(ids,func(i,j int)bool{return ids[i]<ids[j]})
+    var out strings.Builder
+    for _,id:=range ids{
+        m:=r.members[id];args,result,err:=e.callableABI(e.p.Types[m.signature]);if err!=nil{return "",err}
+        name:=fmt.Sprintf("RecursiveCallable_%d",id);inner:="crate::go_callable::Func<"+args+", "+result+">"
+        fmt.Fprintf(&out,"pub struct %s(%s);\n",name,inner)
+        fmt.Fprintf(&out,"impl Clone for %s { fn clone(&self)->Self { Self(self.0.clone()) } }\n",name)
+        fmt.Fprintf(&out,"impl Default for %s { fn default()->Self { Self(Default::default()) } }\n",name)
+        fmt.Fprintf(&out,"impl std::ops::Deref for %s { type Target=%s; fn deref(&self)->&Self::Target { &self.0 } }\n",name,inner)
+        fmt.Fprintf(&out,"impl %s { pub fn from_target(x:%s)->Self { Self(x) } pub fn target_clone(&self)->%s { self.0.clone() } }\n",name,inner,inner)
+    }
+    return out.String(),nil
+}
+func(e irRustEmitter) recursiveCallableConvert(i IRInstr)(string,bool,error){
+    r:=e.recursiveCallables;if r==nil||e.fn==nil||len(i.Inputs)!=1||len(i.Results)!=1{return "",false,nil}
+    from,err:=e.valueType(i.Inputs[0]);if err!=nil{return "",true,err};to,err:=e.valueType(i.Results[0]);if err!=nil{return "",true,err}
+    left,right:=e.recursiveCallableMember(from),e.recursiveCallableMember(to)
+    if !left&&!right{return "",false,nil}
+    if !r.convert(e.fn,i){return "",true,fmt.Errorf("different checked recursive callable conversion")}
+    x:=e.value(i.Inputs[0]);if from==to{x+=".clone()"}else{
+        if left{x+=".target_clone()"}else{x+=".clone()"}
+        if right{x=e.recursiveCallableCarrier(to)+"::from_target("+x+")"}
+    }
+    code,err:=e.callableAssign(i,x);return code,true,err
+}

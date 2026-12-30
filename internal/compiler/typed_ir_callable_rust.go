@@ -18,6 +18,7 @@ func(e irRustEmitter) callableType(id IRTypeID)(string,bool,error) {
 	t,ok,err:=e.callableSignature(id)
 	if err!=nil || !ok {return "",ok,err}
 	if t.Receiver!=0 {return "",true,fmt.Errorf("Go callable signature contains a hidden receiver")}
+ if e.recursiveCallableMember(id){return e.recursiveCallableCarrier(id),true,nil}
 	args,result,err:=e.callableABI(t)
 	if err!=nil {return "",true,err}
 	return "crate::go_callable::Func<"+args+", "+result+">",true,nil
@@ -25,7 +26,8 @@ func(e irRustEmitter) callableType(id IRTypeID)(string,bool,error) {
 func(e irRustEmitter) callableZero(id IRTypeID)(string,bool,error) {
 	_,ok,err:=e.callableSignature(id)
 	if err!=nil || !ok {return "",ok,err}
-	return "crate::go_callable::Func::default()",true,nil
+	if e.recursiveCallableMember(id){return e.recursiveCallableCarrier(id)+"::default()",true,nil}
+ return "crate::go_callable::Func::default()",true,nil
 }
 func(e irRustEmitter) callableABI(t IRType)(string,string,error) {
 	var a,r []string
@@ -298,6 +300,8 @@ func(e irRustEmitter) callableConstructor(i IRInstr)(string,error) {
 	ctor:="crate::go_callable::Func::new(move |"+pattern+"| "+call+")"
 	if i.Op==IRFuncRef{ctor="crate::go_callable::Func::direct(|"+pattern+"| "+call+")"}
 	if len(prefix)!=0 {ctor="{ "+strings.Join(prefix," ")+" "+ctor+" }"}
+ id,err:=e.valueType(i.Results[0]);if err!=nil{return "",err}
+ if e.recursiveCallableMember(id){ctor=e.recursiveCallableCarrier(id)+"::from_target("+ctor+")"}
 	return e.callableAssign(i,ctor)
 }
 
@@ -406,6 +410,8 @@ func(e irRustEmitter) callableInstruction(i IRInstr)(string,bool,error) {
 		x,err:=e.callableRange(i);return x,true,err
 	case IRIsNil:
 		return e.callableIsNil(i)
+ case IRConvert:
+  return e.recursiveCallableConvert(i)
 	case IRBinary:
 		// All valid function comparisons are IRIsNil. Never give
 		// the generic Rust comparison path a function value.
