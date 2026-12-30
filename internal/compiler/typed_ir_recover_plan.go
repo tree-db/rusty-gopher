@@ -37,6 +37,7 @@ type typedIRRecoverPlan struct{
  errorProjections map[*IRFunction]*typedIRRecoverErrorProjection
  errorProjectionSites map[typedIRRecoverSite]*typedIRRecoverErrorProjection
  formals *typedIRRecoverFormalPlan
+ transparent *typedIRRecoverTransparentPlan
  constantReceivers map[*IRFunction]*typedIRRecoverConstantReceiver
  interfaceFrames map[*IRFunction]*typedIRRecoverInterfaceFrame
  interfaceTrapSites map[typedIRRecoverSite]*typedIRRecoverInterfaceTrap
@@ -47,6 +48,7 @@ type typedIRRecoverFrame struct{
  literals []*IRFunction
  recoverSites,panicSites,divisionSites,shiftSites,sliceIndexSites,sliceViewSites []typedIRRecoverSite
  interfaceTrapSites []typedIRRecoverSite
+ transparentTrap bool
  nilSites,callNilSites []typedIRRecoverSite
  defers int
 }
@@ -81,7 +83,7 @@ func typedIRRecoverExactInstruction(p *IRProgram,k typedIRRecoverSite,i IRInstr)
  return reflect.DeepEqual(actual,i)
 }
 func(s *typedIRRecoverPlan) observation(e irRustEmitter,id IRTypeID)bool{
- return s!=nil&&s.program==e.p&&id!=0&&int(id)<len(e.p.Types)&&typedIRRecoveryObservationType(e.p.Types[id].Go)&&
+ return s!=nil&&s.program==e.p&&!s.transparent.ordinary(e.fn)&&id!=0&&int(id)<len(e.p.Types)&&typedIRRecoveryObservationType(e.p.Types[id].Go)&&
     (len(s.errorProjections)==0||e.fn!=nil&&s.errorProjections[e.fn]!=nil)
 }
 func(s *typedIRRecoverPlan) site(e irRustEmitter)typedIRRecoverSite{
@@ -484,6 +486,11 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
  stage="exact finite nonnil callable formal source/transfer roster"
  formals,formalOK:=prepareTypedIRRecoverFormal(p,q);if !formalOK||formals!=nil&&(combined!=nil||sliceIndexes!=nil||dataMakes!=nil||len(indexSites)!=0){return nil}
  s:=&typedIRRecoverPlan{program:p,formals:formals,constantReceivers:map[*IRFunction]*typedIRRecoverConstantReceiver{},combinedInit:combined,sliceIndexes:sliceIndexes,literals:map[*IRFunction]typedIRRecoverLiteral{},formations:map[typedIRRecoverSite]typedIRRecoverLiteral{},registrations:map[typedIRRecoverSite]typedIRRecoverLiteral{},literalValues:map[*IRFunction]map[IRValueID]bool{},recoverCalls:map[typedIRRecoverSite]IRInstr{},panicCalls:map[typedIRRecoverSite]IRInstr{},defers:map[typedIRRecoverSite]IRInstr{},nilCalls:map[typedIRRecoverSite]IRInstr{},divisions:map[typedIRRecoverSite]IRInstr{},shifts:map[typedIRRecoverSite]IRInstr{},named:map[*IRFunction]bool{},namedRegistrations:map[typedIRRecoverSite]*IRFunction{},errorProjections:map[*IRFunction]*typedIRRecoverErrorProjection{},errorProjectionSites:map[typedIRRecoverSite]*typedIRRecoverErrorProjection{},interfaceFrames:map[*IRFunction]*typedIRRecoverInterfaceFrame{},interfaceTrapSites:map[typedIRRecoverSite]*typedIRRecoverInterfaceTrap{}}
+ // This independent exact scalar interface route never borrows
+ // callable-formal, slice, or stock initialization authority.
+ if formals==nil&&combined==nil&&sliceIndexes==nil&&dataMakes==nil&&len(indexSites)==0{
+    s.transparent=prepareTypedIRRecoverTransparent(p,q)
+ }
  frames:=map[*IRFunction]*typedIRRecoverFrame{}
  pendingErrorProjections:=map[*IRFunction]*typedIRRecoverErrorProjection{}
  typ:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil};return p.Types[id].Go}
@@ -509,6 +516,12 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
        s.constantReceivers[f]=leaf;frames[f]=&typedIRRecoverFrame{}
        continue
     }
+    if s.transparent!=nil&&s.transparent.leaves[f]!=nil{
+       // Every source/ABI/physical return and incoming call has been
+       // independently joined. This leaf owns no queue or recover slot.
+       frames[f]=&typedIRRecoverFrame{transparentTrap:true}
+       continue
+    }
     if f==nil||f.Symbol==0||p.Function(f.Symbol)!=f||f.Receiver!=0||len(f.Results)!=0||len(f.Captures)!=0||len(f.CapturedCells)!=0||
        f.RangeDeferOwner!=0||f.ManualAdapter!=0||f.localResource!=nil||f.Entry==0||int(f.Entry)>=len(f.Blocks)||
        (!f.InitOwner&&f.Body==nil)||(!f.InitOwner&&f.Closure==0&&(f.Decl==nil||f.Decl.Recv!=nil||f.Decl.Type==nil||f.Decl.Type.TypeParams!=nil&&f.Decl.Type.TypeParams.NumFields()!=0)){return nil}
@@ -516,7 +529,9 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
     stage,detail="exact finite ordinary interface trap/data source receipt",""
     var data *typedIRRecoverInterfaceFrame
     var ok bool
-    if dataMakes!=nil&&dataMakes.frames[f]!=nil{data,ok=dataMakes.frames[f],true}else{data,ok=typedIRRecoverInterfaceDataFrame(p,q,f)}
+    transferCaller:=s.transparent!=nil&&s.transparent.callers[f]!=nil
+    if transferCaller{data,ok=s.transparent.callers[f],true
+    }else if dataMakes!=nil&&dataMakes.frames[f]!=nil{data,ok=dataMakes.frames[f],true}else{data,ok=typedIRRecoverInterfaceDataFrame(p,q,f)}
     if !ok{return nil}
     var projection *typedIRRecoverErrorProjection
     if data==nil{
@@ -530,7 +545,7 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
        if !ok{return nil}
        if projection!=nil{pendingErrorProjections[f]=projection}
     }
-    if data!=nil{
+    if data!=nil&&!transferCaller{
        if data.owner!=f||s.interfaceFrames[f]!=nil{return nil};s.interfaceFrames[f]=data
        for site,trap:=range data.traps{
           if trap==nil||trap.site!=site||site.owner!=f||s.interfaceTrapSites[site]!=nil||
@@ -721,6 +736,12 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
                    delete(indexSites,k)
                    continue
                 }
+                if s.transparent!=nil&&s.transparent.transfers[k]!=nil{
+                   edge:=s.transparent.transfers[k]
+                   if !transferCaller||edge.target==nil||!reflect.DeepEqual(edge.call,i)||!typedIRRecoverExactInstruction(p,k,i){return nil}
+                   frame.calls=append(frame.calls,edge.target)
+                   continue
+                }
                 target:=typedIRRecoverDirect(p,q,f,i);if target==nil||f.InitOwner{return nil}
                 frame.calls=append(frame.calls,target)
              }
@@ -812,6 +833,8 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
     return true
  }()
  if !missingLiteralOnly&&!typedIRRecoverGrantErrorProjections(p,s,frames,pendingErrorProjections){return nil}
+ stage="closed recovery-transparent ordinary interface transfer/leaf scope"
+ if s.transparent!=nil&&!s.transparent.closed(s,frames,pendingErrorProjections){return nil}
  // All closure shells belong to one exact nonescaping literal formation;
  // all ordinary directly deferred/formed nil-capable targets are verified
  // trap-free and have no recover access or their own defer queue.
@@ -832,7 +855,7 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
  walk=func(f *IRFunction)bool{
     if active[f]||frames[f]==nil{return false}
     if done[f]{return true};active[f]=true;a:=frames[f]
-    v:=len(a.panicSites)!=0||len(a.divisionSites)!=0||len(a.shiftSites)!=0||len(a.sliceIndexSites)!=0||len(a.sliceViewSites)!=0||len(a.interfaceTrapSites)!=0||len(a.nilSites)!=0||len(a.callNilSites)!=0
+    v:=a.transparentTrap||len(a.panicSites)!=0||len(a.divisionSites)!=0||len(a.shiftSites)!=0||len(a.sliceIndexSites)!=0||len(a.sliceViewSites)!=0||len(a.interfaceTrapSites)!=0||len(a.nilSites)!=0||len(a.callNilSites)!=0
     edges:=append(append(append(append([]*IRFunction(nil),a.calls...),a.callbacks...),a.literals...),a.funcTargets...)
     for _,x:=range edges{if !walk(x){return false};v=v||may[x]}
     delete(active,f);done[f]=true;may[f]=v;return true
@@ -967,6 +990,15 @@ func(e irRustEmitter) recoverInstruction(i IRInstr)(string,bool,error){
  bad:=func()(string,bool,error){return "",true,fmt.Errorf("different prepared bounded recover instruction")}
  if s.program!=e.p||e.fn==nil||e.p.Function(e.fn.Symbol)!=e.fn{return bad()}
  k:=s.site(e)
+ if s.transparent!=nil&&s.transparent.ordinary(e.fn){
+    // Rejoin actual whole source/physical transfer and leaf receipts,
+    // including any copied local slot, def/use, call or result change.
+    if !s.transparent.current(e.p,e.interfaces){return bad()}
+    if leaf:=s.transparent.leaves[e.fn];leaf!=nil&&leaf.site==k{
+       code,err:=e.recoverTransparentAssertion(s.transparent,k,i)
+       return code,true,err
+    }
+ }
  if leaf:=s.constantReceivers[e.fn];leaf!=nil&&!leaf.current(e.p,e.interfaces){return bad()}
  if s.combinedInit!=nil&&!s.combinedInit.matches(e.p,e.interfaces){return bad()}
  if s.formals.site(k)&&!s.formals.current(e.p,e.interfaces){return bad()}

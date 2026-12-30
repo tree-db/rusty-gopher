@@ -98,9 +98,15 @@ func typedIRItoaUnitInvocationReach(p *IRProgram,b *typedIRInstanceBindings,poss
         f:=p.Function(id)
         if !possible[id]||f==nil||f.Symbol!=id||f.ManualAdapter!=0||f.Entry==0||int(f.Entry)>=len(f.Blocks){return bad()}
         seen[id]=true
+        blocks,ok:=typedIRStaticCallableReach(f,0)
+        if !ok{return bad()}
         for j,block:=range f.Blocks{
             if j==0{continue}
             if block.ID!=IRBlockID(j){return bad()}
+            // A retained disconnected source instruction after return
+            // is not an invocation edge from this Test-root body.
+            // Both successors of a checked branch remain possible.
+            if !blocks[block.ID]{continue}
             for _,i:=range block.Instrs{
                 if i.Op!=IRCall||i.Callee!=0||i.Closure!=0||i.Receiver!=IRReceiverNone{continue}
                 target:=p.Function(i.Symbol)

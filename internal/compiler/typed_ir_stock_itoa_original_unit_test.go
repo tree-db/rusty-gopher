@@ -198,3 +198,53 @@ func TestTypedIRStockItoaOriginalUnitUninvokedReference(t *testing.T){
     }}}
     if count==0{t.Fatal("missing ordinary direct local invocation control")}
 }
+
+func TestTypedIRStockItoaOriginalUnitCFGInvocation(t *testing.T){
+    library:=typedIRItoaUnitLibrary+`func cfgOnly(n int)string{return decimal.Itoa(n)}
+`
+    for _,row:=range []struct{name,body string;reachable bool}{
+        // The lowerer retains a real physical disconnected block after
+        // an unconditional return. Mere source presence is insufficient.
+        {"disconnected",`return
+ cfgOnly(7)`,false},
+        // This initial proof is static CFG reachability, not abstract
+        // interpretation of dynamic branch values or runtime behavior.
+        {"conditional",`flag:=false
+ if flag{cfgOnly(7)}`,true},
+    }{
+        t.Run(row.name,func(t *testing.T){
+            tests:=typedIRItoaUnitTests+"\nfunc TestCFG(t *testing.T){"+row.body+"\n}\n"
+            _,p,b:=typedIRStringDirectUnitLoad(t,library,tests)
+            possible,err:=typedIRMathPureUnitReach(p,p.StockProfile)
+            if err!=nil{t.Fatal("actual broad Test reach",err)}
+            var target,testRoot *IRFunction
+            for _,f:=range p.Functions{
+                if f.Decl==nil{continue}
+                switch f.Decl.Name.Name{case "cfgOnly":target=f;case "TestCFG":testRoot=f}
+            }
+            if target==nil||testRoot==nil||!possible[target.Symbol]{t.Fatal("missing actual source-selected possible target")}
+            cfg,ok:=typedIRStaticCallableReach(testRoot,0)
+            if !ok{t.Fatal("invalid actual Test CFG")}
+            edges:=0
+            for _,block:=range testRoot.Blocks[1:]{for _,i:=range block.Instrs{
+                if i.Op==IRCall&&i.Symbol==target.Symbol{
+                    if cfg[block.ID]!=row.reachable||i.Instance!=target.Instance{t.Fatal("different actual entry CFG invocation block",block.ID)}
+                    edges++
+                    t.Logf("actual Test direct invocation block %d entry-reachable=%t (target %s)",block.ID,cfg[block.ID],target.Decl.Name.Name)
+                }
+            }}
+            if edges!=1{t.Fatal("missing retained actual direct local invocation",edges)}
+            direct,e:=typedIRItoaUnitInvocationReach(p,b,possible)
+            if e!=nil{t.Fatal("actual direct Test invocation graph",e)}
+            got,e:=typedIRItoaUnitTestOwner(t,p,b)
+            if row.reachable{
+                if !direct[target.Symbol]||e!=nil||got==nil||got.unitItoa==nil||got.revalidate()!=nil{t.Fatal("reachable static branch lost actual Itoa unit owner",e)}
+            }else{
+                t.Logf("actual disconnected invocation strict reach=%t, provider admitted=%t, error=%v",direct[target.Symbol],e==nil&&got!=nil,e)
+                if direct[target.Symbol]||e==nil||got!=nil{
+                    t.Fatal("disconnected local invocation acquired actual direct Itoa Test owner",e)
+                }
+            }
+        })
+    }
+}
