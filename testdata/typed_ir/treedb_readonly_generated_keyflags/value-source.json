@@ -1,0 +1,15 @@
+{
+  "schema": "treedb-generated-value-declarations/v1",
+  "original": "2981ed978647a4c197912596e2581eec663cd9fd",
+  "page_git": "fa4c8cffe1867a3d27013114be62233a4c87cce7",
+  "leaf_git": "913593ff4c8dfe486f62f51879f3d9b9e090bce6",
+  "value_ptr": "type ValuePtr struct {\n\tOffset uint64\n\tLength uint32\n\tFileID uint32\n}\n",
+  "decode_packed": "func DecodePackedValuePtr(src []byte) ValuePtr {\n\t_ = src[PackedValuePtrSize-1] // Bounds check elimination\n\treturn ValuePtr{\n\t\tOffset: uint64(binary.LittleEndian.Uint32(src[0:4])),\n\t\tLength: binary.LittleEndian.Uint32(src[4:8]),\n\t\tFileID: binary.LittleEndian.Uint32(src[8:12]),\n\t}\n}\n",
+  "revision_at": "func (n *Node) leafColumnarPrefixV2RevisionAt(index uint16) (page.EntryRevision, error) {\n\tif !n.leafEntryRevisions() {\n\t\treturn page.LegacyEntryRevision, nil\n\t}\n\tcount := n.Count()\n\tif index >= count {\n\t\treturn page.LegacyEntryRevision, ErrCorruptedNode\n\t}\n\tif err := n.leafColumnarPrefixV2EnsureMeta(); err != nil {\n\t\treturn page.LegacyEntryRevision, err\n\t}\n\treturn decodeEntryRevision(n.data, n.leafColPrefixRevisionStart+int(index)*page.EntryRevisionSize, true)\n}\n",
+  "observer": "package node\n\nimport \"treedb.dev/engine/page\"\n\nfunc ObserveValueMeta(n *Node,index uint16)(byte,int,int,error) {\n return n.leafColumnarPrefixV2ValueMetaAt(index)\n}\n\nfunc ObserveValueRevision(n *Node,index uint16)(page.EntryRevision,error) {\n return n.leafColumnarPrefixV2RevisionAt(index)\n}\n",
+  "probe": "\nfunc valueBridgeProbe(){\n data:=[]byte(\"@BUILDER_PAGE_BYTES@\")\n n:=node.NewNode(data)\n for _,i:=range []uint16{0,1,2,15,16,17,18,17}{\n  flags,start,end,e:=node.ObserveValueMeta(n,i)\n  rev,er:=node.ObserveValueRevision(n,i)\n  println(\"value-meta-revision\",i,flags,start,end,uint64(rev),e==nil,er==nil)\n  if e==nil && flags&2==0 && flags&1!=0 {\n   ptr:=page.DecodePackedValuePtr(data[start:end])\n   println(\"packed-value\",i,ptr.Offset,ptr.Length,ptr.FileID)\n  }\n }\n}\n",
+  "fixture": {
+    "name": "mixed-packed-odd-revision-restart",
+    "sha256": "14d6dbe701e03a069c65d3f3c673836de0df0027e0eec72605c8c2bdf99725ba"
+  }
+}
