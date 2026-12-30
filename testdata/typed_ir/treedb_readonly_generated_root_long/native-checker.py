@@ -39,6 +39,8 @@ def run(reference,native):
     g=first["Geometry"];root=g["Root"];leaves=g["Leaves"];rows=root["Indexed"]
     require(root["Flags"]==0x9083 and root["UserRootPageID"]>=2 and root["UserRootPageID"]<root["TotalPages"] and root["Count"]==len(rows)==len(leaves)>=2 and root["Sequential"]==rows and rows[0]["KeyHex"]=="" and re.fullmatch("[0-9a-f]{64}",root["PageSHA256"]),"actual native root profile/custody")
     root_keys=[bytes.fromhex(r["KeyHex"]) for r in rows]
+    long_root_separators=sum(len(k)>=128 for k in root_keys[1:])
+    require(long_root_separators>0,"actual native root lacks a long nonempty separator")
     require(root_keys==sorted(set(root_keys)) and [r["Index"] for r in rows]==list(range(len(rows))) and all(r["Kind"]==1 and r["Page"]==0 and r["PtrOffset"]==r["Offset"] and r["PtrLength"]>=0 for r in rows),"actual root descriptors/order")
     queries=set(expected)|deleted|{b"",b"0000",b"zzzz",b"long/B/"+b"p"*192+b"/"}
     actual_live=[];actual_dead=[];pointer=inline=tombstones=boundaries=0;all_keys=[];digests=set()
@@ -81,7 +83,7 @@ def run(reference,native):
             for row,k in zip(actual["Rows"],ks,strict=True):
                 require(row["KeyHex"]==k.hex() and row["ValueHex"]==expected[k].hex() and (not row["Nil"] or expected[k]==b""),"actual native copied range map; empty-copy nil marker explicitly observed")
         require(all(mode[k] is True for k in ("Close1","Close2","ClosedGet","ClosedHas","ClosedIterator")),"native close")
-    return {"actual_root_rows":len(rows),"actual_distinct_leaf_pages":len(leaves),"actual_long_restart_boundaries":boundaries,"actual_live":len(expected),"actual_empty_live":95,"actual_tombstones":tombstones,"actual_pointer_live":pointer,"actual_inline_live":inline,"point_queries":len(queries),"point_hits":381,"point_misses":len(queries)-381,"expected_generated_search_calls":4*len(queries),"expected_generated_search_hits_at_least":4*381,"query_keys_hex":[k.hex() for k in sorted(queries)],"actual_native_two_modes_exact_reference":True}
+    return {"actual_root_rows":len(rows),"actual_long_root_separators":long_root_separators,"actual_distinct_leaf_pages":len(leaves),"actual_long_restart_boundaries":boundaries,"actual_live":len(expected),"actual_empty_live":95,"actual_tombstones":tombstones,"actual_pointer_live":pointer,"actual_inline_live":inline,"point_queries":len(queries),"point_hits":381,"point_misses":len(queries)-381,"expected_generated_search_calls":4*len(queries),"expected_generated_search_hits_at_least":4*381,"query_keys_hex":[k.hex() for k in sorted(queries)],"actual_native_two_modes_exact_reference":True}
 if __name__=="__main__":
     require(len(sys.argv)==3,"expected distinct writer and native observer receipts")
     rp=Path(sys.argv[1]);np=Path(sys.argv[2]);require(rp!=np,"distinct receipts")

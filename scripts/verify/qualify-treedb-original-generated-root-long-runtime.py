@@ -21,7 +21,7 @@ INPUTS={
   "testdata/typed_ir/treedb_readonly_generated_root_long/native-writer.go": "ed5451fadc480d756da0eaa4e4c299daf5a87382ec8f073d500cdad138e14d8b",
   "testdata/typed_ir/treedb_readonly_generated_root_long/native-geometry.go": "2c3e466902b638bc2c08d413cd1f25f1bba691b35819f8be3e55d760667d5461",
   "testdata/typed_ir/treedb_readonly_generated_root_long/native-observer.go": "4b5c559c9c3269b73a286846395b345e69234d4dcbfd573b5986c00258bacd8b",
-  "testdata/typed_ir/treedb_readonly_generated_root_long/native-checker.py": "7542afda5711c97a7845799b86d83b4bef69fbe1fb2fb5dac00d5e57881a58b7"
+  "testdata/typed_ir/treedb_readonly_generated_root_long/native-checker.py": "0188e7edce518f2de6115049e9dd3937fb2248a915f5b9a74df433b997486c6a"
 }
 SOURCE_ORACLE_SHA="524d4a0be06d5b54988b5031f5cd8de64a23b2221c949ebc4bbcc9088e353a08"
 PROFILE_SHA="f58518d4f11c8faade3aeb6788e9462f19a6c48799ca4206756e9efb924472c6"
@@ -83,7 +83,7 @@ def native_long(prior,repo,checkout,r,go,env,native,logs):
         run(logs,"one-native-long-observer",[observer,proof/"database",proof/"native.json"],proof,native_env,timeout=180)
         run(logs,"native-long-independent-checker",[Path(sys.executable).resolve(strict=True),"-B",repo/DIR/"native-checker.py",proof/"reference.json",proof/"native.json"],proof,native_env,timeout=60)
         oracle=json.loads(prior.raw(logs/"native-long-independent-checker.stdout"))
-        req(oracle["actual_native_two_modes_exact_reference"] is True and oracle["actual_live"]==381 and oracle["actual_empty_live"]==95 and oracle["actual_distinct_leaf_pages"]>=2 and oracle["actual_long_restart_boundaries"]>0,"authored native fixture actual coverage gate")
+        req(oracle["actual_native_two_modes_exact_reference"] is True and oracle["actual_live"]==381 and oracle["actual_empty_live"]==95 and oracle["actual_distinct_leaf_pages"]>=2 and oracle["actual_long_root_separators"]>0 and oracle["actual_long_restart_boundaries"]>0,"authored native fixture actual coverage gate")
         run(logs,"go-verify-after",[go,"mod","verify"],original,env)
         req(native.census(proof/"database")==json.loads(prior.raw(proof/"database.before.json")),"native fixture bytes changed")
         # Independent preparation consumes only checked native actual receipt;
@@ -158,6 +158,18 @@ def safe_runtime_refusal(prior,logs,label):
     if last in (b"Layout(Corrupt)",b"InvalidFormat",b"StoreMismatch",b"RecoveryRequired",b"Locked",b"Layout(KeyBudget)",b"Layout(UnsupportedLayout)"):
         return {"category":last.decode()}
     return {"category":"unclassified_runtime_refusal"}
+def safe_preflight_failure(prior,logs,label):
+    # Private test streams can contain fixture or assertion values. Do not
+    # route them through the general public-source build text publisher.
+    # Emit only fixed categories and bounded Rust diagnostic code identifiers.
+    out=logs/(label+".stdout");err=logs/(label+".stderr")
+    stdout=prior.raw(out) if out.is_file() else b""
+    stderr=prior.raw(err) if err.is_file() else b""
+    # A test result can be absent on timeout or before the harness starts.
+    failed=re.search(rb"(?m)^test result: FAILED\.",stdout) is not None
+    codes=sorted(set(re.findall(rb"(?m)^error\[(E[0-9]{4})\]:",stderr)))[:16]
+    category="test_failed" if failed else ("compiler_error" if codes else "nonzero_or_incomplete")
+    print("public root preflight diagnostic: "+json.dumps({"category":category,"rust_error_codes":[c.decode("ascii") for c in codes]},sort_keys=True),flush=True)
 def root_preflight_test(prior,repo,r,logs,cargo,crate,env):
     # Exact actual original native Builder20 source page, not the mutable
     # authored long database. The test also constructs an independent
@@ -169,10 +181,15 @@ def root_preflight_test(prior,repo,r,logs,cargo,crate,env):
     req(len(page)==4096 and prior.sha(page)==ext["native_builder_page_sha256"]=="4de81f5fb22bc98ccd43dea420c521c70999790a9469d75a01a5c44af3ae7a31","different exact original Builder20 root page")
     path=r/"actual-native-builder20-root-control.bin";prior.write(path,page)
     name="root_read::root_tests::compact_root_preflight_before_generated_node"
-    out,_=prior.run(logs,"default-root-preflight-test",[cargo,"test","--offline","--locked","--bin",PACKAGE,name,"--","--exact"],crate,
-        dict(env,RG_ROOT_CONTROL_PAGE=str(path)),timeout=1200)
-    req(("test "+name+" ... ok").encode() in out and re.search(rb"test result: ok\. 1 passed; 0 failed; 0 ignored;",out) is not None,
-        "missing actual exact compact-root preflight regression pass")
+    label="default-root-preflight-test"
+    try:
+        out,_=prior.run(logs,label,[cargo,"test","--offline","--locked","--bin",PACKAGE,name,"--","--exact"],crate,
+            dict(env,RG_ROOT_CONTROL_PAGE=str(path)),timeout=1200)
+        req(("test "+name+" ... ok").encode() in out and re.search(rb"test result: ok\. 1 passed; 0 failed; 0 ignored;",out) is not None,
+            "missing actual exact compact-root preflight regression pass")
+    except (ValueError,subprocess.TimeoutExpired):
+        safe_preflight_failure(prior,logs,label)
+        raise
     req(prior.raw(path)==page,"actual native Builder20 control mutated")
     return {"actual_test_roots":1,"typed_corrupt":True,"typed_key_budget":True,"generated_node_construction_attempts_on_rejection":0,
         "valid_actual_builder20_preflight_rows":20,"private_fixture_unchanged":True}
