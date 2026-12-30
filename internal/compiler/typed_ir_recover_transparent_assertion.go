@@ -35,6 +35,7 @@ type typedIRRecoverTransparentPlan struct {
     callers map[*IRFunction]*typedIRRecoverInterfaceFrame
     leaves map[*IRFunction]*typedIRRecoverTransparentLeaf
     transfers map[typedIRRecoverSite]*typedIRRecoverTransparentTransfer
+    carrier *typedIRRecoverCapturedInterfaceReceipt
 }
 func typedIRRecoverTransparentScalar(t types.Type) bool {
     if t==nil{return false}
@@ -177,7 +178,7 @@ func prepareTypedIRRecoverTransparent(p *IRProgram,q *typedIRInterfacePlanner)*t
     source:=p.SourcePackage(1)
     if source==nil||source.Type==nil||source.Info==nil||len(source.Type.Imports())!=0||
         len(source.Info.InitOrder)!=0||len(p.Packages[1].InitOrder)!=0||len(p.Packages[1].InitFuncs)!=0{return nil}
-    r:=&typedIRRecoverTransparentPlan{p,q,map[*IRFunction]*typedIRRecoverInterfaceFrame{},map[*IRFunction]*typedIRRecoverTransparentLeaf{},map[typedIRRecoverSite]*typedIRRecoverTransparentTransfer{}}
+    r:=&typedIRRecoverTransparentPlan{p,q,map[*IRFunction]*typedIRRecoverInterfaceFrame{},map[*IRFunction]*typedIRRecoverTransparentLeaf{},map[typedIRRecoverSite]*typedIRRecoverTransparentTransfer{},nil}
     for _,f:=range p.Functions{
         if leaf,ok:=typedIRRecoverTransparentLeafProof(p,q,f);ok{r.leaves[f]=leaf}
     }
@@ -233,12 +234,16 @@ func prepareTypedIRRecoverTransparent(p *IRProgram,q *typedIRInterfacePlanner)*t
 
 func(r *typedIRRecoverTransparentPlan) current(p *IRProgram,q *typedIRInterfacePlanner)bool{
     if r==nil||r.program!=p||r.planner!=q{return false}
-    fresh:=prepareTypedIRRecoverTransparent(p,q)
+    var fresh *typedIRRecoverTransparentPlan
+    if r.carrier!=nil{
+        formal,ok:=prepareTypedIRRecoverFormalWithCaptured(p,q,true);if !ok{return false}
+        fresh=typedIRRecoverCapturedInterfaceTransparent(p,q,formal)
+    }else{fresh=prepareTypedIRRecoverTransparent(p,q)}
     return fresh!=nil&&reflect.DeepEqual(fresh,r)
 }
 func(r *typedIRRecoverTransparentPlan) closed(s *typedIRRecoverPlan,frames map[*IRFunction]*typedIRRecoverFrame,pending map[*IRFunction]*typedIRRecoverErrorProjection)bool{
     if r==nil{return true}
-    if s==nil||s.program!=r.program||s.formals!=nil||s.combinedInit!=nil||s.sliceIndexes!=nil||
+    if s==nil||s.program!=r.program||s.formals!=nil&&r.carrier==nil||s.combinedInit!=nil||s.sliceIndexes!=nil||
         len(s.interfaceFrames)+len(s.interfaceTrapSites)+len(s.errorProjections)+len(pending)+len(s.named)+
         len(s.namedRegistrations)+len(s.nilCalls)+len(s.divisions)+len(s.shifts)+len(s.panicCalls)!=0||
         len(s.literals)==0{return false}

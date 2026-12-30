@@ -498,6 +498,9 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
  // callable-formal, slice, or stock initialization authority.
  if formals==nil&&combined==nil&&sliceIndexes==nil&&dataMakes==nil&&len(indexSites)==0{
     s.transparent=prepareTypedIRRecoverTransparent(p,q)
+ }else if formals!=nil{
+    s.transparent=typedIRRecoverCapturedInterfaceTransparent(p,q,formals)
+    for _,proof:=range formals.captured{if proof!=nil&&proof.carrier!=nil&&s.transparent==nil{return nil}}
  }
  frames:=map[*IRFunction]*typedIRRecoverFrame{}
  pendingErrorProjections:=map[*IRFunction]*typedIRRecoverErrorProjection{}
@@ -570,7 +573,7 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
        // an ordinary hidden argument or a recovery observation value.
        id:=captured.slot
        if len(f.Captures)!=1||f.Captures[0]!=id||id==0||int(id)>=len(p.Symbols)||
-          !typedIRRecoverScalar(typ(p.Symbols[id].Type)){return nil}
+          !typedIRRecoverScalar(typ(p.Symbols[id].Type))&&(captured.carrier==nil||!transferCaller||!typedIRRecoverInterfaceFrameLocal(data,id)){return nil}
        locals[id]=true
     }
     for _,id:=range f.Params{if id==0||int(id)>=len(p.Symbols)||!typedIRRecoverScalar(typ(p.Symbols[id].Type))&&!s.formals.owns(f,id){return nil};locals[id]=true}
