@@ -98,12 +98,15 @@ type typedIRRecoverInterfaceBinding struct{
 }
 
 func typedIRRecoverInterfaceDataFrame(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction)(*typedIRRecoverInterfaceFrame,bool){
+ return typedIRRecoverInterfaceDataFrameWithTransfers(p,q,f,nil)
+}
+func typedIRRecoverInterfaceDataFrameWithTransfers(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,transfers map[typedIRRecoverSite]*typedIRRecoverTransparentTransfer)(*typedIRRecoverInterfaceFrame,bool){
  fail:=func()(*typedIRRecoverInterfaceFrame,bool){return nil,false}
  if p==nil||q==nil||f==nil||p.Function(f.Symbol)!=f{return fail()}
  boxes:=0
  for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{if i.Op==IRBox{boxes++}}}
  if boxes==0{return nil,true}
- if boxes==1{if known,ok:=typedIRRecoverKnownMissingMethodFrame(p,q,f);ok&&known!=nil{return known,true}}
+ if transfers==nil&&boxes==1{if known,ok:=typedIRRecoverKnownMissingMethodFrame(p,q,f);ok&&known!=nil{return known,true}}
  // Start with complete straight-line ordinary source frames; never
  // infer a finite dynamic type across a branch/reentry. All unrelated
  // operations continue through the original recovery planner below.
@@ -290,6 +293,7 @@ func typedIRRecoverInterfaceDataFrame(p *IRProgram,q *typedIRInterfacePlanner,f 
  dynamicType:=types.Default(checked)
  if dynamicType==nil||!types.AssignableTo(checked,anyType)||same(dynamicType,anyType){return fail()}
  if !typedIRRecoverScalar(dynamicType)&&!typedIRRecoverInterfaceZeroRecord(dynamicType,source.Type){return fail()}
+ if transfers!=nil&&!typedIRRecoverTransparentScalar(dynamicType){return fail()}
  dynamicName,ok:=typedIRRecoverInterfaceTypeName(dynamicType);if !ok{return fail()}
  // The existing checked concrete type and demand census remain the
  // ordinary interface ABI authority; no guessed dynamic tag.
@@ -333,6 +337,23 @@ func typedIRRecoverInterfaceDataFrame(p *IRProgram,q *typedIRInterfacePlanner,f 
   if id==nil||o!=boxed.object||!sourceUses[o][id]||seenSource[id]||seenValues[v]||!ok||j>=at||
      body[j].Span!=p.SpanNode(id){return false}
   seenValues[v]=true;seenSource[id]=true;return true
+ }
+ // The transfer mode is independently joined to the exact source and
+ // actual generated assertion leaf. Do not mark direct calls as plain
+ // data operations: their nonzero instance and real call graph matter.
+ if transfers!=nil{
+  added:=0
+  for j,i:=range body{
+   if i.Op!=IRCall||len(i.Inputs)!=1{continue}
+   loadAt,owned:=boxLoads[i.Inputs[0]];if !owned{continue}
+   call,id,target,ok:=typedIRRecoverTransparentSourceCall(p,q,f,i)
+   if !ok||loadAt+1!=j||!sampleBox(i.Inputs[0],call.Args[0],j)||
+      !directUse(i.Inputs[0],j)||!typedIRRecoverExactInstruction(p,site(j),i)||transfers[site(j)]!=nil{return fail()}
+   transfers[site(j)]=&typedIRRecoverTransparentTransfer{site(j),typedIRRecoverCopiedInstruction(i),call,id,target,dynamicType}
+   added++
+  }
+  if added==0||len(seenValues)!=len(boxLoads)||len(seenSource)!=len(sourceUses[boxed.object]){return fail()}
+  return out,true
  }
  trap:=func(j int,kind typedIRRecoverInterfaceTrapKind,asserted types.Type,assertedName string)bool{
   at:=site(j);if out.traps[at]!=nil||!mark(j){return false}
