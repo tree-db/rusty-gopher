@@ -1,0 +1,362 @@
+#!/usr/bin/env python3
+"""Prepare the original KeyFlags source capsule and assemble a fresh bounded reader.
+
+This is a source/custody assembler only. It doesn't execute native Go,
+compile Rust, acquire dependencies, modify the original reader, or
+assert runtime parity. Every generated source module is copied intact;
+only the outer generated main's final synthetic entry call/signature
+and explicit host module roster are mechanically changed. The original
+generated package initialization statements are preserved byte for byte.
+"""
+import argparse
+import hashlib
+import json
+import re
+import shutil
+import stat
+from pathlib import Path
+
+def require(ok,message):
+    if not ok:
+        raise ValueError(message)
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+def pin(data):
+    return {"bytes":len(data),"sha256":sha(data)}
+def raw(path):
+    require(path.is_absolute() and path.resolve(strict=True)==path and
+            stat.S_ISREG(path.lstat().st_mode),"noncanonical file "+str(path))
+    return path.read_bytes()
+def write(path,data):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    require(not path.exists() and not path.is_symlink(),"output already exists "+str(path))
+    with path.open("xb") as out:
+        out.write(data)
+def once(data,old,new):
+    require(data.count(old)==1,"different exact transform anchor: "+repr(old[:100]))
+    return data.replace(old,new,1)
+def transform(data,changes):
+    original=data
+    for old,new in changes:
+        data=once(data,old,new)
+    inverse=data
+    for old,new in reversed(changes):
+        inverse=once(inverse,new,old)
+    require(inverse==original,"noninvertible exact transform")
+    return data
+def snapshot(root):
+    require(root.is_absolute() and root.resolve(strict=True)==root and root.is_dir(),
+            "noncanonical input tree")
+    result={}
+    for path in sorted(root.rglob("*")):
+        mode=path.lstat().st_mode
+        require(not stat.S_ISLNK(mode),"symlink in source tree")
+        if stat.S_ISDIR(mode):
+            continue
+        require(stat.S_ISREG(mode),"nonregular source leaf")
+        result[path.relative_to(root).as_posix()]=pin(raw(path))
+    return result
+def fresh(root):
+    require(root.is_absolute() and root.parent.resolve(strict=True)==root.parent and
+            not root.exists() and not root.is_symlink(),"nonfresh output tree "+str(root))
+    root.mkdir(mode=0o700)
+
+ASSETS = {
+  "internal/compiler/runtime/go_native_local_inventory.rs": "f7b22ba1119296fa431b136c628b93dca1662a9cda1411b2e8b6abdd2654b3b6",
+  "internal/compiler/runtime/go_native_local_inventory_read.rs": "7ca24a5c9ee6fafff5f4526b14eb94c82fe8d5e823e22458fc80a9255fc043d9",
+  "testdata/typed_ir/treedb_readonly_codec_dict0/codec.rs": "15a2277e8537a34915a109bec97e27c6ab3991b9bd92aa014e2f771cf1c1c527",
+  "testdata/typed_ir/treedb_readonly_vlog_owned_read/vlog_read.rs": "56b27e3092dc5bfd0d8f06824c185c1db39de71c1ba2ffea1f564368f2af3f71",
+  "testdata/typed_ir/treedb_readonly_stored_leaf_read/leaf_read.rs": "9f8456d00e5cf54c23610f31387c527fe74d52ca78f79136b71cb53c50271120",
+  "testdata/typed_ir/treedb_readonly_selected_root/root_read.rs": "4c0e22db5c70b71a33d25033cf083a1cf36ae6091ca14d84382f440f4ef3fc9e",
+  "testdata/typed_ir/treedb_readonly_public_bounded/root_v1.rs": "874f0d340a9a60aa23e560934755a3cdd720866f644f0cf8fbb864e3184633c1",
+  "testdata/typed_ir/treedb_readonly_public_bounded/reader.rs": "08e67399984c7a52123df6c5016799068b7bbbe1690f34a1f87d3be4fb3a7c2e",
+  "testdata/typed_ir/treedb_readonly_public_bounded/main.rs": "3c35ec7c84599b65da88c2f20fa6fb7651042290962cd46317cf2d6681cbb0b3",
+  "internal/compiler/runtime/go_memory.rs": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523",
+  "testdata/typed_ir/treedb_readonly_full_native/cmd/readonly_full_probe/main.go": "a52613099eb9d238502df3829d3e5e347ee3a87e1553590c3ac4932bb1a97e65"
+}
+SOURCE_PINS = {
+  "go.mod": "9ffc0dca4dbff083c4b1f29c8aa65a275ea2176efa868138ff9a7613ac1f2cf2",
+  "engine/page/page.go": "47b864feb90599f6dc567384d04efbe02a56b5b52a1b77decb071701d2b8a802",
+  "internal/node/node.go": "359569707b62724e59e3b5a9cac9472c70f447f4e1cb3f379bc538c46b20bee6",
+  "internal/node/internal.go": "d9839a8251ea856635f93f15fa53838924a7fc32850f3b63764df3f23d311de0",
+  "internal/node/leaf.go": "012cc67779554fb77a2407f0cdd266345e80ea86ad92626db07d0572b5415d36",
+  "main.go": "ffd16ea03e9ac8eabc3792ed3e32c61db8fa80b95d364a77b9845c835b032517",
+  "internal/node/leaf_prefix_v2.go": "c23f1ac75921a51ca9c9adee5ef2e62b785e699ba54f4f3c9eb693177c5a81d3",
+  "internal/node/leaf_columnar.go": "fe86ffaa72f474af60f74267e86a55e31c88d22d671d3ed36924e0d3348ee5c7",
+  "internal/node/leaf_valueptr.go": "98f2c11c12cfd386409e02d5308cd7dddfa27a827a53f173175595ff2de3910f"
+}
+VM_PATH="internal/compiler/typed_ir_treedb_valuemeta_capsule_original_test.go"
+FK_PATH="internal/compiler/typed_ir_treedb_fullkey_original_test.go"
+KF_PATH="internal/compiler/typed_ir_treedb_keyflags_original_test.go"
+VM_SHA="54e22baa85fe584940c3336f84485485be4b37bcc8bbb2cc5a971a8e15eab107"
+FK_SHA="db06491f78b148fe38624131f95be0c955d35e72e0042185dd585c1e78f09c9f"
+KF_SHA="0a013f7c5e80cfcfc5963276b1996fcbc8dd35f9cace0fbcf0b52a0faa97ab34"
+BRIDGE_PATH="testdata/typed_ir/treedb_readonly_generated_keyflags/bridge.rs.in"
+BRIDGE_SHA="c3eec3083976fe8849cae050c0ed2e97f5c7949168dfb15b02d231ac68f7ad05"
+LOCK_PATH="docs/evidence/treedb-original-lower-generated-reader-2026-12-29/Cargo.lock"
+LOCK_SHA="f2f6e094121c56f367500824b035afee295d2299b44a4297beac4f5c99e6c09a"
+OLD_PACKAGE="original-node-lower-search-live"
+PACKAGE="treedb-readonly-generated-keyflags"
+BASE_LEAF="testdata/typed_ir/treedb_readonly_stored_leaf_read/leaf_read.rs"
+BASE_DRIVER="testdata/typed_ir/treedb_readonly_public_bounded/main.rs"
+
+def checked(repo,path,digest):
+    data=raw(repo/path)
+    require(sha(data)==digest,"different exact source "+path)
+    return data
+def literal(body,name):
+    tick=bytes([96])
+    prefix=b"const "+name.encode()+b" = "+tick
+    require(body.count(prefix)==1,"missing unique source literal "+name)
+    value,sep,_=body.split(prefix,1)[1].partition(tick)
+    require(sep==tick,"unterminated exact Go raw literal")
+    return value
+def source_map(repo):
+    vm=checked(repo,VM_PATH,VM_SHA)
+    fk=checked(repo,FK_PATH,FK_SHA)
+    kf=checked(repo,KF_PATH,KF_SHA)
+    leaf=once(literal(vm,"typedIRTreeDBValueMetaLeafSource"),
+        b'import "treedb.dev/engine/page"',
+        b'import (\n "encoding/binary"\n "math"\n "treedb.dev/engine/page"\n)')
+    return {
+      "go.mod":b"module treedb.dev\n\ngo 1.23\n",
+      "engine/page/page.go":literal(vm,"typedIRTreeDBValueMetaPageSource"),
+      "internal/node/node.go":literal(vm,"typedIRTreeDBValueMetaNodeSource")+literal(kf,"typedIRTreeDBKeyFlagsNodeAdditional"),
+      "internal/node/internal.go":literal(vm,"typedIRTreeDBValueMetaInternalSource"),
+      "internal/node/leaf.go":leaf+literal(fk,"typedIRTreeDBFullKeyLeafAdditions")+literal(kf,"typedIRTreeDBKeyFlagsLeafAdditional"),
+      "internal/node/leaf_prefix_v2.go":literal(kf,"typedIRTreeDBKeyFlagsPrefixV2Source"),
+      "internal/node/leaf_columnar.go":literal(kf,"typedIRTreeDBKeyFlagsColumnarSource"),
+      "internal/node/leaf_valueptr.go":literal(kf,"typedIRTreeDBKeyFlagsValuePtrSizeSource"),
+      "main.go":literal(kf,"typedIRTreeDBKeyFlagsMain"),
+    }
+def prepare(repo,out,receipt):
+    sources=source_map(repo)
+    require({path:sha(data) for path,data in sources.items()}==SOURCE_PINS,
+        "different exact qualified selected source capsule")
+    fresh(out)
+    for path,data in sources.items():
+        write(out/path,data)
+    write(receipt,(json.dumps({"schema":"generated-keyflags-source/v1",
+        "original":"2981ed978647a4c197912596e2581eec663cd9fd",
+        "source_inputs":snapshot(out),"runtime_qualified":False},sort_keys=True,indent=2)+"\n").encode())
+
+IDENT=rb"[A-Za-z_][A-Za-z0-9_]*"
+RECORD=rb"Record_[0-9]+"
+def unique(matchset,label):
+    require(len(matchset)==1,"different actual "+label)
+    return matchset[0]
+def exported(crate,root,path,symbol):
+    rel=path.encode()
+    # A unique actual top-level package module contains the exact
+    # file path and reexports the checked physical declaration.
+    owners=[]
+    for item in sorted((crate/"src").glob("*.rs")):
+        if item.name=="main.rs":
+            continue
+        text=raw(item)
+        matches=re.findall(rb'^#\[path = "'+re.escape(rel)+rb'"\]\nmod ('+IDENT+rb');$',text,re.M)
+        if not matches:
+            continue
+        mod=unique(matches,"package file module for "+path)
+        reexport=b"pub use self::"+mod+b"::"+symbol+b";\n"
+        require(text.count(reexport)==1,"different actual package reexport "+str(reexport))
+        pkg=item.stem.encode()
+        require(re.fullmatch(IDENT,pkg) and root.count(b"pub mod "+pkg+b";\n")==1,
+            "different actual generated package module")
+        owners.append(pkg)
+    owner=unique(owners,"generated package owner "+path)
+    return b"crate::"+owner+b"::"+symbol
+def actual_abi(out,root):
+    node=raw(out/"src/go/internal/node/node.rs")
+    leaf=raw(out/"src/go/internal/node/leaf.rs")
+    main=raw(out/"src/go/main.rs")
+    ctor,rec=unique(re.findall(
+        rb'^pub fn (s_[0-9]+_g_NewNode)\(mut '+IDENT+rb': crate::go_memory::Slice<u8>\) -> crate::go_memory::Ptr<crate::go_memory_types::('+RECORD+rb')> \{$',
+        node,re.M),"original NewNode ABI")
+    get,other=unique(re.findall(
+        rb'^pub fn (s_[0-9]+_g_GetLeafKeyFlagsView)\(mut '+IDENT+rb': crate::go_memory::Ptr<crate::go_memory_types::('+RECORD+rb')>, mut '+IDENT+
+        rb': u16\) -> \(crate::go_memory::Slice<u8>, u8, crate::go_interface::InterfaceValue\) \{$',
+        leaf,re.M),"original GetLeafKeyFlagsView ABI")
+    require(rec==other,"different actual generated Node carrier")
+    entry=unique(re.findall(rb'^pub fn (s_[0-9]+_g_main)\(\) -> \(\) \{$',main,re.M),"synthetic entry ABI")
+    return {"new":exported(out,root,"go/internal/node/node.rs",ctor),
+        "get":exported(out,root,"go/internal/node/leaf.rs",get),
+        "entry":exported(out,root,"go/main.rs",entry),"record":rec}
+
+HOST_MODS=b"mod go_native_local_inventory;\nmod codec;\nmod vlog_read;\nmod leaf_read;\nmod root_read;\nmod root_v1;\nmod reader;\nmod generated_keyflags;\nmod reader_driver;\n"
+def outer_main(generated,root,abi):
+    start=b"fn main() {\n"
+    require(root.count(start)==1 and root.endswith(b"}\n"),"different simple generated outer main")
+    prefix,body=root.split(start,1)
+    require(not any(line in prefix.splitlines(keepends=True) for line in HOST_MODS.splitlines(keepends=True)),
+        "generated root already owns proposed host module")
+    calls=body[:-2].splitlines(keepends=True)
+    terminal=b"    "+abi["entry"]+b"();\n"
+    require(calls and calls[-1]==terminal,"different exact generated synthetic terminal")
+    # Preserve each exact compiled stock/source initializer. The prior
+    # actual KeyFlags source output has the separate checked iter startup
+    # receipt. Never synthesize that action or call it twice.
+    iter_line=b"    crate::go_iter_startup::initialize();\n"
+    require(calls[:-1].count(iter_line)==1 and
+        prefix.count(b"mod go_iter_startup;\n")==1,
+        "different actual selected iter startup action")
+    iter_receipt=json.loads(raw(generated/"go2rust-stock-iter-init.json"))
+    require(iter_receipt["Package"]=="iter" and iter_receipt["PrivateVar"]=="goexitPanicValue"
+        and iter_receipt["Initializer"]=="new(int) boxed into any"
+        and raw(generated/"src/go_iter_startup.rs").count(b"pub(crate) fn initialize() {\n")==1,
+        "different actual checked iter initializer receipt/module")
+    local=[]
+    for line in calls[:-1]:
+        if line==iter_line:
+            continue
+        init=re.fullmatch(rb"    (crate::("+IDENT+rb")::(s_[0-9]+_g_"+IDENT+rb"))\(\);\n",line)
+        require(init is not None and b"init" in init.group(3).lower(),
+            "unsupported actual generated startup statement "+repr(line))
+        package=init.group(2);symbol=init.group(3)
+        require(prefix.count(b"pub mod "+package+b";\n")==1 and
+            re.search(rb"^pub use self::"+IDENT+rb"::"+symbol+rb";$",raw(generated/"src"/(package.decode()+".rs")),re.M) is not None,
+            "missing actual generated package initializer reexport")
+        local.append(symbol)
+    require(local and len(set(local))==len(local),"missing or duplicate actual source package initializer")
+    initializer=b"".join(calls[:-1])
+    new_start=b"fn main() -> std::process::ExitCode {\n"
+    new_terminal=b"    crate::reader_driver::run_reader()\n"
+    composed=prefix+HOST_MODS+new_start+initializer+new_terminal+b"}\n"
+    inverse=once(once(once(composed,HOST_MODS,b""),new_start,start),new_terminal,terminal)
+    require(inverse==root,"different outer driver transformation inverse")
+    return composed,initializer
+
+OLD_KEY_BLOCK=b"        let previous=entries.last().map_or(&[][..],|row|row.key.as_slice());\n        let prefix=usize::from(le16(page,prefix_dir+ix*2)?);\n        if (ix%RESTART==0&&prefix!=0)||prefix>previous.len(){return Err(LeafFault::Corrupt);}\n        let suffix=&page[key_start..key_end];\n        let key_len=prefix.checked_add(suffix.len()).ok_or(LeafFault::Corrupt)?;\n        if key_len>maximum_key_bytes{return Err(LeafFault::KeyBudget);}\n        // Original key scratch is a reusable alias; this sequential\n        // owned view copies only the visible logical key, not capacity.\n        let mut key=Vec::with_capacity(key_len);\n        key.extend_from_slice(&previous[..prefix]);key.extend_from_slice(suffix);\n        let flags=*page.get(flags_dir+ix).ok_or(LeafFault::Corrupt)?;"
+NEW_KEY_BLOCK=b"        let prefix=usize::from(le16(page,prefix_dir+ix*2)?);\n        if (ix%RESTART==0&&prefix!=0)||prefix>previous_len{return Err(LeafFault::Corrupt);}\n        let key_len=prefix.checked_add(key_end-key_start).ok_or(LeafFault::Corrupt)?;\n        if key_len>maximum_key_bytes{return Err(LeafFault::KeyBudget);}\n        let flags=*page.get(flags_dir+ix).ok_or(LeafFault::Corrupt)?;\n        let direct_offset=if prefix==0{Some(key_start)}else{None};"
+ENTRY_OLD=b"    let mut entries:Vec<LeafEntry<'a>>=Vec::with_capacity(count);"
+ENTRY_NEW=b"    // Finish all handwritten structural validation before entering any\n    // generated function. Store only checked lengths/offsets, flags,\n    // revisions and original value views; never reconstruct key bytes.\n    let mut checked:Vec<(usize,Option<usize>,u8,u64,LeafValue<'a>)>=Vec::with_capacity(count);\n    let mut previous_len=0usize;"
+END_OLD=b"        entries.push(LeafEntry{key,value,flags,revision:rev});\n    }\n    Ok((hdr,entries))"
+END_NEW=b"        checked.push((key_len,direct_offset,flags,rev,value));\n        previous_len=key_len;\n    }\n    let mut keys=GeneratedPageKeys::new(page)?;\n    let mut entries:Vec<LeafEntry<'a>>=Vec::with_capacity(count);\n    for (ix,(key_len,direct_offset,raw_flags,rev,value)) in checked.into_iter().enumerate(){\n        let (key,flags)=keys.key_flags(ix,key_len,direct_offset,raw_flags)?;\n        entries.push(LeafEntry{key,value,flags,revision:rev});\n    }\n    keys.finish(page,count)?;\n    Ok((hdr,entries))"
+def leaf_derived(data):
+    return transform(data,[
+       (b"use crate::vlog_read::ReadPtr;",b"use crate::vlog_read::ReadPtr;\nuse crate::generated_keyflags::GeneratedPageKeys;"),
+       (b"    KeyBudget,\n",b"    KeyBudget,\n    GeneratedKey,\n"),
+       (b"    if count==0 {return Ok((hdr,Vec::new()));}",
+        b"    if count==0 {GeneratedPageKeys::new(page)?.finish(page,0)?;return Ok((hdr,Vec::new()));}"),
+       (ENTRY_OLD,ENTRY_NEW),
+       (OLD_KEY_BLOCK,NEW_KEY_BLOCK),
+       (END_OLD,END_NEW),
+    ])
+DRIVER_MODS=b"mod go_memory;\nmod go_native_local_inventory;\nmod codec;\nmod vlog_read;\nmod leaf_read;\nmod root_read;\nmod root_v1;\nmod reader;\n"
+DRIVER_OLD=b"fn main()->ExitCode{match run(){Ok(())=>ExitCode::SUCCESS,Err(e)=>{eprintln!(\"{e}\");ExitCode::FAILURE}}}"
+DRIVER_NEW=b"pub(crate) fn run_reader()->ExitCode{\n    match run(){\n        Ok(())=>match crate::generated_keyflags::write_ledger(){\n            Ok(())=>ExitCode::SUCCESS,\n            Err(e)=>{eprintln!(\"private generated key ledger: {e}\");ExitCode::FAILURE}\n        },\n        Err(e)=>{eprintln!(\"{e}\");ExitCode::FAILURE}\n    }\n}"
+def driver_derived(data):
+    # Empty byte replacement cannot use the generic inverse helper.
+    require(data.count(DRIVER_MODS)==1,"different exact old driver module roster")
+    at=data.index(DRIVER_MODS)
+    tail=once(data[:at]+data[at+len(DRIVER_MODS):],DRIVER_OLD,DRIVER_NEW)
+    inv=once(tail,DRIVER_NEW,DRIVER_OLD)
+    require(inv[:at]+DRIVER_MODS+inv[at:]==data,"different host driver inverse")
+    return tail
+
+def assemble(repo,source,generated,out,receipt):
+    sources=source_map(repo)
+    require({path:sha(data) for path,data in sources.items()}==SOURCE_PINS and
+        snapshot(source)=={path:pin(data) for path,data in sources.items()},
+        "different actual selected source bytes")
+    original=snapshot(generated)
+    manifest=json.loads(raw(generated/"go2rust-manifest.json"))
+    rows=manifest["files"]
+    expected={path:data for path,data in sources.items() if path.endswith(".go")}
+    require(manifest["schema"]=="go2rust-manifest/v1" and manifest["backend"]=="typed-ir"
+        and manifest.get("not_selected")==[] and len(rows)==len(expected)
+        and {row["go"] for row in rows}==set(expected),"different exact actual emission roster")
+    for row in rows:
+        path=row["go"]
+        pkg="treedb.dev" if path=="main.go" else "treedb.dev/"+str(Path(path).parent)
+        rust="src/go/"+path.removesuffix(".go")+".rs"
+        require(row=={"go":path,"rust":rust,"package":pkg,"role":"production","sha256":sha(expected[path])}
+            and rust in original,"different actual physical source counterpart "+path)
+    root=raw(generated/"src/main.rs")
+    abi=actual_abi(generated,root)
+    composed,initializer=outer_main(generated,root,abi)
+    require(sha(raw(generated/"src/go_memory.rs"))==ASSETS["internal/compiler/runtime/go_memory.rs"],
+        "different actual generated Go memory carrier bytes")
+    old_cargo=raw(generated/"Cargo.toml");old_lock=raw(generated/"Cargo.lock")
+    require(old_cargo==b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\nedition = "2021"\npublish = false\n'
+        and old_lock==b'# Generated by go2rust.\nversion = 4\n\n[[package]]\nname = "go2rust-output"\nversion = "0.0.0"\n',
+        "unexpected generated Cargo dependency scope")
+    host_cargo=(f'[package]\nname = "{PACKAGE}"\nversion = "0.1.0"\nedition = "2021"\npublish = false\n\n'
+        '[dependencies]\nminlz = { package = "minio-minlz", version = "=1.3.0", path = "../minlz/crates/minlz" }\n'
+        'zstd = "=0.13.3"\nserde_json = "=1.0.145"\nsha2 = "=0.10.9"\n').encode()
+    old_bound_lock=checked(repo,LOCK_PATH,LOCK_SHA)
+    lock=once(old_bound_lock,('name = "'+OLD_PACKAGE+'"\n').encode(),('name = "'+PACKAGE+'"\n').encode())
+    expected_root=b"[[package]]\nname = \"original-node-lower-search-live\"\nversion = \"0.1.0\"\ndependencies = [\n \"minio-minlz\",\n \"serde_json\",\n \"sha2\",\n \"zstd\",\n]\n"
+    renamed_root=once(expected_root,('name = "'+OLD_PACKAGE+'"\n').encode(),('name = "'+PACKAGE+'"\n').encode())
+    require(old_bound_lock.count(expected_root)==1 and lock.count(renamed_root)==1
+        and once(lock,renamed_root,expected_root)==old_bound_lock,
+        "different locked bounded reader dependency union")
+    assets={path:checked(repo,path,digest) for path,digest in ASSETS.items()}
+    leaf=leaf_derived(assets[BASE_LEAF]);driver=driver_derived(assets[BASE_DRIVER])
+    require(sha(leaf)=="b7767ebbe6746149d41a9476ec6f636f1af375cfeef9614a98491e991935e2ee" and sha(driver)=="c7bea0b3940ddfc565713a7a346bbbff5575c4555d2e7beb06cf8ed6d0b302b5",
+        "different exact derived bounded reader source")
+    bridge=checked(repo,BRIDGE_PATH,BRIDGE_SHA)
+    # Same Node carrier placeholder appears in the struct type and
+    # one import; replace all and independently verify inverse.
+    require(bridge.count(b"@NODE_RECORD@")==2,"different bridge record placeholders")
+    bridge=bridge.replace(b"@NODE_RECORD@",abi["record"])
+    bridge=once(bridge,b"@NEW_NODE@",abi["new"])
+    bridge=once(bridge,b"@GET_KEYFLAGS@",abi["get"])
+    require(b"@" not in bridge,"remaining unresolved generated ABI")
+    host={
+        "src/go_native_local_inventory.rs":assets["internal/compiler/runtime/go_native_local_inventory.rs"]+
+            assets["internal/compiler/runtime/go_native_local_inventory_read.rs"],
+        "src/codec.rs":assets["testdata/typed_ir/treedb_readonly_codec_dict0/codec.rs"],
+        "src/vlog_read.rs":assets["testdata/typed_ir/treedb_readonly_vlog_owned_read/vlog_read.rs"],
+        "src/leaf_read.rs":leaf,
+        "src/root_read.rs":assets["testdata/typed_ir/treedb_readonly_selected_root/root_read.rs"],
+        "src/root_v1.rs":assets["testdata/typed_ir/treedb_readonly_public_bounded/root_v1.rs"],
+        "src/reader.rs":assets["testdata/typed_ir/treedb_readonly_public_bounded/reader.rs"],
+        "src/generated_keyflags.rs":bridge,"src/reader_driver.rs":driver,
+    }
+    require(not set(host)&set(original),"actual generated file would be overwritten")
+    require(b"key.extend_from_slice" not in leaf and b"keys.key_flags" in leaf,
+        "handwritten key reconstruction remains in executable leaf decoder")
+    fresh(out)
+    for name in original:
+        data=raw(generated/name)
+        require(pin(data)==original[name],"generated source changed during copy")
+        if name=="src/main.rs":data=composed
+        elif name=="Cargo.toml":data=host_cargo
+        elif name=="Cargo.lock":data=lock
+        write(out/name,data)
+    for name,data in host.items():
+        write(out/name,data)
+    actual=snapshot(out)
+    retained=set(original)-{"src/main.rs","Cargo.toml","Cargo.lock"}
+    require(set(actual)==set(original)|set(host) and all(actual[n]==original[n] for n in retained)
+        and snapshot(generated)==original,"actual generated source custody/inverse failed")
+    write(receipt,(json.dumps({"schema":"generated-keyflags-assembly-source-only/v1",
+        "runtime_qualified":False,
+        "generated_original":original,"assembled":actual,"exact_retained_generated_files":sorted(retained),
+        "outer_main_before":pin(root),"outer_main_after":pin(composed),
+        "preserved_initializers_utf8":initializer.decode(),"actual_abi":{k:v.decode() for k,v in abi.items()},
+        "host_assets":{k:pin(v) for k,v in host.items()},
+        "locked_dependency_union_before":pin(old_bound_lock),"locked_dependency_union_after":pin(lock),
+        "original_generated_sources_immutable":True,"no_handwritten_key_assembly":True,
+        "scope":"bounded host storage/CRC/layout/value + actual generated original key/flags; no runtime claim"},sort_keys=True,indent=2)+"\n").encode())
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("phase",choices=["prepare","assemble"])
+    p.add_argument("--repository",type=Path,required=True)
+    p.add_argument("--out",type=Path,required=True)
+    p.add_argument("--receipt",type=Path,required=True)
+    p.add_argument("--source",type=Path)
+    p.add_argument("--generated",type=Path)
+    a=p.parse_args()
+    require(a.repository.is_absolute() and a.repository.resolve(strict=True)==a.repository,"noncanonical repository")
+    require(a.repository not in a.out.parents and a.repository not in a.receipt.parents,
+        "do not mutate the source checkout")
+    if a.phase=="prepare":
+        prepare(a.repository,a.out,a.receipt)
+    else:
+        require(a.source is not None and a.generated is not None,"missing actual source/emission inputs")
+        assemble(a.repository,a.source,a.generated,a.out,a.receipt)
+if __name__=="__main__":
+    main()
