@@ -2,6 +2,7 @@ package compiler
 
 import (
     "go/ast"
+    "go/types"
     "strings"
     "testing"
 )
@@ -245,7 +246,7 @@ func main(){var x Active=Active(f);println(x!=nil)}
                 p.Compiler.typedIRReadableLocals=readable;p.Compiler.typedIRReadableModules=readable
                 q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
                 all,err:=typedIRRecursiveCallableMembers(p);if err!=nil||len(all)!=tc.all{t.Fatal("different actual registry census",len(all),err)}
-                roots:=typedIRRecursiveCallableActiveMembers(p,all)
+                roots:=typedIRRecursiveCallableActiveMembers(p,q.familyBindings,all)
                 if len(roots)!=tc.active{t.Fatal("different actual emitted recursive type roots",len(roots))}
                 plan,err:=prepareTypedIRRecursiveCallables(p,q.familyBindings)
                 if readable&&tc.active!=0{
@@ -254,6 +255,203 @@ func main(){var x Active=Active(f);println(x!=nil)}
                 }
                 if err!=nil||(plan!=nil)!=(tc.active!=0){t.Fatal("different actual nominal plan activation",err)}
                 if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual dormant/active source emission",err)}
+            })
+        }
+    }
+}
+
+func TestTypedIRRecursiveNamedCallableLocalOperandSource(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    p:=readableStraightActualSource(t,`package main
+type F func(string) F
+func first(s string) F { println("first",s);return F(first) }
+func second(s string) F { println("second",s);return F(second) }
+func consume(x F){x("arg")}
+func main(){
+    f,g:=F(first),F(second)
+    var raw1,raw2 func(string)F=f,g
+    f=F(raw1)
+    g=F(raw2)
+    consume(f)
+    consume(g)
+}
+`)
+    q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+    plan,err:=prepareTypedIRRecursiveCallables(p,q.familyBindings)
+    if err!=nil||plan==nil{t.Fatal("actual checked operand fixture",err)}
+    var main *IRFunction
+    for _,fn:=range p.Functions{if fn.Decl!=nil&&fn.Decl.Name.Name=="main"{main=fn}}
+    if main==nil{t.Fatal("missing actual main")}
+    ops:=map[string]IRInstr{}
+    for _,block:=range main.Blocks[1:]{for _,op:=range block.Instrs{
+        if op.Op!=IRCall&&op.Op!=IRConvert{continue}
+        if len(op.Inputs)!=1{continue}
+        expr,_,_,ok:=typedIRWorkerLocalSource(q.familyBindings,main,op.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.CallExpr);return yes})
+        if !ok{continue}
+        c:=expr.(*ast.CallExpr);if len(c.Args)!=1{continue}
+        fun,ok:=c.Fun.(*ast.Ident);if !ok{continue}
+        arg,ok:=c.Args[0].(*ast.Ident);if !ok{continue}
+        name:=""
+        if op.Op==IRConvert&&fun.Name=="F"&&(arg.Name=="raw1"||arg.Name=="raw2"){name=arg.Name}
+        if op.Op==IRCall&&fun.Name=="consume"&&(arg.Name=="f"||arg.Name=="g"){name=arg.Name}
+        if name==""{continue}
+        if _,exists:=ops[name];exists{t.Fatal("duplicate checked operand")}
+        ops[name]=op
+    }}
+    if len(ops)!=4{t.Fatal("missing actual operand roster",len(ops))}
+    loadPlace:=func(i IRInstr)IRPlaceID{
+        var id IRPlaceID;count:=0
+        for _,block:=range main.Blocks[1:]{for _,op:=range block.Instrs{for _,v:=range op.Results{
+            if v!=i.Inputs[0]{continue}
+            if op.Op!=IRLoad||len(op.Places)!=1{t.Fatal("missing actual operand load")}
+            id=op.Places[0];count++
+        }}}
+        if count!=1||id==0{t.Fatal("different actual physical operand load roster")}
+        return id
+    }
+    for _,tc:=range []struct{name,a,b string;check func(*IRFunction,IRInstr)bool}{
+        {"conversion","raw1","raw2",plan.convert},
+        {"argument","f","g",plan.call},
+    }{
+        t.Run(tc.name,func(t *testing.T){
+            a,b:=ops[tc.a],ops[tc.b]
+            if !tc.check(main,a)||!tc.check(main,b){t.Fatal("unproved authentic original operand")}
+            ap,bp:=loadPlace(a),loadPlace(b)
+            first,second:=main.Places[ap],main.Places[bp]
+            if ap==bp||first.Symbol==second.Symbol||first.Type!=second.Type||first.Kind!=IRPlaceSymbol||second.Kind!=IRPlaceSymbol{t.Fatal("missing distinct same-type actual local operands")}
+            copied:=first;copied.Symbol=second.Symbol;main.Places[ap]=copied
+            ordinary:=verifyTypedIR(p);accepted:=tc.check(main,a);_,refused:=prepareTypedIRRecursiveCallables(p,q.familyBindings)
+            main.Places[ap]=first
+            if ordinary!=nil{t.Fatal("copied local operand unexpectedly ordinary-invalid",ordinary)}
+            if accepted||refused==nil{t.Errorf("ordinary-valid copied %s local operand admitted: operation=%v prepare=%v",tc.name,accepted,refused)}
+            if verifyTypedIR(p)!=nil||!tc.check(main,a)||!tc.check(main,b){t.Fatal("exact inverse did not restore source operands")}
+        })
+    }
+    if err=emitTypedIR(p,q);err!=nil{t.Fatal("original operand source emission",err)}
+}
+
+func TestTypedIRRecursiveNamedCallableRelatedInertSource(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    for _,tc:=range []struct{name,source string;inert,refuse bool}{
+        {"active",`package main
+type F func() F
+func f() F { return F(f) }
+func main(){
+    var x F=F(f)
+    println(x!=nil)
+}
+`,false,false},
+        {"inert",`package main
+type F func() F
+func f() F { return F(f) }
+func main(){
+    type Unused []F
+    var x F=F(f)
+    println(x!=nil)
+}
+`,true,false},
+        {"used",`package main
+type F func() F
+func f() F {return F(f)}
+func main(){
+    type Used []F
+    var x Used
+    x=append(x,F(f))
+    println(x[0]!=nil)
+}
+`,false,true},
+    }{t.Run(tc.name,func(t *testing.T){
+        p:=readableStraightActualSource(t,tc.source)
+        q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+        all,err:=typedIRRecursiveCallableMembers(p);if err!=nil||len(all)!=1{t.Fatal("different actual SCC census",len(all),err)}
+        active,reachable:=typedIRRecursiveCallableRootProjection(p,q.familyBindings,all)
+        if len(active)!=1||reachable==nil{t.Fatal("different actual active SCC or unknown projection")}
+        var named,underlying IRTypeID
+        for _,row:=range p.Types[1:]{
+            n,ok:=row.Go.(*types.Named)
+            if !ok||n.Obj()==nil{continue}
+            if n.Obj().Name()=="Unused"||n.Obj().Name()=="Used"{named=row.ID;underlying=row.Underlying}
+        }
+        if tc.inert||tc.refuse{
+            if named==0||underlying==0||reachable[named]!=tc.refuse||reachable[underlying]!=tc.refuse{t.Fatal("different actual related aggregate reach",named,underlying,reachable[named],reachable[underlying])}
+        }
+        plan,err:=prepareTypedIRRecursiveCallables(p,q.familyBindings)
+        if tc.refuse{if err==nil||plan!=nil{t.Fatal("used recursive aggregate unexpectedly admitted")};return}
+        if err!=nil||plan==nil||len(plan.members)!=1{t.Fatal("actual active callable plan",err)}
+        if tc.inert&&(plan.related[named]||plan.related[underlying]){t.Fatal("inert related rows reached proof inputs")}
+        if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual active callable source emission",err)}
+    })}
+}
+
+func TestTypedIRRecursiveNamedCallableDormantRangeSource(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    for _,tc:=range []struct{name,source string;dormant bool}{
+        {"ordinary",`package main
+func main(){
+    xs:=[]int{3,5}
+    for i,v:=range xs {println(i,v)}
+}
+`,false},
+        {"dormant",`package main
+func main(){
+    type Dormant func() Dormant
+    xs:=[]int{3,5}
+    for i,v:=range xs {println(i,v)}
+}
+`,true},
+    }{
+        for _,readable:=range []bool{false,true}{
+            name:=tc.name+"/default";if readable{name=tc.name+"/readable"}
+            t.Run(name,func(t *testing.T){
+                p:=readableStraightActualSource(t,tc.source)
+                p.Compiler.typedIRReadableLocals=readable;p.Compiler.typedIRReadableModules=readable
+                q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+                b:=q.familyBindings
+                want:=0;if tc.dormant{want=1}
+                all,err:=typedIRRecursiveCallableMembers(p);if err!=nil||len(all)!=want{t.Fatal("different actual dormant SCC census",len(all),err)}
+                var fn *IRFunction
+                var state IRValue
+                count:=0
+                for _,f:=range p.Functions{for _,v:=range f.Values[1:]{
+                    if p.Types[v.Type].Kind==IRTypeRangeState{state=v;fn=f;count++}
+                }}
+                if count!=1||fn==nil||!typedIRClosedOrdinaryRangeState(p,b,fn,state)||!typedIRRecursiveCallableSyntheticRange(p,b,state.Type){t.Fatal("missing actual closed synthetic range")}
+                active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+                if len(active)!=0||tc.dormant&&(reached==nil||!reached[state.Type]){t.Fatal("dormant SCC activated by authentic synthetic range",len(active))}
+                plan,err:=prepareTypedIRRecursiveCallables(p,b);if err!=nil||plan!=nil{t.Fatal("authentic ordinary range dormant plan",err)}
+                if tc.dormant{
+                    fullFallback:=func()bool{
+                        active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+                        return len(active)==1&&reached==nil
+                    }
+                    id:=state.Type
+                    old:=p.Types[id];copyRow:=old;copyRow.RangeKey=old.RangeSource;p.Types[id]=copyRow
+                    fallback:=fullFallback();p.Types[id]=old
+                    if !fallback{t.Fatal("malformed synthetic range did not preserve full fallback")}
+                    if !typedIRRecursiveCallableSyntheticRange(p,b,id){t.Fatal("restored actual range row")}
+                    // An otherwise unrelated instruction mentioning the
+                    // synthetic type is not an authenticated state use.
+                    var extra *IRInstr
+                    for _,block:=range fn.Blocks[1:]{for j:=range fn.Blocks[block.ID].Instrs{
+                        op:=&fn.Blocks[block.ID].Instrs[j]
+                        if op.Type!=id&&op.Op!=IRRangeInit&&op.Op!=IRRangeNext&&extra==nil{extra=op}
+                    }}
+                    if extra==nil{t.Fatal("missing independent physical instruction")}
+                    original:=*extra;copied:=typedIRRecoverCopiedInstruction(original);copied.Type=id;*extra=copied
+                    fallback=fullFallback();*extra=original
+                    if !fallback{t.Fatal("unaccounted synthetic instruction type did not preserve full fallback")}
+                    if !typedIRRecursiveCallableSyntheticRange(p,b,id){t.Fatal("restored actual range uses")}
+                    // A copied physical type edge into a synthetic cursor
+                    // is not a source Go signature or storage relation.
+                    child:=old.RangeKey
+                    prior:=p.Types[child];wrong:=prior;wrong.Elem=id;p.Types[child]=wrong
+                    fallback=fullFallback();p.Types[child]=prior
+                    if !fallback{t.Fatal("unaccounted synthetic type edge did not preserve full fallback")}
+                    if !typedIRRecursiveCallableSyntheticRange(p,b,id)||verifyTypedIR(p)!=nil{t.Fatal("exact synthetic range inverse")}
+                    active,reached=typedIRRecursiveCallableRootProjection(p,b,all)
+                    if len(active)!=0||reached==nil{t.Fatal("restored dormant range activation")}
+                }
+                if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual dormant range source emission",err)}
             })
         }
     }
