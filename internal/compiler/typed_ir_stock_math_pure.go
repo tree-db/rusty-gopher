@@ -294,6 +294,9 @@ type typedIRMathConstantImporter struct{
 type typedIRMathConstantUse struct{
     expr ast.Expr
     object *types.Const
+    checkedType types.Type
+    checkedKind constant.Kind
+    checkedValue string
 }
 func(a *typedIRMathConstantImporter)same(b *typedIRMathConstantImporter)bool{
     if a==nil||b==nil||len(a.imports)!=len(b.imports)||len(a.qualifiers)!=len(b.qualifiers)||len(a.uses)!=len(b.uses){return false}
@@ -311,17 +314,40 @@ func(q *typedIRMathPureProvider) checkedConstantExpression(receipt *typedIRMathP
     if !ok||!bok||fact.object!=c||fact.kind!=basic.Kind()||c.Val()==nil||
         fact.valueKind!=c.Val().Kind()||fact.value!=c.Val().ExactString(){return bad()}
     tv,ok:=info.Types[expr]
-    // Untyped constants can be contextually defaulted by the checker.
-    // Keep this narrow: the exact constant value and either its own
-    // type or the checker default must survive. No conversion waiver.
-    if !ok||tv.Type==nil||tv.Value==nil||tv.Value.Kind()!=fact.valueKind||
-        !(types.Identical(tv.Type,c.Type())||types.Identical(tv.Type,types.Default(c.Type()))){return bad()}
-    if tv.Value.ExactString()!=fact.value{
-        // The default float64 value is the precisely rounded compile-
-        // time constant; it never observes Math runtime floating state.
-        if !types.Identical(tv.Type,types.Typ[types.Float64])||fact.valueKind!=constant.Float{return bad()}
-        rounded,_:=constant.Float64Val(c.Val())
-        if converted:=constant.MakeFloat64(rounded);converted.Kind()!=constant.Float||tv.Value.ExactString()!=converted.ExactString(){return bad()}
+    // Preserve the original authenticated constant, or independently
+    // prove its exact representable checked scalar contextual value.
+    // This is only import/source ownership, not a new IR conversion.
+    if !ok||tv.Type==nil||tv.Value==nil{return bad()}
+    sameValue:=tv.Value.Kind()==fact.valueKind&&tv.Value.ExactString()==fact.value
+    if types.Identical(tv.Type,c.Type()){
+        if !sameValue{return bad()}
+        return c,nil
+    }
+    target,_:=tv.Type.Underlying().(*types.Basic)
+    if target==nil||target.Info()&types.IsUntyped!=0{return bad()}
+    switch target.Kind(){
+    case types.Int,types.Int8,types.Int16,types.Int32,types.Int64,
+        types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64:
+        // Existing checked Go target-width representability proof, not
+        // a host cast. The checker must supply an actual integral value.
+        if tv.Value.Kind()!=constant.Int{return bad()}
+        want,err:=typedIRStockConstScalar(c.Val(),tv.Type,q.program.GoSizes)
+        if err!=nil{return bad()}
+        got,err:=typedIRStockConstScalar(tv.Value,tv.Type,q.program.GoSizes)
+        if err!=nil||got!=want{return bad()}
+    case types.Float32,types.Float64:
+        if fact.valueKind!=constant.Int&&fact.valueKind!=constant.Float{return bad()}
+        // Independently round to the actual checked binary precision.
+        // Allow the checker to retain the original exact value or the
+        // exact rounded value; no neighboring rounded-equivalent input.
+        var rounded float64
+        if target.Kind()==types.Float32{
+            v,_:=constant.Float32Val(c.Val());rounded=float64(v)
+        }else{rounded,_=constant.Float64Val(c.Val())}
+        converted:=constant.MakeFloat64(rounded)
+        if converted.Kind()!=constant.Float||(!sameValue&&
+            (tv.Value.Kind()!=constant.Float||tv.Value.ExactString()!=converted.ExactString())){return bad()}
+    default:return bad() // no complex/uintptr or arbitrary contextual representation
     }
     return c,nil
 }
@@ -378,7 +404,8 @@ func(q *typedIRMathPureProvider) constantImportCensus(pkg IRPackage,receipt *typ
                 }
                 c,err:=q.checkedConstantExpression(receipt,info,x,info.Uses[x.Sel])
                 if err!=nil{failure=err;return false}
-                out.qualifiers[id]=pn;out.uses[x.Sel]=typedIRMathConstantUse{x,c};imports[pn]++
+                tv:=info.Types[x]
+                out.qualifiers[id]=pn;out.uses[x.Sel]=typedIRMathConstantUse{x,c,tv.Type,tv.Value.Kind(),tv.Value.ExactString()};imports[pn]++
             case *ast.Ident:
                 obj:=info.Uses[x]
                 if pn,ok:=obj.(*types.PkgName);ok&&pn.Imported()==q.stock{
@@ -393,7 +420,8 @@ func(q *typedIRMathPureProvider) constantImportCensus(pkg IRPackage,receipt *typ
                 if dot==nil{failure=fmt.Errorf("math use lacks actual checked constant import");return false}
                 c,err:=q.checkedConstantExpression(receipt,info,x,obj)
                 if err!=nil{failure=err;return false}
-                out.uses[x]=typedIRMathConstantUse{x,c};imports[dot]++
+                tv:=info.Types[x]
+                out.uses[x]=typedIRMathConstantUse{x,c,tv.Type,tv.Value.Kind(),tv.Value.ExactString()};imports[dot]++
             }
             return true
         })

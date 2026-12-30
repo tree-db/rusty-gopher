@@ -202,6 +202,17 @@ func typedIRNumericProductionParityCheckedSourceProfileMode(t *testing.T,module,
 }
 func typedIRNumericProductionParityCheckedFixtureProfileMode(t *testing.T,module,source string,loadSource func(*testing.T)string,rows int,expectedStdout string,exactStderr *string,sourceFirst bool,archiveFactory func(*testing.T)typedIRNumericParityArchiveFixture,appendProfile string,fatalOptions ...typedIRNumericFatalObservation){
     t.Helper()
+    typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t,module,source,loadSource,rows,expectedStdout,exactStderr,sourceFirst,archiveFactory,appendProfile,false,fatalOptions...)
+}
+// Readable is an explicit opt-in for the same exact linked archive fixture.
+// All existing default/profile/fatal callers retain their original route.
+func typedIRNumericProductionParityCheckedReadableFixtureMode(t *testing.T,rows int,expectedStdout string,exactStderr *string,archiveFactory func(*testing.T)typedIRNumericParityArchiveFixture){
+    t.Helper()
+    if archiveFactory==nil{t.Fatal("readable parity requires an exact linked fixture")}
+    typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t,"","",nil,rows,expectedStdout,exactStderr,true,archiveFactory,"",true)
+}
+func typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t *testing.T,module,source string,loadSource func(*testing.T)string,rows int,expectedStdout string,exactStderr *string,sourceFirst bool,archiveFactory func(*testing.T)typedIRNumericParityArchiveFixture,appendProfile string,readable bool,fatalOptions ...typedIRNumericFatalObservation){
+    t.Helper()
     fatal:=len(fatalOptions)==1
     if archiveFactory!=nil&&(!sourceFirst||fatal||module!=""||source!=""||loadSource!=nil||exactStderr==nil||appendProfile!=""){t.Fatal("different exact archive parity fixture contract")}
     if appendProfile!=""&&(appendProfile!=heapMode||!sourceFirst||fatal||exactStderr==nil){t.Fatal("different exact heap-profile parity contract")}
@@ -325,7 +336,11 @@ func typedIRNumericProductionParityCheckedFixtureProfileMode(t *testing.T,module
                 }
             }()
         }
-        if status:=runTypedIR(fixture,".",generated,"none",appendProfile,"omit");status!=0{t.Fatalf("actual production typed-ir route returned %d",status)}
+        if readable{
+            if status:=runTypedIRWithOrdinaryResourcesLayout(fixture,".",generated,"none",appendProfile,"omit","","","",typedIRMaintenanceOptions{},typedIRDiagnosticOptions{},false,"","",true,true);status!=0{
+                t.Fatalf("actual production readable typed-ir route returned %d",status)
+            }
+        }else if status:=runTypedIR(fixture,".",generated,"none",appendProfile,"omit");status!=0{t.Fatalf("actual production typed-ir route returned %d",status)}
     }
     if fatal||sourceFirst{translate()}
     if archiveFactory!=nil{archive.verifyEmission(t,generated)}

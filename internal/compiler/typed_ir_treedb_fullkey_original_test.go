@@ -274,6 +274,7 @@ type typedIRTreeDBFullKeyExpected struct{
     cacheCap int
     scratchLen,scratchCap int
     scratchKey string
+    caller []byte
     previousKind int // 0 nil, 1 original page view, 2 scratch view
     previousStart int
     previousKey string
@@ -285,6 +286,7 @@ type typedIRTreeDBFullKeyExpected struct{
 // must independently match all resulting observable rows.
 func typedIRTreeDBFullKeyExpectedStream(expected *strings.Builder,f typedIRTreeDBFullKeyNativeFixture,logical []typedIRTreeDBFullKeyLogical,order []uint16,fixed int){
     state:=typedIRTreeDBFullKeyExpected{scratchCap:fixed}
+    if fixed>0{state.caller=bytes.Repeat([]byte{0x5a},fixed)}
     for _,id:=range order{
         idx:=int(id)
         kind,start,key,kcap,flags:=0,-1,"",0,byte(0)
@@ -299,16 +301,17 @@ func typedIRTreeDBFullKeyExpectedStream(expected *strings.Builder,f typedIRTreeD
                 if fixed==0&&state.scratchCap==0{state.scratchCap=64;state.scratchLen=64}
                 kcap=state.scratchCap
                 state.scratchKey=key
+                if fixed>0{copy(state.caller,[]byte(key))}
             }
             state.valid=true;state.cacheIndex=id;state.cacheFlags=flags;state.cacheKey=key;state.cacheCap=kcap
         }
         prev:=state.previousKey
         if state.previousKind==2{prev=state.scratchKey}
         previousAlias:=kind!=0&&kind==state.previousKind&&(kind==2||start==state.previousStart)
-        fmt.Fprintf(expected,"%d %s %d %t %t %d %d %t %t %d %d %s %d %d %t %d %d %t %t %t %s %d %d %t true\n",
+        fmt.Fprintf(expected,"%d %s %d %t %t %d %d %t %t %d %d %s %d %d %t %d %d %t %t %t %s %d %d %t %t %t %s true\n",
             id,key,flags,!failed,failed,len(key),kcap,failed,state.valid,state.cacheIndex,state.cacheFlags,state.cacheKey,
             len(state.cacheKey),state.cacheCap,!failed,state.scratchLen,state.scratchCap,kind==2,kind==1,previousAlias,
-            prev,len(prev),state.previousCap,state.previousKind==0)
+            prev,len(prev),state.previousCap,state.previousKind==0,kind==2&&fixed>0,fixed>0,hex.EncodeToString(state.caller))
         if !failed{
             state.previousKind,state.previousStart,state.previousKey,state.previousCap=kind,start,key,kcap
         }
@@ -359,6 +362,12 @@ func equalBacking(a,b []byte)bool{
  for i:=0;i<len(a);i++{if a[i]!=b[i]{return false}}
  return true
 }
+func scratchHex(data []byte)string{
+ const digits="0123456789abcdef"
+ out:=make([]byte,2*len(data))
+ for i,b:=range data{out[2*i]=digits[b>>4];out[2*i+1]=digits[b&15]}
+ return string(out)
+}
 func observe(raw []byte,off,viewCap,fixed int,order []uint16,starts []int){
  backing:=make([]byte,4104)
  for i:=0;i<len(backing);i++{backing[i]=0xa7}
@@ -366,14 +375,20 @@ func observe(raw []byte,off,viewCap,fixed int,order []uint16,starts []int){
  original:=make([]byte,len(backing));copy(original,backing)
  data:=backing[off:off+4096:off+viewCap]
  n:=node.NewNode(data)
- if fixed>0{n.SetFixedKeyScratch(make([]byte,0,fixed))}
+ var callerFull []byte
+ if fixed>0{
+  callerScratch:=make([]byte,0,fixed)
+  callerFull=callerScratch[:cap(callerScratch)]
+  for i:=0;i<len(callerFull);i++{callerFull[i]=0x5a}
+  n.SetFixedKeyScratch(callerScratch)
+ }
  var previous []byte
  for pos,i:=range order{
   k,flags,err:=node.ObserveFullKey(n,i)
   valid,cIndex,cFlags,cKey,scratch:=node.ObserveFullKeyCache(n)
   inPage:=false
   if starts[pos]>=0&&starts[pos]<len(data){inPage=sameStart(k,data[starts[pos]:])}
-  println(i,string(k),flags,err==nil,err==node.ErrCorruptedNode,len(k),cap(k),k==nil,valid,cIndex,cFlags,string(cKey),len(cKey),cap(cKey),sameStart(k,cKey),len(scratch),cap(scratch),sameStart(k,scratch[:cap(scratch)]),inPage,sameStart(k,previous),string(previous),len(previous),cap(previous),previous==nil,equalBacking(backing,original))
+  println(i,string(k),flags,err==nil,err==node.ErrCorruptedNode,len(k),cap(k),k==nil,valid,cIndex,cFlags,string(cKey),len(cKey),cap(cKey),sameStart(k,cKey),len(scratch),cap(scratch),sameStart(k,scratch[:cap(scratch)]),inPage,sameStart(k,previous),string(previous),len(previous),cap(previous),previous==nil,sameStart(k,callerFull),sameStart(scratch[:cap(scratch)],callerFull),scratchHex(callerFull),equalBacking(backing,original))
   if err==nil{previous=k}
  }
 }
@@ -401,16 +416,18 @@ func observe(raw []byte,off,viewCap,fixed int,order []uint16,starts []int){
         emit(order,0)
         if f.Name=="mixed-even-restart"{
             emit([]uint16{0,1,0},8)
-            emit([]uint16{0,1,1,16,17,0,1,18},16)
+            // After the failed 18, cache still holds 1. Jump to 17
+            // and then backwards to 3: neither is sequential from cache.
+            emit([]uint16{0,1,1,16,17,0,1,18,17,3},16)
         }
     }
     main.WriteString("func main(){\n")
     for i:=0;i<cases;i++{fmt.Fprintf(&main,"observeCase%d()\n",i)}
     main.WriteString("}\n")
-    if rows!=94||cases!=8{t.Fatal("different independent native FullKey observation roster",rows,cases)}
+    if rows!=96||cases!=8{t.Fatal("different independent native FullKey observation roster",rows,cases)}
     source["main.go"]=main.String()
     expectedStream:=expected.String()
-    typedIRNumericProductionParityCheckedFixtureMode(t,"","",nil,rows,"",&expectedStream,true,func(t *testing.T)typedIRNumericParityArchiveFixture{
+    factory:=func(t *testing.T)typedIRNumericParityArchiveFixture{
         root,err:=filepath.EvalSymlinks(t.TempDir())
         if err!=nil||!filepath.IsAbs(root){t.Fatal("noncanonical ordinary original FullKey capsule",root,err)}
         inputs:=map[string][]byte{filepath.Join(root,"go.mod"):[]byte("module treedb.dev\n\ngo 1.23\n")}
@@ -448,5 +465,11 @@ func observe(raw []byte,off,viewCap,fixed int,order []uint16,starts []int){
                 node,err:=os.ReadFile(filepath.Join(generated,paths["internal/node/node.go"]))
                 if err!=nil||!strings.Contains(string(node),"_g_SetFixedKeyScratch(")||!strings.Contains(string(node),"_g_SetKeyScratch("){t.Fatal("missing actual original scratch setters",err)}
             }}
+    }
+    t.Run("default",func(t *testing.T){
+        typedIRNumericProductionParityCheckedFixtureMode(t,"","",nil,rows,"",&expectedStream,true,factory)
+    })
+    t.Run("readable",func(t *testing.T){
+        typedIRNumericProductionParityCheckedReadableFixtureMode(t,rows,"",&expectedStream,factory)
     })
 }

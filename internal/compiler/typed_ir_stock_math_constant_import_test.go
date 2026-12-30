@@ -25,6 +25,15 @@ func main(){ println(m.MaxUint32,m.SmallestNonzeroFloat64) }
 import . "math"
 func main(){ println(MinInt,MaxInt) }
 `},
+        {"contextual",`package main
+import "math"
+func main(){
+ var p float32=math.Pi
+ var n uint64=math.MaxUint64
+ println(p,n)
+}
+`},
+
     }{t.Run(tc.name,func(t *testing.T){
         p,dir,actual:=typedIRMathPureTestProgram(t,tc.source)
         typedIRMathPureTestLower(t,p)
@@ -65,6 +74,45 @@ func main(){ println(MinInt,MaxInt) }
             reject("missing source-only owner")
             q.constantOwners[src.Type]=owner
             if q.revalidate()!=nil||!q.ownsConstantStandardImport(src.Type,actual){t.Fatal("restored exact constant source not admitted")}
+        }
+        if tc.name=="contextual"{
+            owner:=q.constantOwners[src.Type]
+            seen:=map[string]bool{}
+            for _,use:=range owner.uses{
+                tv:=src.Info.Types[use.expr]
+                wrong:=tv
+                switch use.object.Name(){
+                case "Pi":
+                    if !types.Identical(tv.Type,types.Typ[types.Float32]){t.Fatal("missing actual checked binary32 contextual constant",tv.Type)}
+                    wrong.Value=constant.MakeFloat64(3)
+                case "MaxUint64":
+                    if !types.Identical(tv.Type,types.Typ[types.Uint64]){t.Fatal("missing actual checked uint64 contextual constant",tv.Type)}
+                    wrong.Value=constant.MakeUint64(^uint64(0)-1)
+                default:t.Fatal("unexpected actual contextual constant",use.object)
+                }
+                seen[use.object.Name()]=true
+                src.Info.Types[use.expr]=wrong
+                if q.revalidate()==nil||q.ownsConstantStandardImport(src.Type,actual){t.Fatal("copied contextual constant admitted",use.object)}
+                src.Info.Types[use.expr]=tv
+                if use.object.Name()=="Pi"{
+                    // This is a different *representable* contextual
+                    // type/value, not a failed representation check.
+                    // Fresh value proof alone can admit it; the prior
+                    // exact per-source receipt must still refuse.
+                    wrong=tv;wrong.Type=types.Typ[types.Float64];wrong.Value=use.object.Val()
+                    src.Info.Types[use.expr]=wrong
+                    if _,e:=q.checkedConstantExpression(q.constantReceipt,src.Info,use.expr,use.object);e!=nil{t.Fatal("copied alternate context not independently representable",e)}
+                    if q.revalidate()==nil||q.ownsConstantStandardImport(src.Type,actual){t.Fatal("copied representable alternate contextual receipt admitted")}
+                    src.Info.Types[use.expr]=tv
+                }
+                if use.object.Name()=="MaxUint64"{
+                    wrong=tv;wrong.Type=types.Typ[types.Uint32]
+                    src.Info.Types[use.expr]=wrong
+                    if q.revalidate()==nil||q.ownsConstantStandardImport(src.Type,actual){t.Fatal("copied unrepresentable contextual width admitted")}
+                    src.Info.Types[use.expr]=tv
+                }
+            }
+            if len(seen)!=2||q.revalidate()!=nil||!q.ownsConstantStandardImport(src.Type,actual){t.Fatal("restored actual contextual source proof")}
         }
         out:=filepath.Join(t.TempDir(),"source")
         if status:=runTypedIR(dir,".",out,"none","","omit");status!=0{t.Fatal("actual ordinary constant-only production source emission",status)}
