@@ -227,23 +227,32 @@ func typedIRClosedIndexedSourceOccurrences(p *IRProgram,b *typedIRInstanceBindin
  for id,obj:=range src.Info.Uses{if obj==origin{uses[id]=false}}
  if len(uses)==0||len(uses)>4096{return nil,false}
  g:=b.Graph
- if p.Entry==0||src.Type==nil||src.Type.Name()!="main"||owner==0||int(owner)>=len(p.Packages)||
-  p.Packages[owner].Source!=src||g.packages[src.Type]!=src||g.selectedSourceProgram!=nil||g.manualPlan!=nil{return uses,true}
+ // Profiles outside the own ordinary entry package retain the old
+ // all-source requirement. Once the eligible census applies, a
+ // malformed or incomplete source/physical inventory is a failed
+ // proof, not permission to fall back to lexical identifiers.
+ if p.Entry==0||g.selectedSourceProgram!=nil||g.manualPlan!=nil{return uses,true}
+ if src.Type==nil{return nil,false}
+ if src.Type.Name()!="main"{return uses,true}
+ if owner==0||int(owner)>=len(p.Packages)||p.Packages[owner].Source!=src||
+  g.packages[src.Type]!=src{return nil,false}
  entry:=p.Function(p.Entry)
- if entry==nil||entry.Package!=owner||!typedIRStaticCallableFamilyBody(b,entry)||g.expanded!=len(g.instances){return uses,true}
+ if entry==nil{return nil,false}
+ if entry.Package!=owner{return uses,true}
+ if !typedIRStaticCallableFamilyBody(b,entry)||g.expanded!=len(g.instances){return nil,false}
  pkg:=p.Packages[owner]
- if len(pkg.Files)!=len(src.Files){return uses,true}
+ if len(pkg.Files)!=len(src.Files){return nil,false}
  parents:=map[ast.Node]ast.Node{}
  files:=map[*ast.File]bool{}
  for _,id:=range pkg.Files{
-  if id==0||int(id)>=len(p.Files)||p.Files[id].Package!=owner||p.Files[id].AST==nil{return uses,true}
+  if id==0||int(id)>=len(p.Files)||p.Files[id].Package!=owner||p.Files[id].AST==nil{return nil,false}
   file:=p.Files[id].AST;actual:=0
   for _,x:=range src.Files{if x==file{actual++}}
-  if actual!=1||files[file]{return uses,true}
+  if actual!=1||files[file]{return nil,false}
   files[file]=true
-  for child,parent:=range parentNodes(file){if _,dup:=parents[child];dup{return uses,true};parents[child]=parent}
+  for child,parent:=range parentNodes(file){if _,dup:=parents[child];dup{return nil,false};parents[child]=parent}
  }
- if len(files)!=len(src.Files){return uses,true}
+ if len(files)!=len(src.Files){return nil,false}
 
  // Reuse the existing complete demand-graph lexical-owner proof.
  // Additionally retain the exact reverse physical instance/closure
@@ -251,35 +260,35 @@ func typedIRClosedIndexedSourceOccurrences(p *IRProgram,b *typedIRInstanceBindin
  // missing concrete specialization cannot look like unentered source.
  entered:=map[*IRFunction]bool{}
  for j,inst:=range g.Instances(){
-  if inst==nil||inst.ID!=IRInstanceID(j+1)||g.Instance(inst.ID)!=inst{return uses,true}
+  if inst==nil||inst.ID!=IRInstanceID(j+1)||g.Instance(inst.ID)!=inst{return nil,false}
   if inst.Package!=src||inst.External{continue}
   sym:=b.functions[inst.ID]
   f:=p.Function(sym)
   if sym==0||f==nil||entered[f]||f.Symbol!=sym||f.Package!=owner||f.Instance!=inst.ID||
-   f.Closure!=0||f.InitOwner!=inst.InitOwner||f.Decl!=inst.Decl{return uses,true}
-  if inst.Decl!=nil&&f.Body!=inst.Decl.Body||inst.Decl==nil&&!inst.InitOwner{return uses,true}
+   f.Closure!=0||f.InitOwner!=inst.InitOwner||f.Decl!=inst.Decl{return nil,false}
+  if inst.Decl!=nil&&f.Body!=inst.Decl.Body||inst.Decl==nil&&!inst.InitOwner{return nil,false}
   entered[f]=true
  }
  for j,c:=range g.Closures(){
-  if c==nil||c.ID!=IRClosureID(j+1)||g.Closure(c.ID)!=c{return uses,true}
+  if c==nil||c.ID!=IRClosureID(j+1)||g.Closure(c.ID)!=c{return nil,false}
   if c.Package!=src{continue}
   sym:=b.closures[c.ID];f:=p.Function(sym)
   if sym==0||f==nil||entered[f]||f.Symbol!=sym||f.Package!=owner||f.Instance!=c.Instance||
-   f.Closure!=c.ID||f.Decl!=nil||f.InitOwner||(c.Literal==nil)==(c.Range==nil){return uses,true}
+   f.Closure!=c.ID||f.Decl!=nil||f.InitOwner||(c.Literal==nil)==(c.Range==nil){return nil,false}
   body:=f.Body
-  if body==nil||c.Literal!=nil&&body!=c.Literal.Body||c.Range!=nil&&body!=c.Range.Body{return uses,true}
+  if body==nil||c.Literal!=nil&&body!=c.Literal.Body||c.Range!=nil&&body!=c.Range.Body{return nil,false}
   entered[f]=true
  }
- for id:=range b.functions{if g.Instance(id)==nil{return uses,true}}
- for id:=range b.closures{if g.Closure(id)==nil{return uses,true}}
+ for id:=range b.functions{if g.Instance(id)==nil{return nil,false}}
+ for id:=range b.closures{if g.Closure(id)==nil{return nil,false}}
  physical:=map[*IRFunction]bool{}
  for _,f:=range p.Functions{
-  if f==nil{return uses,true}
+  if f==nil{return nil,false}
   if f.Package!=owner{continue}
-  if !entered[f]||physical[f]||p.Function(f.Symbol)!=f{return uses,true}
+  if !entered[f]||physical[f]||p.Function(f.Symbol)!=f{return nil,false}
   physical[f]=true
  }
- if len(physical)!=len(entered){return uses,true}
+ if len(physical)!=len(entered){return nil,false}
 
  // Only an exact ordinary declaration BODY can be absent. Keep
  // initializer, type context, nested literal and unresolved ownership

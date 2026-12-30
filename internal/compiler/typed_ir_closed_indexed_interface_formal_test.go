@@ -278,3 +278,62 @@ func TestTypedIRClosedIndexedSelectedSourceProductionParity(t *testing.T){
   })
  }
 }
+
+const typedIRClosedIndexedSelectedNoDormantNeutral = `package main
+import "fmt"
+func report[T comparable](tag T,xs []any){
+ for i:=0;i<len(xs);i++{fmt.Printf("%v:%v\n",tag,xs[i])}
+}
+func enter[T comparable](tag T){report(tag,[]any{11,"x"})}
+func main(){enter(7);enter("next")}
+`
+
+// Independent copied selected inventory: one lexical report call is
+// present in two actual enter specializations, with no dormant caller
+// that could independently make the old all-source fallback refuse.
+// The copied inventory is intentionally incomplete, not claimed to
+// pass the ordinary verifier.
+func TestTypedIRClosedIndexedSelectedSourceIncompleteInventory(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,typedIRClosedIndexedSelectedNoDormantNeutral)
+ q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+ if err!=nil||q==nil||stock==nil||!stock.matches(p,q){t.Fatal("actual selected source with no dormant caller",err)}
+ var target,integerCaller,stringCaller *IRFunction
+ var load IRInstr
+ for _,f:=range p.Functions{
+  if f==nil||f.Decl==nil{continue}
+  if f.Decl.Name.Name=="enter"&&len(f.Params)==1{
+   actual:=p.Types[p.Symbols[f.Params[0]].Type].Go
+   if types.Identical(actual,types.Typ[types.Int]){integerCaller=f}
+   if types.Identical(actual,types.Typ[types.String]){stringCaller=f}
+  }
+  if f.Decl.Name.Name!="report"||len(f.Params)!=2||!types.Identical(p.Types[p.Symbols[f.Params[0]].Type].Go,types.Typ[types.Int]){continue}
+  for _,b:=range f.Blocks{for _,op:=range b.Instrs{if op.Op==IRLoad&&len(op.Places)==1&&f.Places[op.Places[0]].Kind==IRPlaceIndex{target,load=f,op}}}
+ }
+ if target==nil||integerCaller==nil||stringCaller==nil||integerCaller==stringCaller||
+  integerCaller.Decl!=stringCaller.Decl||integerCaller.Body!=stringCaller.Body||integerCaller.Instance==stringCaller.Instance||
+  len(load.Results)!=1{t.Fatal("different shared lexical actual specialization roster")}
+ inst:=q.familyBindings.Graph.Instance(target.Instance)
+ missing:=q.familyBindings.Graph.Instance(stringCaller.Instance)
+ if inst==nil||inst.Origin==nil||inst.Package==nil||missing==nil||missing.Decl!=stringCaller.Decl{t.Fatal("missing actual selected source graph")}
+ uses:=0
+ for _,obj:=range inst.Package.Info.Uses{if obj==inst.Origin{uses++}}
+ if uses!=1{t.Fatal("expected sole shared lexical report call",uses)}
+ if family,ok:=q.closedIndexedInterfaceFormalFamily(target,load.Results[0],load);!ok||len(family)!=2{t.Fatal("actual complete selected family",family)}
+ original:=p.Functions
+ copied:=make([]*IRFunction,0,len(original)-1)
+ for _,f:=range original{if f!=stringCaller{copied=append(copied,f)}}
+ if len(copied)!=len(original)-1{t.Fatal("different copied selected inventory")}
+ p.Functions=copied
+ selectedStillDemanded:=q.familyBindings.Graph.Instance(stringCaller.Instance)==missing
+ _,sourceAdmitted:=typedIRClosedIndexedSourceOccurrences(p,q.familyBindings,inst.Package,target.Package,inst.Origin)
+ _,familyAdmitted:=q.closedIndexedInterfaceFormalFamily(target,load.Results[0],load)
+ p.Functions=original
+ if !selectedStillDemanded{t.Fatal("copied physical omission changed the actual demand graph")}
+ // Once the selected inventory applies, neither the source census
+ // nor the downstream family may accept the omitted specialization.
+ if sourceAdmitted||familyAdmitted{t.Fatal("incomplete selected inventory admitted",sourceAdmitted,familyAdmitted)}
+ t.Log("incomplete selected inventory rejected with shared lexical source and no dormant caller")
+ if err:=verifyTypedIR(p);err!=nil{t.Fatal("restored actual selected graph",err)}
+ if family,ok:=q.closedIndexedInterfaceFormalFamily(target,load.Results[0],load);!ok||len(family)!=2{t.Fatal("restored source family",family)}
+}
