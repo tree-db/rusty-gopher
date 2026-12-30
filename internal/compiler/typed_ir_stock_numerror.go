@@ -105,6 +105,7 @@ type typedIRNumErrorOwner struct {
     radixFrames map[*IRFunction]*typedIRSignedParseFrame
     radixUsed bool
     itoaFiles *typedIRRecursiveMethodFileIndex // actual source occurrence index, only on selected uses
+    unitItoa *typedIRItoaUnitReceipt // separate exact unit-only decimal route
     formatFloat *types.Func
     formatFloatFiles *typedIRRecursiveMethodFileIndex
     formatFloatFrames map[*IRFunction]*typedIRFormatFloatFrame
@@ -262,7 +263,7 @@ func(o *typedIRNumErrorOwner) checkItoa(f *IRFunction,i IRInstr)error{
         return irUnsupported(i.Span,"missing actual ordinary stock Itoa owner")
     }
     p:=o.q.program
-    if !typedIRChannelOrdinaryOwnership(p)||!typedIRMathPureOrdinaryCommand(p,o.profile)||p.IntBits!=64||
+    if !typedIRChannelOrdinaryOwnership(p)||(!typedIRMathPureOrdinaryCommand(p,o.profile)&&o.unitItoa==nil)||p.IntBits!=64||
         o.symbol(i.Symbol)!=o.itoa||i.Op!=IRCall||i.Instance==0||i.Callee!=0||
         i.Receiver!=IRReceiverNone||i.Closure!=0||i.DeclaringReceiver!=0||i.Spread||i.Ellipsis||
         len(i.Places)!=0||len(i.FieldPath)!=0||len(i.Inputs)!=1||len(i.Results)>1||
@@ -296,6 +297,8 @@ func(o *typedIRNumErrorOwner) checkItoa(f *IRFunction,i IRInstr)error{
             ref.Signature!=nil&&types.Identical(ref.Signature,declared)
     },o.itoaFiles)
     if !ok||expr==nil||owner!=source{return irUnsupported(i.Span,"different actual checked stock Itoa source occurrence")}
+    if !typedIRMathPureOrdinaryCommand(p,o.profile){return o.unitItoa.checkSite(o,f,i)}
+    if o.unitItoa!=nil{return irUnsupported(i.Span,"unexpected ordinary unit Itoa receipt in command")}
     return nil
 }
 
@@ -530,6 +533,9 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
                 if _,err=o.checkFormatFloat(f,i);err!=nil{return nil,err}
             }else if fn==o.itoa{
                 if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock Itoa callable import")}
+                if !typedIRMathPureOrdinaryCommand(p,o.profile)&&o.unitItoa==nil&&typedIRMathPureOrdinaryUnit(p,o.profile){
+                    o.unitItoa,err=prepareTypedIRItoaUnitReceipt(o);if err!=nil{return nil,err}
+                }
                 if err=o.checkItoa(f,i);err!=nil{return nil,err}
             }else if o.radixFormatKind(fn)!=0{
                 if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock radix formatting import")}
@@ -575,13 +581,14 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
 
 func(o *typedIRNumErrorOwner) owns(p *IRProgram,source,dep *types.Package)bool{
     return o!=nil&&o.q!=nil&&o.q.program==p&&p.StockProfile==o.profile&&dep==o.stock&&
-        o.source!=nil&&o.owners[source]
+        o.source!=nil&&o.owners[source]&&(o.unitItoa==nil||o.unitItoa.matches(o)&&o.unitItoa.source.Type==source)
 }
 func(o *typedIRNumErrorOwner) revalidate()error{
     if o==nil{return nil}
     if o.q==nil||o.q.program.StockProfile!=o.profile{return fmt.Errorf("different final NumError provider source owner")}
     now,err:=authenticateTypedIRNumErrorSource(o.profile);if err!=nil{return err}
     if !o.source.same(now){return fmt.Errorf("different final strconv/error source inventory")}
+    if o.unitItoa!=nil{if err=o.unitItoa.revalidate(o);err!=nil{return err}}
     for _,auth:=range o.factoryMethods{
         if auth==nil||auth.exposure==nil||!o.ownsFactoryMethod(auth.exposure.caller,auth.original){
             return fmt.Errorf("different final NumError factory method source owner")
