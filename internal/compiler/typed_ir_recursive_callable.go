@@ -319,13 +319,14 @@ func(r *typedIRRecursiveCallablePlan)convert(f *IRFunction,i IRInstr)bool{
 // or unknown root geometry must not suppress a candidate.
 // A nil-Go row is ordinarily unknown, except for an independently
 // authenticated closed ordinary range cursor. Retain the shared slice-only
-// receipt unchanged, and recognize the other actual ordinary synthetic
-// range geometries with the same complete source/use envelope below.
-func typedIRRecursiveCallableClosedNonSliceRangeState(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,state IRValue)bool{
+// receipt unchanged. The projection-specific fallback handles the same
+// canonical state envelope for declared and actual literal frames.
+func typedIRRecursiveCallableClosedRangeState(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,state IRValue)bool{
  if p==nil||b==nil||b.Program!=p||b.Graph==nil||f==nil||p.Function(f.Symbol)!=f||
-  f.Closure!=0||f.InitOwner||f.ManualAdapter!=0||f.Decl==nil||f.Body!=f.Decl.Body||f.Body==nil||
+  f.InitOwner||f.ManualAdapter!=0||f.Body==nil||
   state.ID==0||int(state.ID)>=len(f.Values)||f.Values[state.ID]!=state||
-  state.Type==0||int(state.Type)>=len(p.Types)||state.Span.File==0{return false}
+  state.Type==0||int(state.Type)>=len(p.Types)||state.Span.File==0||
+  int(state.Span.File)>=len(p.Files)||f.File!=state.Span.File{return false}
  row:=p.Types[state.Type]
  if row.ID!=state.Type||row.Kind!=IRTypeRangeState||!reflect.DeepEqual(row,IRType{
   ID:state.Type,Kind:IRTypeRangeState,RangeSource:row.RangeSource,RangeKey:row.RangeKey,RangeValue:row.RangeValue,
@@ -348,6 +349,8 @@ func typedIRRecursiveCallableClosedNonSliceRangeState(p *IRProgram,b *typedIRIns
   wantKey,wantElement=types.Typ[types.Int],types.Typ[types.Rune]
  case *types.Map:
   wantKey,wantElement=source.Key(),source.Elem()
+ case *types.Slice:
+  minArity=2;wantKey,wantElement=types.Typ[types.Int],source.Elem()
  case *types.Array:
   minArity=2;wantKey,wantElement=types.Typ[types.Int],source.Elem()
  case *types.Pointer:
@@ -363,8 +366,27 @@ func typedIRRecursiveCallableClosedNonSliceRangeState(p *IRProgram,b *typedIRIns
  for _,place:=range f.Places[1:]{
   if place.Type==state.Type||place.Base==state.ID||place.Index==state.ID{return false}
  }
- ix:=newTypedIRStaticCallableIndex(b,f,newTypedIRRecursiveMethodFileIndex(p))
- if ix==nil||ix.base==nil||ix.base.source==nil||ix.base.source.Info==nil||ix.base.source!=p.SourcePackage(f.Package){return false}
+ // Authenticate the exact source owner before constructing a physical
+ // producer index. A literal is its actual bound Graph closure and
+ // lexical body, never an ordinary declaration substituted for it.
+ owner,parent,roots:=typedIRMethodSiteSourceRoots(b,f)
+ if owner==nil||parent==nil||len(roots)!=1||roots[0]!=f.Body{return false}
+ file:=p.Files[state.Span.File]
+ if file.ID!=state.Span.File||file.Package!=f.Package||file.AST==nil||file.Source==nil||
+    p.fileIDs[file.AST]!=state.Span.File{return false}
+ files:=newTypedIRRecursiveMethodFileIndex(p)
+ var ix *typedIRStaticCallableIndex
+ if f.Closure==0{
+  ix=newTypedIRStaticCallableIndex(b,f,files)
+ }else{
+  closure:=b.Graph.Closure(f.Closure)
+  if closure==nil||closure.Literal==nil||closure.Range!=nil||closure.Literal.Body!=f.Body||
+     b.sourceFile(owner,closure.Literal)!=state.Span.File{return false}
+  base:=newTypedIRCheckedMethodExpressionIndex(b,p,f,owner,parent,files.expressions(p,state.Span.File),roots,state.Span.File)
+  ix=newTypedIRStaticCallableIndexFromCheckedBase(b,f,base)
+ }
+ if ix==nil||ix.base==nil||ix.base.source!=owner||ix.base.source.Info==nil||
+    owner!=p.SourcePackage(f.Package){return false}
  var source *ast.RangeStmt
  occurrences:=0
  ast.Inspect(f.Body,func(n ast.Node)bool{
@@ -373,6 +395,8 @@ func typedIRRecursiveCallableClosedNonSliceRangeState(p *IRProgram,b *typedIRIns
   return true
  })
  if occurrences!=1||source==nil{return false}
+ sourceOwner,sourceParent:=typedIRMethodSiteSourceOwner(b,f,source.X)
+ if sourceOwner!=owner||sourceParent!=parent{return false}
  arity:=irRangeArity(source)
  if arity<minArity||arity>2{return false}
  // The actual checker owns iteration destination types. Blank destinations
@@ -410,8 +434,36 @@ func typedIRRecursiveCallableClosedNonSliceRangeState(p *IRProgram,b *typedIRIns
   activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{}}
  sample:=init.Inputs[0]
  if sample==0||int(sample)>=len(f.Values)||f.Values[sample].ID!=sample||f.Values[sample].Type!=row.RangeSource||
-  !typedIRMethodSiteIdentical(storage.actual(source.X),sourceType)||
-  !storage.value(source.X,sample,sourceType,initAt,0,false){return false}
+  !typedIRMethodSiteIdentical(storage.actual(source.X),sourceType){return false}
+ // The actual sampled whole source is either the existing checked
+ // storage/value path, or a direct checked generated call. The latter
+ // has its actual target and operands authenticated by the existing
+ // computed storage proof; never re-evaluate an expression or accept an
+ // arbitrary computed value just because its result type matches.
+ producer,ok:=ix.producer(sample)
+ if !ok{return false}
+ computed:=producer.Op==IRCall
+ if computed{
+  call,ok:=ast.Unparen(source.X).(*ast.CallExpr)
+  if !ok||call.Ellipsis.IsValid()||producer.Callee!=0{return false}
+  target,ok:=typedIRRegionDirectTarget(b,f,producer)
+  if !ok||target==nil{return false}
+ }
+ if !storage.value(source.X,sample,sourceType,initAt,0,computed){return false}
+ // A fresh sampled value has exactly its original RangeInit consumer.
+ // In particular a copied computed result cannot be reused or retained
+ // through another physical operation or storage/address path.
+ sampleUses:=0
+ for _,place:=range f.Places[1:]{if place.Base==sample||place.Index==sample{return false}}
+ for _,block:=range f.Blocks[1:]{for j,op:=range block.Instrs{
+  if op.Callee==sample{return false}
+  for _,choice:=range op.SelectCases{if choice.Channel==sample||choice.Send==sample{return false}}
+  for _,input:=range op.Inputs{if input==sample{
+   if (typedIRStaticCallablePosition{block.ID,j})!=initAt||!reflect.DeepEqual(op,init){return false}
+   sampleUses++
+  }}
+ };for _,input:=range block.Term.Inputs{if input==sample{return false}}}
+ if sampleUses!=1{return false}
  seen:=map[IRValueID]bool{state.ID:true}
  for i,id:=range next.Results{
   if id==0||int(id)>=len(f.Values)||seen[id]||f.Values[id].ID!=id||f.Values[id].Span!=state.Span{return false}
@@ -434,6 +486,16 @@ func typedIRRecursiveCallableClosedNonSliceRangeState(p *IRProgram,b *typedIRIns
   !reflect.DeepEqual(last.Term,IRTerminator{Kind:IRBranch,Inputs:[]IRValueID{next.Results[0]},Targets:[]IRBlockID{body,done},Span:state.Span})||
   !ix.dominates(initAt,nextAt){return false}
  return true
+}
+// Preserve the narrower non-slice receipt used by the earlier independent
+// source tests; the general projection now also recognizes slice frames
+// and direct computed whole sources without changing the shared proof.
+func typedIRRecursiveCallableClosedNonSliceRangeState(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,state IRValue)bool{
+ if p==nil||state.Type==0||int(state.Type)>=len(p.Types){return false}
+ source:=typedIRRecursiveCallableType(p,p.Types[state.Type].RangeSource)
+ if source==nil{return false}
+ if _,slice:=types.Unalias(source).Underlying().(*types.Slice);slice{return false}
+ return typedIRRecursiveCallableClosedRangeState(p,b,f,state)
 }
 // Require every physical state sharing this exact row to have its complete
 // source/use receipt, and disallow any additional synthetic-type reference.
@@ -458,7 +520,7 @@ func typedIRRecursiveCallableSyntheticRange(p *IRProgram,b *typedIRInstanceBindi
         for _,v:=range fn.Values[1:]{
             if v.Type!=id{continue}
             if states[v.ID]||(!typedIRClosedOrdinaryRangeState(p,b,fn,v)&&
-                !typedIRRecursiveCallableClosedNonSliceRangeState(p,b,fn,v)){return false}
+                !typedIRRecursiveCallableClosedRangeState(p,b,fn,v)){return false}
             states[v.ID]=true;count++
         }
         for _,pl:=range fn.Places[1:]{if pl.Type==id{return false}}
