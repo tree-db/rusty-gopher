@@ -107,7 +107,141 @@ func main(){ x:=1;p:=&x;panic(fmt.Sprintf("pointer %p",p)) }
  if err!=nil||terminalQ==nil{t.Fatal("actual direct terminal pointer diagnostic source proof",err)}
 }
 
+
+const typedIRPointerAddressUnrelatedNeutral = `package main
+import "fmt"
+func main(){
+ i:=5
+ b:=true
+ fmt.Printf("int=%p alias=%p bool=%p\n",&i,&i,&b)
+}
+`
+func typedIRPointerAddressUnrelatedOutput(raw []byte)bool{
+ m:=regexp.MustCompile(`^int=(0x[1-9a-f][0-9a-f]{0,15}) alias=(0x[1-9a-f][0-9a-f]{0,15}) bool=(0x[1-9a-f][0-9a-f]{0,15})\n$`).FindSubmatch(raw)
+ return len(m)==4&&bytes.Equal(m[1],m[2])&&!bytes.Equal(m[1],m[3])
+}
+
+func TestTypedIRBarePointerAddressLayoutRelations(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,row:=range []struct{name,program string}{
+  {"unrelated-scalars",typedIRPointerAddressUnrelatedNeutral},
+  {"unrelated-records",`package main
+import "fmt"
+type first struct{ A byte; B int64 }
+type second struct{ Text string; Flag bool }
+func main(){a:=first{7,9};b:=second{"hello",true};fmt.Printf("%p %p",&a,&b)}
+`},
+  {"legacy-same-pointer",`package main
+import "fmt"
+func main(){x:=1;p:=&x;println(p);fmt.Printf("%p",p)}
+`},
+ }{
+  t.Run(row.name,func(t *testing.T){
+   p:=readableStraightActualSource(t,row.program)
+   q,_,e:=typedIRErrorsJoinPrepareOrdinary(p);if e!=nil||q==nil||!q.fmtPointerAddressCompatible(){t.Fatal("unrelated or same concrete address diagnostic refused",e)}
+   if e:=emitTypedIR(p,q);e!=nil{t.Fatal("actual supported pointer address source emission",e)}
+   if !bytes.Contains(p.Compiler.files["src/go/main.rs"],[]byte(".diagnostic_address_bytes()")){t.Fatal("missing actual address renderer")}
+  })
+ }
+ for _,row:=range []struct{name,program string}{
+  {"native-mixed-alignment",`package main
+import "fmt"
+type mixed struct{ A byte; B int64 }
+func main(){
+ m:=mixed{A:7,B:9}
+ fmt.Printf("base=%p first=%p second=%p\n",&m,&m.A,&m.B)
+}
+`},
+  {"different-format-sites",`package main
+import "fmt"
+type mixed struct{ A byte; B int64 }
+func main(){m:=mixed{7,9};fmt.Printf("%p",&m);fmt.Printf("%p",&m.B)}
+`},
+  {"nested-projection",`package main
+import "fmt"
+type inner struct{ Small byte; Large int64 }
+type outer struct{ Nested inner; End int64 }
+func main(){m:=outer{inner{7,9},3};fmt.Printf("%p %p",&m,&m.Nested.Small)}
+`},
+  {"array-projection",`package main
+import "fmt"
+func main(){a:=[2]int{7,9};fmt.Printf("%p %p",&a,&a[0])}
+`},
+  {"existing-builtin-address",`package main
+import "fmt"
+type mixed struct{ A byte; B int64 }
+func main(){m:=mixed{7,9};println(&m);fmt.Printf("%p",&m.A)}
+`},
+  {"existing-builtin-slice-data",`package main
+import "fmt"
+func main(){a:=[2]int{7,9};println(a[:]);fmt.Printf("%p",&a)}
+`},
+  {"potential-pointer-conversion",`package main
+import "fmt"
+type named int
+func main(){a:=named(7);b:=int(9);fmt.Printf("%p %p",&a,&b)}
+`},
+ }{
+  t.Run(row.name,func(t *testing.T){
+   p:=readableStraightActualSource(t,row.program)
+   b,e:=prepareTypedIRReachableFunctions(p)
+   if e!=nil||b==nil{t.Fatal("actual adjacent function graph",e)}
+   if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal("actual adjacent source lowers before diagnostic proof",e)}
+   checked:=&typedIRInterfacePlanner{program:p}
+   observations,ok:=checked.fmtPointerAddressObservations()
+   if !ok||len(observations)<2||checked.fmtPointerAddressCompatible(){t.Fatal("actual physical address observations did not expose a distinct potentially overlapping pair",observations)}
+   p=readableStraightActualSource(t,row.program)
+   if _,_,e:=typedIRErrorsJoinPrepareOrdinary(p);e==nil{t.Fatal("potentially overlapping distinct pointer address family acquired authority")}
+  })
+ }
+}
+
+
+func TestTypedIRBarePointerAddressCopiedCrossTypeObservation(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,`package main
+import "fmt"
+type mixed struct{ A byte; B int64 }
+func main(){m:=mixed{7,9};parent:=&m;parent.A=8;b:=true;fmt.Printf("%p %p",&m.A,&b)}
+`)
+ q,_,e:=typedIRErrorsJoinPrepareOrdinary(p);if e!=nil||q==nil||!q.fmtPointerAddressCompatible(){t.Fatal("actual unrelated observations",e)}
+ f:=p.Function(p.Entry);if f==nil{t.Fatal("actual entry")}
+ var parent IRValueID
+ var blockID IRBlockID
+ parentRow:=-1
+ var selected types.Type
+ targetRow:=-1
+ for _,block:=range f.Blocks[1:]{for at,i:=range block.Instrs{
+  if i.Op==IRAddress&&len(i.Results)==1{
+   actual:=typedIRMethodSiteValueType(p,f,i.Results[0]);if actual==nil{continue}
+   ptr,ok:=types.Unalias(actual).(*types.Pointer);if !ok{continue}
+   if _,ok:=types.Unalias(ptr.Elem()).Underlying().(*types.Struct);ok&&parent==0{parent=i.Results[0];blockID=block.ID;parentRow=at}
+  }
+  if i.Op==IRBox&&len(i.Inputs)==1{
+   actual:=typedIRMethodSiteValueType(p,f,i.Inputs[0]);if actual==nil{continue}
+   ptr,ok:=types.Unalias(actual).(*types.Pointer);if !ok{continue}
+   if types.Identical(ptr.Elem(),types.Typ[types.Uint8]){selected=actual}
+   if types.Identical(ptr.Elem(),types.Typ[types.Bool])&&block.ID==blockID&&at>parentRow{if targetRow>=0{t.Fatal("ambiguous actual second diagnostic")};targetRow=at}
+  }
+ }}
+ if parent==0||blockID==0||targetRow<=parentRow||selected==nil{t.Fatal("different actual cross-type copied observation geometry")}
+ row:=&f.Blocks[blockID].Instrs[targetRow];original:=row.Inputs[0]
+ row.Inputs[0]=parent
+ if e:=verifyTypedIR(p);e!=nil{row.Inputs[0]=original;t.Fatal("ordinary-valid copied cross-type address observation",e)}
+ observations,ok:=q.fmtPointerAddressObservations()
+ compatible:=q.fmtPointerAddressCompatible()
+ demanded,err:=q.fmtPointerAddressDemand(p,selected)
+ row.Inputs[0]=original
+ if !ok||len(observations)!=2||compatible||err==nil||demanded{t.Fatal("copied actual cross-type parent acquired address authority",observations,err)}
+ if e:=verifyTypedIR(p);e!=nil||!q.fmtPointerAddressCompatible(){t.Fatal("restored unrelated source",e)}
+ if got,e:=q.fmtPointerAddressDemand(p,selected);e!=nil||!got{t.Fatal("restored actual diagnostic demand",e)}
+}
+
 func TestTypedIRBarePointerAddressNativeRust(t *testing.T){
+ t.Run("same-type-projected-aliases",func(t *testing.T){typedIRBarePointerAddressNativeRust(t,typedIRPointerAddressNeutral,typedIRPointerAddressOutput)})
+ t.Run("unrelated-concrete-types",func(t *testing.T){typedIRBarePointerAddressNativeRust(t,typedIRPointerAddressUnrelatedNeutral,typedIRPointerAddressUnrelatedOutput)})
+}
+func typedIRBarePointerAddressNativeRust(t *testing.T,program string,oracle func([]byte)bool){
  typedIRErrorsJoinRequireOrdinaryProfile(t,false)
  if runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned ordinary Linux toolchain")}
  need:=func(name string)string{
@@ -141,7 +275,7 @@ func TestTypedIRBarePointerAddressNativeRust(t *testing.T){
  for _,path:=range []string{input,tools,home,empty,tmp,cargoHome}{if e:=os.Mkdir(path,0700);e!=nil{t.Fatal(e)}}
  for _,name:=range []string{"cc","gcc","ld","as","ar","ranlib","strip","objcopy"}{if e:=os.Symlink(need(name),filepath.Join(tools,name));e!=nil{t.Fatal(e)}}
  if _,e:=os.Lstat(filepath.Join(tools,"go"));!os.IsNotExist(e){t.Fatal("Go present in Rust linker path")}
- inputs:=map[string]string{"go.mod":"module example.test/pointer-address\n\ngo 1.23\n","main.go":typedIRPointerAddressNeutral}
+ inputs:=map[string]string{"go.mod":"module example.test/pointer-address\n\ngo 1.23\n","main.go":program}
  for name,raw:=range inputs{if e:=os.WriteFile(filepath.Join(input,name),[]byte(raw),0600);e!=nil{t.Fatal(e)}}
  for _,readable:=range []bool{false,true}{
   label:="default";if readable{label="readable"}
@@ -162,7 +296,7 @@ func TestTypedIRBarePointerAddressNativeRust(t *testing.T){
   t.Helper();ctx,cancel:=context.WithTimeout(context.Background(),12*time.Second);defer cancel()
   cmd:=exec.CommandContext(ctx,bin);cmd.Env=[]string{"PATH="+empty,"HOME="+home,"TMPDIR="+tmp,"LC_ALL=C"}
   var out,errOut bytes.Buffer;cmd.Stdout=&out;cmd.Stderr=&errOut
-  if e:=cmd.Run();e!=nil||ctx.Err()!=nil||errOut.Len()!=0||!typedIRPointerAddressOutput(out.Bytes()){t.Fatalf("actual pointer diagnostic %s: %v %q %q",bin,e,out.Bytes(),errOut.Bytes())}
+  if e:=cmd.Run();e!=nil||ctx.Err()!=nil||errOut.Len()!=0||!oracle(out.Bytes()){t.Fatalf("actual pointer diagnostic %s: %v %q %q",bin,e,out.Bytes(),errOut.Bytes())}
   t.Logf("actual raw pointer diagnostic %s: %s",bin,out.Bytes())
  }
  observe(native)

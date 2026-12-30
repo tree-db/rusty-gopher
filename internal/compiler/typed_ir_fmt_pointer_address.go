@@ -37,6 +37,137 @@ func typedIRFmtPointerAddressType(p *IRProgram,t types.Type)bool{
  return ok&&layout.Width>0&&typedIRFmtPointerAddressNonzero(ptr.Elem(),&budget,0)
 }
 
+// Diagnostic address equality is a cross-site property. The existing
+// Ptr carrier reports actual Rust storage locations, not a Go-layout
+// byte offset. Distinct nonzero source objects cannot overlap, but a
+// parent and a projected Go field/element may share the same address.
+// Rust's default record layout can choose a different zero-offset
+// field, so no pair with possible cross-type storage aliasing is
+// admitted by this diagnostic leaf without a separate layout receipt.
+type typedIRFmtAddressObservation struct {
+ pointee types.Type
+ sliceData bool
+}
+func typedIRFmtAddressPotentialConversion(a,b types.Type)bool{
+ return types.Identical(a,b)||types.ConvertibleTo(types.NewPointer(a),types.NewPointer(b))||
+  types.ConvertibleTo(types.NewPointer(b),types.NewPointer(a))
+}
+func typedIRFmtAddressContains(a,b types.Type,budget *int,depth int)(bool,bool){
+ if a==nil||b==nil||*budget<=0||depth>64{return false,false};*budget--
+ if typedIRFmtAddressPotentialConversion(a,b){return true,true}
+ switch x:=types.Unalias(a).Underlying().(type){
+ case *types.Struct:
+  // All by-value fields, not just Go's zero-offset field. A Rust
+  // layout may place a different nonzero field first.
+  for j:=0;j<x.NumFields();j++{
+   related,ok:=typedIRFmtAddressContains(x.Field(j).Type(),b,budget,depth+1)
+   if !ok||related{return related,ok}
+  }
+ case *types.Array:
+  // Distinct array-length views may start at the same live slice
+  // element. No array-view layout inference is introduced here.
+  if y,ok:=types.Unalias(b).Underlying().(*types.Array);ok&&
+   typedIRFmtAddressPotentialConversion(x.Elem(),y.Elem()){return true,true}
+  if x.Len()>0{return typedIRFmtAddressContains(x.Elem(),b,budget,depth+1)}
+ }
+ return false,true
+}
+func typedIRFmtAddressPairDisjoint(a,b typedIRFmtAddressObservation)bool{
+ if a.pointee==nil||b.pointee==nil{return false}
+ if types.Identical(a.pointee,b.pointee){
+  // The actual same concrete nonzero ordinary Ptr representation
+  // preserves aliases. A legacy printed slice header has a separate
+  // zero-cap/one-past data-address regime: no new cross-renderer alias
+  // certificate for it comes from this pointer-only formatter.
+  return !a.sliceData&&!b.sliceData
+ }
+ budget:=1024
+ related,ok:=typedIRFmtAddressContains(a.pointee,b.pointee,&budget,0)
+ if !ok||related{return false}
+ related,ok=typedIRFmtAddressContains(b.pointee,a.pointee,&budget,0)
+ return ok&&!related
+}
+
+// Collect the actual raw address observations, not every pointer type
+// in the program. Ordinary %v pointer aggregate formatting renders the
+// live pointee with an ampersand; it is not a raw-address renderer.
+// Existing builtin print/println can additionally emit raw Ptr or
+// Slice data addresses, including an ordinary deferred print. This
+// read-only census is used before source admission and at fresh
+// finalized emission; never cache it across mutable IR.
+func(q *typedIRInterfacePlanner) fmtPointerAddressObservations()([]typedIRFmtAddressObservation,bool){
+ if q==nil||q.program==nil{return nil,false}
+ p:=q.program
+ imported,err:=q.actualStockPackage("fmt")
+ if err!=nil||imported==nil||!imported.Complete(){return nil,false}
+ var observations []typedIRFmtAddressObservation
+ add:=func(elem types.Type,slice bool)bool{
+  layout,ok:=concreteGoMemoryLayout(elem,p.GoSizes)
+  if !ok||layout.Width<=0{return false}
+  for _,old:=range observations{if old.sliceData==slice&&types.Identical(old.pointee,elem){return true}}
+  if len(observations)>=128{return false}
+  observations=append(observations,typedIRFmtAddressObservation{elem,slice})
+  return true
+ }
+ foundPointer:=false
+ for _,f:=range p.Functions{
+  if f==nil||len(f.Values)==0{return nil,false}
+  for _,value:=range f.Values[1:]{
+   actual:=typedIRMethodSiteValueType(p,f,value.ID)
+   if actual==nil{return nil,false}
+   if basic,ok:=types.Unalias(actual).Underlying().(*types.Basic);ok&&basic.Kind()==types.UnsafePointer{return nil,false}
+  }
+  var census *typedIRFmtDomain
+  for _,block:=range f.Blocks{for _,call:=range block.Instrs{
+   if call.Symbol==0||int(call.Symbol)>=len(p.Symbols){continue}
+   object:=p.Symbols[call.Symbol].Object
+   if object!=nil&&object.Pkg()!=nil&&object.Pkg().Path()=="unsafe"{return nil,false}
+   if object==types.Universe.Lookup("print")||object==types.Universe.Lookup("println"){
+    if call.Op!=IRCall&&call.Op!=IRDefer{return nil,false}
+    for _,input:=range call.Inputs{
+     actual:=typedIRMethodSiteValueType(p,f,input)
+     if actual==nil{return nil,false}
+     switch base:=types.Unalias(actual).Underlying().(type){
+     case *types.Pointer:if !add(base.Elem(),false){return nil,false}
+     case *types.Slice:if !add(base.Elem(),true){return nil,false}
+     }
+    }
+    continue
+   }
+   fn,ok:=object.(*types.Func)
+   if !ok||fn.Pkg()!=imported||fn.Origin()!=fn||
+    imported.Scope().Lookup(fn.Name())!=fn||fn.Name()!="Printf"&&fn.Name()!="Sprintf"{continue}
+   if call.Op!=IRCall||len(call.Inputs)!=2{return nil,false}
+   if census==nil{census,err=q.nativeFmtDomainCensus(f);if err!=nil{return nil,false}}
+   format,e:=census.formatLiteral(call.Inputs[0],map[IRValueID]bool{})
+   packed,e2:=census.packedValues(call.Inputs[1])
+   if e!=nil||e2!=nil{return nil,false}
+   pieces,e:=parseTypedIRFmtMode(format,len(packed),false)
+   if e!=nil{return nil,false}
+   for _,piece:=range pieces{
+    if piece.index<0||piece.spec.verb!='p'{continue}
+    if piece.index>=len(packed)||!typedIRFmtPointerAddressSpec(&piece.spec){return nil,false}
+    box,ok:=census.defs[packed[piece.index]]
+    if !ok||box.Op!=IRBox||len(box.Inputs)!=1{return nil,false}
+    sample:=typedIRMethodSiteValueType(p,f,box.Inputs[0])
+    if sample==nil{return nil,false}
+    ptr,ok:=types.Unalias(sample).(*types.Pointer)
+    if !ok||!typedIRFmtPointerAddressType(p,sample)||!add(ptr.Elem(),false){return nil,false}
+    foundPointer=true
+   }
+  }}
+ }
+ if !foundPointer{return nil,false}
+ return observations,true
+}
+func(q *typedIRInterfacePlanner) fmtPointerAddressCompatible()bool{
+ observations,ok:=q.fmtPointerAddressObservations();if !ok{return false}
+ for j,a:=range observations{for _,b:=range observations[:j]{
+  if !typedIRFmtAddressPairDisjoint(a,b){return false}
+ }}
+ return true
+}
+
 // The existing domain reaches the actual direct box with its unique
 // active value and origin. Do not inherit this diagnostic permission
 // through a forwarded interface, conversion, or stored dynamic value.
@@ -55,7 +186,7 @@ func(d *typedIRFmtDomain) pointerAddressOperand(actual *typedIRDynamicType,origi
   if !ok||pack.Op!=IRComposite{continue}
   for _,v:=range pack.Inputs{if v==boxed{found++;site=call}}
  }}
- return found==1&&d.pointerAddressSite(site,boxed,origin,actual.Go,*d.spec)
+ return found==1&&d.pointerAddressSite(site,boxed,origin,actual.Go,*d.spec)&&d.q.fmtPointerAddressCompatible()
 }
 
 // Rejoin precisely the original canonical call, literal and positional
@@ -190,11 +321,13 @@ func(d *typedIRFmtDomain) pointerAddressSite(call IRInstr,boxed,origin IRValueID
 func(q *typedIRInterfacePlanner) fmtPointerAddressDemand(p *IRProgram,t types.Type)(bool,error){
  if q==nil||q.program!=p||q.inventoryPending||t==nil{return false,nil}
  selected:=false
+ checkedCompatibility:=false
  if len(q.fmtPieces)==0{return false,nil}
  for site,pieces:=range q.fmtPieces{
   has:=false
   for _,piece:=range pieces{if piece.index>=0&&piece.spec.verb=='p'{has=true}}
   if !has{continue}
+  if !checkedCompatibility{if !q.fmtPointerAddressCompatible(){return false,fmt.Errorf("potentially overlapping cross-type pointer diagnostic addresses are not yet proved")};checkedCompatibility=true}
   if q.stock==nil||!q.stock.matches(p,q){return false,fmt.Errorf("different finalized stock pointer diagnostic owner")}
   f:=site.fn
   if f==nil||p.Function(f.Symbol)!=f{return false,fmt.Errorf("different actual pointer diagnostic function")}
