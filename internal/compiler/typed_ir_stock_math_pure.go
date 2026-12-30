@@ -324,7 +324,14 @@ func(q *typedIRMathPureProvider) checkedConstantExpression(receipt *typedIRMathP
         return c,nil
     }
     target,_:=tv.Type.Underlying().(*types.Basic)
-    if target==nil||target.Info()&types.IsUntyped!=0{return bad()}
+    if target==nil{return bad()}
+    if target.Info()&types.IsUntyped!=0{
+        // A mixed untyped arithmetic expression may promote an integer
+        // operand to an untyped float without rounding its exact value.
+        if basic.Kind()!=types.UntypedInt||target.Kind()!=types.UntypedFloat||
+            fact.valueKind!=constant.Int||!sameValue{return bad()}
+        return c,nil
+    }
     switch target.Kind(){
     case types.Int,types.Int8,types.Int16,types.Int32,types.Int64,
         types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64:

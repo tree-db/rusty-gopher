@@ -25,6 +25,12 @@ func main(){ println(m.MaxUint32,m.SmallestNonzeroFloat64) }
 import . "math"
 func main(){ println(MinInt,MaxInt) }
 `},
+        {"untyped-promotion",`package main
+import "math"
+const x=math.MaxInt32+0.5
+const y=0.5+math.MaxInt16
+func main(){println(float64(x),float64(y))}
+`},
         {"contextual",`package main
 import "math"
 func main(){
@@ -74,6 +80,32 @@ func main(){
             reject("missing source-only owner")
             q.constantOwners[src.Type]=owner
             if q.revalidate()!=nil||!q.ownsConstantStandardImport(src.Type,actual){t.Fatal("restored exact constant source not admitted")}
+        }
+        if tc.name=="untyped-promotion"{
+            owner:=q.constantOwners[src.Type]
+            for _,use:=range owner.uses{
+                tv:=src.Info.Types[use.expr]
+                if !types.Identical(tv.Type,types.Typ[types.UntypedFloat])||
+                    tv.Value.Kind()!=constant.Int||
+                    tv.Value.ExactString()!=use.object.Val().ExactString(){
+                    t.Fatal("missing actual exact untyped promotion",tv.Type,tv.Value)
+                }
+                wrong:=tv
+                wrong.Value=constant.BinaryOp(tv.Value,token.ADD,constant.MakeInt64(1))
+                src.Info.Types[use.expr]=wrong
+                if q.revalidate()==nil||q.ownsConstantStandardImport(src.Type,actual){t.Fatal("copied unequal untyped promotion admitted")}
+                src.Info.Types[use.expr]=tv
+                wrong=tv;wrong.Value=constant.ToFloat(tv.Value)
+                src.Info.Types[use.expr]=wrong
+                if q.revalidate()==nil||q.ownsConstantStandardImport(src.Type,actual){t.Fatal("copied equal numeric but wrong kind admitted")}
+                src.Info.Types[use.expr]=tv
+                wrong=tv;wrong.Type=use.object.Type();wrong.Value=use.object.Val()
+                src.Info.Types[use.expr]=wrong
+                if _,e:=q.checkedConstantExpression(q.constantReceipt,src.Info,use.expr,use.object);e!=nil{t.Fatal("copied original context not independently valid",e)}
+                if q.revalidate()==nil||q.ownsConstantStandardImport(src.Type,actual){t.Fatal("copied stale original contextual receipt admitted")}
+                src.Info.Types[use.expr]=tv
+            }
+            if q.revalidate()!=nil||!q.ownsConstantStandardImport(src.Type,actual){t.Fatal("restored exact untyped promotion")}
         }
         if tc.name=="contextual"{
             owner:=q.constantOwners[src.Type]
