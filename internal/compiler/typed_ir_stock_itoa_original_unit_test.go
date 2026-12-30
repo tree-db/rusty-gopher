@@ -152,3 +152,49 @@ func TestTypedIRStockItoaOriginalUnitAdjacentRefusals(t *testing.T){
         })
     }
 }
+
+func TestTypedIRStockItoaOriginalUnitUninvokedReference(t *testing.T){
+    // Retaining an ordinary local function value selects the checked
+    // body and IRFuncRef, but does not invoke that body from a Test.
+    library:=typedIRItoaUnitLibrary+`func uninvoked(n int)string{return decimal.Itoa(n)}
+`
+    tests:=strings.Replace(typedIRItoaUnitTests,"func TestDirect(t *testing.T){",
+        "func TestDirect(t *testing.T){saved:=uninvoked;if saved==nil{t.Error(\"retained\")};",1)
+    _,p,b:=typedIRStringDirectUnitLoad(t,library,tests)
+    possible,err:=typedIRMathPureUnitReach(p,p.StockProfile)
+    if err!=nil{t.Fatal("actual broad Test reach",err)}
+    direct,err:=typedIRItoaUnitInvocationReach(p,b,possible)
+    if err!=nil{t.Fatal("actual direct Test invocation reach",err)}
+    var dormant *IRFunction
+    var refCount int
+    for _,f:=range p.Functions{
+        if f.Decl!=nil&&f.Decl.Name.Name=="uninvoked"{dormant=f;break}
+    }
+    if dormant==nil||!possible[dormant.Symbol]||direct[dormant.Symbol]{t.Fatal("uninvoked function did not distinguish the two actual root graphs")}
+    for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+        if i.Symbol==dormant.Symbol{
+            if i.Op!=IRFuncRef{t.Fatal("unexpected actual invocation of retained-only function",i)}
+            refCount++
+        }
+    }}}
+    if refCount!=1{t.Fatal("missing actual retained ordinary IRFuncRef",refCount)}
+    got,e:=typedIRItoaUnitTestOwner(t,p,b)
+    if e==nil||got!=nil{t.Fatal("uninvoked local reference acquired direct Itoa unit owner",e)}
+
+    // A copied valid local invocation spelling the other function in
+    // source cannot convert its existing reference into entry authority.
+    count:=0
+    for _,f:=range p.Functions{for j:=1;j<len(f.Blocks);j++{for k,i:=range f.Blocks[j].Instrs{
+        target:=p.Function(i.Symbol)
+        if i.Op!=IRCall||target==nil||target.Decl==nil||target.Decl.Name.Name!="decimalText"{continue}
+        changed:=i
+        changed.Symbol,changed.Instance=dormant.Symbol,dormant.Instance
+        f.Blocks[j].Instrs[k]=changed
+        ordinary:=verifyTypedIR(p)
+        _,freshErr:=typedIRItoaUnitInvocationReach(p,b,possible)
+        f.Blocks[j].Instrs[k]=i
+        if ordinary!=nil||freshErr==nil||verifyTypedIR(p)!=nil{t.Fatal("copied local direct invocation origin",ordinary,freshErr)}
+        count++
+    }}}
+    if count==0{t.Fatal("missing ordinary direct local invocation control")}
+}

@@ -76,6 +76,59 @@ func(r *typedIRItoaUnitReceipt) checkSite(o *typedIRNumErrorOwner,f *IRFunction,
     return nil
 }
 
+// The shared possible-call traversal intentionally counts formation of
+// function/method/closure values. Retain that conservative traversal for
+// startup exclusion and asynchronous Test refusal, but it cannot prove
+// that a Test actually has an invocation edge to the Itoa-containing
+// body. This narrower first route follows only ordinary direct local
+// function invocations, joined to their actual source call/instance.
+// Indirect calls, deferred calls, method values and closure formation
+// grant no reachability here.
+func typedIRItoaUnitInvocationReach(p *IRProgram,b *typedIRInstanceBindings,possible map[IRSymbolID]bool)(map[IRSymbolID]bool,error){
+    bad:=func() (map[IRSymbolID]bool,error){return nil,fmt.Errorf("different actual direct ordinary unit Itoa invocation graph")}
+    if p==nil||b==nil||b.Program!=p||b.Graph==nil||len(possible)==0{return bad()}
+    tests,_,err:=typedIRTestingShortRoots(p)
+    if err!=nil{return nil,err}
+    seen:=map[IRSymbolID]bool{}
+    work:=append([]IRSymbolID(nil),tests...)
+    files:=newTypedIRRecursiveMethodFileIndex(p)
+    for head:=0;head<len(work);head++{
+        id:=work[head]
+        if seen[id]{continue}
+        f:=p.Function(id)
+        if !possible[id]||f==nil||f.Symbol!=id||f.ManualAdapter!=0||f.Entry==0||int(f.Entry)>=len(f.Blocks){return bad()}
+        seen[id]=true
+        for j,block:=range f.Blocks{
+            if j==0{continue}
+            if block.ID!=IRBlockID(j){return bad()}
+            for _,i:=range block.Instrs{
+                if i.Op!=IRCall||i.Callee!=0||i.Closure!=0||i.Receiver!=IRReceiverNone{continue}
+                target:=p.Function(i.Symbol)
+                if target==nil||!possible[i.Symbol]{continue}
+                // Only a checked ordinary direct local function, not
+                // a dynamically selected method/closure/instance.
+                if i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||target.Symbol!=i.Symbol||target.Instance==0||
+                    i.Instance!=target.Instance||b.functions[i.Instance]!=i.Symbol||target.ManualAdapter!=0{return bad()}
+                instance:=b.Graph.Instance(i.Instance)
+                if instance==nil||instance.ID!=i.Instance||instance.External||instance.InitOwner||
+                    instance.Decl==nil||target.Decl!=instance.Decl||instance.Signature==nil||instance.Origin==nil||
+                    p.Symbols[i.Symbol].Object!=instance.Origin{return bad()}
+                _,owner,_,ok:=typedIRWorkerLocalSourceWithFileIndex(b,f,i.Span,func(x ast.Expr)bool{
+                    call,yes:=ast.Unparen(x).(*ast.CallExpr)
+                    if !yes{return false}
+                    ref,valid:=b.Graph.Resolve(f.Instance,call.Fun)
+                    return valid&&ref.Kind==typedIRDirectFunction&&ref.Instance==instance.ID&&
+                        ref.Origin==instance.Origin&&ref.Signature!=nil&&types.Identical(ref.Signature,instance.Signature)&&
+                        !ref.Indirect&&!ref.DynamicInterface
+                },files)
+                if !ok||owner!=p.SourcePackage(f.Package){return bad()}
+                if !seen[i.Symbol]{work=append(work,i.Symbol)}
+            }
+        }
+    }
+    return seen,nil
+}
+
 func prepareTypedIRItoaUnitReceipt(o *typedIRNumErrorOwner)(*typedIRItoaUnitReceipt,error){
     bad:=func(detail string)(*typedIRItoaUnitReceipt,error){return nil,fmt.Errorf("unproved ordinary Itoa unit source: %s",detail)}
     if o==nil||o.q==nil||o.stockTxn==nil||o.source==nil||o.stock==nil||o.itoa==nil{return bad("actual source owner")}
@@ -97,7 +150,9 @@ func prepareTypedIRItoaUnitReceipt(o *typedIRNumErrorOwner)(*typedIRItoaUnitRece
         roots[dep]=true
     }
     if !roots[o.stock]||!roots[p.TestingPackage]{return bad("different actual direct root inverse")}
-    reach,err:=typedIRMathPureUnitReach(p,o.profile)
+    possible,err:=typedIRMathPureUnitReach(p,o.profile)
+    if err!=nil{return nil,err}
+    reach,err:=typedIRItoaUnitInvocationReach(p,b,possible)
     if err!=nil{return nil,err}
     for _,test:=range p.TestRoots{
         if test.Package!=pkg.ID||test.Object==nil||test.Object.Pkg()!=source.Type||!reach[test.Symbol]{return bad("different bound Test root")}
@@ -119,7 +174,7 @@ func prepareTypedIRItoaUnitReceipt(o *typedIRNumErrorOwner)(*typedIRItoaUnitRece
             if j==0{continue}
             if bb.ID!=IRBlockID(j){return bad("different physical block")}
             for k,i:=range bb.Instrs{
-                if reach[f.Symbol]{
+                if possible[f.Symbol]{
                     switch i.Op{case IRGo,IRGoClosure,IRGoIndirect,IRGoMethod:return bad("unproved asynchronous Test invocation")}
                 }
                 obj:=o.symbol(i.Symbol)
