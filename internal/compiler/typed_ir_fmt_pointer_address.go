@@ -52,7 +52,7 @@ func typedIRFmtAddressPotentialConversion(a,b types.Type)bool{
  return types.Identical(a,b)||types.ConvertibleTo(types.NewPointer(a),types.NewPointer(b))||
   types.ConvertibleTo(types.NewPointer(b),types.NewPointer(a))
 }
-func typedIRFmtAddressContains(a,b types.Type,budget *int,depth int)(bool,bool){
+func typedIRFmtAddressContains(a,b types.Type,includeZeroArray bool,budget *int,depth int)(bool,bool){
  if a==nil||b==nil||*budget<=0||depth>64{return false,false};*budget--
  if typedIRFmtAddressPotentialConversion(a,b){return true,true}
  switch x:=types.Unalias(a).Underlying().(type){
@@ -60,7 +60,7 @@ func typedIRFmtAddressContains(a,b types.Type,budget *int,depth int)(bool,bool){
   // All by-value fields, not just Go's zero-offset field. A Rust
   // layout may place a different nonzero field first.
   for j:=0;j<x.NumFields();j++{
-   related,ok:=typedIRFmtAddressContains(x.Field(j).Type(),b,budget,depth+1)
+   related,ok:=typedIRFmtAddressContains(x.Field(j).Type(),b,includeZeroArray,budget,depth+1)
    if !ok||related{return related,ok}
   }
  case *types.Array:
@@ -68,7 +68,12 @@ func typedIRFmtAddressContains(a,b types.Type,budget *int,depth int)(bool,bool){
   // element. No array-view layout inference is introduced here.
   if y,ok:=types.Unalias(b).Underlying().(*types.Array);ok&&
    typedIRFmtAddressPotentialConversion(x.Elem(),y.Elem()){return true,true}
-  if x.Len()>0{return typedIRFmtAddressContains(x.Elem(),b,budget,depth+1)}
+  // An observed legacy printed slice's nonnil empty array backing
+  // can report the array place address even for [0]T. That address
+  // can overlap an enclosing Go object; Rust layout need not preserve
+  // that relationship. Do not treat zero-length arrays as containing
+  // actual elements for ordinary pointer-only observations.
+  if x.Len()>0||includeZeroArray{return typedIRFmtAddressContains(x.Elem(),b,includeZeroArray,budget,depth+1)}
  }
  return false,true
 }
@@ -82,9 +87,9 @@ func typedIRFmtAddressPairDisjoint(a,b typedIRFmtAddressObservation)bool{
   return !a.sliceData&&!b.sliceData
  }
  budget:=1024
- related,ok:=typedIRFmtAddressContains(a.pointee,b.pointee,&budget,0)
+ related,ok:=typedIRFmtAddressContains(a.pointee,b.pointee,b.sliceData,&budget,0)
  if !ok||related{return false}
- related,ok=typedIRFmtAddressContains(b.pointee,a.pointee,&budget,0)
+ related,ok=typedIRFmtAddressContains(b.pointee,a.pointee,a.sliceData,&budget,0)
  return ok&&!related
 }
 

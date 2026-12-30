@@ -131,6 +131,16 @@ type first struct{ A byte; B int64 }
 type second struct{ Text string; Flag bool }
 func main(){a:=first{7,9};b:=second{"hello",true};fmt.Printf("%p %p",&a,&b)}
 `},
+  {"zero-length-field-pointer-only",`package main
+import "fmt"
+type record struct{ Z [0]byte; Tail int64 }
+func main(){r:=record{Tail:9};x:=byte(7);fmt.Printf("%p %p",&r,&x)}
+`},
+  {"unrelated-legacy-slice-data",`package main
+import "fmt"
+type record struct{ Z [0]byte; Tail int64 }
+func main(){r:=record{Tail:9};s:=[]bool{true};println(s);fmt.Printf("%p",&r)}
+`},
   {"legacy-same-pointer",`package main
 import "fmt"
 func main(){x:=1;p:=&x;println(p);fmt.Printf("%p",p)}
@@ -171,6 +181,22 @@ func main(){a:=[2]int{7,9};fmt.Printf("%p %p",&a,&a[0])}
 import "fmt"
 type mixed struct{ A byte; B int64 }
 func main(){m:=mixed{7,9};println(&m);fmt.Printf("%p",&m.A)}
+`},
+  {"leading-zero-length-array-slice",`package main
+import "fmt"
+type leading struct{ Z [0]byte; Tail int64 }
+func main(){r:=leading{Tail:9};println(r.Z[:]);fmt.Printf("%p",&r)}
+`},
+  {"nonleading-zero-length-array-slice",`package main
+import "fmt"
+type nonleading struct{ Head int64; Z [0]byte; Tail int64 }
+func main(){r:=nonleading{Head:7,Tail:9};println(r.Z[:]);fmt.Printf("%p",&r)}
+`},
+  {"nested-zero-length-array-slice",`package main
+import "fmt"
+type nested struct{ Z [0]byte; Tail int64 }
+type record struct{ Child nested; End int64 }
+func main(){r:=record{Child:nested{Tail:9},End:7};println(r.Child.Z[:]);fmt.Printf("%p",&r)}
 `},
   {"existing-builtin-slice-data",`package main
 import "fmt"
@@ -233,6 +259,51 @@ func main(){m:=mixed{7,9};parent:=&m;parent.A=8;b:=true;fmt.Printf("%p %p",&m.A,
  demanded,err:=q.fmtPointerAddressDemand(p,selected)
  row.Inputs[0]=original
  if !ok||len(observations)!=2||compatible||err==nil||demanded{t.Fatal("copied actual cross-type parent acquired address authority",observations,err)}
+ if e:=verifyTypedIR(p);e!=nil||!q.fmtPointerAddressCompatible(){t.Fatal("restored unrelated source",e)}
+ if got,e:=q.fmtPointerAddressDemand(p,selected);e!=nil||!got{t.Fatal("restored actual diagnostic demand",e)}
+}
+
+
+func TestTypedIRBarePointerAddressCopiedEmptySliceDataObservation(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,`package main
+import "fmt"
+type record struct{ Z [0]byte; Tail int64 }
+func main(){r:=record{Tail:9};empty:=r.Z[:];println(len(empty));s:=[]bool{true};println(s);fmt.Printf("%p",&r)}
+`)
+ q,_,e:=typedIRErrorsJoinPrepareOrdinary(p);if e!=nil||q==nil||!q.fmtPointerAddressCompatible(){t.Fatal("actual unrelated slice-data and pointer",e)}
+ f:=p.Function(p.Entry);if f==nil{t.Fatal("actual entry")}
+ var sample IRValueID
+ var blockID IRBlockID
+ sampleRow:=-1
+ targetRow:=-1
+ var selected types.Type
+ for _,block:=range f.Blocks[1:]{for at,i:=range block.Instrs{
+  if i.Op==IRLen&&len(i.Inputs)==1{
+   actual:=typedIRMethodSiteValueType(p,f,i.Inputs[0]);if actual==nil{continue}
+   slice,ok:=types.Unalias(actual).Underlying().(*types.Slice)
+   if ok&&types.Identical(slice.Elem(),types.Typ[types.Uint8]){if sample!=0{t.Fatal("ambiguous actual empty-view sample")};sample=i.Inputs[0];blockID=block.ID;sampleRow=at}
+  }
+  if i.Op==IRCall&&i.Symbol!=0&&int(i.Symbol)<len(p.Symbols)&&p.Symbols[i.Symbol].Object==types.Universe.Lookup("println")&&len(i.Inputs)==1{
+   actual:=typedIRMethodSiteValueType(p,f,i.Inputs[0]);if actual==nil{continue}
+   slice,ok:=types.Unalias(actual).Underlying().(*types.Slice)
+   if ok&&types.Identical(slice.Elem(),types.Typ[types.Bool])&&block.ID==blockID&&at>sampleRow{if targetRow>=0{t.Fatal("ambiguous actual slice diagnostic")};targetRow=at}
+  }
+  if i.Op==IRBox&&len(i.Inputs)==1{
+   actual:=typedIRMethodSiteValueType(p,f,i.Inputs[0]);if actual==nil{continue}
+   ptr,ok:=types.Unalias(actual).(*types.Pointer);if !ok{continue}
+   if _,ok:=types.Unalias(ptr.Elem()).Underlying().(*types.Struct);ok{selected=actual}
+  }
+ }}
+ if sample==0||blockID==0||targetRow<=sampleRow||selected==nil{t.Fatal("different actual copied empty slice-data observation geometry")}
+ row:=&f.Blocks[blockID].Instrs[targetRow];original:=row.Inputs[0]
+ row.Inputs[0]=sample
+ if e:=verifyTypedIR(p);e!=nil{row.Inputs[0]=original;t.Fatal("ordinary-valid copied empty slice-data observation",e)}
+ observations,ok:=q.fmtPointerAddressObservations()
+ compatible:=q.fmtPointerAddressCompatible()
+ demanded,err:=q.fmtPointerAddressDemand(p,selected)
+ row.Inputs[0]=original
+ if !ok||len(observations)!=2||compatible||err==nil||demanded{t.Fatal("copied actual empty-array slice-data observation acquired pointer authority",observations,err)}
  if e:=verifyTypedIR(p);e!=nil||!q.fmtPointerAddressCompatible(){t.Fatal("restored unrelated source",e)}
  if got,e:=q.fmtPointerAddressDemand(p,selected);e!=nil||!got{t.Fatal("restored actual diagnostic demand",e)}
 }
