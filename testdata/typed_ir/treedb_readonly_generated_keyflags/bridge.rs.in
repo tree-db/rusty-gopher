@@ -5,6 +5,7 @@
 use crate::go_memory::{Ptr,Slice};
 use crate::go_memory_types::@NODE_RECORD@;
 use crate::leaf_read::LeafFault;
+use crate::vlog_read::ReadPtr;
 use sha2::{Digest,Sha256};
 use std::{cell::RefCell,collections::BTreeMap,fs::OpenOptions,io::{self,Write}};
 
@@ -12,7 +13,7 @@ thread_local! {
     // Private execution ledger, grouped by actual full-page digest and
     // count. No user values or keys in the output. Successful page
     // completion records each actual generated call once.
-    static LEDGER:RefCell<BTreeMap<(String,usize),[u64;3]>>=RefCell::new(BTreeMap::new());
+    static LEDGER:RefCell<BTreeMap<(String,usize),[u64;8]>>=RefCell::new(BTreeMap::new());
 }
 
 pub(crate) struct GeneratedPageKeys {
@@ -20,6 +21,10 @@ pub(crate) struct GeneratedPageKeys {
     node:Ptr<@NODE_RECORD@>,
     calls:usize,
     direct:usize,
+    value_meta:usize,
+    revisions:usize,
+    packed:usize,
+    nonzero_revisions:usize,
 }
 impl GeneratedPageKeys {
     pub(crate) fn new(page:&[u8])->Result<Self,LeafFault>{
@@ -28,7 +33,7 @@ impl GeneratedPageKeys {
         if data.is_nil()||data.len()!=n||data.cap()!=n{return Err(LeafFault::GeneratedKey);}
         let node=@NEW_NODE@(data.clone());
         if node.is_nil(){return Err(LeafFault::GeneratedKey);}
-        Ok(Self{data,node,calls:0,direct:0})
+        Ok(Self{data,node,calls:0,direct:0,value_meta:0,revisions:0,packed:0,nonzero_revisions:0})
     }
     pub(crate) fn key_flags(&mut self,index:usize,key_len:usize,
         direct_offset:Option<usize>,raw_flags:u8)->Result<(Vec<u8>,u8),LeafFault>{
@@ -54,15 +59,51 @@ impl GeneratedPageKeys {
         if owned.len()!=key_len{return Err(LeafFault::GeneratedKey);}
         Ok((owned,flags))
     }
-    pub(crate) fn finish(self,page:&[u8],count:usize)->Result<(),LeafFault>{
-        if self.calls!=count||self.data.to_vec().as_slice()!=page{return Err(LeafFault::GeneratedKey);}
+    pub(crate) fn value_parts(&mut self,index:usize,raw_flags:u8,raw_start:usize,raw_end:usize)
+        ->Result<(usize,usize,u64,Option<ReadPtr>),LeafFault>{
+        if index!=self.value_meta||index!=self.revisions||self.calls!=index.checked_add(1).ok_or(LeafFault::GeneratedKey)?{
+            return Err(LeafFault::GeneratedKey);
+        }
+        let ix=u16::try_from(index).map_err(|_|LeafFault::GeneratedKey)?;
+        let (flags,start,end,error)=@GET_VALUE_META@(self.node.clone(),ix);
+        self.value_meta=self.value_meta.checked_add(1).ok_or(LeafFault::GeneratedKey)?;
+        if !error.is_nil()||flags!=raw_flags{return Err(LeafFault::GeneratedKey);}
+        let at=usize::try_from(start).map_err(|_|LeafFault::GeneratedKey)?;
+        let stop=usize::try_from(end).map_err(|_|LeafFault::GeneratedKey)?;
+        if at!=raw_start||stop!=raw_end||stop<at||end>self.data.len(){return Err(LeafFault::GeneratedKey);}
+        let (revision,error)=@GET_VALUE_REVISION@(self.node.clone(),ix);
+        self.revisions=self.revisions.checked_add(1).ok_or(LeafFault::GeneratedKey)?;
+        if !error.is_nil(){return Err(LeafFault::GeneratedKey);}
+        if revision!=0{self.nonzero_revisions=self.nonzero_revisions.checked_add(1).ok_or(LeafFault::GeneratedKey)?;}
+        // This real bounded profile has packed pointers only. The checked
+        // original decoder reads the same imported Go page via its exact
+        // view, never a host-reconstructed pointer or unqualified fallback.
+        let pointer=if flags&2==0 && flags&1!=0{
+            if stop-at!=12{return Err(LeafFault::GeneratedKey);}
+            let bytes=self.data.view(Some(start),Some(end),None);
+            if bytes.len()!=12 || !bytes.index_place(0).address().same(&self.data.index_place(start).address()){
+                return Err(LeafFault::GeneratedKey);
+            }
+            let value=@DECODE_PACKED@(bytes);
+            self.packed=self.packed.checked_add(1).ok_or(LeafFault::GeneratedKey)?;
+            Some(ReadPtr{offset:value.f_0_g_Offset,length:value.f_1_g_Length,file_id:value.f_2_g_FileID})
+        }else{None};
+        Ok((at,stop,revision,pointer))
+    }
+    pub(crate) fn finish(self,page:&[u8],count:usize,expected_packed:usize)->Result<(),LeafFault>{
+        if self.calls!=count||self.value_meta!=count||self.revisions!=count||self.packed!=expected_packed||expected_packed>count||self.nonzero_revisions>count||self.data.to_vec().as_slice()!=page{return Err(LeafFault::GeneratedKey);}
         let digest=format!("{:x}",Sha256::digest(page));
         LEDGER.with(|ledger|{
             let mut all=ledger.borrow_mut();
-            let row=all.entry((digest,count)).or_insert([0,0,0]);
+            let row=all.entry((digest,count)).or_insert([0,0,0,0,0,0,0,0]);
             row[0]=row[0].checked_add(1).ok_or(LeafFault::GeneratedKey)?;
             row[1]=row[1].checked_add(u64::try_from(self.calls).map_err(|_|LeafFault::GeneratedKey)?).ok_or(LeafFault::GeneratedKey)?;
             row[2]=row[2].checked_add(u64::try_from(self.direct).map_err(|_|LeafFault::GeneratedKey)?).ok_or(LeafFault::GeneratedKey)?;
+            row[3]=row[3].checked_add(u64::try_from(self.value_meta).map_err(|_|LeafFault::GeneratedKey)?).ok_or(LeafFault::GeneratedKey)?;
+            row[4]=row[4].checked_add(u64::try_from(self.revisions).map_err(|_|LeafFault::GeneratedKey)?).ok_or(LeafFault::GeneratedKey)?;
+            row[5]=row[5].checked_add(u64::try_from(self.packed).map_err(|_|LeafFault::GeneratedKey)?).ok_or(LeafFault::GeneratedKey)?;
+            row[6]=row[6].checked_add(u64::try_from(expected_packed).map_err(|_|LeafFault::GeneratedKey)?).ok_or(LeafFault::GeneratedKey)?;
+            row[7]=row[7].checked_add(u64::try_from(self.nonzero_revisions).map_err(|_|LeafFault::GeneratedKey)?).ok_or(LeafFault::GeneratedKey)?;
             Ok(())
         })
     }
@@ -74,10 +115,10 @@ impl GeneratedPageKeys {
 pub(crate) fn write_ledger()->io::Result<()>{
     let path=std::env::var_os("RG_KEYFLAGS_LEDGER").ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing private generated key ledger destination"))?;
     let mut out=OpenOptions::new().write(true).create_new(true).open(path)?;
-    writeln!(out,"RG_GENERATED_KEYFLAGS_V1\tpage_sha256\tpage_count\tpage_reads\tgenerated_calls\tdirect_alias_rows")?;
+    writeln!(out,"RG_GENERATED_KEYFLAGS_VALUES_V2\tpage_sha256\tpage_count\tpage_reads\tgenerated_calls\tdirect_alias_rows\tvalue_meta_calls\trevision_calls\tpacked_pointer_calls\texpected_packed_pointer_calls\tnonzero_revision_rows")?;
     LEDGER.with(|ledger|{
         for ((digest,count),row) in ledger.borrow().iter(){
-            writeln!(out,"page\t{digest}\t{count}\t{}\t{}\t{}",row[0],row[1],row[2])?;
+            writeln!(out,"page\t{digest}\t{count}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",row[0],row[1],row[2],row[3],row[4],row[5],row[6],row[7])?;
         }
         Ok::<(),io::Error>(())
     })?;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare the original KeyFlags source capsule and assemble a fresh bounded reader.
+"""Prepare original KeyFlags and value source declarations for a fresh bounded reader.
 
 This is a source/custody assembler only. It doesn't execute native Go,
 compile Rust, acquire dependencies, modify the original reader, or
@@ -74,7 +74,7 @@ ASSETS = {
   "internal/compiler/runtime/go_memory.rs": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523",
   "testdata/typed_ir/treedb_readonly_full_native/cmd/readonly_full_probe/main.go": "a52613099eb9d238502df3829d3e5e347ee3a87e1553590c3ac4932bb1a97e65"
 }
-SOURCE_PINS = {
+KEYFLAGS_SOURCE_PINS = {
   "go.mod": "9ffc0dca4dbff083c4b1f29c8aa65a275ea2176efa868138ff9a7613ac1f2cf2",
   "engine/page/page.go": "47b864feb90599f6dc567384d04efbe02a56b5b52a1b77decb071701d2b8a802",
   "internal/node/node.go": "359569707b62724e59e3b5a9cac9472c70f447f4e1cb3f379bc538c46b20bee6",
@@ -92,7 +92,7 @@ VM_SHA="54e22baa85fe584940c3336f84485485be4b37bcc8bbb2cc5a971a8e15eab107"
 FK_SHA="db06491f78b148fe38624131f95be0c955d35e72e0042185dd585c1e78f09c9f"
 KF_SHA="0a013f7c5e80cfcfc5963276b1996fcbc8dd35f9cace0fbcf0b52a0faa97ab34"
 BRIDGE_PATH="testdata/typed_ir/treedb_readonly_generated_keyflags/bridge.rs.in"
-BRIDGE_SHA="c3eec3083976fe8849cae050c0ed2e97f5c7949168dfb15b02d231ac68f7ad05"
+BRIDGE_SHA="c4bf775d30b9b1524df7ab311de9ed0b5766559bfe9aa7c5b16919a137282b32"
 LOCK_PATH="docs/evidence/treedb-original-lower-generated-reader-2026-12-29/Cargo.lock"
 LOCK_SHA="f2f6e094121c56f367500824b035afee295d2299b44a4297beac4f5c99e6c09a"
 OLD_PACKAGE="original-node-lower-search-live"
@@ -111,7 +111,7 @@ def literal(body,name):
     value,sep,_=body.split(prefix,1)[1].partition(tick)
     require(sep==tick,"unterminated exact Go raw literal")
     return value
-def source_map(repo):
+def keyflags_source_map(repo):
     vm=checked(repo,VM_PATH,VM_SHA)
     fk=checked(repo,FK_PATH,FK_SHA)
     kf=checked(repo,KF_PATH,KF_SHA)
@@ -129,6 +129,54 @@ def source_map(repo):
       "internal/node/leaf_valueptr.go":literal(kf,"typedIRTreeDBKeyFlagsValuePtrSizeSource"),
       "main.go":literal(kf,"typedIRTreeDBKeyFlagsMain"),
     }
+VALUE_EXTENSION_PATH="testdata/typed_ir/treedb_readonly_generated_keyflags/value-source.json"
+VALUE_EXTENSION_SHA="049e28f23e67d86a571b082dcd6e0f64af92a6c339d1f73b473f8aa047b1212b"
+VALUE_FIXTURES_PATH="testdata/typed_ir/treedb_original_builder_valuemeta/native-fixtures.json"
+VALUE_FIXTURES_SHA="5567d9f056aedbd9e73f2d2515514b670524748c1a31e5d60ffe88b891aed506"
+SOURCE_PINS = {
+    "go.mod": "9ffc0dca4dbff083c4b1f29c8aa65a275ea2176efa868138ff9a7613ac1f2cf2",
+    "engine/page/page.go": "920204f9a331bd39db78a3d257cfd9b2b4f85f51eafe45ed2ac21e7278ac9dff",
+    "internal/node/node.go": "359569707b62724e59e3b5a9cac9472c70f447f4e1cb3f379bc538c46b20bee6",
+    "internal/node/internal.go": "d9839a8251ea856635f93f15fa53838924a7fc32850f3b63764df3f23d311de0",
+    "internal/node/leaf.go": "5667954384359c9b52433eecd265737e30473d72ff7ed1cddb42be16fadf73fe",
+    "main.go": "f96f61bfb87541234b493c2fad630ce9bf02c8275b977b358a27db0fae37c202",
+    "internal/node/leaf_prefix_v2.go": "c23f1ac75921a51ca9c9adee5ef2e62b785e699ba54f4f3c9eb693177c5a81d3",
+    "internal/node/leaf_columnar.go": "fe86ffaa72f474af60f74267e86a55e31c88d22d671d3ed36924e0d3348ee5c7",
+    "internal/node/leaf_valueptr.go": "98f2c11c12cfd386409e02d5308cd7dddfa27a827a53f173175595ff2de3910f",
+    "internal/node/value_bridge.go": "338cacc7e530fb9b2dda5935a38c60e282ea0dfffe1a03e2f8e0108a6b2142d1",
+}
+def source_map(repo):
+    sources=keyflags_source_map(repo)
+    require({path:sha(data) for path,data in sources.items()}==KEYFLAGS_SOURCE_PINS,
+        "different exact previous qualified KeyFlags source")
+    ext=json.loads(checked(repo,VALUE_EXTENSION_PATH,VALUE_EXTENSION_SHA))
+    require(ext["schema"]=="treedb-generated-value-declarations/v1" and
+        ext["original"]=="2981ed978647a4c197912596e2581eec663cd9fd" and
+        ext["page_git"]=="fa4c8cffe1867a3d27013114be62233a4c87cce7" and
+        ext["leaf_git"]=="913593ff4c8dfe486f62f51879f3d9b9e090bce6",
+        "different selected value declaration provenance")
+    for name,digest in (
+        ("value_ptr","d11653ae6c72b587dc4310d383103588fbde9c46a13e60f5a75a23c12f06d7dd"),
+        ("decode_packed","39d0d7ab87294d3b2e2b9b0079f426331ac424357e4a1057c9f0db3803d1bfa8"),
+        ("revision_at","896cefd105e5b7aa32e07b086ac768b5d02e3bb897961035649aa216f2028f06")):
+        require(sha(ext[name].encode())==digest,"different original declaration "+name)
+    fixtures=json.loads(checked(repo,VALUE_FIXTURES_PATH,VALUE_FIXTURES_SHA))
+    page=unique([x for x in fixtures if x["Name"]==ext["fixture"]["name"]],"native Builder value probe page")
+    data=bytes.fromhex(page["DataHex"])
+    require(page["Packed"] and page["Revisions"] and len(data)==4096 and
+        page["SHA256"]==ext["fixture"]["sha256"]==sha(data),
+        "different native exact packed revision witness")
+    probe=once(ext["probe"].encode(),b"@BUILDER_PAGE_BYTES@",
+        "".join(f"\\x{x:02x}" for x in data).encode())
+    pg="engine/page/page.go";leaf="internal/node/leaf.go";main="main.go"
+    sources[pg]=once(sources[pg],b"package page\n",b"package page\n\nimport \"encoding/binary\"\n")+b"\n"+ext["value_ptr"].encode()+b"\n"+ext["decode_packed"].encode()
+    sources[leaf]+=b"\n"+ext["revision_at"].encode()
+    sources["internal/node/value_bridge.go"]=ext["observer"].encode()
+    sources[main]=once(sources[main],b'import "treedb.dev/internal/node"',
+        b'import (\n "treedb.dev/internal/node"\n "treedb.dev/engine/page"\n)')
+    sources[main]=once(sources[main],b"plainTruncatedRevision()}",b"plainTruncatedRevision();valueBridgeProbe()}")+probe
+    return sources
+
 def prepare(repo,out,receipt):
     sources=source_map(repo)
     require({path:sha(data) for path,data in sources.items()}==SOURCE_PINS,
@@ -136,7 +184,7 @@ def prepare(repo,out,receipt):
     fresh(out)
     for path,data in sources.items():
         write(out/path,data)
-    write(receipt,(json.dumps({"schema":"generated-keyflags-source/v1",
+    write(receipt,(json.dumps({"schema":"generated-keyflags-values-source/v2",
         "original":"2981ed978647a4c197912596e2581eec663cd9fd",
         "source_inputs":snapshot(out),"runtime_qualified":False},sort_keys=True,indent=2)+"\n").encode())
 
@@ -177,10 +225,26 @@ def actual_abi(out,root):
         rb'^pub fn (s_[0-9]+_g_GetLeafKeyFlagsView)\(mut '+IDENT+rb': crate::go_memory::Ptr<crate::go_memory_types::('+RECORD+rb')>, mut '+IDENT+
         rb': u16\) -> \(crate::go_memory::Slice<u8>, u8, crate::go_interface::InterfaceValue\) \{$',
         leaf,re.M),"original GetLeafKeyFlagsView ABI")
-    require(rec==other,"different actual generated Node carrier")
+    bridge=raw(out/"src/go/internal/node/value_bridge.rs")
+    page=raw(out/"src/go/engine/page/page.rs")
+    types=raw(out/"src/go_memory_types.rs")
+    receiver=rb'\(mut '+IDENT+rb': crate::go_memory::Ptr<crate::go_memory_types::('+RECORD+rb')>, mut '+IDENT+rb': u16\)'
+    meta,mrec=unique(re.findall(rb'^pub fn (s_[0-9]+_g_ObserveValueMeta)'+receiver+
+        rb' -> \(u8, i64, i64, crate::go_interface::InterfaceValue\) \{$',bridge,re.M),"actual value metadata observer ABI")
+    revision,rrec=unique(re.findall(rb'^pub fn (s_[0-9]+_g_ObserveValueRevision)'+receiver+
+        rb' -> \(u64, crate::go_interface::InterfaceValue\) \{$',bridge,re.M),"actual value revision observer ABI")
+    packed,prec=unique(re.findall(rb'^pub fn (s_[0-9]+_g_DecodePackedValuePtr)\(mut '+IDENT+
+        rb': crate::go_memory::Slice<u8>\) -> crate::go_memory_types::('+RECORD+rb') \{$',page,re.M),"actual packed ValuePtr ABI")
+    require(rec==other==mrec==rrec and rec!=prec,"different actual generated Node/ValuePtr carriers")
+    require(types.count(b"pub struct "+prec+b" {\n    pub f_0_g_Offset: u64,\n    pub f_1_g_Length: u32,\n    pub f_2_g_FileID: u32,\n}\n")==1,
+        "different exact generated packed ValuePtr field ABI")
     entry=unique(re.findall(rb'^pub fn (s_[0-9]+_g_main)\(\) -> \(\) \{$',main,re.M),"synthetic entry ABI")
     return {"new":exported(out,root,"go/internal/node/node.rs",ctor),
         "get":exported(out,root,"go/internal/node/leaf.rs",get),
+        "meta":exported(out,root,"go/internal/node/value_bridge.rs",meta),
+        "revision":exported(out,root,"go/internal/node/value_bridge.rs",revision),
+        "packed":exported(out,root,"go/engine/page/page.rs",packed),
+        "packed_record":prec,
         "entry":exported(out,root,"go/main.rs",entry),"record":rec}
 
 HOST_MODS=b"mod go_native_local_inventory;\nmod codec;\nmod vlog_read;\nmod leaf_read;\nmod root_read;\nmod root_v1;\nmod reader;\nmod generated_keyflags;\nmod reader_driver;\n"
@@ -220,7 +284,9 @@ def outer_main(generated,root,abi):
     require(local and len(set(local))==len(local),"missing or duplicate actual source package initializer")
     initializer=b"".join(calls[:-1])
     new_start=b"fn main() -> std::process::ExitCode {\n"
-    new_terminal=b"    crate::reader_driver::run_reader()\n"
+    new_terminal=(b"    if std::env::args_os().skip(1).eq([std::ffi::OsString::from(\"--qualify-original-source-probe\")]) {\n"
+        +b"    "+terminal+b"        return std::process::ExitCode::SUCCESS;\n    }\n"
+        +b"    crate::reader_driver::run_reader()\n")
     composed=prefix+HOST_MODS+new_start+initializer+new_terminal+b"}\n"
     inverse=once(once(once(composed,HOST_MODS,b""),new_start,start),new_terminal,terminal)
     require(inverse==root,"different outer driver transformation inverse")
@@ -233,7 +299,7 @@ ENTRY_NEW=b"    // Finish all handwritten structural validation before entering 
 END_OLD=b"        entries.push(LeafEntry{key,value,flags,revision:rev});\n    }\n    Ok((hdr,entries))"
 END_NEW=b"        checked.push((key_len,direct_offset,flags,rev,value));\n        previous_len=key_len;\n    }\n    let mut keys=GeneratedPageKeys::new(page)?;\n    let mut entries:Vec<LeafEntry<'a>>=Vec::with_capacity(count);\n    for (ix,(key_len,direct_offset,raw_flags,rev,value)) in checked.into_iter().enumerate(){\n        let (key,flags)=keys.key_flags(ix,key_len,direct_offset,raw_flags)?;\n        entries.push(LeafEntry{key,value,flags,revision:rev});\n    }\n    keys.finish(page,count)?;\n    Ok((hdr,entries))"
 def leaf_derived(data):
-    return transform(data,[
+    key_only=transform(data,[
        (b"use crate::vlog_read::ReadPtr;",b"use crate::vlog_read::ReadPtr;\nuse crate::generated_keyflags::GeneratedPageKeys;"),
        (b"    KeyBudget,\n",b"    KeyBudget,\n    GeneratedKey,\n"),
        (b"    if count==0 {return Ok((hdr,Vec::new()));}",
@@ -241,6 +307,25 @@ def leaf_derived(data):
        (ENTRY_OLD,ENTRY_NEW),
        (OLD_KEY_BLOCK,NEW_KEY_BLOCK),
        (END_OLD,END_NEW),
+    ])
+    require(sha(key_only)=="b7767ebbe6746149d41a9476ec6f636f1af375cfeef9614a98491e991935e2ee",
+        "different prior qualified key-only decoder derivation")
+    values=transform(key_only,[
+       (b"    // generated function. Store only checked lengths/offsets, flags,\n    // revisions and original value views; never reconstruct key bytes.\n    let mut checked:Vec<(usize,Option<usize>,u8,u64,LeafValue<'a>)>=Vec::with_capacity(count);",b"    // generated function. Store only checked lengths/offsets and flags;\n    // never reconstruct key bytes, value pointer fields or revisions.\n    let mut checked:Vec<(usize,Option<usize>,u8,usize,usize)>=Vec::with_capacity(count);"),
+       (b"        let rev=le64(page,revision_dir+ix*8)?;",b"        let rev_start=revision_dir+ix*8;\n        if page.get(rev_start..rev_start+8).is_none(){return Err(LeafFault::Corrupt);}"),
+       (b"        let value=if flags&TOMBSTONE!=0 {LeafValue::Tombstone}\n        else if flags&POINTER!=0 {\n            if val_end-val_start!=12{return Err(LeafFault::Corrupt);}\n            LeafValue::Pointer(ReadPtr{offset:u64::from(le32(page,val_start)?),length:le32(page,val_start+4)?,\n                file_id:le32(page,val_start+8)?})\n        }else{LeafValue::Inline(&page[val_start..val_end])};\n        checked.push((key_len,direct_offset,flags,rev,value));",b"        if flags&TOMBSTONE==0 && flags&POINTER!=0 && val_end-val_start!=12{return Err(LeafFault::Corrupt);}\n        checked.push((key_len,direct_offset,flags,val_start,val_end));"),
+       (b"    for (ix,(key_len,direct_offset,raw_flags,rev,value)) in checked.into_iter().enumerate(){\n        let (key,flags)=keys.key_flags(ix,key_len,direct_offset,raw_flags)?;\n        entries.push(LeafEntry{key,value,flags,revision:rev});\n    }",b"    for (ix,(key_len,direct_offset,raw_flags,raw_start,raw_end)) in checked.into_iter().enumerate(){\n        let (key,flags)=keys.key_flags(ix,key_len,direct_offset,raw_flags)?;\n        let (start,end,revision,pointer)=keys.value_parts(ix,flags,raw_start,raw_end)?;\n        let value=if flags&TOMBSTONE!=0{LeafValue::Tombstone}\n        else if flags&POINTER!=0{LeafValue::Pointer(pointer.ok_or(LeafFault::GeneratedKey)?)}\n        else{LeafValue::Inline(page.get(start..end).ok_or(LeafFault::GeneratedKey)?)};\n        entries.push(LeafEntry{key,value,flags,revision});\n    }"),
+    ])
+    require(sha(values)=="3acf8a92feaa0e5af0ad05becfc8d2c8a385bc81dad4eae42fbe180669614643",
+        "different prior staged value decoder derivation")
+    return transform(values,[
+       (b"GeneratedPageKeys::new(page)?.finish(page,0)?",b"GeneratedPageKeys::new(page)?.finish(page,0,0)?"),
+       (b"    let mut checked:Vec<(usize,Option<usize>,u8,usize,usize)>=Vec::with_capacity(count);\n    let mut previous_len=0usize;",b"    let mut checked:Vec<(usize,Option<usize>,u8,usize,usize,u64)>=Vec::with_capacity(count);\n    let mut previous_len=0usize;\n    let mut expected_packed=0usize;"),
+       (b"        if page.get(rev_start..rev_start+8).is_none(){return Err(LeafFault::Corrupt);}",b"        let checked_revision=le64(page,rev_start)?; // independent scalar oracle, never an accepted revision"),
+       (b"        if flags&TOMBSTONE==0 && flags&POINTER!=0 && val_end-val_start!=12{return Err(LeafFault::Corrupt);}\n        checked.push((key_len,direct_offset,flags,val_start,val_end));",b"        if flags&TOMBSTONE==0 && flags&POINTER!=0 {\n            if val_end-val_start!=12{return Err(LeafFault::Corrupt);}\n            expected_packed+=1;\n        }\n        checked.push((key_len,direct_offset,flags,val_start,val_end,checked_revision));"),
+       (b"    for (ix,(key_len,direct_offset,raw_flags,raw_start,raw_end)) in checked.into_iter().enumerate(){",b"    for (ix,(key_len,direct_offset,raw_flags,raw_start,raw_end,checked_revision)) in checked.into_iter().enumerate(){"),
+       (b"        let (start,end,revision,pointer)=keys.value_parts(ix,flags,raw_start,raw_end)?;",b"        let (start,end,revision,pointer)=keys.value_parts(ix,flags,raw_start,raw_end)?;\n        if revision!=checked_revision{return Err(LeafFault::GeneratedKey);}"),
+       (b"    keys.finish(page,count)?;",b"    keys.finish(page,count,expected_packed)?;"),
     ])
 DRIVER_MODS=b"mod go_memory;\nmod go_native_local_inventory;\nmod codec;\nmod vlog_read;\nmod leaf_read;\nmod root_read;\nmod root_v1;\nmod reader;\n"
 DRIVER_OLD=b"fn main()->ExitCode{match run(){Ok(())=>ExitCode::SUCCESS,Err(e)=>{eprintln!(\"{e}\");ExitCode::FAILURE}}}"
@@ -293,7 +378,7 @@ def assemble(repo,source,generated,out,receipt):
         "different locked bounded reader dependency union")
     assets={path:checked(repo,path,digest) for path,digest in ASSETS.items()}
     leaf=leaf_derived(assets[BASE_LEAF]);driver=driver_derived(assets[BASE_DRIVER])
-    require(sha(leaf)=="b7767ebbe6746149d41a9476ec6f636f1af375cfeef9614a98491e991935e2ee" and sha(driver)=="c7bea0b3940ddfc565713a7a346bbbff5575c4555d2e7beb06cf8ed6d0b302b5",
+    require(sha(leaf)=="53c23faa58ebe82a6278c105548a74efdb0a3387ca3e65651d66a0b905cb0df9" and sha(driver)=="c7bea0b3940ddfc565713a7a346bbbff5575c4555d2e7beb06cf8ed6d0b302b5",
         "different exact derived bounded reader source")
     bridge=checked(repo,BRIDGE_PATH,BRIDGE_SHA)
     # Same Node carrier placeholder appears in the struct type and
@@ -302,6 +387,9 @@ def assemble(repo,source,generated,out,receipt):
     bridge=bridge.replace(b"@NODE_RECORD@",abi["record"])
     bridge=once(bridge,b"@NEW_NODE@",abi["new"])
     bridge=once(bridge,b"@GET_KEYFLAGS@",abi["get"])
+    bridge=once(bridge,b"@GET_VALUE_META@",abi["meta"])
+    bridge=once(bridge,b"@GET_VALUE_REVISION@",abi["revision"])
+    bridge=once(bridge,b"@DECODE_PACKED@",abi["packed"])
     require(b"@" not in bridge,"remaining unresolved generated ABI")
     host={
         "src/go_native_local_inventory.rs":assets["internal/compiler/runtime/go_native_local_inventory.rs"]+
@@ -315,8 +403,11 @@ def assemble(repo,source,generated,out,receipt):
         "src/generated_keyflags.rs":bridge,"src/reader_driver.rs":driver,
     }
     require(not set(host)&set(original),"actual generated file would be overwritten")
-    require(b"key.extend_from_slice" not in leaf and b"keys.key_flags" in leaf,
-        "handwritten key reconstruction remains in executable leaf decoder")
+    require(b"key.extend_from_slice" not in leaf and b"keys.key_flags" in leaf
+        and b"keys.value_parts" in leaf and b"offset:u64::from(le32(page,val_start)" not in leaf
+        and b"revision!=checked_revision" in leaf and b"expected_packed" in leaf
+        and b"le64(page,revision_dir+ix*8)" not in leaf,
+        "handwritten key or packed value/revision decoding remains in executable leaf decoder")
     fresh(out)
     for name in original:
         data=raw(generated/name)
@@ -331,15 +422,16 @@ def assemble(repo,source,generated,out,receipt):
     retained=set(original)-{"src/main.rs","Cargo.toml","Cargo.lock"}
     require(set(actual)==set(original)|set(host) and all(actual[n]==original[n] for n in retained)
         and snapshot(generated)==original,"actual generated source custody/inverse failed")
-    write(receipt,(json.dumps({"schema":"generated-keyflags-assembly-source-only/v1",
+    write(receipt,(json.dumps({"schema":"generated-keyflags-values-assembly-source-only/v2",
         "runtime_qualified":False,
         "generated_original":original,"assembled":actual,"exact_retained_generated_files":sorted(retained),
         "outer_main_before":pin(root),"outer_main_after":pin(composed),
         "preserved_initializers_utf8":initializer.decode(),"actual_abi":{k:v.decode() for k,v in abi.items()},
+        "qualification_only_original_source_entry":"--qualify-original-source-probe",
         "host_assets":{k:pin(v) for k,v in host.items()},
         "locked_dependency_union_before":pin(old_bound_lock),"locked_dependency_union_after":pin(lock),
-        "original_generated_sources_immutable":True,"no_handwritten_key_assembly":True,
-        "scope":"bounded host storage/CRC/layout/value + actual generated original key/flags; no runtime claim"},sort_keys=True,indent=2)+"\n").encode())
+        "original_generated_sources_immutable":True,"no_handwritten_key_assembly":True,"no_handwritten_accepted_packed_pointer_or_revision_value":True,
+        "scope":"bounded host storage/CRC/layout preflight + actual generated original key/flags, value metadata, revision and packed pointer; no runtime claim"},sort_keys=True,indent=2)+"\n").encode())
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
