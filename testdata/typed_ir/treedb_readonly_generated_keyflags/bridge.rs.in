@@ -1,0 +1,85 @@
+//! Explicit host bridge to the actual freshly generated original Node and
+//! GetLeafKeyFlagsView. The qualifier fills only the three checked ABI
+//! placeholders from the exact emitted package and physical declarations.
+//! No key reconstruction, storage I/O, error synthesis, or fallback here.
+use crate::go_memory::{Ptr,Slice};
+use crate::go_memory_types::@NODE_RECORD@;
+use crate::leaf_read::LeafFault;
+use sha2::{Digest,Sha256};
+use std::{cell::RefCell,collections::BTreeMap,fs::OpenOptions,io::{self,Write}};
+
+thread_local! {
+    // Private execution ledger, grouped by actual full-page digest and
+    // count. No user values or keys in the output. Successful page
+    // completion records each actual generated call once.
+    static LEDGER:RefCell<BTreeMap<(String,usize),[u64;3]>>=RefCell::new(BTreeMap::new());
+}
+
+pub(crate) struct GeneratedPageKeys {
+    data:Slice<u8>,
+    node:Ptr<@NODE_RECORD@>,
+    calls:usize,
+    direct:usize,
+}
+impl GeneratedPageKeys {
+    pub(crate) fn new(page:&[u8])->Result<Self,LeafFault>{
+        let data=Slice::literal(page.to_vec());
+        let n=i64::try_from(page.len()).map_err(|_|LeafFault::GeneratedKey)?;
+        if data.is_nil()||data.len()!=n||data.cap()!=n{return Err(LeafFault::GeneratedKey);}
+        let node=@NEW_NODE@(data.clone());
+        if node.is_nil(){return Err(LeafFault::GeneratedKey);}
+        Ok(Self{data,node,calls:0,direct:0})
+    }
+    pub(crate) fn key_flags(&mut self,index:usize,key_len:usize,
+        direct_offset:Option<usize>,raw_flags:u8)->Result<(Vec<u8>,u8),LeafFault>{
+        if index!=self.calls{return Err(LeafFault::GeneratedKey);}
+        let ix=u16::try_from(index).map_err(|_|LeafFault::GeneratedKey)?;
+        let (key,flags,error)=@GET_KEYFLAGS@(self.node.clone(),ix);
+        self.calls=self.calls.checked_add(1).ok_or(LeafFault::GeneratedKey)?;
+        if !error.is_nil()||key.is_nil()||key.len()!=i64::try_from(key_len).map_err(|_|LeafFault::GeneratedKey)?
+            ||flags!=raw_flags{return Err(LeafFault::GeneratedKey);}
+        // Only known direct nonempty page views are required to alias the
+        // exact imported Go page. Reconstructed scratch views are not
+        // retained across a subsequent generated call.
+        if let Some(off)=direct_offset {
+            if key_len>0 {
+                if off>=usize::try_from(self.data.len()).map_err(|_|LeafFault::GeneratedKey)?||
+                    !key.index_place(0).address().same(&self.data.index_place(i64::try_from(off).map_err(|_|LeafFault::GeneratedKey)?).address()){
+                    return Err(LeafFault::GeneratedKey);
+                }
+                self.direct=self.direct.checked_add(1).ok_or(LeafFault::GeneratedKey)?;
+            }
+        }
+        let owned=key.to_vec(); // visible key snapshot before next scratch mutation
+        if owned.len()!=key_len{return Err(LeafFault::GeneratedKey);}
+        Ok((owned,flags))
+    }
+    pub(crate) fn finish(self,page:&[u8],count:usize)->Result<(),LeafFault>{
+        if self.calls!=count||self.data.to_vec().as_slice()!=page{return Err(LeafFault::GeneratedKey);}
+        let digest=format!("{:x}",Sha256::digest(page));
+        LEDGER.with(|ledger|{
+            let mut all=ledger.borrow_mut();
+            let row=all.entry((digest,count)).or_insert([0,0,0]);
+            row[0]=row[0].checked_add(1).ok_or(LeafFault::GeneratedKey)?;
+            row[1]=row[1].checked_add(u64::try_from(self.calls).map_err(|_|LeafFault::GeneratedKey)?).ok_or(LeafFault::GeneratedKey)?;
+            row[2]=row[2].checked_add(u64::try_from(self.direct).map_err(|_|LeafFault::GeneratedKey)?).ok_or(LeafFault::GeneratedKey)?;
+            Ok(())
+        })
+    }
+}
+
+/// Called only after the existing host reader command returns success.
+/// The exact native stdout/stderr remains independent of this private
+/// evidence. The verifier supplies a fresh owner-only destination.
+pub(crate) fn write_ledger()->io::Result<()>{
+    let path=std::env::var_os("RG_KEYFLAGS_LEDGER").ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing private generated key ledger destination"))?;
+    let mut out=OpenOptions::new().write(true).create_new(true).open(path)?;
+    writeln!(out,"RG_GENERATED_KEYFLAGS_V1\tpage_sha256\tpage_count\tpage_reads\tgenerated_calls\tdirect_alias_rows")?;
+    LEDGER.with(|ledger|{
+        for ((digest,count),row) in ledger.borrow().iter(){
+            writeln!(out,"page\t{digest}\t{count}\t{}\t{}\t{}",row[0],row[1],row[2])?;
+        }
+        Ok::<(),io::Error>(())
+    })?;
+    out.sync_all()
+}
