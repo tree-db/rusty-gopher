@@ -170,12 +170,7 @@ func(q *typedIRRuntimeTargetProvider) checkedVersionSourceUse(source *Package,pa
     case nil,*ast.ExprStmt,*ast.GoStmt,*ast.DeferStmt:
         return fmt.Errorf("runtime.Version direct unused, go, or deferred result is outside version ownership")
     }
-    switch owner:=typedIRNearestOwner(parents,call).(type){
-    case *ast.FuncDecl:
-        if owner.Name==nil||owner.Name.Name=="init"{return fmt.Errorf("runtime.Version does not own an initializer")}
-    case *ast.FuncLit:
-    default:return fmt.Errorf("runtime.Version does not own package initialization")
-    }
+    if !typedIRStockOrdinaryRuntimeOwner(source,parents,call){return fmt.Errorf("runtime.Version does not own an initializer or package initialization")}
     if q.version==nil{
         q.version,err=authenticateTypedIRRuntimeVersion(q)
         if err!=nil{return err}

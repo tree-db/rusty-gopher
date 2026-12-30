@@ -4,6 +4,7 @@ import (
  "fmt"
  "go/ast"
  "go/constant"
+ "go/types"
  "os"
  "path/filepath"
  "runtime"
@@ -286,4 +287,55 @@ func typedIRStockTestRequireFoldedClosureGraph(t *testing.T,p *IRProgram,b *type
  if name=="range-transitive-capture"||name=="range-callback-capture"{
   if len(graph[0].Captures)!=0{t.Fatal("unevaluated range operand created a transitive capture",name,graph[0].Captures)}
  }
+}
+
+func TestTypedIRRuntimeVersionLexicalInitializationBoundary(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,row:=range []struct{name,source string;reject,closure bool;evaluated,folded int}{
+  {"init-literal",`package main
+import "runtime"
+func init(){func(){println(runtime.Version())}()}
+func main(){}
+`,true,true,1,0},
+  {"package-variable-literal",`package main
+import "runtime"
+var version=func()string{return runtime.Version()}()
+func main(){println(version)}
+`,true,true,1,0},
+  {"ordinary-nested-literals",`package main
+import "runtime"
+func main(){func(){func(){println(runtime.Version())}()}()}
+`,false,true,1,0},
+  {"ordinary-method-init",`package main
+import "runtime"
+type meter struct{v int}
+func(m meter)init(){println(m.v,runtime.Version())}
+func main(){m:=meter{v:3};m.init()}
+`,false,false,1,0},
+  {"folded-startup",`package main
+import("runtime";"unsafe")
+var n=int(unsafe.Sizeof(runtime.Version()))
+func init(){println(int(unsafe.Sizeof(func(){println(runtime.Version())})))}
+func main(){println(n)}
+`,false,false,0,2},
+ }{t.Run(row.name,func(t *testing.T){
+  p:=readableStraightActualSource(t,row.source)
+  q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
+  observed,closure:=0,false
+  for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+   if i.Op!=IRCall||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){continue}
+   fn,_:=p.Symbols[i.Symbol].Object.(*types.Func)
+   if fn==nil||fn.Pkg()==nil||fn.Pkg().Path()!="runtime"||fn.Origin()!=fn.Pkg().Scope().Lookup("Version"){continue}
+   observed++;closure=closure||f.Closure!=0
+  }}}
+  if observed!=row.evaluated||closure!=row.closure{t.Fatal("different actual checked physical Version startup control",observed,closure)}
+  if row.reject{
+   if err==nil||!strings.Contains(err.Error(),"runtime.Version does not own an initializer or package initialization"){t.Fatal("evaluated initializer literal not specifically refused",err)}
+   return
+  }
+  if err!=nil||q==nil||s==nil||s.runtimeTarget==nil||verifyTypedIR(p)!=nil{t.Fatal("ordinary/folded lexical Version control",err)}
+  owner:=s.runtimeTarget
+  if len(owner.versionCalls)!=row.evaluated||len(owner.versionFolded)!=row.folded||owner.checkConcreteIR()!=nil{t.Fatal("different ordinary/folded Version source roster")}
+  if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual lexical Version control emission",err)}
+ })}
 }

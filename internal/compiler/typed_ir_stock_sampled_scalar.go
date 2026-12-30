@@ -194,6 +194,8 @@ func typedIRStockSampledScalarDynamicArgument(p *IRProgram,b *typedIRInstanceBin
         parent:=f.Places[place.Parent]
         return parent.ID==place.Parent&&parent.Kind==IRPlaceSymbol&&parent.Symbol==slot&&parent.Type==symbol.Type&&
             parent.Parent==0&&parent.Base==0&&parent.Index==0&&len(parent.Field)==0&&parent.Span==p.SpanNode(base)&&commit(point.row,point.row)
+    case *ast.IndexExpr:
+        return typedIRStockSampledScalarSliceIndex(p,b,f,frame,point,op,x,v,want,depth,budget,last)
     case *ast.UnaryExpr:
         if !typedIRStockSampledIntegerType(want)||!types.Identical(tv.Type,want)||
             (x.Op!=token.ADD&&x.Op!=token.SUB)||

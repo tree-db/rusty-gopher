@@ -1,6 +1,9 @@
 package compiler
 
-import "go/ast"
+import (
+ "go/ast"
+ "go/types"
+)
 
 // The ordinary AST lowerer first consumes the actual Go checker
 // constant value for an expression, without evaluating its operands.
@@ -49,4 +52,30 @@ func typedIRStockFoldedOperandOrClosure(p *IRProgram,b *typedIRInstanceBindings,
   if folded:=typedIRStockFoldedOperand(source,parents,literal);folded!=nil{return folded}
   owner=typedIRNearestOwner(parents,literal)
  }
+}
+
+// An evaluated process/runtime observation must ultimately belong to
+// an ordinary checked function declaration, not an initializer simply
+// disguised by a lexical literal. This does not classify arbitrary
+// call-graph reachability from startup, and folded source-only sites
+// are independently classified before this runtime ownership check.
+func typedIRStockOrdinaryRuntimeOwner(source *Package,parents map[ast.Node]ast.Node,operand ast.Expr)bool{
+ if source==nil||source.Type==nil||source.Info==nil||operand==nil{return false}
+ seen:=map[ast.Node]bool{}
+ for owner:=typedIRNearestOwner(parents,operand);owner!=nil;owner=typedIRNearestOwner(parents,owner){
+  if seen[owner]{return false};seen[owner]=true
+  switch n:=owner.(type){
+  case *ast.FuncLit:
+   if n==nil||n.Body==nil{return false}
+  case *ast.FuncDecl:
+   if n==nil||n.Name==nil||n.Body==nil{return false}
+   obj,_:=source.Info.Defs[n.Name].(*types.Func)
+   if obj==nil||obj.Pkg()!=source.Type{return false}
+   sig,_:=obj.Type().(*types.Signature)
+   if sig==nil||(n.Recv==nil)!=(sig.Recv()==nil){return false}
+   return n.Recv!=nil||n.Name.Name!="init"
+  default:return false
+  }
+ }
+ return false
 }

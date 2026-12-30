@@ -631,3 +631,61 @@ func Value()int{fmt.Println("helper");return 1}
   }
  })}
 }
+
+func TestTypedIRProcessArgsLexicalInitializationBoundary(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,row:=range []struct{name,source string;reject,closure bool;evaluated,folded int}{
+  {"init-literal",`package main
+import("fmt";"os")
+func init(){func(){fmt.Println(len(os.Args))}()}
+func main(){fmt.Println(1);os.Exit(7)}
+`,true,true,1,0},
+  {"package-variable-literal",`package main
+import("fmt";"os")
+var n=func()int{return len(os.Args)}()
+func main(){fmt.Println(n);os.Exit(7)}
+`,true,true,1,0},
+  {"ordinary-nested-literals",`package main
+import("fmt";"os")
+func main(){func(){func(){fmt.Println(len(os.Args))}()}();os.Exit(7)}
+`,false,true,1,0},
+  {"ordinary-method-init",`package main
+import("fmt";"os")
+type meter struct{v int}
+func(m meter)init(){fmt.Println(m.v,len(os.Args))}
+func main(){m:=meter{v:3};m.init();os.Exit(7)}
+`,false,false,1,0},
+  {"folded-startup",`package main
+import("fmt";"os";"unsafe")
+var n=len([1][]string{os.Args})
+func init(){fmt.Println(int(unsafe.Sizeof(func(){_ = os.Args})))}
+func main(){fmt.Println(n);os.Exit(7)}
+`,false,false,0,2},
+ }{t.Run(row.name,func(t *testing.T){
+  p:=readableStraightActualSource(t,row.source)
+  q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
+  var variable *types.Var
+  for _,pkg:=range p.Packages[1:]{for _,dep:=range pkg.Source.Type.Imports(){if dep.Path()=="os"{
+   actual:=typedIRProcessArgsVariable(dep)
+   if actual==nil||variable!=nil&&variable!=actual{t.Fatal("different actual canonical Args startup source")}
+   variable=actual
+  }}}
+  if variable==nil{t.Fatal("missing actual canonical Args startup source")}
+  observed,closure:=0,false
+  for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+   if i.Op!=IRLoad||len(i.Places)!=1{continue}
+   pid:=i.Places[0];if pid==0||int(pid)>=len(f.Places){continue}
+   if typedIRProcessArgsSymbol(p,f.Places[pid].Symbol,variable){observed++;closure=closure||f.Closure!=0}
+  }}}
+  if observed!=row.evaluated||closure!=row.closure{t.Fatal("different actual checked physical Args startup control",observed,closure)}
+  if row.reject{
+   if err==nil||!strings.Contains(err.Error(),"ordinary os.Args does not own an initializer or package initialization"){t.Fatal("evaluated initializer literal not specifically refused",err)}
+   return
+  }
+  if err!=nil||q==nil||s==nil||s.processExit==nil||verifyTypedIR(p)!=nil{t.Fatal("ordinary/folded lexical Args control",err)}
+  owner:=s.processExit;proof:=owner.args
+  if row.evaluated==0{if proof!=nil{t.Fatal("folded startup acquired actual Args role")};proof=owner.foldedArgs}
+  if proof==nil||len(proof.source)!=row.evaluated||len(proof.folded)!=row.folded||owner.revalidate(s)!=nil{t.Fatal("different ordinary/folded Args source roster")}
+  if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual lexical Args control emission",err)}
+ })}
+}

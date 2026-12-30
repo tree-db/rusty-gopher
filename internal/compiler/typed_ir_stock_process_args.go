@@ -157,12 +157,7 @@ func(q *typedIRProcessArgs) addSource(source *Package,parents map[ast.Node]ast.N
   q.allowed[id]=true;q.folded[expr]=typedIRProcessArgsFolded{source:source,constant:constant}
   return nil
  }
- owner:=typedIRNearestOwner(parents,expr)
- switch o:=owner.(type){
- case *ast.FuncDecl:if o.Name==nil||o.Name.Name=="init"{return bad()}
- case *ast.FuncLit:
- default:return bad()
- }
+ if !typedIRStockOrdinaryRuntimeOwner(source,parents,expr){return fmt.Errorf("ordinary os.Args does not own an initializer or package initialization")}
  q.allowed[id]=true;q.source[expr]=source;q.spans[span]=expr
  return nil
 }
