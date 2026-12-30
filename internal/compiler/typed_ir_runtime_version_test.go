@@ -142,3 +142,43 @@ func TestTypedIRRuntimeVersionAdjacentRefusals(t *testing.T){
   if err==nil{t.Fatal("unproved adjacent runtime operation obtained Version ownership")}
  })}
 }
+
+func TestTypedIRRuntimeVersionFoldedSource(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,row:=range []struct{name,source string;evaluated,folded int}{
+  {"constant-only",`package main
+import("runtime";"unsafe")
+const size=unsafe.Sizeof(runtime.Version())
+func main(){println(int(size),int(unsafe.Sizeof(runtime.Version())))}
+`,0,2},
+  {"mixed",`package main
+import("runtime";"unsafe")
+func main(){println(runtime.Version(),int(unsafe.Sizeof(runtime.Version())))}
+`,1,1},
+ }{t.Run(row.name,func(t *testing.T){
+  p:=readableStraightActualSource(t,row.source)
+  q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
+  if err!=nil||q==nil||s==nil||s.runtimeTarget==nil||verifyTypedIR(p)!=nil{t.Fatal("actual checker-folded Version source",err)}
+  provider:=s.runtimeTarget
+  if len(provider.versionCalls)!=row.evaluated||len(provider.versionFolded)!=row.folded||provider.checkConcreteIR()!=nil{t.Fatal("different evaluated/folded Version roster")}
+  loads:=0
+  for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for j:=range block.Instrs{
+   i:=&block.Instrs[j]
+   if !provider.versionSymbol(i.Symbol){continue}
+   loads++
+   if row.evaluated==1{
+    var foldedSpan IRSpan
+    for call:=range provider.versionFolded{foldedSpan=p.SpanNode(call)}
+    if foldedSpan.File==0||len(i.Results)!=1{t.Fatal("missing actual folded Version control")}
+    value:=&f.Values[i.Results[0]]
+    old,oldValue:=i.Span,value.Span
+    i.Span,value.Span=foldedSpan,foldedSpan
+    ordinary,bad:=verifyTypedIR(p),provider.checkConcreteIR()
+    i.Span,value.Span=old,oldValue
+    if ordinary!=nil||bad==nil||verifyTypedIR(p)!=nil||provider.checkConcreteIR()!=nil{t.Fatal("copied runtime.Version call at folded source site not refused/restored",ordinary,bad)}
+   }
+  }}}
+  if loads!=row.evaluated{t.Fatal("different actual physical Version call count",loads,row.evaluated)}
+  if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual checker-folded Version emission",err)}
+ })}
+}

@@ -25,11 +25,16 @@ type typedIRProcessArgsSite struct {
  block IRBlockID
  index int
 }
+type typedIRProcessArgsFolded struct {
+ source *Package
+ constant ast.Expr
+}
 type typedIRProcessArgs struct {
  transaction *preparedTypedIRStock
  variable *types.Var
  allowed map[*ast.Ident]bool
  source map[ast.Expr]*Package
+ folded map[ast.Expr]typedIRProcessArgsFolded
  spans map[IRSpan]ast.Expr
  physical map[*IRFunction]map[IRPlaceID]typedIRProcessArgsSite
  root,classes,proof string
@@ -136,12 +141,6 @@ func(q *typedIRProcessArgs) addSource(source *Package,parents map[ast.Node]ast.N
  found:=false
  for _,dep:=range source.Type.Imports(){if dep==q.variable.Pkg(){found=true}}
  if !found{return bad()}
- owner:=typedIRNearestOwner(parents,expr)
- switch o:=owner.(type){
- case *ast.FuncDecl:if o.Name==nil||o.Name.Name=="init"{return bad()}
- case *ast.FuncLit:
- default:return bad()
- }
  // Do not admit header writes or an address of the header. Element
  // writes and derived ordinary slices still use normal Go memory.
  n:=ast.Node(expr)
@@ -152,7 +151,18 @@ func(q *typedIRProcessArgs) addSource(source *Package,parents map[ast.Node]ast.N
  case *ast.RangeStmt:if x.Key==n||x.Value==n{return bad()}
  }
  span:=p.SpanNode(expr)
- if q.allowed[id]||q.source[expr]!=nil||q.spans[span]!=nil{return bad()}
+ if span.File==0||q.allowed[id]||q.source[expr]!=nil||q.folded[expr].constant!=nil||q.spans[span]!=nil{return bad()}
+ if constant:=typedIRStockFoldedOperand(source,parents,expr);constant!=nil{
+  if p.SpanNode(constant).File==0{return bad()}
+  q.allowed[id]=true;q.folded[expr]=typedIRProcessArgsFolded{source:source,constant:constant}
+  return nil
+ }
+ owner:=typedIRNearestOwner(parents,expr)
+ switch o:=owner.(type){
+ case *ast.FuncDecl:if o.Name==nil||o.Name.Name=="init"{return bad()}
+ case *ast.FuncLit:
+ default:return bad()
+ }
  q.allowed[id]=true;q.source[expr]=source;q.spans[span]=expr
  return nil
 }
@@ -195,7 +205,6 @@ func(q *typedIRProcessArgs) checkedSource()error{
    if obj==q.variable&&!q.allowed[id]{return fmt.Errorf("missing actual checked os.Args source identifier in complete file census")}
   }
  }
- if len(q.source)==0{return fmt.Errorf("missing actual checked os.Args observation")}
  return nil
 }
 
@@ -253,13 +262,23 @@ func(q *typedIRProcessArgs) checkedPhysical(console *types.Package)error{
  return nil
 }
 
-func prepareTypedIRProcessArgs(s *preparedTypedIRStock,stock,console *types.Package)(*typedIRProcessArgs,error){
+// This source-only census can recognize canonical Args occurrences
+// inside checker-folded expressions even when no runtime Args role is
+// active. It does not authenticate process storage or emit an asset.
+func typedIRProcessArgsSourceFor(s *preparedTypedIRStock,stock *types.Package)(*typedIRProcessArgs,error){
  v:=typedIRProcessArgsVariable(stock)
  if v==nil{return nil,fmt.Errorf("missing actual canonical os.Args variable")}
- q:=&typedIRProcessArgs{transaction:s,variable:v,allowed:map[*ast.Ident]bool{},source:map[ast.Expr]*Package{},spans:map[IRSpan]ast.Expr{},physical:map[*IRFunction]map[IRPlaceID]typedIRProcessArgsSite{}}
- var err error
+ q:=&typedIRProcessArgs{transaction:s,variable:v,allowed:map[*ast.Ident]bool{},source:map[ast.Expr]*Package{},folded:map[ast.Expr]typedIRProcessArgsFolded{},spans:map[IRSpan]ast.Expr{},physical:map[*IRFunction]map[IRPlaceID]typedIRProcessArgsSite{}}
+ if err:=q.checkedSource();err!=nil{return nil,err}
+ if len(q.source)==0&&len(q.folded)==0{return nil,nil}
+ return q,nil
+}
+
+func prepareTypedIRProcessArgs(s *preparedTypedIRStock,stock,console *types.Package)(*typedIRProcessArgs,error){
+ q,err:=typedIRProcessArgsSourceFor(s,stock)
+ if err!=nil{return nil,err}
+ if q==nil||len(q.source)==0{return nil,fmt.Errorf("missing actual evaluated checked os.Args observation")}
  if q.root,q.classes,q.proof,err=authenticateTypedIRProcessArgs(s);err!=nil{return nil,err}
- if err=q.checkedSource();err!=nil{return nil,err}
  if err=q.checkedPhysical(console);err!=nil{return nil,err}
  return q,nil
 }
@@ -267,9 +286,10 @@ func prepareTypedIRProcessArgs(s *preparedTypedIRStock,stock,console *types.Pack
 func(q *typedIRProcessArgs) same(other *typedIRProcessArgs)bool{
  if q==nil||other==nil{return q==other}
  if q.transaction!=other.transaction||q.variable!=other.variable||q.root!=other.root||q.classes!=other.classes||q.proof!=other.proof||
-  len(q.allowed)!=len(other.allowed)||len(q.source)!=len(other.source)||len(q.spans)!=len(other.spans)||len(q.physical)!=len(other.physical){return false}
+  len(q.allowed)!=len(other.allowed)||len(q.source)!=len(other.source)||len(q.folded)!=len(other.folded)||len(q.spans)!=len(other.spans)||len(q.physical)!=len(other.physical){return false}
  for id,ok:=range q.allowed{if other.allowed[id]!=ok{return false}}
  for expr,source:=range q.source{if other.source[expr]!=source{return false}}
+ for expr,folded:=range q.folded{if other.folded[expr]!=folded{return false}}
  for span,expr:=range q.spans{if other.spans[span]!=expr{return false}}
  for f,rows:=range q.physical{if len(other.physical[f])!=len(rows){return false};for place,site:=range rows{if other.physical[f][place]!=site{return false}}}
  return true
@@ -285,7 +305,7 @@ func(q *typedIRProcessArgs) instruction(e irRustEmitter,i IRInstr)(string,bool,e
   site,err:=q.checkLoad(e.fn,i,place);if err!=nil{return "",true,err}
   if old:=q.physical[e.fn][pid];e.p!=q.transaction.program||old.expr!=site.expr||old.result!=site.result||
       old.block!=e.block||old.index!=e.instructionIndex{return "",true,fmt.Errorf("different actual prepared os.Args physical load")}
-  return fmt.Sprintf("%s = crate::go_memory::process_args(&[%s]);\n",e.value(site.result),q.classes),true,nil
+  return fmt.Sprintf("%s = crate::go_process_args::process_args(&[%s]);\n",e.value(site.result),q.classes),true,nil
  }
  return "",false,nil
 }

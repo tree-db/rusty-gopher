@@ -294,6 +294,7 @@ type typedIRProcessExitProvider struct {
 	sourceProof string
     exit bool
     args *typedIRProcessArgs
+    foldedArgs *typedIRProcessArgs // exact source facts only; no process argument runtime asset
 }
 
 func typedIRProcessExitOrdinary(p *IRProgram) bool {
@@ -385,6 +386,9 @@ func (u *typedIRProcessExitProvider) checkedSourceCensus() error {
             if u.args!=nil{
                 for id:=range u.args.allowed{allowed[id]=true}
             }
+            if u.foldedArgs!=nil{
+                for id:=range u.foldedArgs.allowed{allowed[id]=true}
+            }
 			var invalid bool
 			ast.Inspect(file, func(node ast.Node) bool {
 				if id, ok := node.(*ast.Ident); ok {
@@ -462,6 +466,10 @@ func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProv
         for f,rows:=range u.args.physical{for pid:=range rows{
             if err:=s.owner.recordStandardUse(f.Package,f.Places[pid].Symbol);err!=nil{return nil,err}
         }}
+    }else{
+        u.foldedArgs,err=typedIRProcessArgsSourceFor(s,target)
+        if err!=nil{return nil,err}
+        if u.foldedArgs!=nil&&len(u.foldedArgs.source)!=0{return nil,fmt.Errorf("missing actual evaluated os.Args physical demand")}
     }
 	if err := u.checkedSourceCensus(); err != nil {
 		return nil, err
@@ -527,7 +535,11 @@ func (u *typedIRProcessExitProvider) revalidate(s *preparedTypedIRStock) error {
     if u.args!=nil{
         fresh,err:=prepareTypedIRProcessArgs(s,u.os,u.console)
         if err!=nil{return err}
-        if !u.args.same(fresh){return fmt.Errorf("different actual final os.Args source or physical receipt")}
+        if !u.args.same(fresh)||u.foldedArgs!=nil{return fmt.Errorf("different actual final os.Args source or physical receipt")}
+    }else{
+        fresh,err:=typedIRProcessArgsSourceFor(s,u.os)
+        if err!=nil{return err}
+        if fresh!=nil&&len(fresh.source)!=0||!u.foldedArgs.same(fresh){return fmt.Errorf("different actual final folded-only os.Args source receipt")}
     }
 	return u.checkedSourceCensus()
 }
@@ -566,9 +578,27 @@ func (u *typedIRProcessExitProvider) receipt(s *preparedTypedIRStock) ([]byte, e
             "pinned_operation_source":pins,
             "args_source_heap_census_sha256":u.args.proof,
             "args_actual_checked_source_sites":len(u.args.source),
+            "args_actual_folded_source_sites":len(u.args.folded),
             "args_actual_physical_loads":count,
             "args_storage":"shared_process_slice_raw_unix_bytes_authenticated_escaping_append_capacity",
             "test_coverage_and_race_hooks":"absent_in_selected_ordinary_profile",
+        },"","  ")
+    }
+    // Preserve the original Exit-only receipt for ordinary programs
+    // with no Args source. Folded-only Args remain a checked source
+    // observation, not an independently prepared process operation.
+    if u.foldedArgs!=nil{
+        return json.MarshalIndent(map[string]any{
+            "schema":"go2rust-ordinary-process/v2",
+            "operations":[]string{"os.Exit(int)"},
+            "startup":"existing_admitted_direct_fmt_to_os_edge_redundant",
+            "owners":owners,
+            "selected_source_hook_census_sha256":u.sourceProof,
+            "pinned_operation_source":pins,
+            "args_actual_folded_source_sites":len(u.foldedArgs.folded),
+            "args_actual_physical_loads":0,
+            "test_coverage_and_race_hooks":"absent_in_selected_ordinary_profile",
+            "exit_status":"linux_amd64_int32_process_exit",
         },"","  ")
     }
 	return json.MarshalIndent(map[string]any{

@@ -109,6 +109,7 @@ type typedIRRuntimeTargetProvider struct {
     version *typedIRRuntimeVersionSource
     versionCalls map[*ast.CallExpr]*types.Package
     versionSpans map[IRSpan]*ast.CallExpr
+    versionFolded map[*ast.CallExpr]typedIRRuntimeVersionFolded
     stock *types.Package
     owners map[*types.Package]typedIRRuntimeTargetReceipt
 }
@@ -368,7 +369,7 @@ func prepareTypedIRRuntimeTargetProvider(p *IRProgram,profile *typedIRStockProfi
     var bindings *typedIRInstanceBindings
     if len(concrete)==1{bindings=concrete[0]}
     q:=&typedIRRuntimeTargetProvider{program:p,profile:profile,bindings:bindings,owners:map[*types.Package]typedIRRuntimeTargetReceipt{},
-        schedulerCalls:map[*ast.CallExpr]*types.Package{},versionCalls:map[*ast.CallExpr]*types.Package{},versionSpans:map[IRSpan]*ast.CallExpr{}}
+        schedulerCalls:map[*ast.CallExpr]*types.Package{},versionCalls:map[*ast.CallExpr]*types.Package{},versionSpans:map[IRSpan]*ast.CallExpr{},versionFolded:map[*ast.CallExpr]typedIRRuntimeVersionFolded{}}
     for _,pkg:=range p.Packages[1:]{
         if pkg.Source==nil||pkg.Source.Type==nil{return nil,fmt.Errorf("missing actual checked source package")}
         for _,dep:=range pkg.Source.Type.Imports(){
@@ -417,10 +418,11 @@ func(q *typedIRRuntimeTargetProvider) revalidate(p *IRProgram,profile *typedIRSt
         len(current.schedulerCalls)!=len(q.schedulerCalls){return fmt.Errorf("different actual runtime scheduler receipt")}
     if q.scheduler!=nil&&*current.scheduler!=*q.scheduler{return fmt.Errorf("different actual runtime scheduler source")}
     for call,source:=range q.schedulerCalls{if current.schedulerCalls[call]!=source{return fmt.Errorf("different actual runtime scheduler call")}}
-    if (current.version==nil)!=(q.version==nil)||len(current.versionCalls)!=len(q.versionCalls)||len(current.versionSpans)!=len(q.versionSpans){return fmt.Errorf("different actual runtime version receipt")}
+    if (current.version==nil)!=(q.version==nil)||len(current.versionCalls)!=len(q.versionCalls)||len(current.versionSpans)!=len(q.versionSpans)||len(current.versionFolded)!=len(q.versionFolded){return fmt.Errorf("different actual runtime version receipt")}
     if q.version!=nil&&*current.version!=*q.version{return fmt.Errorf("different actual runtime version source")}
     for call,source:=range q.versionCalls{if current.versionCalls[call]!=source{return fmt.Errorf("different actual runtime version call")}}
     for span,call:=range q.versionSpans{if current.versionSpans[span]!=call{return fmt.Errorf("different actual runtime version call span")}}
+    for call,folded:=range q.versionFolded{if current.versionFolded[call]!=folded{return fmt.Errorf("different actual folded runtime.Version source occurrence")}}
     for source,receipt:=range q.owners{
         if current.owners[source]!=receipt{return fmt.Errorf("different checked runtime target constant use receipt")}
     }

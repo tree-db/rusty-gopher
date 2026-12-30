@@ -129,6 +129,11 @@ func(q *typedIRRuntimeTargetProvider) checkedVersionFunction(obj types.Object)(*
     return fn,nil
 }
 
+type typedIRRuntimeVersionFolded struct{
+    source *types.Package
+    constant ast.Expr
+}
+
 func(q *typedIRRuntimeTargetProvider) checkedVersionSourceUse(source *Package,parents map[ast.Node]ast.Node,expr ast.Expr,obj types.Object)error{
     fn,err:=q.checkedVersionFunction(obj);if err!=nil{return err}
     if source==nil||source.Info==nil||source.Type==nil{return fmt.Errorf("missing actual checked runtime version source")}
@@ -145,6 +150,16 @@ func(q *typedIRRuntimeTargetProvider) checkedVersionSourceUse(source *Package,pa
     if !ok||call.Fun!=n||len(call.Args)!=0||call.Ellipsis.IsValid()||
         !types.Identical(source.Info.TypeOf(call),types.Typ[types.String]){
         return fmt.Errorf("runtime.Version requires an actual direct value-producing call")
+    }
+    // A checker-proved constant ancestor is lowered without
+    // evaluating its operands. Retain this source occurrence separately;
+    // no physical Version call or runtime operation is authorized by it.
+    if folded:=typedIRStockFoldedOperand(source,parents,call);folded!=nil{
+        if q.version==nil{q.version,err=authenticateTypedIRRuntimeVersion(q);if err!=nil{return err}}
+        if q.versionFolded==nil||q.versionFolded[call].constant!=nil||q.versionCalls[call]!=nil||
+            q.program.SpanNode(call).File==0||q.program.SpanNode(folded).File==0{return fmt.Errorf("different actual folded runtime.Version source occurrence")}
+        q.versionFolded[call]=typedIRRuntimeVersionFolded{source:source.Type,constant:folded}
+        return nil
     }
     n=call
     for{
@@ -167,7 +182,7 @@ func(q *typedIRRuntimeTargetProvider) checkedVersionSourceUse(source *Package,pa
     }
     span:=q.program.SpanNode(call)
     if span.File==0||q.versionCalls==nil||q.versionSpans==nil||
-        q.versionCalls[call]!=nil||q.versionSpans[span]!=nil{
+        q.versionCalls[call]!=nil||q.versionSpans[span]!=nil||q.versionFolded[call].constant!=nil{
         return fmt.Errorf("missing or duplicate actual runtime.Version source call")
     }
     q.versionCalls[call]=source.Type
