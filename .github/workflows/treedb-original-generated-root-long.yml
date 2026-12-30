@@ -1,0 +1,111 @@
+name: TreeDB bounded generated internal root and long-key reader
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-original-generated-root-long.yml'
+      - '.github/actions/toolchain/**'
+      - 'scripts/verify/qualify-treedb-original-generated-root-long*.py'
+      - 'scripts/verify/qualify-treedb-original-generated-keyflags*.py'
+      - 'scripts/verify/prepare-treedb-generated-keyflags-native.py'
+      - 'testdata/typed_ir/treedb_readonly_generated_root_long/**'
+      - 'testdata/typed_ir/treedb_readonly_generated_keyflags/**'
+      - 'testdata/typed_ir/treedb_original_builder_valuemeta/native-fixtures.json'
+      - 'testdata/typed_ir/treedb_readonly_full_native/**'
+      - 'testdata/typed_ir/treedb_readonly_public_bounded/**'
+      - 'testdata/typed_ir/treedb_readonly_stored_leaf_read/**'
+      - 'testdata/typed_ir/treedb_readonly_selected_root/**'
+      - 'testdata/typed_ir/treedb_readonly_codec_dict0/**'
+      - 'testdata/typed_ir/treedb_readonly_vlog_owned_read/**'
+      - 'internal/compiler/typed_ir_treedb_keyflags_original_test.go'
+      - 'internal/compiler/typed_ir_treedb_fullkey_original_test.go'
+      - 'internal/compiler/typed_ir_treedb_valuemeta_capsule_original_test.go'
+      - 'internal/compiler/runtime/go_native_local_inventory*.rs'
+      - 'internal/compiler/runtime/go_memory.rs'
+      - 'docs/evidence/treedb-original-lower-generated-reader-2026-12-29/Cargo.lock'
+      - 'go.mod'
+      - 'go.sum'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/treedb-original-generated-root-long.yml'
+      - '.github/actions/toolchain/**'
+      - 'scripts/verify/qualify-treedb-original-generated-root-long*.py'
+      - 'scripts/verify/qualify-treedb-original-generated-keyflags*.py'
+      - 'scripts/verify/prepare-treedb-generated-keyflags-native.py'
+      - 'testdata/typed_ir/treedb_readonly_generated_root_long/**'
+      - 'testdata/typed_ir/treedb_readonly_generated_keyflags/**'
+      - 'testdata/typed_ir/treedb_original_builder_valuemeta/native-fixtures.json'
+      - 'testdata/typed_ir/treedb_readonly_full_native/**'
+      - 'testdata/typed_ir/treedb_readonly_public_bounded/**'
+      - 'testdata/typed_ir/treedb_readonly_stored_leaf_read/**'
+      - 'testdata/typed_ir/treedb_readonly_selected_root/**'
+      - 'testdata/typed_ir/treedb_readonly_codec_dict0/**'
+      - 'testdata/typed_ir/treedb_readonly_vlog_owned_read/**'
+      - 'internal/compiler/typed_ir_treedb_keyflags_original_test.go'
+      - 'internal/compiler/typed_ir_treedb_fullkey_original_test.go'
+      - 'internal/compiler/typed_ir_treedb_valuemeta_capsule_original_test.go'
+      - 'internal/compiler/runtime/go_native_local_inventory*.rs'
+      - 'internal/compiler/runtime/go_memory.rs'
+      - 'docs/evidence/treedb-original-lower-generated-reader-2026-12-29/Cargo.lock'
+      - 'go.mod'
+      - 'go.sum'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  original-generated-root-long:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          path: .ci-inputs/generated-root-long-original
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: minio/minlz-rs
+          ref: 46b55a4e86b79c6a11a69af23345277524996004
+          path: .ci-inputs/generated-root-long-minlz
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Qualify fresh authored native and Go-free explicit-default root reader
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B scripts/verify/qualify-treedb-original-generated-root-long-runtime.py \
+            --repository "$GITHUB_WORKSPACE" \
+            --original-checkout "$GITHUB_WORKSPACE/.ci-inputs/generated-root-long-original" \
+            --minlz-checkout "$GITHUB_WORKSPACE/.ci-inputs/generated-root-long-minlz" \
+            --work "$RUNNER_TEMP/rg-root-long-private-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --evidence "$RUNNER_TEMP/rg-root-long-public-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+      - name: Retain public generated source and qualification aggregate only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: treedb-generated-root-long-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/rg-root-long-public-${{ github.run_id }}-${{ github.run_attempt }}/RESULT.json
+            ${{ runner.temp }}/rg-root-long-public-${{ github.run_id }}-${{ github.run_attempt }}/generated-root-long-source.tar.gz
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove owned private fixture and build state
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/rg-root-long-private-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          test "$(dirname "$work")" = "$RUNNER_TEMP"
+          if test -d "$work" && test ! -L "$work"; then
+            find "$work" -type d -exec chmod u+rwx {} +
+            rm -rf -- "$work"
+          fi
