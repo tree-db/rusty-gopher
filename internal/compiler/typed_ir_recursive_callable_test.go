@@ -456,3 +456,224 @@ func main(){
         }
     }
 }
+
+
+func TestTypedIRRecursiveNamedCallableDormantRangeFamilySource(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    for _,tc:=range []struct{name,source string;dormant,slice bool;states int}{
+        {"string-ordinary",`package main
+func main(){
+    s:="a雪"
+    for range s {println("tick")}
+    for i:=range s {println(i)}
+    for i,v:=range s {println(i,v)}
+}
+`,false,false,3},
+        {"string-dormant",`package main
+func main(){
+    type Dormant func() Dormant
+    s:="a雪"
+    for range s {println("tick")}
+    for i:=range s {println(i)}
+    for i,v:=range s {println(i,v)}
+}
+`,true,false,3},
+        {"map-ordinary",`package main
+func main(){
+    m:=map[int]int{3:5}
+    for range m {println("tick")}
+    for k:=range m {println(k)}
+    for k,v:=range m {println(k,v)}
+}
+`,false,false,3},
+        {"map-dormant",`package main
+func main(){
+    type Dormant func() Dormant
+    m:=map[int]int{3:5}
+    for range m {println("tick")}
+    for k:=range m {println(k)}
+    for k,v:=range m {println(k,v)}
+}
+`,true,false,3},
+        {"slice1-ordinary",`package main
+func main(){
+    xs:=[]int{3,5}
+    for i:=range xs {println(i)}
+}
+`,false,false,0},
+        {"slice1-dormant",`package main
+func main(){
+    type Dormant func() Dormant
+    xs:=[]int{3,5}
+    for i:=range xs {println(i)}
+}
+`,true,false,0},
+        {"slice2-ordinary",`package main
+func main(){
+    xs:=[]int{3,5}
+    for i,v:=range xs {println(i,v)}
+}
+`,false,true,1},
+        {"slice2-dormant",`package main
+func main(){
+    type Dormant func() Dormant
+    xs:=[]int{3,5}
+    for i,v:=range xs {println(i,v)}
+}
+`,true,true,1},
+        {"array-ordinary",`package main
+func main(){
+    a:=[2]int{3,5}
+    for i,v:=range a {println(i,v)}
+}
+`,false,false,1},
+        {"array-dormant",`package main
+func main(){
+    type Dormant func() Dormant
+    a:=[2]int{3,5}
+    for i,v:=range a {println(i,v)}
+}
+`,true,false,1},
+        {"pointer-array-ordinary",`package main
+func main(){
+    a:=[2]int{3,5}
+    p:=&a
+    for i,v:=range p {println(i,v)}
+}
+`,false,false,1},
+        {"pointer-array-dormant",`package main
+func main(){
+    type Dormant func() Dormant
+    a:=[2]int{3,5}
+    p:=&a
+    for i,v:=range p {println(i,v)}
+}
+`,true,false,1},
+    }{
+        for _,readable:=range []bool{false,true}{
+            name:=tc.name+"/default";if readable{name=tc.name+"/readable"}
+            t.Run(name,func(t *testing.T){
+                p:=readableStraightActualSource(t,tc.source)
+                p.Compiler.typedIRReadableLocals=readable;p.Compiler.typedIRReadableModules=readable
+                q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+                b:=q.familyBindings
+                want:=0;if tc.dormant{want=1}
+                all,err:=typedIRRecursiveCallableMembers(p);if err!=nil||len(all)!=want{t.Fatal("different actual SCC census",len(all),err)}
+                var fn *IRFunction
+                var states []IRValue
+                for _,f:=range p.Functions{for _,v:=range f.Values[1:]{
+                    if p.Types[v.Type].Kind==IRTypeRangeState{
+                        if fn!=nil&&fn!=f{t.Fatal("unexpected multiple range frames")};fn=f;states=append(states,v)
+                    }
+                }}
+                if len(states)!=tc.states{t.Fatal("different actual state census",len(states))}
+                for _,state:=range states{
+                    if typedIRClosedOrdinaryRangeState(p,b,fn,state)!=tc.slice||
+                        typedIRRecursiveCallableClosedNonSliceRangeState(p,b,fn,state)==tc.slice||
+                        !typedIRRecursiveCallableSyntheticRange(p,b,state.Type){t.Fatal("actual canonical range state not closed",state)}
+                }
+                active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+                if len(active)!=0||tc.dormant&&reached==nil{t.Fatal("dormant range activated recursive type",len(active))}
+                plan,err:=prepareTypedIRRecursiveCallables(p,b);if err!=nil||plan!=nil{t.Fatal("unexpected nominal plan",err)}
+                if tc.dormant&&!tc.slice&&len(states)>0{
+                    // Test every actual state, including each distinct
+                    // arity sharing one type row. Mutations are malformed
+                    // proof controls; no ordinary-valid or runtime claim.
+                    for _,state:=range states{
+                        id:=state.Type
+                        fallback:=func()bool{
+                            a,r:=typedIRRecursiveCallableRootProjection(p,b,all)
+                            return !typedIRRecursiveCallableClosedNonSliceRangeState(p,b,fn,state)&&
+                                !typedIRRecursiveCallableSyntheticRange(p,b,id)&&len(a)==1&&r==nil
+                        }
+                        restored:=func(){
+                            if !typedIRRecursiveCallableClosedNonSliceRangeState(p,b,fn,state)||
+                                !typedIRRecursiveCallableSyntheticRange(p,b,id)||verifyTypedIR(p)!=nil{t.Fatal("range exact inverse")}
+                            a,r:=typedIRRecursiveCallableRootProjection(p,b,all)
+                            if len(a)!=0||r==nil{t.Fatal("restored range projection")}
+                        }
+                        row:=p.Types[id];wrong:=row;wrong.RangeValue=row.RangeSource;p.Types[id]=wrong
+                        refused:=fallback();p.Types[id]=row
+                        if !refused{t.Fatal("copied range type tuple accepted")};restored()
+                        var init,next,extra *IRInstr
+                        var nextBlock IRBlockID
+                        for bi:=1;bi<len(fn.Blocks);bi++{for j:=range fn.Blocks[bi].Instrs{
+                            op:=&fn.Blocks[bi].Instrs[j]
+                            if op.Op==IRRangeInit&&len(op.Results)==1&&op.Results[0]==state.ID{init=op}
+                            if op.Op==IRRangeNext&&len(op.Inputs)==1&&op.Inputs[0]==state.ID{next=op;nextBlock=IRBlockID(bi)}
+                            if extra==nil&&op.Type!=id&&op.Op!=IRRangeInit&&op.Op!=IRRangeNext{extra=op}
+                        }}
+                        if init==nil||next==nil||extra==nil||nextBlock==0{t.Fatal("missing actual range geometry")}
+                        originalInit,originalNext:=*init,*next
+                        init.Index=(init.Index+1)%3;next.Index=init.Index
+                        refused=fallback();*init=originalInit;*next=originalNext
+                        if !refused{t.Fatal("copied common arity accepted")};restored()
+                        copiedNext:=typedIRRecoverCopiedInstruction(originalNext)
+                        copiedNext.Results=append(copiedNext.Results,copiedNext.Results[0]);*next=copiedNext
+                        refused=fallback();*next=originalNext
+                        if !refused{t.Fatal("copied duplicate range result accepted")};restored()
+                        originalExtra:=*extra;copiedExtra:=typedIRRecoverCopiedInstruction(originalExtra)
+                        copiedExtra.Inputs=append(copiedExtra.Inputs,state.ID);*extra=copiedExtra
+                        refused=fallback();*extra=originalExtra
+                        if !refused{t.Fatal("copied extra state consumer accepted")};restored()
+                        originalTerm:=fn.Blocks[nextBlock].Term
+                        reversed:=originalTerm;reversed.Targets=append([]IRBlockID(nil),originalTerm.Targets...)
+                        if len(reversed.Targets)!=2{t.Fatal("missing actual branch targets")}
+                        reversed.Targets[0],reversed.Targets[1]=reversed.Targets[1],reversed.Targets[0]
+                        fn.Blocks[nextBlock].Term=reversed
+                        refused=fallback();fn.Blocks[nextBlock].Term=originalTerm
+                        if !refused{t.Fatal("copied range CFG order accepted")};restored()
+                    }
+                }
+                if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual ordinary range family source emission",err)}
+            })
+        }
+    }
+}
+
+func TestTypedIRRecursiveNamedCallableRangeFamilySampleIdentity(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    p:=readableStraightActualSource(t,`package main
+func main(){
+    type Dormant func() Dormant
+    a,b:="a","b"
+    for _,v:=range a {println(v)}
+    for _,v:=range b {println(v)}
+}
+`)
+    q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+    b:=q.familyBindings
+    all,err:=typedIRRecursiveCallableMembers(p);if err!=nil||len(all)!=1{t.Fatal("actual dormant census",err)}
+    var fn *IRFunction
+    var states []IRValue
+    var places []IRPlaceID
+    for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+        if i.Op!=IRRangeInit{continue}
+        if len(i.Inputs)!=1||len(i.Results)!=1{t.Fatal("invalid actual range init")}
+        var place IRPlaceID
+        for _,bb:=range f.Blocks[1:]{for _,op:=range bb.Instrs{
+            if len(op.Results)!=1||op.Results[0]!=i.Inputs[0]{continue}
+            if op.Op!=IRLoad||len(op.Places)!=1||place!=0{t.Fatal("different actual sampled load")}
+            place=op.Places[0]
+        }}
+        if place==0{t.Fatal("missing source load")}
+        if fn!=nil&&fn!=f{t.Fatal("different frame")};fn=f
+        states=append(states,f.Values[i.Results[0]]);places=append(places,place)
+    }}}
+    if len(states)!=2||len(places)!=2||fn==nil||places[0]==places[1]{t.Fatal("different actual range source roster")}
+    for _,state:=range states{if !typedIRRecursiveCallableClosedNonSliceRangeState(p,b,fn,state){t.Fatal("authentic sampled source not closed")}}
+    first,second:=fn.Places[places[0]],fn.Places[places[1]]
+    if first.Kind!=IRPlaceSymbol||second.Kind!=IRPlaceSymbol||first.Symbol==second.Symbol||first.Type!=second.Type{t.Fatal("different actual local identity")}
+    copied:=first;copied.Symbol=second.Symbol;fn.Places[places[0]]=copied
+    ordinary:=verifyTypedIR(p)
+    accepted:=typedIRRecursiveCallableClosedNonSliceRangeState(p,b,fn,states[0])
+    active,reachable:=typedIRRecursiveCallableRootProjection(p,b,all)
+    fn.Places[places[0]]=first
+    if ordinary!=nil{t.Fatal("copied sampled local unexpectedly ordinary-invalid",ordinary)}
+    if accepted||len(active)!=1||reachable!=nil{t.Fatal("copied same-type range sample accepted")}
+    if verifyTypedIR(p)!=nil||!typedIRRecursiveCallableClosedNonSliceRangeState(p,b,fn,states[0])||
+        !typedIRRecursiveCallableClosedNonSliceRangeState(p,b,fn,states[1]){t.Fatal("exact sample inverse")}
+    active,reachable=typedIRRecursiveCallableRootProjection(p,b,all)
+    if len(active)!=0||reachable==nil{t.Fatal("restored sample projection")}
+    if err=emitTypedIR(p,q);err!=nil{t.Fatal("authentic actual sampled source",err)}
+}
