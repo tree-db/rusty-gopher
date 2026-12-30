@@ -305,12 +305,14 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
         q.stock.atomics.ownsStandardImport(source,dep){
         return q.stock.atomics.recheckSource()==nil
     }
-    // Math is not a no-work stock package. Only the separate pure
-    // provider's actual direct call census and authenticated projected
-    // source/effect receipt can own this specific import edge.
+    // Math is not a no-work stock package. The exact independently
+    // authenticated selected source permits a constant-only import
+    // edge without a runtime operation. The distinct active-call
+    // owner still requires the physical standardUses ledger.
     if dep.Path()=="math"{
-        return q.standardUses[source][dep]&&q.stock!=nil&&q.stock.matches(q.program,q)&&
-            q.stock.mathPure!=nil&&q.stock.mathPure.ownsStandardImport(source,dep)
+        if q.stock==nil||!q.stock.matches(q.program,q)||q.stock.mathPure==nil{return false}
+        if !q.standardUses[source][dep]&&q.stock.mathPure.ownsConstantStandardImport(source,dep){return true}
+        return q.standardUses[source][dep]&&q.stock.mathPure.ownsStandardImport(source,dep)
     }
     // The ordinary raw-string Index projection must retain its own
     // exact selected source and direct-call owner. Reader-only and
