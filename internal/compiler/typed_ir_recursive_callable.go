@@ -143,7 +143,7 @@ func(r *typedIRRecursiveCallablePlan)signature(id IRTypeID)bool{
 }
 func(r *typedIRRecursiveCallablePlan)call(f *IRFunction,i IRInstr)bool{
     p,b:=r.program,r.bindings
-    expr,_,_,ok:=typedIRWorkerLocalSource(b,f,i.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.CallExpr);return yes})
+    expr,source,_,ok:=typedIRWorkerLocalSource(b,f,i.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.CallExpr);return yes})
     if !ok{return false};c:=expr.(*ast.CallExpr)
     if c.Ellipsis.IsValid()||len(c.Args)!=len(i.Inputs)||!r.signature(i.Type){return false}
     ref,ok:=b.Graph.Resolve(f.Instance,c.Fun);if !ok||ref.Signature==nil||ref.DynamicInterface{return false}
@@ -153,11 +153,41 @@ func(r *typedIRRecursiveCallablePlan)call(f *IRFunction,i IRInstr)bool{
     for j,v:=range i.Inputs{if !sameSpan(v,c.Args[j]){return false}}
     if i.Callee!=0{
         if ref.Kind!=typedIRIndirectFunction||!sameSpan(i.Callee,c.Fun){return false}
+        if ident,ok:=c.Fun.(*ast.Ident);ok&&!r.localCallee(f,i.Callee,source,ident){return false}
         _,err:=typedIRWorkerLocalIndirect(b,f,i);return err==nil
     }
     if ref.Kind!=typedIRDirectFunction||ref.Instance!=i.Instance||ref.Origin==nil{return false}
     fn,_,valid:=typedIRWorkerLocalGeneratedTarget(b,i,ref.Origin)
     return valid&&fn.Receiver==0&&len(fn.Captures)==0&&i.Closure==0&&i.Receiver==IRReceiverNone&&len(i.Places)==0
+}
+// A checked identifier callee is a sampled local variable, not an
+// arbitrary value with its signature and source span. Join its exact
+// checker object, instance slot, place and unique producing load.
+func(r *typedIRRecursiveCallablePlan)localCallee(f *IRFunction,id IRValueID,source *Package,ident *ast.Ident)bool{
+    p,b:=r.program,r.bindings
+    if source==nil||source.Info==nil||ident==nil||id==0||int(id)>=len(f.Values){return false}
+    v:=f.Values[id]
+    obj,ok:=source.Info.Uses[ident].(*types.Var)
+    if !ok||obj==nil||v.ID!=id||v.Span!=p.SpanNode(ident)||!types.Identical(obj.Type(),typedIRRecursiveCallableType(p,v.Type)){return false}
+    slot:=b.locals[f.Instance][obj]
+    if slot==0||int(slot)>=len(p.Symbols){return false}
+    sym:=p.Symbols[slot]
+    if sym.ID!=slot||sym.Object!=obj||sym.Kind!=IRSymbolVar||sym.Global||sym.External||sym.Package!=f.Package||sym.Type!=v.Type{return false}
+    count:=0
+    for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals}{
+        n:=0;for _,s:=range group{if s==slot{n++}}
+        if n>1{return false};count+=n
+    }
+    if count==0{return false}
+    var producer IRInstr
+    producers:=0
+    for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{for _,result:=range op.Results{
+        if result==id{producer=op;producers++}
+    }}}
+    if producers!=1||producer.Op!=IRLoad||len(producer.Places)!=1||producer.Places[0]==0||int(producer.Places[0])>=len(f.Places){return false}
+    pl:=f.Places[producer.Places[0]]
+    return reflect.DeepEqual(pl,IRPlace{ID:producer.Places[0],Kind:IRPlaceSymbol,Symbol:slot,Type:v.Type,Span:v.Span})&&
+        reflect.DeepEqual(producer,IRInstr{Op:IRLoad,Type:v.Type,Span:v.Span,Places:[]IRPlaceID{pl.ID},Results:[]IRValueID{id}})
 }
 // A local ValueSpec anchors all implicit argument coercions and stores
 // to the declaration, not an ast.Expr. Rejoin the actual lexical source
@@ -270,8 +300,58 @@ func(r *typedIRRecursiveCallablePlan)convert(f *IRFunction,i IRInstr)bool{
     }
     return types.AssignableTo(a,z)&&types.Identical(source.Info.TypeOf(expr),a)&&f.Values[i.Inputs[0]].Span==p.SpanNode(expr)
 }
+// Only types reached by actual emitted function, storage and instruction
+// roots can activate this nominal representation. The checked type
+// registry also interns local type declarations with no runtime value.
+// Keep both physical IR and checker type reachability: inconsistent
+// or unknown root geometry must not suppress a candidate.
+func typedIRRecursiveCallableActiveMembers(p *IRProgram,members map[IRTypeID]typedIRRecursiveCallableMember)map[IRTypeID]typedIRRecursiveCallableMember{
+    if len(members)==0{return members}
+    var roots []IRTypeID
+    symbol:=func(id IRSymbolID)bool{
+        if id==0||int(id)>=len(p.Symbols)||p.Symbols[id].ID!=id{return false}
+        roots=append(roots,p.Symbols[id].Type);return true
+    }
+    for _,fn:=range p.Functions{
+        if fn==nil{return members}
+        roots=append(roots,fn.Signature)
+        for _,group:=range [][]IRSymbolID{fn.Params,fn.Results,fn.Locals,fn.Captures,fn.CapturedCells}{
+            for _,id:=range group{if !symbol(id){return members}}
+        }
+        if fn.Receiver!=0&&!symbol(fn.Receiver){return members}
+        for _,v:=range fn.Values[1:]{roots=append(roots,v.Type)}
+        for _,pl:=range fn.Places[1:]{roots=append(roots,pl.Type)}
+        for _,block:=range fn.Blocks[1:]{for _,op:=range block.Instrs{
+            roots=append(roots,op.Type,op.DeclaringReceiver)
+            if op.Symbol!=0&&!symbol(op.Symbol){return members}
+        }}
+    }
+    for _,pkg:=range p.Packages[1:]{for _,id:=range pkg.Globals{if !symbol(id){return members}}}
+    active:=map[IRTypeID]typedIRRecursiveCallableMember{}
+    seen:=map[IRTypeID]bool{}
+    // Iterative physical type closure reaches a finite set of actual
+    // rows, even when a signature points back to its nominal type.
+    for len(roots)!=0{
+        id:=roots[len(roots)-1];roots=roots[:len(roots)-1]
+        if id==0||seen[id]{continue};seen[id]=true
+        if int(id)>=len(p.Types)||p.Types[id].ID!=id{return members}
+        row:=p.Types[id]
+        if m,ok:=members[id];ok{active[id]=m}
+        if row.Go==nil{return members}
+        for k,m:=range members{
+            if _,ok:=active[k];ok{continue}
+            one:=typedIRRecursiveCallablePlan{members:map[IRTypeID]typedIRRecursiveCallableMember{k:m}}
+            if one.relatedGo(row.Go,map[types.Type]bool{}){active[k]=m}
+        }
+        roots=append(roots,row.Underlying,row.Elem,row.Key,row.Receiver,row.RangeSource,row.RangeKey,row.RangeValue)
+        roots=append(roots,row.Params...);roots=append(roots,row.Results...)
+        for _,field:=range row.Fields{roots=append(roots,field.Type)}
+    }
+    return active
+}
 func prepareTypedIRRecursiveCallables(p *IRProgram,b *typedIRInstanceBindings)(*typedIRRecursiveCallablePlan,error){
-    members,err:=typedIRRecursiveCallableMembers(p);if err!=nil{return nil,err};if len(members)==0{return nil,nil}
+    members,err:=typedIRRecursiveCallableMembers(p);if err!=nil{return nil,err}
+    members=typedIRRecursiveCallableActiveMembers(p,members);if len(members)==0{return nil,nil}
     fail:=func()(*typedIRRecursiveCallablePlan,error){return nil,fmt.Errorf("recursive named callable requires exact ordinary direct nominal SCC profile")}
     if b==nil||b.Program!=p||b.Graph==nil||p.Entry==0||len(p.TestRoots)!=0||p.archiveSource!=nil||p.manualPlan!=nil||
         p.ownedV7!=nil||p.IntBits!=64||p.GoSizes==nil||!typedIRChannelOrdinaryOwnership(p)||p.Compiler==nil||(p.Compiler.typedIRReadableLocals||p.Compiler.typedIRReadableModules){return fail()}

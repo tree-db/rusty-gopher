@@ -167,3 +167,94 @@ func main(){
     if ordinary!=nil||bad||refuse==nil||!plan.convert(main,*converts[1])||verifyTypedIR(p)!=nil{t.Fatal("copied same-type ValueSpec destination ordinal not refused",ordinary,bad,refuse)}
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual two-name ValueSpec source emission",err)}
 }
+
+func TestTypedIRRecursiveNamedCallableLocalCalleeSource(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    p:=readableStraightActualSource(t,`package main
+type F func(string) F
+func first(s string) F { println("first",s);return F(first) }
+func second(s string) F { println("second",s);return F(second) }
+func main(){
+    f,g:=F(first),F(second)
+    f("a")
+    g("b")
+}
+`)
+    q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+    plan,err:=prepareTypedIRRecursiveCallables(p,q.familyBindings)
+    if err!=nil||plan==nil{t.Fatal("actual local callee proof",err)}
+    var main *IRFunction
+    for _,fn:=range p.Functions{if fn.Decl!=nil&&fn.Decl.Name.Name=="main"{main=fn}}
+    if main==nil{t.Fatal("missing actual main")}
+    calls:=map[string]IRInstr{}
+    for _,block:=range main.Blocks[1:]{for _,op:=range block.Instrs{
+        if op.Op!=IRCall||op.Callee==0{continue}
+        expr,_,_,ok:=typedIRWorkerLocalSource(q.familyBindings,main,op.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.CallExpr);return yes})
+        if !ok{t.Fatal("missing checked call")}
+        id,ok:=expr.(*ast.CallExpr).Fun.(*ast.Ident)
+        if !ok||id.Name!="f"&&id.Name!="g"{continue}
+        if _,exists:=calls[id.Name];exists{t.Fatal("duplicate checked local call")}
+        calls[id.Name]=op
+    }}
+    if len(calls)!=2||calls["f"].Callee==calls["g"].Callee||!plan.call(main,calls["f"])||!plan.call(main,calls["g"]){t.Fatal("missing distinct actual local invocation")}
+    places:=map[string]IRPlaceID{}
+    for name,call:=range calls{
+        count:=0
+        for _,block:=range main.Blocks[1:]{for _,op:=range block.Instrs{for _,v:=range op.Results{
+            if v!=call.Callee{continue}
+            if op.Op!=IRLoad||len(op.Places)!=1{t.Fatal("missing actual local load")}
+            places[name]=op.Places[0];count++
+        }}}
+        if count!=1||places[name]==0{t.Fatal("different actual local load roster")}
+    }
+    fp,gp:=places["f"],places["g"]
+    fPlace,gPlace:=main.Places[fp],main.Places[gp]
+    if fp==gp||fPlace.Symbol==gPlace.Symbol||fPlace.Type!=gPlace.Type||fPlace.Kind!=IRPlaceSymbol||gPlace.Kind!=IRPlaceSymbol{t.Fatal("missing distinct same-typed local places")}
+    copied:=fPlace;copied.Symbol=gPlace.Symbol;main.Places[fp]=copied
+    ordinary:=verifyTypedIR(p);accepted:=plan.call(main,calls["f"]);_,refused:=prepareTypedIRRecursiveCallables(p,q.familyBindings)
+    main.Places[fp]=fPlace
+    if ordinary!=nil{t.Fatal("copied same-typed local callee unexpectedly ordinary-invalid",ordinary)}
+    if accepted||refused==nil{t.Fatalf("ordinary-valid copied local callee admitted: call=%v prepare=%v",accepted,refused)}
+    if verifyTypedIR(p)!=nil||!plan.call(main,calls["f"])||!plan.call(main,calls["g"]){t.Fatal("exact inverse did not restore local calls")}
+    if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual local callee emission",err)}
+}
+
+func TestTypedIRRecursiveNamedCallableDormantRootSource(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    for _,tc:=range []struct{name,source string;all,active int}{
+        {"package",`package main
+type Dormant func() Dormant
+func main(){println(1)}
+`,0,0},
+        {"local",`package main
+func main(){
+    type Dormant func() Dormant
+    println(1)
+}
+`,1,0},
+        {"active",`package main
+type Active func() Active
+func f() Active {return Active(f)}
+func main(){var x Active=Active(f);println(x!=nil)}
+`,1,1},
+    }{
+        for _,readable:=range []bool{false,true}{
+            name:=tc.name+"/default";if readable{name=tc.name+"/readable"}
+            t.Run(name,func(t *testing.T){
+                p:=readableStraightActualSource(t,tc.source)
+                p.Compiler.typedIRReadableLocals=readable;p.Compiler.typedIRReadableModules=readable
+                q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+                all,err:=typedIRRecursiveCallableMembers(p);if err!=nil||len(all)!=tc.all{t.Fatal("different actual registry census",len(all),err)}
+                roots:=typedIRRecursiveCallableActiveMembers(p,all)
+                if len(roots)!=tc.active{t.Fatal("different actual emitted recursive type roots",len(roots))}
+                plan,err:=prepareTypedIRRecursiveCallables(p,q.familyBindings)
+                if readable&&tc.active!=0{
+                    if err==nil||plan!=nil{t.Fatal("active recursive readable scope unexpectedly admitted")}
+                    return
+                }
+                if err!=nil||(plan!=nil)!=(tc.active!=0){t.Fatal("different actual nominal plan activation",err)}
+                if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual dormant/active source emission",err)}
+            })
+        }
+    }
+}
