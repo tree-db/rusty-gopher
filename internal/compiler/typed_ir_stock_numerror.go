@@ -19,6 +19,9 @@ import (
 //go:embed runtime/go_parse_uint_core.rs
 var typedIRParseUintCoreRust []byte
 
+//go:embed runtime/go_parse_float_core.rs
+var typedIRParseFloatCoreRust []byte
+
 type typedIRNumErrorMethod uint8
 const (
     typedIRNumErrorText typedIRNumErrorMethod = iota+1
@@ -97,7 +100,8 @@ type typedIRNumErrorOwner struct {
     fields [3]*types.Var
     parse,errorMethod,unwrapMethod *types.Func
     itoa *types.Func // exact ordinary direct decimal operation only
-    atoi,parseInt,parseBool *types.Func // exact ordinary scalar parse operations only
+    atoi,parseInt,parseBool,parseFloat *types.Func // exact ordinary scalar parse operations only
+    parseFloatSites map[*IRFunction]map[typedIRFormatFloatPoint]IRInstr // exact admitted physical call ledger
     signedParseFiles *typedIRRecursiveMethodFileIndex
     signedParseFrames map[*IRFunction]*typedIRSignedParseFrame
     formatInt,formatUint *types.Func // exact ordinary direct radix formatting only
@@ -546,6 +550,7 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
                 if fn==o.parse{
                     if err=o.checkCall(f,i);err!=nil{return nil,err}
                 }else if err=o.checkSignedParse(f,i);err!=nil{return nil,err}
+                if fn==o.parseFloat{if err=o.recordParseFloatSite(f,i);err!=nil{return nil,err}}
                 if o.box==nil{
                     o.box,err=q.Box(o.ptr,types.Universe.Lookup("error").Type());if err!=nil{return nil,err}
                     if o.box.Dynamic==nil||o.box.Dynamic.ID!=o.pointerID{return nil,fmt.Errorf("different actual strconv parse dynamic pointer")}
@@ -585,10 +590,18 @@ func(o *typedIRNumErrorOwner) owns(p *IRProgram,source,dep *types.Package)bool{
 }
 func(o *typedIRNumErrorOwner) revalidate()error{
     if o==nil{return nil}
+    if o.q==nil{return fmt.Errorf("different final NumError provider source owner")}
+    return o.revalidatePrepared(o.q.stock)
+}
+// The native returned family's own bound transaction is rejoined before
+// q.stock is installed; that check does not itself authorize emission.
+func(o *typedIRNumErrorOwner) revalidatePrepared(s *preparedTypedIRStock)error{
+    if o==nil{return nil}
     if o.q==nil||o.q.program.StockProfile!=o.profile{return fmt.Errorf("different final NumError provider source owner")}
     now,err:=authenticateTypedIRNumErrorSource(o.profile);if err!=nil{return err}
     if !o.source.same(now){return fmt.Errorf("different final strconv/error source inventory")}
     if o.unitItoa!=nil{if err=o.unitItoa.revalidate(o);err!=nil{return err}}
+    if err=o.revalidateParseFloatSitesAt(s);err!=nil{return err}
     for _,auth:=range o.factoryMethods{
         if auth==nil||auth.exposure==nil||!o.ownsFactoryMethod(auth.exposure.caller,auth.original){
             return fmt.Errorf("different final NumError factory method source owner")
@@ -696,6 +709,7 @@ func(e irRustEmitter) numErrorInstruction(i IRInstr)(string,bool,error){
     if fn==o.parse{
         if err=o.checkCall(e.fn,i);err!=nil{return "",true,err}
     }else if err=o.checkSignedParse(e.fn,i);err!=nil{return "",true,err}
+    if fn==o.parseFloat&&!o.matchesParseFloatSite(e.fn,i){return "",true,irUnsupported(i.Span,"different final prepared ParseFloat site")}
     if o.box==nil||o.box.Dynamic==nil{return "",true,fmt.Errorf("missing actual native strconv parse box producer")}
     boxed,err:=e.interfaceBoxExpression(o.box,"native_num_error");if err!=nil{return "",true,err}
     f:=func(i int)string{return irInterfaceField(i,o.fields[i])}
@@ -711,6 +725,9 @@ func(e irRustEmitter) numErrorInstruction(i IRInstr)(string,bool,error){
     case typedIRSignedParseInt:
         parseName="ParseInt"
         parseExpr=fmt.Sprintf("crate::go_parse_uint_core::parse_int(&input,%s,%s)",e.value(i.Inputs[1]),e.value(i.Inputs[2]))
+    case typedIRStockScalarParseFloat:
+        parseName="ParseFloat"
+        parseExpr=fmt.Sprintf("crate::go_parse_float_core::parse_float(&input,%s)",e.value(i.Inputs[1]))
     case typedIRStockScalarParseBool:
         parseName="ParseBool"
         parseExpr="crate::go_parse_uint_core::parse_bool(&input)"

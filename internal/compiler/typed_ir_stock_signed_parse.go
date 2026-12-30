@@ -12,6 +12,7 @@ const(
     typedIRSignedParseAtoi typedIRSignedParseKind=iota+1
     typedIRSignedParseInt
     typedIRStockScalarParseBool
+    typedIRStockScalarParseFloat
 )
 
 // Authenticate actual canonical package callables independently of
@@ -27,6 +28,7 @@ func(o *typedIRNumErrorOwner) checkSignedParseDeclarations()error{
         {"Atoi",&o.atoi,[]types.Type{types.Typ[types.String]},types.Typ[types.Int]},
         {"ParseInt",&o.parseInt,[]types.Type{types.Typ[types.String],types.Typ[types.Int],types.Typ[types.Int]},types.Typ[types.Int64]},
         {"ParseBool",&o.parseBool,[]types.Type{types.Typ[types.String]},types.Typ[types.Bool]},
+        {"ParseFloat",&o.parseFloat,[]types.Type{types.Typ[types.String],types.Typ[types.Int]},types.Typ[types.Float64]},
     }{
         fn,_:=o.stock.Scope().Lookup(row.name).(*types.Func)
         if fn==nil||fn.Pkg()!=o.stock||fn.Origin()!=fn||
@@ -39,7 +41,7 @@ func(o *typedIRNumErrorOwner) checkSignedParseDeclarations()error{
         }
         *row.slot=fn
     }
-    if o.atoi==o.parseInt||o.atoi==o.parse||o.parseInt==o.parse||o.parseBool==o.atoi||o.parseBool==o.parseInt||o.parseBool==o.parse{
+    if o.atoi==o.parseInt||o.atoi==o.parse||o.parseInt==o.parse||o.parseBool==o.atoi||o.parseBool==o.parseInt||o.parseBool==o.parse||o.parseFloat==o.parse||o.parseFloat==o.parseInt||o.parseFloat==o.atoi||o.parseFloat==o.parseBool{
         return fmt.Errorf("different distinct canonical strconv parse declarations")
     }
     return nil
@@ -51,6 +53,7 @@ func(o *typedIRNumErrorOwner) signedParseKind(fn *types.Func)typedIRSignedParseK
     case o.atoi:return typedIRSignedParseAtoi
     case o.parseInt:return typedIRSignedParseInt
     case o.parseBool:return typedIRStockScalarParseBool
+    case o.parseFloat:return typedIRStockScalarParseFloat
     }
     return 0
 }
@@ -107,6 +110,7 @@ func(o *typedIRNumErrorOwner) checkSignedParse(f *IRFunction,i IRInstr)error{
     result:=types.Typ[types.Int64]
     if kind==typedIRSignedParseAtoi{arity=1;result=types.Typ[types.Int]}
     if kind==typedIRStockScalarParseBool{arity=1;result=types.Typ[types.Bool]}
+    if kind==typedIRStockScalarParseFloat{arity=2;result=types.Typ[types.Float64]}
     if kind==0||!typedIRChannelOrdinaryOwnership(p)||!typedIRMathPureOrdinaryCommand(p,o.profile)||p.IntBits!=64||
         p.Function(f.Symbol)!=f||f.Instance==0||
         i.Op!=IRCall||i.Instance==0||i.Callee!=0||i.Receiver!=IRReceiverNone||i.Closure!=0||i.DeclaringReceiver!=0||
@@ -114,6 +118,7 @@ func(o *typedIRNumErrorOwner) checkSignedParse(f *IRFunction,i IRInstr)error{
         (len(i.Results)!=0&&len(i.Results)!=2)||i.Type==0||int(i.Type)>=len(p.Types)||
         !o.value(f,i.Inputs[0],types.Typ[types.String])||
         (kind==typedIRSignedParseInt&&(!o.value(f,i.Inputs[1],types.Typ[types.Int])||!o.value(f,i.Inputs[2],types.Typ[types.Int])))||
+        (kind==typedIRStockScalarParseFloat&&!o.value(f,i.Inputs[1],types.Typ[types.Int]))||
         (len(i.Results)==2&&(!o.value(f,i.Results[0],result)||!o.value(f,i.Results[1],types.Universe.Lookup("error").Type()))){
         return irUnsupported(i.Span,"different actual canonical ordinary signed parse call")
     }
@@ -161,6 +166,7 @@ func(o *typedIRNumErrorOwner) checkSignedParse(f *IRFunction,i IRInstr)error{
     if !ok||!reflect.DeepEqual(physical,i){return irUnsupported(i.Span,"different actual signed parse physical call")}
     argTypes:=[]types.Type{types.Typ[types.String]}
     if kind==typedIRSignedParseInt{argTypes=append(argTypes,types.Typ[types.Int],types.Typ[types.Int])}
+    if kind==typedIRStockScalarParseFloat{argTypes=append(argTypes,types.Typ[types.Int])}
     last:=-1
     budget:=256
     for j,v:=range i.Inputs{
@@ -169,5 +175,71 @@ func(o *typedIRNumErrorOwner) checkSignedParse(f *IRFunction,i IRInstr)error{
             return irUnsupported(i.Span,"different checked signed parse sampled argument source/order")
         }
     }
+    return nil
+}
+
+// ParseFloat's optional runtime module is bound to the actual checked
+// direct physical occurrences, independently of another strconv operation.
+func(o *typedIRNumErrorOwner) recordParseFloatSite(f *IRFunction,i IRInstr)error{
+    if o==nil||o.parseFloat==nil||o.symbol(i.Symbol)!=o.parseFloat{return fmt.Errorf("different actual ParseFloat site owner")}
+    frame:=o.signedParseFrame(f)
+    if frame==nil{return irUnsupported(i.Span,"missing actual ParseFloat site frame")}
+    at,ok:=frame.calls[i.Span]
+    if !ok{return irUnsupported(i.Span,"missing actual ParseFloat site position")}
+    if o.parseFloatSites==nil{o.parseFloatSites=map[*IRFunction]map[typedIRFormatFloatPoint]IRInstr{}}
+    if o.parseFloatSites[f]==nil{o.parseFloatSites[f]=map[typedIRFormatFloatPoint]IRInstr{}}
+    if _,ok:=o.parseFloatSites[f][at];ok{return irUnsupported(i.Span,"duplicate actual ParseFloat site")}
+    o.parseFloatSites[f][at]=typedIRInterfaceInventoryCloneInstruction(i)
+    return nil
+}
+func(o *typedIRNumErrorOwner) matchesParseFloatSite(f *IRFunction,i IRInstr)bool{
+    if o==nil||o.parseFloat==nil||o.symbol(i.Symbol)!=o.parseFloat{return false}
+    frame:=o.signedParseFrame(f)
+    if frame==nil{return false}
+    at,ok:=frame.calls[i.Span]
+    if !ok{return false}
+    old,ok:=o.parseFloatSites[f][at]
+    return ok&&reflect.DeepEqual(old,i)
+}
+func(o *typedIRNumErrorOwner) revalidateParseFloatSites()error{
+    if o==nil||o.q==nil{return fmt.Errorf("missing actual ParseFloat declaration owner")}
+    return o.revalidateParseFloatSitesAt(o.q.stock)
+}
+func(o *typedIRNumErrorOwner) revalidateParseFloatSitesAt(s *preparedTypedIRStock)error{
+    if o==nil||o.q==nil||o.q.program==nil||o.parseFloat==nil{return fmt.Errorf("missing actual ParseFloat declaration owner")}
+    // Rebuild the sampler's source and physical frame indexes from actual
+    // current program, never grant from a reused pre-discovery cache.
+    fresh:=*o
+    fresh.signedParseFrames=nil;fresh.signedParseFiles=nil
+    fresh.formatFloatFrames=nil;fresh.formatFloatFiles=nil
+    fresh.parseFloatSites=nil
+    for _,f:=range o.q.program.Functions{
+        for _,block:=range f.Blocks[1:]{for row,i:=range block.Instrs{
+            if o.symbol(i.Symbol)!=o.parseFloat{continue}
+            source:=o.q.program.SourcePackage(f.Package)
+            if s==nil||s!=o.stockTxn||s.program!=o.q.program||s.owner!=o.q||s.profile!=o.profile||
+                s.bindings==nil||s.bindings!=o.q.familyBindings||s.bindings.Program!=s.program||s.bindings.Graph==nil||
+                o.q.nativeNumError!=o||source==nil||source.Type==nil||!o.owns(s.program,source.Type,o.stock)||
+                !o.q.standardUses[source.Type][o.stock]{return irUnsupported(i.Span,"different prepared ParseFloat transaction/source owner")}
+            if o.q.stock==nil{
+                // This is the existing preinstall native returned check,
+                // not a provider grant. The supplied transaction must
+                // be that family's actual binding/owner, never a copy.
+                rf:=o.q.nativeReturned
+                if rf==nil||rf.q!=o.q||rf.bindings!=s.bindings||o.q.inventoryPending||o.q.nativeReturnBuilding{
+                    return irUnsupported(i.Span,"missing actual preinstall ParseFloat return-family transaction")
+                }
+            }else if !s.matches(o.q.program,o.q)||!o.q.ownsStandardImport(source.Type,o.stock){
+                return irUnsupported(i.Span,"different installed ParseFloat transaction/source owner")
+            }
+            if err:=fresh.checkSignedParse(f,i);err!=nil{return err}
+            at:=typedIRFormatFloatPoint{block:block.ID,row:row}
+            old,ok:=o.parseFloatSites[f][at]
+            if !ok||!reflect.DeepEqual(old,i){return irUnsupported(i.Span,"different final ParseFloat physical occurrence")}
+            if err:=fresh.recordParseFloatSite(f,i);err!=nil{return err}
+        }}
+    }
+    if !reflect.DeepEqual(o.parseFloatSites,fresh.parseFloatSites){return fmt.Errorf("different final ParseFloat site roster")}
+    if len(fresh.parseFloatSites)!=0&&(o.box==nil||o.box.Dynamic==nil||o.box.Dynamic.ID!=o.pointerID){return fmt.Errorf("missing final ParseFloat error carrier")}
     return nil
 }
