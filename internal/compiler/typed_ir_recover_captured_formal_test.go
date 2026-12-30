@@ -3,6 +3,7 @@ package compiler
 import(
  "bytes"
  "go/constant"
+ "go/token"
  "strings"
  "testing"
 )
@@ -109,18 +110,73 @@ func TestTypedIRPrivateCapturedFormalCopiedPanic(t *testing.T){
  if proof==nil||site.owner!=proof.target||site.index<0{t.Fatal("missing actual captured target panic")}
  original:=site.owner.Blocks[site.block].Instrs
  if site.index>=len(original)||original[site.index].Op!=IRCall||len(original[site.index].Results)!=0{t.Fatal("different actual resultless panic call")}
+ e:=irRustEmitter{p:p,fn:proof.owner,interfaces:q,recoverPlan:plan,block:proof.formation.block,instructionIndex:proof.formation.index}
+ check:=func(){
+    t.Helper()
+    if err:=verifyTypedIR(p);err!=nil{t.Fatal("copied ordinary effect change not verifier-valid",err)}
+    if fresh,yes:=prepareTypedIRRecoverFormalWithCaptured(p,q,true);yes||fresh!=nil||plan.formals.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("different source effect retained recovery custody")}
+    if _,handled,err:=e.recoverInstruction(typedIRRecoverFormalAt(proof.owner,proof.formation));!handled||err==nil{t.Fatal("stale emitter accepted different source effect")}
+ }
+ restore:=func(){
+    t.Helper()
+    if verifyTypedIR(p)!=nil||!plan.formals.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual original effect not restored")}
+ }
+ if len(original[site.index].Inputs)!=1{t.Fatal("different actual panic payload")}
+ payload,ok:=typedIRRecoverFormalUniqueDef(site.owner,original[site.index].Inputs[0])
+ if !ok||payload.block!=site.block||payload.index!=site.index-1{t.Fatal("different actual panic producer")}
+ input:=&original[payload.index]
+ if input.Op!=IRConst||input.Constant==nil||input.Constant.Kind()!=constant.String||constant.StringVal(input.Constant)!="actual failure"{t.Fatal("different actual source panic constant")}
+ oldConstant:=input.Constant
+ input.Constant=constant.MakeString("different failure");check();input.Constant=oldConstant;restore()
  copied:=append([]IRInstr(nil),original[:site.index]...)
  copied=append(copied,original[site.index+1:]...)
  site.owner.Blocks[site.block].Instrs=copied
- if err:=verifyTypedIR(p);err!=nil{t.Fatal("copied ordinary panic removal not verifier-valid",err)}
- if fresh,yes:=prepareTypedIRRecoverFormalWithCaptured(p,q,true);yes||fresh!=nil||plan.formals.current(p,q)||prepareTypedIRRecover(p,q)!=nil{
-    t.Fatal("source panic disappeared without losing recovery custody")
+ check()
+ site.owner.Blocks[site.block].Instrs=original;restore()
+ var observer *IRFunction
+ for f:=range plan.literals{observer=f}
+ if observer==nil||len(observer.Blocks)!=2||len(observer.Blocks[1].Instrs)!=4{t.Fatal("different actual recovery observer")}
+ obs:=observer.Blocks[1].Instrs
+ if obs[2].Op!=IRIsNil||obs[2].Token!=token.NEQ||obs[0].Op!=IRConst||obs[3].Op!=IRCall||len(obs[3].Results)!=0{t.Fatal("different actual observer effects")}
+ obs[2].Token=token.EQL;check();obs[2].Token=token.NEQ;restore()
+ oldLabel:=obs[0].Constant
+ obs[0].Constant=constant.MakeString("different label");check();obs[0].Constant=oldLabel;restore()
+ observer.Blocks[1].Instrs=append([]IRInstr(nil),obs[:3]...);check();observer.Blocks[1].Instrs=obs;restore()
+}
+func TestTypedIRPrivateCapturedFormalCopiedConstantPrint(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ source:=strings.Replace(typedIRCapturedFormalGoodSource,"n+=3; println(n)","n+=3; println(\"extra\"); println(n)",1)
+ p:=readableStraightActualSource(t,source)
+ q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
+ if err!=nil||q==nil||verifyTypedIR(p)!=nil{t.Fatal("actual constant print source",err)}
+ plan:=prepareTypedIRRecover(p,q)
+ if plan==nil||plan.formals==nil||len(plan.formals.captured)!=1{t.Fatal("actual constant print refused")}
+ var proof *typedIRRecoverCapturedFormalReceipt
+ for _,v:=range plan.formals.captured{proof=v}
+ if proof==nil{t.Fatal("missing actual captured proof")}
+ var site typedIRRecoverSite
+ found:=0
+ for at,i:=range proof.effects{
+    if at.owner!=proof.target||i.Op!=IRConst||i.Constant==nil||i.Constant.Kind()!=constant.String||constant.StringVal(i.Constant)!="extra"{continue}
+    site=at;found++
  }
+ if found!=1{t.Fatal("missing exact constant-only print argument")}
+ original:=site.owner.Blocks[site.block].Instrs
+ if site.index+1>=len(original)||original[site.index+1].Op!=IRCall||len(original[site.index+1].Results)!=0{t.Fatal("missing actual constant-only print")}
  e:=irRustEmitter{p:p,fn:proof.owner,interfaces:q,recoverPlan:plan,block:proof.formation.block,instructionIndex:proof.formation.index}
- if _,handled,err:=e.recoverInstruction(typedIRRecoverFormalAt(proof.owner,proof.formation));!handled||err==nil{t.Fatal("stale emitter accepted missing source panic")}
- site.owner.Blocks[site.block].Instrs=original
- restored:=prepareTypedIRRecover(p,q)
- if verifyTypedIR(p)!=nil||!plan.formals.current(p,q)||restored==nil||len(restored.panicCalls)!=1{t.Fatal("actual original panic not restored")}
+ check:=func(){
+    t.Helper()
+    if verifyTypedIR(p)!=nil{t.Fatal("ordinary copied constant print invalid")}
+    if fresh,yes:=prepareTypedIRRecoverFormalWithCaptured(p,q,true);yes||fresh!=nil||plan.formals.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("different constant-only print retained capture custody")}
+    if _,handled,err:=e.recoverInstruction(typedIRRecoverFormalAt(proof.owner,proof.formation));!handled||err==nil{t.Fatal("stale emitter accepted different print")}
+ }
+ c:=original[site.index].Constant
+ original[site.index].Constant=constant.MakeString("changed");check();original[site.index].Constant=c
+ if verifyTypedIR(p)!=nil||!plan.formals.current(p,q){t.Fatal("actual print constant not restored")}
+ copied:=append([]IRInstr(nil),original[:site.index+1]...)
+ copied=append(copied,original[site.index+2:]...)
+ site.owner.Blocks[site.block].Instrs=copied;check();site.owner.Blocks[site.block].Instrs=original
+ if verifyTypedIR(p)!=nil||!plan.formals.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual print not restored")}
 }
 func TestTypedIRPrivateCapturedFormalAdjacentProof(t *testing.T){
  typedIRErrorsJoinRequireOrdinaryProfile(t,false)
@@ -130,7 +186,10 @@ func TestTypedIRPrivateCapturedFormalAdjacentProof(t *testing.T){
   {"cell-address",strings.Replace(typedIRCapturedFormalGoodSource,"    n:=1","    n:=1\n    p:=&n\n    println(*p)",1)},
   {"extra-capture",strings.Replace(strings.Replace(typedIRCapturedFormalGoodSource,"    n:=1","    n:=1\n    m:=2",1),"println(n)","println(n,m)",1)},
   {"ordinary-target-recover",strings.Replace(typedIRCapturedFormalGoodSource,"n+=3;","recover(); n+=3;",1)},
-  {"retained",strings.Replace(typedIRCapturedFormalGoodSource,"invoke(func(){ n+=3; println(n) })","saved:=func(){ n+=3; println(n) }\n    invoke(saved)",1)},
+  {"dynamic-panic-payload",strings.Replace(typedIRCapturedFormalPanicSource,"panic(\"actual failure\")","text:=\"actual failure\"; panic(text)",1)},
+   {"unproved-dynamic-print",strings.Replace(typedIRCapturedFormalGoodSource,"n+=3; println(n)","n+=3; text:=\"other\"; println(n,text)",1)},
+   {"other-observer",strings.Replace(typedIRCapturedFormalGoodSource,"recover()!=nil)","recover()!=nil); println(\"extra\")",1)},
+   {"retained",strings.Replace(typedIRCapturedFormalGoodSource,"invoke(func(){ n+=3; println(n) })","saved:=func(){ n+=3; println(n) }\n    invoke(saved)",1)},
  }{
   t.Run(row.name,func(t *testing.T){
    p:=readableStraightActualSource(t,row.source)

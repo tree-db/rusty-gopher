@@ -112,6 +112,7 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
  reads:=map[IRSpan]typedIRRecoverCapturedFormalRead{}
  sourceSeen:=map[*ast.Ident]bool{}
  sourcePanics:=map[IRSpan]*ast.CallExpr{}
+ sourcePrints:=map[IRSpan]*ast.CallExpr{}
  declarations:=0
  // First source domain: the exact declared private scalar is read
  // directly by ordinary print/println, written by original constant
@@ -161,6 +162,13 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
     id,ok:=ast.Unparen(c.Fun).(*ast.Ident);if !ok{continue}
     builtin:=pkg.Info.Uses[id]
     if builtin!=types.Universe.Lookup("print")&&builtin!=types.Universe.Lookup("println"){continue}
+    printSpan:=p.SpanNode(c)
+    if printSpan.File==0||printSpan.End<=printSpan.Start||sourcePrints[printSpan]!=nil{return fail()}
+    for _,arg:=range c.Args{
+     if id,ok:=ast.Unparen(arg).(*ast.Ident);ok&&pkg.Info.Uses[id]==obj{continue}
+     tv,ok:=pkg.Info.Types[arg];if !ok||tv.Value==nil{return fail()}
+    }
+    sourcePrints[printSpan]=c
     for j,arg:=range c.Args{
      aid,ok:=ast.Unparen(arg).(*ast.Ident);if !ok||pkg.Info.Uses[aid]!=obj{continue}
      span:=p.SpanNode(aid)
@@ -178,6 +186,7 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
  seenWrites:=map[IRSpan]bool{}
  seenReads:=map[IRSpan]bool{}
  seenPanics:=map[IRSpan]bool{}
+ seenPrints:=map[IRSpan]bool{}
  seenPlace:=map[*IRFunction]map[IRPlaceID]bool{}
  declareAt:=-1
  seenCompound:=map[typedIRRecoverSite]bool{}
@@ -207,8 +216,33 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
     if i.Op==IRCall&&i.Symbol!=0&&int(i.Symbol)<len(p.Symbols)&&p.Symbols[i.Symbol].Object==types.Universe.Lookup("panic"){
      source:=sourcePanics[i.Span]
      if owner!=target||source==nil||seenPanics[i.Span]||p.Symbols[i.Symbol].Kind!=IRSymbolBuiltin||len(i.Inputs)!=1||len(i.Results)+len(i.Places)!=0||typedIRRecoverSourceCall(p,owner,i,false)!=source||!typedIRRecoverBuiltinSource(p,owner,i,types.Universe.Lookup("panic"))||!mark(at){return fail()}
+     tv,ok:=pkg.Info.Types[source.Args[0]]
+     value:=i.Inputs[0]
+     actual:=typedIRRecoverFormalValue(p,owner,value)
+     if !ok||tv.Value==nil||tv.Value.Kind()!=constant.String||
+        !types.Identical(actual,types.Typ[types.String])&&!types.Identical(actual,types.Typ[types.UntypedString])||
+        !typedIRRecoverSampledScalarValues(p,owner,at,i.Inputs,source.Args,[]types.Type{actual})||
+        !typedIRRecoverFormalSoleUse(owner,value,at){return fail()}
+     producer,ok:=typedIRRecoverFormalUniqueDef(owner,value)
+     if !ok||producer.block!=at.block||producer.index!=at.index-1||!mark(producer){return fail()}
      seenPanics[i.Span]=true
     }
+   if allowed&&i.Op==IRCall&&i.Symbol!=0&&int(i.Symbol)<len(p.Symbols){
+    builtin:=p.Symbols[i.Symbol].Object
+    if builtin==types.Universe.Lookup("print")||builtin==types.Universe.Lookup("println"){
+     source:=sourcePrints[i.Span]
+     if source==nil||seenPrints[i.Span]||p.Symbols[i.Symbol].Kind!=IRSymbolBuiltin||len(i.Results)+len(i.Places)!=0||
+        !typedIRRecoverFormalStandalone(owner,source)||typedIRRecoverSourceCall(p,owner,i,false)!=source||!typedIRRecoverBuiltinSource(p,owner,i,builtin){return fail()}
+     expected:=make([]types.Type,len(i.Inputs))
+     for k,v:=range i.Inputs{expected[k]=typedIRRecoverFormalValue(p,owner,v)}
+     if !typedIRRecoverSampledScalarValues(p,owner,at,i.Inputs,source.Args,expected)||!mark(at){return fail()}
+     for k,v:=range i.Inputs{
+      def,ok:=typedIRRecoverFormalUniqueDef(owner,v)
+      if !ok||def.block!=at.block||def.index!=at.index-len(i.Inputs)+k||!typedIRRecoverFormalSoleUse(owner,v,at)||!mark(def){return fail()}
+     }
+     seenPrints[i.Span]=true
+    }
+   }
    if i.Symbol==slot{
     w:=writes[i.Span]
     if owner!=f||!w.declaration||i.Op!=IRDeclare||i.Type!=row.Type||len(i.Inputs)+len(i.Results)+len(i.Places)!=0||
@@ -285,8 +319,71 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
   }}
   for _,pl:=range owner.Places[1:]{if pl.Symbol==slot&&!seenPlace[owner][pl.ID]{return fail()}}
  }
- if declareAt<0||len(seenWrites)!=len(writes)||len(seenReads)!=len(reads)||len(seenPanics)!=len(sourcePanics)||len(seenCompound)!=0{return fail()}
+ if declareAt<0||len(seenWrites)!=len(writes)||len(seenReads)!=len(reads)||len(seenPanics)!=len(sourcePanics)||len(seenPrints)!=len(sourcePrints)||len(seenCompound)!=0{return fail()}
+ // Seal the one actual directly deferred observer before any selected
+ // captured transaction, including its source spans and physical output.
+ if !typedIRRecoverCapturedFormalObserver(p,q,helper,mark){return fail()}
  return receipt,true
+}
+
+// The captured route grants only the actual one-shot defer/observer
+// shape. Its existing recovery plan still owns the unwind semantics.
+func typedIRRecoverCapturedFormalObserver(p *IRProgram,q *typedIRInterfacePlanner,helper *IRFunction,mark func(typedIRRecoverSite)bool)bool{
+ if helper==nil||helper.Body==nil||len(helper.Body.List)!=2||len(helper.Blocks)!=2||helper.Entry!=1{return false}
+ deferred,ok:=helper.Body.List[0].(*ast.DeferStmt)
+ if !ok||deferred.Call==nil{return false}
+ literal,ok:=ast.Unparen(deferred.Call.Fun).(*ast.FuncLit)
+ if !ok||len(literal.Body.List)!=1{return false}
+ instrs:=helper.Blocks[1].Instrs
+ var binding typedIRRecoverLiteral
+ count:=0
+ for j,i:=range instrs{
+  if i.Op!=IRMakeClosure||i.Span!=p.SpanNode(deferred.Call.Fun)||j+1>=len(instrs){continue}
+  form,reg:=typedIRRecoverSite{helper,1,j},typedIRRecoverSite{helper,1,j+1}
+  actual,ok:=typedIRRecoverLiteralBinding(p,q,helper,form,reg,i,instrs[j+1])
+  if !ok||!mark(form)||!mark(reg){return false}
+  binding=actual;count++
+ }
+ if count!=1||!typedIRRecoverCapturedFormalFrame(binding.target)||binding.target.Body!=literal.Body{return false}
+ f:=binding.target
+ pkg:=p.SourcePackage(f.Package)
+ stmt,ok:=literal.Body.List[0].(*ast.ExprStmt)
+ if !ok||pkg==nil||pkg.Info==nil{return false}
+ print,ok:=ast.Unparen(stmt.X).(*ast.CallExpr)
+ if !ok||len(print.Args)!=2||print.Ellipsis.IsValid(){return false}
+ printID,ok:=ast.Unparen(print.Fun).(*ast.Ident)
+ if !ok||pkg.Info.Uses[printID]!=types.Universe.Lookup("println"){return false}
+ label:=pkg.Info.Types[print.Args[0]]
+ if label.Value==nil||label.Value.Kind()!=constant.String{return false}
+ comparison,ok:=ast.Unparen(print.Args[1]).(*ast.BinaryExpr)
+ if !ok||comparison.Op!=token.NEQ&&comparison.Op!=token.EQL{return false}
+ sourceRecover,ok:=ast.Unparen(comparison.X).(*ast.CallExpr)
+ nilID,nilOK:=ast.Unparen(comparison.Y).(*ast.Ident)
+ if !ok||!nilOK||pkg.Info.Uses[nilID]!=types.Universe.Lookup("nil")||len(sourceRecover.Args)!=0||sourceRecover.Ellipsis.IsValid(){return false}
+ recoverID,ok:=ast.Unparen(sourceRecover.Fun).(*ast.Ident)
+ if !ok||pkg.Info.Uses[recoverID]!=types.Universe.Lookup("recover"){return false}
+ ops:=f.Blocks[1].Instrs
+ if len(ops)!=4{return false}
+ c,r,n,out:=ops[0],ops[1],ops[2],ops[3]
+ if c.Op!=IRConst||c.Constant==nil||c.Constant.Kind()!=constant.String||!constant.Compare(c.Constant,token.EQL,label.Value)||
+    c.Span!=p.SpanNode(ast.Unparen(print.Args[0]))||len(c.Results)!=1||len(c.Inputs)+len(c.Places)!=0||
+    r.Op!=IRCall||r.Symbol==0||int(r.Symbol)>=len(p.Symbols)||p.Symbols[r.Symbol].Object!=types.Universe.Lookup("recover")||
+    p.Symbols[r.Symbol].Kind!=IRSymbolBuiltin||typedIRRecoverSourceCall(p,f,r,false)!=sourceRecover||
+    len(r.Inputs)+len(r.Places)!=0||len(r.Results)!=1||!typedIRRecoveryObservationType(typedIRRecoverFormalValue(p,f,r.Results[0]))||
+    n.Op!=IRIsNil||n.Token!=comparison.Op||n.Span!=p.SpanNode(comparison)||len(n.Inputs)!=1||n.Inputs[0]!=r.Results[0]||
+    len(n.Results)!=1||len(n.Places)!=0||!types.Identical(typedIRRecoverFormalValue(p,f,n.Results[0]),types.Typ[types.Bool])||
+    out.Op!=IRCall||out.Symbol==0||int(out.Symbol)>=len(p.Symbols)||p.Symbols[out.Symbol].Object!=types.Universe.Lookup("println")||
+    p.Symbols[out.Symbol].Kind!=IRSymbolBuiltin||typedIRRecoverSourceCall(p,f,out,false)!=print||
+    len(out.Inputs)!=2||out.Inputs[0]!=c.Results[0]||out.Inputs[1]!=n.Results[0]||len(out.Results)+len(out.Places)!=0{return false}
+ if !types.Identical(typedIRRecoverFormalValue(p,f,c.Results[0]),types.Typ[types.String])&&
+    !types.Identical(typedIRRecoverFormalValue(p,f,c.Results[0]),types.Typ[types.UntypedString]){return false}
+ for j,v:=range []IRValueID{c.Results[0],r.Results[0],n.Results[0]}{
+  def,ok:=typedIRRecoverFormalUniqueDef(f,v)
+  consumer:=3;if j==1{consumer=2}
+  if !ok||def!=(typedIRRecoverSite{f,1,j})||!typedIRRecoverFormalSoleUse(f,v,typedIRRecoverSite{f,1,consumer}){return false}
+ }
+ for j:=range ops{if !mark(typedIRRecoverSite{f,1,j}){return false}}
+ return true
 }
 
 func(s *typedIRRecoverFormalPlan) capturedFrame(f *IRFunction)*typedIRRecoverCapturedFormalReceipt{
