@@ -9,8 +9,8 @@ BASE="scripts/verify/qualify-treedb-original-generated-keyflags.py"
 BASE_SHA="9e1cda07de98910dd22c39952f8612e6b5d1eaf032531b31dce51e27d97a2114"
 DIR="testdata/typed_ir/treedb_readonly_generated_root_long"
 EXT_SHA="eab9d2c217e3869681221b8f05f73faf02250ec9383c1fc88b7de7beb54e857d"
-ROOT_BRIDGE_SHA="3d618c9f73f90c0818c7740a43749bbcc96f68bd46c359ebfa3d90ee2bad684d"
-ROOT_READ_SHA="0f2e9c4f2dd8cb6bd09128e8981ce3bcae207e7ef5b8c4f9798f539b6f52bc0a"
+ROOT_BRIDGE_SHA="16fd62a9bed53655786da2ac498acf10e9269817a072fea460767de9d9d74cec"
+ROOT_READ_SHA="25c78a28adcc7930b537d75013cee545bc10bf1bbe0a1b4204f2178676ba4323"
 DRIVER_SHA="d2ae6b498dab1f2788a105c30000ab0c1091fe4597e5d06e4141b4d674b0a20c"
 PROFILE_SHA="f58518d4f11c8faade3aeb6788e9462f19a6c48799ca4206756e9efb924472c6"
 PACKAGE="treedb-readonly-generated-root-long"
@@ -143,9 +143,16 @@ def assemble(base,repo,source,generated,out,receipt):
     oldroot=assets["testdata/typed_ir/treedb_readonly_selected_root/root_read.rs"]
     old_start=oldroot.index(b"/// Original prefix restart, key prefix, file-table and compact child stream,\n")
     new_start=rootread.index(b"/// Checked raw structural preflight, not accepted key or pointer decoding.\n")
-    old_tail=oldroot.index(b"#[cfg(test)]",old_start);new_tail=rootread.index(b"#[cfg(test)]",new_start)
-    req(oldroot[:old_start]==rootread[:new_start] and oldroot[old_tail:]==rootread[new_tail:]
-        and base.once(rootread,rootread[new_start:new_tail],oldroot[old_start:old_tail])==oldroot,
+    # Sole independently reviewed test addition; exact inverse preserves
+    # all historical root tests and the original candidate guards.
+    ta=rootread.index(b"    #[test]fn compact_root_preflight_before_generated_node(){\n")
+    tb=rootread.index(b"    #[test]fn no_unproved_index(){",ta)
+    test=rootread[ta:tb]
+    req(base.sha(test)=="25ebb2391ab1cd708c5d0f0e2a63a53ade1831c778ba4b3f232aa5dad73043cb","different compact-root preflight regression")
+    without_test=base.once(rootread,test,b"")
+    old_tail=oldroot.index(b"#[cfg(test)]",old_start);new_tail=without_test.index(b"#[cfg(test)]",new_start)
+    req(oldroot[:old_start]==without_test[:new_start] and oldroot[old_tail:]==without_test[new_tail:]
+        and base.once(without_test,without_test[new_start:new_tail],oldroot[old_start:old_tail])==oldroot,
         "different historical root preflight/candidate guard/test outside checked transform")
     req(b"key.extend_from_slice" not in rootread and b"generated.observe(i,raw.key_len)" in rootread and b"pointer:observed.accepted_pointer()" in rootread
         and rootread.count(b"pointer(raw.file,raw.offset,raw.raw_hint,raw.sub_index)")==1,

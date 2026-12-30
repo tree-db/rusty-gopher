@@ -6,7 +6,7 @@ use crate::go_memory_types::Record_8;
 use crate::root_read::RootFault;
 use crate::vlog_read::ReadPtr;
 use sha2::{Digest,Sha256};
-use std::{cell::RefCell,collections::BTreeMap,fs::OpenOptions,io::{self,Write}};
+use std::{cell::{Cell,RefCell},collections::BTreeMap,fs::OpenOptions,io::{self,Write}};
 
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub(crate) struct RootObservedRow{
@@ -21,6 +21,7 @@ impl RootObservedRow{
 #[derive(Clone,Debug,PartialEq,Eq)]
 struct RootReceipt{opens:u64,rows:Vec<RootObservedRow>,entry_calls:u64,ptr_calls:u64}
 thread_local!{
+    static ROOT_ATTEMPTS:Cell<u64>=const {Cell::new(0)};
     static ROOT_LEDGER:RefCell<BTreeMap<(String,usize),RootReceipt>>=RefCell::new(BTreeMap::new());
 }
 pub(crate) struct GeneratedRootRows{
@@ -28,6 +29,7 @@ pub(crate) struct GeneratedRootRows{
 }
 impl GeneratedRootRows{
     pub(crate) fn new(page:&[u8])->Result<Self,RootFault>{
+        ROOT_ATTEMPTS.with(|n|{n.set(n.get().checked_add(1).ok_or(RootFault::Corrupt)?);Ok::<(),RootFault>(())})?;
         let data=Slice::literal(page.to_vec());
         let n=i64::try_from(page.len()).map_err(|_|RootFault::Corrupt)?;
         if data.is_nil()||data.len()!=n||data.cap()!=n{return Err(RootFault::Corrupt);}
@@ -73,6 +75,7 @@ impl GeneratedRootRows{
         })
     }
 }
+pub(crate) fn construction_attempts()->u64{ROOT_ATTEMPTS.with(Cell::get)}
 fn hex(b:&[u8])->String{
     const DIGITS:&[u8;16]=b"0123456789abcdef";
     let mut out=String::with_capacity(b.len()*2);
@@ -85,6 +88,7 @@ pub(crate) fn write_root_ledger()->io::Result<()>{
     let path=std::env::var_os("RG_ROOT_LEDGER").ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing private root ledger destination"))?;
     let mut out=OpenOptions::new().write(true).create_new(true).open(path)?;
     writeln!(out,"RG_GENERATED_ROOT_ROWS_V1")?;
+    writeln!(out,"attempts\t{}",construction_attempts())?;
     ROOT_LEDGER.with(|l|{
         for ((digest,count),r) in l.borrow().iter(){
             writeln!(out,"root\t{digest}\t{count}\t{}\t{}\t{}",r.opens,r.entry_calls,r.ptr_calls)?;

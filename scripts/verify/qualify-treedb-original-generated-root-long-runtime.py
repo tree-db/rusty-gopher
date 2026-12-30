@@ -12,12 +12,12 @@ DIR="testdata/typed_ir/treedb_readonly_generated_root_long"
 ASSEMBLER="scripts/verify/qualify-treedb-original-generated-root-long.py"
 PACKAGE="treedb-readonly-generated-root-long"
 INPUTS={
-  "scripts/verify/qualify-treedb-original-generated-root-long.py": "68f9c3ae5784f42d66559da9933326adb10f34865928d6ea807423a30c1ab6cc",
+  "scripts/verify/qualify-treedb-original-generated-root-long.py": "5f13b9de03efc136834885a33ea50ba88d327c9cc7e86f03d6d320bbb141ecd3",
   "testdata/typed_ir/treedb_readonly_generated_root_long/root-source.json": "eab9d2c217e3869681221b8f05f73faf02250ec9383c1fc88b7de7beb54e857d",
-  "testdata/typed_ir/treedb_readonly_generated_root_long/generated-root.rs": "3d618c9f73f90c0818c7740a43749bbcc96f68bd46c359ebfa3d90ee2bad684d",
-  "testdata/typed_ir/treedb_readonly_generated_root_long/root-read-derived.rs": "0f2e9c4f2dd8cb6bd09128e8981ce3bcae207e7ef5b8c4f9798f539b6f52bc0a",
+  "testdata/typed_ir/treedb_readonly_generated_root_long/generated-root.rs": "16fd62a9bed53655786da2ac498acf10e9269817a072fea460767de9d9d74cec",
+  "testdata/typed_ir/treedb_readonly_generated_root_long/root-read-derived.rs": "25c78a28adcc7930b537d75013cee545bc10bf1bbe0a1b4204f2178676ba4323",
   "testdata/typed_ir/treedb_readonly_generated_root_long/reader-driver.rs": "d2ae6b498dab1f2788a105c30000ab0c1091fe4597e5d06e4141b4d674b0a20c",
-  "testdata/typed_ir/treedb_readonly_generated_root_long/reader-oracle.py": "1f622c19c50ecaf64ad332170476df0c558c98deaaf20a2031d996f6841a522e",
+  "testdata/typed_ir/treedb_readonly_generated_root_long/reader-oracle.py": "01205bb939bfe9efe9b649d84197405951ed5b15dbd72113471366b2d2341268",
   "testdata/typed_ir/treedb_readonly_generated_root_long/native-writer.go": "ed5451fadc480d756da0eaa4e4c299daf5a87382ec8f073d500cdad138e14d8b",
   "testdata/typed_ir/treedb_readonly_generated_root_long/native-geometry.go": "2c3e466902b638bc2c08d413cd1f25f1bba691b35819f8be3e55d760667d5461",
   "testdata/typed_ir/treedb_readonly_generated_root_long/native-observer.go": "4b5c559c9c3269b73a286846395b345e69234d4dcbfd573b5986c00258bacd8b",
@@ -142,7 +142,7 @@ def controls(prior,r,logs,db,exe,env,tag):
         req(label.startswith(tag+"-control-") and "RG_KEYFLAGS_LEDGER" in env_ and "RG_ROOT_LEDGER" not in env_,"different existing bounded control invocation")
         rootpath=logs_/(label+".root-ledger")
         out,err=original_run(logs_,label,argv,cwd,dict(env_,RG_ROOT_LEDGER=str(rootpath)),timeout,status)
-        req(prior.raw(rootpath)==b"RG_GENERATED_ROOT_ROWS_V1\n","generated root completion on rejected Open")
+        req(prior.raw(rootpath)==b"RG_GENERATED_ROOT_ROWS_V1\nattempts\t0\n","generated root completion on rejected Open")
         return out,err
     prior.run=run
     try:return prior.controls(r,logs,db,exe,env,tag)
@@ -158,6 +158,24 @@ def safe_runtime_refusal(prior,logs,label):
     if last in (b"Layout(Corrupt)",b"InvalidFormat",b"StoreMismatch",b"RecoveryRequired",b"Locked",b"Layout(KeyBudget)",b"Layout(UnsupportedLayout)"):
         return {"category":last.decode()}
     return {"category":"unclassified_runtime_refusal"}
+def root_preflight_test(prior,repo,r,logs,cargo,crate,env):
+    # Exact actual original native Builder20 source page, not the mutable
+    # authored long database. The test also constructs an independent
+    # benign empty compact-root envelope for typed Corrupt.
+    ext=json.loads(prior.checked(repo,DIR+"/root-source.json",INPUTS[DIR+"/root-source.json"]))
+    payload=re.findall(rb'data:=\[\]byte\("((?:\\x[0-9a-f]{2}){4096})"\)',ext["main_append"].encode())
+    req(len(payload)==1,"different exact native Builder20 root page literal")
+    page=bytes.fromhex(payload[0].replace(b"\\x",b"").decode("ascii"))
+    req(len(page)==4096 and prior.sha(page)==ext["native_builder_page_sha256"]=="4de81f5fb22bc98ccd43dea420c521c70999790a9469d75a01a5c44af3ae7a31","different exact original Builder20 root page")
+    path=r/"actual-native-builder20-root-control.bin";prior.write(path,page)
+    name="root_read::root_tests::compact_root_preflight_before_generated_node"
+    out,_=prior.run(logs,"default-root-preflight-test",[cargo,"test","--offline","--locked","--bin",PACKAGE,name,"--","--exact"],crate,
+        dict(env,RG_ROOT_CONTROL_PAGE=str(path)),timeout=1200)
+    req(("test "+name+" ... ok").encode() in out and re.search(rb"test result: ok\. 1 passed; 0 failed; 0 ignored;",out) is not None,
+        "missing actual exact compact-root preflight regression pass")
+    req(prior.raw(path)==page,"actual native Builder20 control mutated")
+    return {"actual_test_roots":1,"typed_corrupt":True,"typed_key_budget":True,"generated_node_construction_attempts_on_rejection":0,
+        "valid_actual_builder20_preflight_rows":20,"private_fixture_unchanged":True}
 def rust_runtime(prior,repo,r,logs,proof,native,minlz,result):
     crate=r/"assembly-default";src=crate/"src";before=prior.tree(crate);db=proof/"database";db_before=native.census(db)
     old_package=prior.PACKAGE;prior.PACKAGE=PACKAGE
@@ -171,6 +189,7 @@ def rust_runtime(prior,repo,r,logs,proof,native,minlz,result):
         empty=r/"empty-runtime-path";prior.mkdir(empty)
         run_base={"PATH":str(empty),"HOME":base["HOME"],"TMPDIR":base["TMPDIR"],"LC_ALL":"C","TZ":"UTC"}
         profiles=[];first=None
+        preflight=root_preflight_test(prior,repo,r,logs,cargo,crate,env)
         for mode in ("debug","release"):
             tag="default-"+mode;flags=["--release"] if mode=="release" else []
             out,_=prior.run(logs,tag+"-build",[cargo,"build","--offline","--locked","--message-format=json-render-diagnostics",*flags],crate,env,timeout=1200)
@@ -203,7 +222,7 @@ def rust_runtime(prior,repo,r,logs,proof,native,minlz,result):
             measure.pop("root_ledger");measure.pop("leaf_ledger")
             profiles.append({"layout":"default","mode":mode,"status":0,"actual_source_probe_rows_equal":136,"linked_local_rust_files":len(wanted),
                 "go_in_build_or_runtime_path":False,"actual_registry_packages":package_count,"actual_open_refusals":refusal,"actual_long_reader":measure,"binary":prior.pin(prior.raw(exe))})
-        return {"profiles":profiles,"both_private_ledgers_equal":True,"locked_registry":registry,"registry_licenses":licenses,
+        return {"profiles":profiles,"compact_root_preflight_typed_controls":preflight,"both_private_ledgers_equal":True,"locked_registry":registry,"registry_licenses":licenses,
             "vendor_exact_file_census_inverse":True,"minlz_exact_source_inverse":True,"actual_database_inverse":True}
     finally:
         prior.PACKAGE=old_package

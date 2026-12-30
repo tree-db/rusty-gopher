@@ -52,29 +52,55 @@ def verify_root(path,g):
     root=g["Root"];digest=root["PageSHA256"];count=root["Count"]
     # Only the two actual qualifying reader opens, one for each checksum
     # mode; independent negative controls have separate ledger paths.
-    req(len(rows)==2+count and rows[1].split("\t")==["root",digest,str(count),"2",str(2*count),str(2*count)],"actual exact generated root call/closure")
+    req(len(rows)==3+count and rows[1].split("\t")==["attempts","2"] and rows[2].split("\t")==["root",digest,str(count),"2",str(2*count),str(2*count)],"actual exact generated root construction/entry call/closure")
     for i,r in enumerate(root["Indexed"]):
         expected=[r["KeyHex"],r["Kind"],r["Page"],r["FileID"],r["Offset"],r["RawHint"],r["SubIndex"],r["PtrFileID"],r["PtrOffset"],r["PtrLength"]]
-        req(rows[i+2].split("\t")==["row",digest,str(i)]+list(map(str,expected)),"actual generated original root row differs from native original root")
-    return {"actual_root_rows":count,"actual_root_opens":2,"actual_generated_root_entry_calls":2*count,"actual_generated_root_pointer_calls":2*count,"all_rows_exact_native":True}
-def verify_leaf(path,g,keys,oracle):
-    rows=read(path).decode("ascii").splitlines()
-    req(rows and rows[0]=="RG_GENERATED_KEYFLAGS_VALUES_SEARCH_V3\tpage_sha256\tpage_count\tpage_reads\tgenerated_calls\tdirect_alias_rows\tvalue_meta_calls\trevision_calls\tpacked_pointer_calls\texpected_packed_pointer_calls\tnonzero_revision_rows\tsearch_calls\texpected_search_calls\tsearch_hits\tsearch_misses\tsearch_at_end","actual leaf ledger schema")
+        req(rows[i+3].split("\t")==["row",digest,str(i)]+list(map(str,expected)),"actual generated original root row differs from native original root")
+    return {"actual_root_rows":count,"actual_root_opens":2,"actual_generated_root_construction_attempts":2,"actual_generated_root_entry_calls":2*count,"actual_generated_root_pointer_calls":2*count,"all_rows_exact_native":True}
+def expected_physical_leaf_search(g,keys):
+    # Search returns physical row equality before public Get/Has filters
+    # tombstones. Route each query using the independently native root
+    # separators, then compute the exact physical per-leaf lower bound.
     leaves=g["Leaves"];rootkeys=[bytes.fromhex(x["KeyHex"]) for x in g["Root"]["Indexed"]]
-    ex={leaf["SHA256"]:{"count":leaf["Count"],"search":0} for leaf in leaves}
-    req(len(ex)==len(leaves)==len(rootkeys),"actual native root/leaf correspondence")
+    req(rootkeys==sorted(set(rootkeys)) and len(rootkeys)==len(leaves),"actual native root/leaf correspondence")
+    ex={}
+    for leaf in leaves:
+        physical=[bytes.fromhex(x["KeyHex"]) for x in leaf["Keys"]]
+        req(physical==sorted(set(physical)) and len(physical)==leaf["Count"] and leaf["SHA256"] not in ex,"actual native physical key roster")
+        ex[leaf["SHA256"]]={"count":leaf["Count"],"search":0,"hit":0,"miss":0,"at_end":0,"physical":physical}
     for key in keys:
         idx=bisect.bisect_right(rootkeys,key)-1
         req(0<=idx<len(leaves),"independent query root route")
-        ex[leaves[idx]["SHA256"]]["search"]+=4
+        row=ex[leaves[idx]["SHA256"]];physical=row["physical"]
+        pos=bisect.bisect_left(physical,key);hit=pos<len(physical) and physical[pos]==key
+        row["search"]+=4
+        if hit:row["hit"]+=4
+        else:
+            row["miss"]+=4
+            if pos==len(physical):row["at_end"]+=4
+    return ex
+def check_physical_search_oracle():
+    # Neutral synthetic logical rows only; no database bytes are touched.
+    # A queried tombstone is a physical match despite public absence.
+    g={"Root":{"Indexed":[{"KeyHex":""},{"KeyHex":"63"}]},"Leaves":[
+        {"SHA256":"left","Count":2,"Keys":[{"KeyHex":"61","Flags":0},{"KeyHex":"62","Flags":2}]},
+        {"SHA256":"right","Count":1,"Keys":[{"KeyHex":"63","Flags":0}]}]}
+    got=expected_physical_leaf_search(g,[b"a",b"b",b"bb",b"c",b"z"])
+    req([got["left"][k] for k in ("search","hit","miss","at_end")]==[12,8,4,4] and
+        [got["right"][k] for k in ("search","hit","miss","at_end")]==[8,4,4,4],"physical-search tombstone oracle self-check")
+def verify_leaf(path,g,keys,oracle):
+    rows=read(path).decode("ascii").splitlines()
+    req(rows and rows[0]=="RG_GENERATED_KEYFLAGS_VALUES_SEARCH_V3\tpage_sha256\tpage_count\tpage_reads\tgenerated_calls\tdirect_alias_rows\tvalue_meta_calls\trevision_calls\tpacked_pointer_calls\texpected_packed_pointer_calls\tnonzero_revision_rows\tsearch_calls\texpected_search_calls\tsearch_hits\tsearch_misses\tsearch_at_end","actual leaf ledger schema")
+    check_physical_search_oracle()
+    ex=expected_physical_leaf_search(g,keys)
     seen=set();search=hits=misses=at_end=decodes=calls=meta=rev=packed=direct=nonzero=0
     for line in rows[1:]:
         label,digest,count,reads,used,alias,m,v,p,e,z,t,q,h,w,j=line.split("\t")
         c,n,k,a,m,v,p,e,z,t,q,h,w,j=map(int,(count,reads,used,alias,m,v,p,e,z,t,q,h,w,j))
-        req(label=="page" and digest in ex and digest not in seen and c==ex[digest]["count"] and n>0 and k==c*n==m==v and 0<=a<=k and 0<=p==e<=k and 0<=z<=k and t==q==ex[digest]["search"] and h+w==t and 0<=j<=w,"actual generated leaf page/point route mismatch")
+        req(label=="page" and digest in ex and digest not in seen and c==ex[digest]["count"] and n>0 and k==c*n==m==v and 0<=a<=k and 0<=p==e<=k and 0<=z<=k and t==q==ex[digest]["search"] and h==ex[digest]["hit"] and w==ex[digest]["miss"] and j==ex[digest]["at_end"] and h+w==t and 0<=j<=w,"actual generated leaf page/point route mismatch")
         seen.add(digest);search+=t;hits+=h;misses+=w;at_end+=j;decodes+=n;calls+=k;meta+=m;rev+=v;packed+=p;direct+=a;nonzero+=z
-    req(seen==set(ex) and search==oracle["expected_generated_search_calls"] and hits==oracle["expected_generated_search_hits_at_least"] and misses==search-hits and at_end>0 and direct>0 and packed>0 and nonzero>0,"actual full long reader generated coverage")
-    return {"actual_distinct_leaf_pages":len(seen),"actual_search_calls":search,"actual_search_hits":hits,"actual_search_misses":misses,"actual_search_at_end":at_end,"actual_page_decodes":decodes,"actual_generated_key_calls":calls,"actual_value_meta_calls":meta,"actual_revision_calls":rev,"actual_packed_pointer_calls":packed,"actual_direct_alias":direct,"actual_nonzero_revision_rows":nonzero,"exact_native_route_counts":True}
+    req(seen==set(ex) and search==oracle["expected_generated_search_calls"] and hits==sum(row["hit"] for row in ex.values()) and hits>=oracle["expected_generated_search_hits_at_least"] and misses==search-hits and at_end>0 and direct>0 and packed>0 and nonzero>0,"actual full long reader generated coverage")
+    return {"actual_distinct_leaf_pages":len(seen),"actual_search_calls":search,"actual_search_hits":hits,"actual_search_misses":misses,"actual_search_at_end":at_end,"actual_physical_search_hits":hits,"public_live_hit_calls":oracle["expected_generated_search_hits_at_least"],"actual_page_decodes":decodes,"actual_generated_key_calls":calls,"actual_value_meta_calls":meta,"actual_revision_calls":rev,"actual_packed_pointer_calls":packed,"actual_direct_alias":direct,"actual_nonzero_revision_rows":nonzero,"exact_native_route_counts":True}
 def verify(native,oracle,keysfile,expectfile,stdout,stderr,status,rootledger,leafledger):
     n,o,keys=load_native(native,oracle)
     req(read(keysfile)==("\n".join(x.hex() for x in keys)+"\n").encode() and read(expectfile)==expected_transcript(n),"private actual expected inverse")

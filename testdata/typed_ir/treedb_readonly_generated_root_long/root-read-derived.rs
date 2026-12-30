@@ -137,6 +137,9 @@ fn preflight_children(p:&[u8],key_budget:usize)->R<Vec<RootRowProof>>{
 /// and pointers are sole accepted values, no reconstruction/fallback.
 pub(crate) fn decode_children(index:&[u8],root:Selected,key_budget:usize)->R<Vec<Child>>{
     let p=page(index,root.user)?;
+    decode_root_page(p,key_budget)
+}
+fn decode_root_page(p:&[u8],key_budget:usize)->R<Vec<Child>>{
     let proof=preflight_children(p,key_budget)?;
     let mut generated=crate::generated_root::GeneratedRootRows::new(p)?;
     let mut rows:Vec<Child>=Vec::with_capacity(proof.len());
@@ -172,6 +175,27 @@ mod root_tests{
             assert_eq!(x.length&0x007fffff,18);
             let got=((x.length>>26)&15)|((x.length>>19)&0x60)|((x.length>>27)&0x10)|((x.length>>16)&0x80);
             assert_eq!(got,u32::from(i));}
+    }
+    #[test]fn compact_root_preflight_before_generated_node(){
+        use sha2::{Digest,Sha256};
+        let fixture=std::env::var_os("RG_ROOT_CONTROL_PAGE").expect("private actual native Builder root page");
+        let bytes=std::fs::read(fixture).expect("read exact actual native Builder root page");
+        assert_eq!(bytes.len(),SIZE);
+        assert_eq!(format!("{:x}",Sha256::digest(&bytes)),"4de81f5fb22bc98ccd43dea420c521c70999790a9469d75a01a5c44af3ae7a31");
+        // The actual original Builder20 page is independently qualified.
+        // This pure preflight must accept its geometry without Node entry.
+        assert_eq!(crate::generated_root::construction_attempts(),0);
+        assert_eq!(preflight_children(&bytes,4096).unwrap().len(),20);
+        assert_eq!(crate::generated_root::construction_attempts(),0);
+        // Key budget alone rejects an otherwise valid physical fixture.
+        assert!(matches!(decode_root_page(&bytes,0),Err(RootFault::KeyBudget)));
+        assert_eq!(crate::generated_root::construction_attempts(),0);
+        // Independent empty synthetic compact-root envelope: no entries.
+        // Not a modification of the native fixture or a claim about Open.
+        let mut empty=[0u8;SIZE];
+        empty[12..14].copy_from_slice(&0x9083u16.to_le_bytes());
+        assert!(matches!(decode_root_page(&empty,4096),Err(RootFault::Corrupt)));
+        assert_eq!(crate::generated_root::construction_attempts(),0);
     }
     #[test]fn no_unproved_index(){
         assert_eq!(select_rejoined(&[],&[]),Err(RootFault::PriorClosureMismatch));
