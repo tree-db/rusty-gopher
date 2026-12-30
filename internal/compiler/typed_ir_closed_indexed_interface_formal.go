@@ -217,6 +217,38 @@ func typedIRClosedIndexedLiteral(q *typedIRInterfacePlanner,caller *IRFunction,i
  return family,len(family)!=0
 }
 
+// Establish the actual own-command entry identity without imposing
+// the narrower ordinary callable family profile used for report callers.
+// An unrelated synthetic range-defer owner does not change which
+// original main declaration is the selected command entry.
+func typedIRClosedIndexedCommandEntry(p *IRProgram,b *typedIRInstanceBindings,src *Package,owner IRPackageID,entry *IRFunction)bool{
+ if p==nil||b==nil||b.Program!=p||b.Graph==nil||src==nil||src.Type==nil||src.Info==nil||
+  owner==0||int(owner)>=len(p.Packages)||p.SourcePackage(owner)!=src||p.packageIDs[src.Type]!=owner||
+  entry==nil||entry.Symbol==0||entry.Symbol!=p.Entry||int(entry.Symbol)>=len(p.Symbols)||p.Function(entry.Symbol)!=entry||
+  entry.Package!=owner||entry.Instance==0||entry.Closure!=0||entry.InitOwner||entry.Receiver!=0||
+  entry.ManualAdapter!=0||entry.localResource!=nil||len(entry.Captures)!=0||
+  entry.Entry==0||int(entry.Entry)>=len(entry.Blocks)||entry.Blocks[entry.Entry].ID!=entry.Entry||
+  entry.Decl==nil||entry.Decl.Name==nil||entry.Body==nil||entry.Body!=entry.Decl.Body||
+  entry.File==0||int(entry.File)>=len(p.Files)||p.Files[entry.File].Package!=owner||
+  b.sourceFile(src,entry.Body)!=entry.File{return false}
+ origin,ok:=src.Type.Scope().Lookup("main").(*types.Func)
+ if !ok||origin==nil||origin.Pkg()!=src.Type||origin.Parent()!=src.Type.Scope()||origin.Origin()!=origin||
+  src.Info.Defs[entry.Decl.Name]!=origin{return false}
+ sourceSig,ok:=origin.Type().(*types.Signature)
+ if !ok||sourceSig.Recv()!=nil||sourceSig.Variadic()||typedIRParamLen(sourceSig.TypeParams())!=0||
+  typedIRParamLen(sourceSig.RecvTypeParams())!=0||sourceSig.Params().Len()!=0||sourceSig.Results().Len()!=0||
+  len(entry.Params)!=0||len(entry.Results)!=0{return false}
+ inst:=b.Graph.Instance(entry.Instance)
+ selected,ok:=b.Graph.concreteOrigin(origin,nil)
+ if !ok||selected!=entry.Instance||inst==nil||inst.ID!=entry.Instance||inst.Origin!=origin||inst.Package!=src||
+  inst.External||inst.InitOwner||inst.Decl!=entry.Decl||inst.Signature==nil||
+  !types.Identical(inst.Signature,sourceSig)||b.functions[entry.Instance]!=entry.Symbol{return false}
+ row:=p.Symbols[entry.Symbol]
+ sig:=directFamilySignature(p,entry.Signature)
+ return row.ID==entry.Symbol&&row.Kind==IRSymbolFunc&&!row.External&&row.Package==owner&&row.Object==origin&&
+  row.Type==entry.Signature&&sig!=nil&&types.Identical(sig,sourceSig)
+}
+
 // A source occurrence is not a runtime caller merely because the
 // package checker retained its lexical declaration. Restrict this
 // exception to ordinary complete commands in their own entry package;
@@ -232,6 +264,14 @@ func typedIRClosedIndexedSourceOccurrences(p *IRProgram,b *typedIRInstanceBindin
  // malformed or incomplete source/physical inventory is a failed
  // proof, not permission to fall back to lexical identifiers.
  if p.Entry==0||g.selectedSourceProgram!=nil||g.manualPlan!=nil{return uses,true}
+ // Actual archived source is not this ordinary own-command
+ // exception, even when its selected/manual graph fields are nil.
+ // Keep the prior complete lexical roster; malformed archive custody
+ // cannot be used as an alternate entry-profile fallback.
+ if p.archiveSource!=nil{
+  if _,err:=p.archiveSource.sourceReceipt(p);err!=nil{return nil,false}
+  return uses,true
+ }
  if src.Type==nil{return nil,false}
  if src.Type.Name()!="main"{return uses,true}
  if owner==0||int(owner)>=len(p.Packages)||p.Packages[owner].Source!=src||
@@ -239,7 +279,7 @@ func typedIRClosedIndexedSourceOccurrences(p *IRProgram,b *typedIRInstanceBindin
  entry:=p.Function(p.Entry)
  if entry==nil{return nil,false}
  if entry.Package!=owner{return uses,true}
- if !typedIRStaticCallableFamilyBody(b,entry)||g.expanded!=len(g.instances){return nil,false}
+ if !typedIRClosedIndexedCommandEntry(p,b,src,owner,entry)||g.expanded!=len(g.instances){return nil,false}
  pkg:=p.Packages[owner]
  if len(pkg.Files)!=len(src.Files){return nil,false}
  parents:=map[ast.Node]ast.Node{}

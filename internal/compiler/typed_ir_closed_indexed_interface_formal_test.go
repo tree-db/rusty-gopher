@@ -337,3 +337,107 @@ func TestTypedIRClosedIndexedSelectedSourceIncompleteInventory(t *testing.T){
  if err:=verifyTypedIR(p);err!=nil{t.Fatal("restored actual selected graph",err)}
  if family,ok:=q.closedIndexedInterfaceFormalFamily(target,load.Results[0],load);!ok||len(family)!=2{t.Fatal("restored source family",family)}
 }
+
+const typedIRSelectedReviewEntryRangeNeutral = `package main
+import "fmt"
+func report(xs []any){for i:=0;i<len(xs);i++{fmt.Printf("%v\n",xs[i])}}
+func enter(){report([]any{11,"x"})}
+func seq(yield func(int)bool){yield(5)}
+func note(n int){println(n)}
+func main(){enter(); for n:=range seq{defer note(n)}}
+`
+
+const typedIRSelectedReviewArchiveNeutral = `package main
+import (
+ "fmt"
+ "example.test/middle"
+)
+func report(xs []any){for i:=0;i<len(xs);i++{fmt.Printf("%v\n",xs[i])}}
+func enter(){report([]any{11,"x"})}
+func dormant(){report([]any{struct{N int}{9}})}
+func main(){middle.Marker();enter()}
+`
+
+func typedIRSelectedReviewArchiveFixture(t *testing.T,source string)*IRProgram{
+ t.Helper()
+ archiveTestProfile(t)
+ app:=archiveTestMakeFixture(t,archiveTestVariation{
+  base:"package base\nfunc Marker() {}\n",
+  middle:"package middle\nimport \"example.test/base\"\nfunc Marker(){base.Marker()}\n",
+  main:source,
+ })
+ p,err:=loadTypedIRWithOrdinaryArchiveIntent(app,".","omit","","","",false,nil,"","",true)
+ if err!=nil||p==nil||p.archiveSource==nil||p.archiveSource.graph==nil||p.archiveSource.graph.ownedSource!=nil||p.Entry==0{t.Fatal("different actual plain archive command",err)}
+ return p
+}
+
+func typedIRSelectedReviewTarget(t *testing.T,p *IRProgram,b *typedIRInstanceBindings,archive bool,expected int)(*IRFunction,*types.Func,*Package){
+ t.Helper()
+ entry:=p.Function(p.Entry)
+ if entry==nil||b==nil||b.Graph==nil||b.Graph.selectedSourceProgram!=nil||b.Graph.manualPlan!=nil{t.Fatal("different actual ordinary entry graph")}
+ if archive!=(p.archiveSource!=nil)||archive!=(entry.RangeDeferOwner==0){t.Fatal("different actual independent range-defer/archive custody",archive,entry.RangeDeferOwner)}
+ var target *IRFunction
+ for _,f:=range p.Functions{
+  if f!=nil&&f.Decl!=nil&&f.Decl.Name.Name=="report"{
+   if target!=nil{t.Fatal("duplicate actual report")}
+   target=f
+  }
+ }
+ if target==nil||target.Package!=entry.Package{t.Fatal("missing actual direct target")}
+ inst:=b.Graph.Instance(target.Instance)
+ if inst==nil||inst.Origin==nil||inst.Package==nil{t.Fatal("missing actual direct checked origin")}
+ count:=0
+ for _,obj:=range inst.Package.Info.Uses{if obj==inst.Origin{count++}}
+  if count!=expected{t.Fatal("different actual lexical source roster",count,expected)}
+ return target,inst.Origin,inst.Package
+}
+
+
+func TestTypedIRClosedIndexedSelectedSourceEntryAndArchiveProfiles(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ directRange:=strings.Replace(typedIRSelectedReviewEntryRangeNeutral,"main(){enter();","main(){report([]any{11,\"x\"});",1)
+ archiveNoDormant:=strings.Replace(typedIRSelectedReviewArchiveNeutral,"func dormant(){report([]any{struct{N int}{9}})}\n","",1)
+ if directRange==typedIRSelectedReviewEntryRangeNeutral||archiveNoDormant==typedIRSelectedReviewArchiveNeutral{t.Fatal("different actual independent source variants")}
+ for _,row:=range []struct{name,source string;archive,admit bool;lexical,active int}{
+  {"unrelated-entry-range-defer",typedIRSelectedReviewEntryRangeNeutral,false,true,1,1},
+  {"actual-range-defer-caller",directRange,false,false,2,1},
+  {"plain-archive-dormant",typedIRSelectedReviewArchiveNeutral,true,false,2,2},
+  {"plain-archive-only-active",archiveNoDormant,true,true,1,1},
+ }{
+  t.Run(row.name,func(t *testing.T){
+   load:=func()*IRProgram{
+    if row.archive{return typedIRSelectedReviewArchiveFixture(t,row.source)}
+    return readableStraightActualSource(t,row.source)
+   }
+   // Observe the actual source census independently of later
+   // formatter preparation. The dormant archive call remains in the
+   // all-source roster, whereas an unrelated entry range-defer does
+   // not qualify its actual helper caller as a range-defer owner.
+   p:=load()
+   b,e:=prepareTypedIRReachableFunctions(p)
+   if e!=nil{t.Fatal("actual demand graph",e)}
+   if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal("actual lower",e)}
+   target,origin,source:=typedIRSelectedReviewTarget(t,p,b,row.archive,row.lexical)
+   uses,ok:=typedIRClosedIndexedSourceOccurrences(p,b,source,target.Package,origin)
+   if !ok||len(uses)!=row.active{t.Fatal("different actual selected/all-source roster",ok,len(uses),row.active)}
+   if !row.archive{
+    actualEntry:=p.Entry
+    p.Entry=target.Symbol
+    _,forgedEntry:=typedIRClosedIndexedSourceOccurrences(p,b,source,target.Package,origin)
+    p.Entry=actualEntry
+    p.archiveSource=&typedIROrdinaryArchivedSource{}
+    _,forgedArchive:=typedIRClosedIndexedSourceOccurrences(p,b,source,target.Package,origin)
+    p.archiveSource=nil
+    if forgedEntry||forgedArchive{t.Fatal("forged entry or malformed archive profile acquired fallback")}
+    if restored,ok:=typedIRClosedIndexedSourceOccurrences(p,b,source,target.Package,origin);!ok||len(restored)!=row.active{t.Fatal("restored actual profile roster",ok,len(restored))}
+   }
+   actual:=load()
+   q,stock,e:=typedIRErrorsJoinPrepareOrdinary(actual)
+   if row.admit{
+    if e!=nil||q==nil||stock==nil||!stock.matches(actual,q){t.Fatal("actual supported profile refused",e)}
+   }else if e==nil||!strings.Contains(e.Error(),"native fmt dynamic nonlocal storage is not yet proved"){
+    t.Fatal("different actual unsupported caller/profile boundary",e)
+   }
+  })
+ }
+}
