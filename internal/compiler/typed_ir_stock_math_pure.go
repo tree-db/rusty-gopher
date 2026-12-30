@@ -2,6 +2,10 @@ package compiler
 
 import (
     "bytes"
+    "go/ast"
+    "go/constant"
+    "strconv"
+    "strings"
     "fmt"
     "go/types"
 )
@@ -57,6 +61,8 @@ type typedIRMathPureProvider struct{
     stock *types.Package
     receipt *typedIRMathPureSourceReceipt
     owners map[*types.Package]bool
+    constantReceipt *typedIRMathPureSourceReceipt
+    constantOwners map[*types.Package]*typedIRMathConstantImporter
     unitReach map[IRSymbolID]bool // separate original unit-root profile; nil in commands
     unitTestingProfile []byte
 }
@@ -225,6 +231,7 @@ func prepareTypedIRMathPureProvider(p *IRProgram,profile *typedIRStockProfile)(*
             q.owners[source.Type]=true
         }}
     }
+    if err:=q.rejoinConstantOwners(true);err!=nil{return nil,err}
     return q,nil
 }
 func(q *typedIRMathPureProvider) ownsStandardImport(source,dep *types.Package)bool{
@@ -238,7 +245,9 @@ func(q *typedIRMathPureProvider) ownsStandardImport(source,dep *types.Package)bo
     return false
 }
 func(q *typedIRMathPureProvider) revalidate()error{
-    if q==nil||len(q.owners)==0{return nil}
+    if q==nil{return nil}
+    if err:=q.rejoinConstantOwners(false);err!=nil{return err}
+    if len(q.owners)==0{return nil}
     for source:=range q.owners{
         if !q.ownsStandardImport(source,q.stock){return fmt.Errorf("lost actual pure math direct source import owner")}
     }
@@ -273,6 +282,227 @@ func(q *typedIRMathPureProvider) revalidate()error{
     if !q.receipt.same(current){return fmt.Errorf("different final pure math selected-source receipt")}
     return nil
 }
+
+// The compile-time-only role is independent of the operation owners.
+// Retain the actual import declarations, qualifier and constant AST
+// identities, not just a per-package count or a fake physical use.
+type typedIRMathConstantImporter struct{
+    imports map[*ast.ImportSpec]*types.PkgName
+    qualifiers map[*ast.Ident]*types.PkgName
+    uses map[*ast.Ident]typedIRMathConstantUse
+}
+type typedIRMathConstantUse struct{
+    expr ast.Expr
+    object *types.Const
+    checkedType types.Type
+    checkedKind constant.Kind
+    checkedValue string
+}
+func(a *typedIRMathConstantImporter)same(b *typedIRMathConstantImporter)bool{
+    if a==nil||b==nil||len(a.imports)!=len(b.imports)||len(a.qualifiers)!=len(b.qualifiers)||len(a.uses)!=len(b.uses){return false}
+    for id,v:=range a.imports{if b.imports[id]!=v{return false}}
+    for id,v:=range a.qualifiers{if b.qualifiers[id]!=v{return false}}
+    for id,v:=range a.uses{if b.uses[id]!=v{return false}}
+    return true
+}
+func(q *typedIRMathPureProvider) checkedConstantExpression(receipt *typedIRMathPureSourceReceipt,info *types.Info,expr ast.Expr,obj types.Object)(*types.Const,error){
+    bad:=func()(*types.Const,error){return nil,fmt.Errorf("different actual checked selected math constant expression")}
+    c,ok:=obj.(*types.Const)
+    if !ok||c.Pkg()!=q.stock||q.stock.Scope().Lookup(c.Name())!=c||receipt==nil||receipt.stock!=q.stock{return bad()}
+    fact,ok:=receipt.constants[c.Name()]
+    basic,bok:=c.Type().(*types.Basic)
+    if !ok||!bok||fact.object!=c||fact.kind!=basic.Kind()||c.Val()==nil||
+        fact.valueKind!=c.Val().Kind()||fact.value!=c.Val().ExactString(){return bad()}
+    tv,ok:=info.Types[expr]
+    // Preserve the original authenticated constant, or independently
+    // prove its exact representable checked scalar contextual value.
+    // This is only import/source ownership, not a new IR conversion.
+    if !ok||tv.Type==nil||tv.Value==nil{return bad()}
+    sameValue:=tv.Value.Kind()==fact.valueKind&&tv.Value.ExactString()==fact.value
+    if types.Identical(tv.Type,c.Type()){
+        if !sameValue{return bad()}
+        return c,nil
+    }
+    target,_:=tv.Type.Underlying().(*types.Basic)
+    if target==nil{return bad()}
+    if target.Info()&types.IsUntyped!=0{
+        // A mixed untyped arithmetic expression may promote an integer
+        // operand to an untyped float without rounding its exact value.
+        if basic.Kind()!=types.UntypedInt||target.Kind()!=types.UntypedFloat||
+            fact.valueKind!=constant.Int||!sameValue{return bad()}
+        return c,nil
+    }
+    switch target.Kind(){
+    case types.Int,types.Int8,types.Int16,types.Int32,types.Int64,
+        types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64:
+        // Existing checked Go target-width representability proof, not
+        // a host cast. The checker must supply an actual integral value.
+        if tv.Value.Kind()!=constant.Int{return bad()}
+        want,err:=typedIRStockConstScalar(c.Val(),tv.Type,q.program.GoSizes)
+        if err!=nil{return bad()}
+        got,err:=typedIRStockConstScalar(tv.Value,tv.Type,q.program.GoSizes)
+        if err!=nil||got!=want{return bad()}
+    case types.Float32,types.Float64:
+        if fact.valueKind!=constant.Int&&fact.valueKind!=constant.Float{return bad()}
+        // Independently round to the actual checked binary precision.
+        // Allow the checker to retain the original exact value or the
+        // exact rounded value; no neighboring rounded-equivalent input.
+        var rounded float64
+        if target.Kind()==types.Float32{
+            v,_:=constant.Float32Val(c.Val());rounded=float64(v)
+        }else{rounded,_=constant.Float64Val(c.Val())}
+        converted:=constant.MakeFloat64(rounded)
+        if converted.Kind()!=constant.Float||(!sameValue&&
+            (tv.Value.Kind()!=constant.Float||tv.Value.ExactString()!=converted.ExactString())){return bad()}
+    default:return bad() // no complex/uintptr or arbitrary contextual representation
+    }
+    return c,nil
+}
+func(q *typedIRMathPureProvider) constantImportCensus(pkg IRPackage,receipt *typedIRMathPureSourceReceipt)(*typedIRMathConstantImporter,error){
+    bad:=func(reason string)(*typedIRMathConstantImporter,error){return nil,fmt.Errorf("stock math constant-only import: %s",reason)}
+    p:=q.program
+    if pkg.Source==nil||pkg.Source.Type==nil||pkg.Source.Info==nil||pkg.ID==0||
+        p.SourcePackage(pkg.ID)!=pkg.Source||p.packageIDs[pkg.Source.Type]!=pkg.ID||
+        len(pkg.Files)!=len(pkg.Source.Files){return bad("different complete checked local source owner")}
+    info:=pkg.Source.Info
+    out:=&typedIRMathConstantImporter{imports:map[*ast.ImportSpec]*types.PkgName{},qualifiers:map[*ast.Ident]*types.PkgName{},uses:map[*ast.Ident]typedIRMathConstantUse{}}
+    remaining:=map[*ast.File]bool{}
+    for _,file:=range pkg.Source.Files{
+        if file==nil||remaining[file]{return bad("duplicate or missing checked file")}
+        remaining[file]=true
+    }
+    for _,id:=range pkg.Files{
+        if id==0||int(id)>=len(p.Files){return bad("missing physical source file")}
+        f:=p.Files[id]
+        if f.AST==nil||f.Package!=pkg.ID||f.ID!=id||p.fileIDs[f.AST]!=id||!remaining[f.AST]{return bad("different physical checked file")}
+        delete(remaining,f.AST)
+        for _,group:=range f.AST.Comments{for _,comment:=range group.List{
+            if comment==nil{return bad("missing source comment")}
+            fields:=strings.Fields(comment.Text)
+            if len(fields)!=0&&strings.HasPrefix(fields[0],"//go:")&&fields[0]!="//go:build"&&fields[0]!="//go:generate"{
+                return bad("cannot own compiler linkage or runtime directives")
+            }
+        }}
+        imports:=map[*types.PkgName]int{}
+        var dot *types.PkgName
+        for _,spec:=range f.AST.Imports{
+            if spec==nil||spec.Path==nil{return bad("missing actual import declaration")}
+            path,err:=strconv.Unquote(spec.Path.Value)
+            if err!=nil{return nil,err}
+            pn:=info.PkgNameOf(spec)
+            actual:=pn!=nil&&pn.Imported()==q.stock
+            if path!="math"&&!actual{continue}
+            if path!="math"||!actual||pn.Pkg()!=pkg.Source.Type||pn.Name()=="_"{return bad("different or blank canonical import")}
+            if _,exists:=imports[pn];exists{return bad("duplicate actual import identity")}
+            imports[pn]=0;out.imports[spec]=pn
+            if pn.Name()=="."{if dot!=nil{return bad("duplicate dot import")};dot=pn}
+        }
+        var failure error
+        ast.Inspect(f.AST,func(n ast.Node)bool{
+            if failure!=nil{return false}
+            switch x:=n.(type){
+            case *ast.SelectorExpr:
+                id,_:=ast.Unparen(x.X).(*ast.Ident)
+                if id==nil{return true}
+                pn,_:=info.Uses[id].(*types.PkgName)
+                if pn==nil||pn.Imported()!=q.stock{return true}
+                if _,ok:=imports[pn];!ok||pn.Pkg()!=pkg.Source.Type||pn.Name()=="."||info.Selections[x]!=nil{
+                    failure=fmt.Errorf("different actual math qualifier");return false
+                }
+                c,err:=q.checkedConstantExpression(receipt,info,x,info.Uses[x.Sel])
+                if err!=nil{failure=err;return false}
+                tv:=info.Types[x]
+                out.qualifiers[id]=pn;out.uses[x.Sel]=typedIRMathConstantUse{x,c,tv.Type,tv.Value.Kind(),tv.Value.ExactString()};imports[pn]++
+            case *ast.Ident:
+                obj:=info.Uses[x]
+                if pn,ok:=obj.(*types.PkgName);ok&&pn.Imported()==q.stock{
+                    if out.qualifiers[x]!=pn{failure=fmt.Errorf("math qualifier lacks actual checked constant selector");return false}
+                    return true
+                }
+                if obj==nil||obj.Pkg()!=q.stock{return true}
+                if prior,ok:=out.uses[x];ok{
+                    if prior.object!=obj{failure=fmt.Errorf("different actual selected math identity");return false}
+                    return true
+                }
+                if dot==nil{failure=fmt.Errorf("math use lacks actual checked constant import");return false}
+                c,err:=q.checkedConstantExpression(receipt,info,x,obj)
+                if err!=nil{failure=err;return false}
+                tv:=info.Types[x]
+                out.uses[x]=typedIRMathConstantUse{x,c,tv.Type,tv.Value.Kind(),tv.Value.ExactString()};imports[dot]++
+            }
+            return true
+        })
+        if failure!=nil{return nil,failure}
+        for _,count:=range imports{if count==0{return bad("import without a checked constant use")}}
+    }
+    if len(remaining)!=0||len(out.imports)==0||len(out.uses)==0{return bad("incomplete actual import and source file census")}
+    for id,obj:=range info.Uses{
+        if pn,ok:=obj.(*types.PkgName);ok&&pn.Imported()==q.stock&&out.qualifiers[id]!=pn{
+            return bad("uncensused actual qualifier")
+        }
+        if obj!=nil&&obj.Pkg()==q.stock&&out.uses[id].object!=obj{return bad("uncensused actual declaration use")}
+    }
+    // A constant-only importer contains no physical math symbol or
+    // place demand. The existing operation owner/instruction dispatch
+    // remains the exclusive authority for actual math calls.
+    for _,f:=range p.Functions{
+        source:=p.SourcePackage(f.Package)
+        if source==nil||source.Type==nil{return bad("missing physical source owner")}
+        if source!=pkg.Source{continue}
+        for _,place:=range f.Places[1:]{if obj:=q.symbol(place.Symbol);obj!=nil&&obj.Pkg()==q.stock{return bad("physical math state demand")}}
+        for _,b:=range f.Blocks[1:]{for _,i:=range b.Instrs{if obj:=q.symbol(i.Symbol);obj!=nil&&obj.Pkg()==q.stock{return bad("physical math operation demand")}}}
+    }
+    return out,nil
+}
+func(q *typedIRMathPureProvider) rejoinConstantOwners(install bool)error{
+    if q.stock==nil||!typedIRMathPureOrdinaryCommand(q.program,q.program.StockProfile){
+        if !install&&(len(q.constantOwners)!=0||q.constantReceipt!=nil){return fmt.Errorf("lost actual ordinary stock math constant role")}
+        return nil
+    }
+    var receipt *typedIRMathPureSourceReceipt
+    owners:=map[*types.Package]*typedIRMathConstantImporter{}
+    for _,row:=range q.program.Packages[1:]{
+        if row.Source==nil||row.Source.Type==nil{return fmt.Errorf("missing actual math constant source owner")}
+        source:=row.Source.Type
+        imported:=false
+        for _,dep:=range source.Imports(){
+            if dep.Path()!="math"{continue}
+            if dep!=q.stock{return fmt.Errorf("different actual selected math package identity")}
+            imported=true
+        }
+        if !imported||q.owners[source]{continue}
+        if receipt==nil{
+            // The independent existing exact source/effect proof can
+            // be shared during preparation; final revalidation always
+            // starts from the actual selected SDK again.
+            if install&&q.receipt!=nil{receipt=q.receipt}else{
+                var err error
+                receipt,err=authenticateTypedIRMathPureSource(q.program,q.stock)
+                if err!=nil{return err}
+            }
+        }
+        importer,err:=q.constantImportCensus(row,receipt)
+        if err!=nil{return err}
+        if owners[source]!=nil{return fmt.Errorf("duplicate actual constant-only math owner")}
+        owners[source]=importer
+    }
+    if install{q.constantReceipt=receipt;q.constantOwners=owners;return nil}
+    if len(owners)!=len(q.constantOwners)||
+        (receipt==nil)!=(q.constantReceipt==nil)||receipt!=nil&&!q.constantReceipt.same(receipt){
+        return fmt.Errorf("different final stock math constant receipt")
+    }
+    for source,actual:=range owners{if !q.constantOwners[source].same(actual){return fmt.Errorf("different final actual math constant import owner")}}
+    return nil
+}
+func(q *typedIRMathPureProvider) ownsConstantStandardImport(source,dep *types.Package)bool{
+    if q==nil||q.program==nil||source==nil||dep==nil||dep!=q.stock||
+        q.owners[source]||q.constantOwners[source]==nil||q.constantReceipt==nil||
+        q.program.packageIDs[source]==0||q.program.packageIDs[dep]!=0||
+        !q.program.StockPaths["math"]||q.rejoinConstantOwners(false)!=nil{return false}
+    for _,actual:=range source.Imports(){if actual==dep{return true}}
+    return false
+}
+
 func typedIRMathPureRustKind(kind types.BasicKind)string{
     switch kind{
     case types.Int:return "i64"

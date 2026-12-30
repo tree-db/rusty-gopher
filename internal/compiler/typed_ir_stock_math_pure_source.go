@@ -9,6 +9,7 @@ import (
     "crypto/sha256"
     "fmt"
     "go/ast"
+    "go/constant"
     "go/parser"
     "go/token"
     "go/types"
@@ -102,14 +103,23 @@ func typedIRMathPurePins()map[string]map[string]string{
 type typedIRMathPureSelection struct{
     path,root,dir,goOrder,compiledOrder,asmOrder string
 }
+type typedIRMathPureConstantFact struct{
+    object *types.Const
+    kind types.BasicKind
+    valueKind constant.Kind
+    value string
+}
 type typedIRMathPureSourceReceipt struct{
     program *IRProgram
     profile *typedIRStockProfile
     stock *types.Package
     selections [3]typedIRMathPureSelection
+    constants map[string]typedIRMathPureConstantFact
 }
 func(a *typedIRMathPureSourceReceipt) same(b *typedIRMathPureSourceReceipt)bool{
-    return a!=nil&&b!=nil&&a.program==b.program&&a.profile==b.profile&&a.stock==b.stock&&a.selections==b.selections
+    if a==nil||b==nil||a.program!=b.program||a.profile!=b.profile||a.stock!=b.stock||a.selections!=b.selections||len(a.constants)!=len(b.constants){return false}
+    for name,fact:=range a.constants{if other,ok:=b.constants[name];!ok||other!=fact{return false}}
+    return true
 }
 
 // Authenticate the fixed SDK's actual independent selected and compiled
@@ -324,6 +334,28 @@ func authenticateTypedIRMathPureSource(p *IRProgram,actual *types.Package)(*type
             if v,ok:=pkg.Scope().Lookup(name).(*types.Var);ok&&v.Exported(){return bad("unexpected exported math state: "+name)}
         }
     }
+    // Canonical exported constants have independent exact selected
+    // source values and carry no operation or state authority. Bind
+    // the actual export object to the separately checked SDK declaration.
+    result.constants=map[string]typedIRMathPureConstantFact{}
+    for _,name:=range mathPkg.Scope().Names(){
+        selected,ok:=mathPkg.Scope().Lookup(name).(*types.Const)
+        if !ok||!selected.Exported(){continue}
+        exported,ok:=actual.Scope().Lookup(name).(*types.Const)
+        basic,bok:=selected.Type().(*types.Basic)
+        if !ok||!bok||selected.Pkg()!=mathPkg||exported.Pkg()!=actual||
+            !types.Identical(selected.Type(),exported.Type())||selected.Val()==nil||exported.Val()==nil||
+            selected.Val().Kind()!=exported.Val().Kind()||selected.Val().ExactString()!=exported.Val().ExactString(){
+            return bad("different selected math constant: "+name)
+        }
+        result.constants[name]=typedIRMathPureConstantFact{exported,basic.Kind(),selected.Val().Kind(),selected.Val().ExactString()}
+    }
+    for _,name:=range actual.Scope().Names(){
+        if c,ok:=actual.Scope().Lookup(name).(*types.Const);ok&&c.Exported(){
+            if result.constants[name].object!=c{return bad("different exported math constant census: "+name)}
+        }
+    }
+    if len(result.constants)==0{return bad("missing exact selected exported math constants")}
     // The admitted roots only call one another and use local scalars
     // and constants. The four exact bit conversion functions have a
     // known internal unsafe.Pointer type conversion, with no permission
