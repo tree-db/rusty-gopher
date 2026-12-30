@@ -292,6 +292,8 @@ type typedIRProcessExitProvider struct {
 	transaction *preparedTypedIRStock
 	os, console *types.Package
 	sourceProof string
+    exit bool
+    args *typedIRProcessArgs
 }
 
 func typedIRProcessExitOrdinary(p *IRProgram) bool {
@@ -380,6 +382,9 @@ func (u *typedIRProcessExitProvider) checkedSourceCensus() error {
 				}
 				return true
 			})
+            if u.args!=nil{
+                for id:=range u.args.allowed{allowed[id]=true}
+            }
 			var invalid bool
 			ast.Inspect(file, func(node ast.Node) bool {
 				if id, ok := node.(*ast.Ident); ok {
@@ -395,6 +400,23 @@ func (u *typedIRProcessExitProvider) checkedSourceCensus() error {
 		}
 	}
 	return nil
+}
+
+// A prepared Args-only transaction has no process Exit operation.
+// Recompute the actual independent canonical physical demand, including
+// at final emission; the source role may never be inferred from a related
+// os variable's separate readiness.
+func typedIRProcessExitDemand(p *IRProgram,target *types.Package)bool{
+    if p==nil||target==nil{return false}
+    canonical,_:=target.Scope().Lookup("Exit").(*types.Func)
+    if canonical==nil{return false}
+    for _,fn:=range p.Functions{
+        for _,block:=range fn.Blocks[1:]{for _,i:=range block.Instrs{
+            if i.Symbol==0||int(i.Symbol)>=len(p.Symbols){continue}
+            if obj,ok:=p.Symbols[i.Symbol].Object.(*types.Func);ok&&obj.Pkg()==target&&obj.Origin()==canonical{return true}
+        }}
+    }
+    return false
 }
 
 func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProvider, error) {
@@ -417,20 +439,9 @@ func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProv
 	if target == nil {
 		return nil, nil
 	}
-	active := false
-	for _, fn := range p.Functions {
-		for _, block := range fn.Blocks[1:] {
-			for _, i := range block.Instrs {
-				if i.Symbol == 0 || int(i.Symbol) >= len(p.Symbols) {
-					continue
-				}
-				if obj, ok := p.Symbols[i.Symbol].Object.(*types.Func); ok && obj.Pkg() == target && obj.Name() == "Exit" {
-					active = true
-				}
-			}
-		}
-	}
-	if !active {
+    active:=typedIRProcessExitDemand(p,target)
+    argsActive:=typedIRProcessArgsDemand(p,target)
+	if !active&&!argsActive {
 		return nil, nil // no new import or startup authority
 	}
 	if !typedIRProcessExitOrdinary(p) {
@@ -444,7 +455,14 @@ func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProv
 	if err != nil || console == nil || !console.Complete() || console.Name() != "fmt" {
 		return nil, fmt.Errorf("ordinary os.Exit requires the actual canonical fmt import and its existing os startup edge")
 	}
-	u := &typedIRProcessExitProvider{transaction: s, os: target, console: console}
+	u := &typedIRProcessExitProvider{transaction: s, os: target, console: console,exit:active}
+    if argsActive{
+        u.args,err=prepareTypedIRProcessArgs(s,target,console)
+        if err!=nil{return nil,err}
+        for f,rows:=range u.args.physical{for pid:=range rows{
+            if err:=s.owner.recordStandardUse(f.Package,f.Places[pid].Symbol);err!=nil{return nil,err}
+        }}
+    }
 	if err := u.checkedSourceCensus(); err != nil {
 		return nil, err
 	}
@@ -471,9 +489,13 @@ func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProv
 }
 
 func (u *typedIRProcessExitProvider) instruction(e irRustEmitter, i IRInstr) (string, bool, error) {
+    if u.args!=nil{
+        if code,handled,err:=u.args.instruction(e,i);handled||err!=nil{return code,handled,err}
+    }
 	if !u.matches(i.Symbol) {
 		return "", false, nil
 	}
+    if !u.exit{return "",true,fmt.Errorf("missing independently prepared ordinary os.Exit demand")}
 	s := u.transaction
 	if e.p != s.program || e.interfaces != s.owner || e.interfaces.stock != s {
 		return "", true, fmt.Errorf("different prepared os.Exit transaction")
@@ -500,6 +522,13 @@ func (u *typedIRProcessExitProvider) revalidate(s *preparedTypedIRStock) error {
 	if err != nil || proof != u.sourceProof {
 		return fmt.Errorf("selected ordinary os.Exit source/exit-hook effect proof changed")
 	}
+    if typedIRProcessExitDemand(s.program,u.os)!=u.exit{return fmt.Errorf("different actual final os.Exit demand")}
+    if typedIRProcessArgsDemand(s.program,u.os)!=(u.args!=nil){return fmt.Errorf("different actual final os.Args demand")}
+    if u.args!=nil{
+        fresh,err:=prepareTypedIRProcessArgs(s,u.os,u.console)
+        if err!=nil{return err}
+        if !u.args.same(fresh){return fmt.Errorf("different actual final os.Args source or physical receipt")}
+    }
 	return u.checkedSourceCensus()
 }
 
@@ -524,6 +553,24 @@ func (u *typedIRProcessExitProvider) receipt(s *preparedTypedIRStock) ([]byte, e
 	for _, pin := range typedIRProcessExitPins {
 		pins = append(pins, pin.pkg+"/"+pin.file+"="+pin.digest)
 	}
+    if u.args!=nil{
+        operations:=[]string{"os.Args"}
+        if u.exit{operations=append(operations,"os.Exit(int)")}
+        count:=0;for _,rows:=range u.args.physical{count+=len(rows)}
+        return json.MarshalIndent(map[string]any{
+            "schema":"go2rust-ordinary-process/v2",
+            "operations":operations,
+            "startup":"existing_admitted_direct_fmt_to_os_edge_redundant",
+            "owners":owners,
+            "selected_source_hook_census_sha256":u.sourceProof,
+            "pinned_operation_source":pins,
+            "args_source_heap_census_sha256":u.args.proof,
+            "args_actual_checked_source_sites":len(u.args.source),
+            "args_actual_physical_loads":count,
+            "args_storage":"shared_process_slice_raw_unix_bytes_authenticated_escaping_append_capacity",
+            "test_coverage_and_race_hooks":"absent_in_selected_ordinary_profile",
+        },"","  ")
+    }
 	return json.MarshalIndent(map[string]any{
 		"schema": "go2rust-ordinary-process-exit/v1",
 		"operation": "os.Exit(int)",

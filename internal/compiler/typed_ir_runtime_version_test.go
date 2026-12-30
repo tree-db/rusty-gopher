@@ -1,0 +1,144 @@
+package compiler
+
+import (
+ "fmt"
+ "go/constant"
+ "os"
+ "path/filepath"
+ "runtime"
+ "strings"
+ "testing"
+)
+
+const typedIRRuntimeVersionAliasSource=`package main
+import rt "runtime"
+func main(){
+ a:=rt.Version()
+ b:=(rt.Version)()
+ println(a,b,a==b,len(a),rt.GOOS,rt.GOARCH)
+}
+`
+const typedIRRuntimeVersionDotSource=`package main
+import . "runtime"
+func main(){
+ a:=Version()
+ b:=(Version)()
+ println(a,b,a==b,len(a),GOOS,GOARCH)
+}
+`
+
+func TestTypedIRRuntimeVersionOrdinaryDirect(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ // Native oracle for the same checked normal pinned Go toolchain.
+ // Do not use a version from the application or an arbitrary target.
+ version:=runtime.Version()
+ if version!="go1.26.3"{t.Fatal("different actual native test Go linker version",version)}
+ expected:=fmt.Sprintf("%s %s true %d linux amd64\n",version,version,len(version))
+ for _,row:=range []struct{name,source string}{
+  {"alias",typedIRRuntimeVersionAliasSource},{"dot",typedIRRuntimeVersionDotSource},
+ }{t.Run(row.name,func(t *testing.T){
+  typedIRNumericProductionParityExactSourceFirst(t,"example.test/runtime-version-"+row.name,func(*testing.T)string{return row.source},"",expected)
+ })}
+}
+
+func TestTypedIRRuntimeVersionActualCopiedProof(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ // Actual two version calls and a separate ordinary noarg string
+ // function allow independent source/span/instance substitution checks.
+ src:=strings.Replace(typedIRRuntimeVersionAliasSource,"println(a,b,a==b,len(a),rt.GOOS,rt.GOARCH)","println(a,b,a==b,len(a),rt.GOOS,rt.GOARCH,localVersion())",1)+
+  "\nfunc localVersion() string { return \"local\" }\n"
+ p:=readableStraightActualSource(t,src)
+ q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+ if err!=nil||q==nil||stock==nil||stock.runtimeTarget==nil||verifyTypedIR(p)!=nil{t.Fatal("actual checked Version source and IR",err)}
+ provider:=stock.runtimeTarget
+ if provider.version==nil||provider.version.value!=p.StockProfile.GoVersion||
+  len(provider.versionCalls)!=2||len(provider.versionSpans)!=2||provider.checkConcreteIR()!=nil{t.Fatal("different actual Version source receipt")}
+ owner:=p.Function(p.Entry)
+ var versions []*IRInstr
+ var local *IRInstr
+ for _,block:=range owner.Blocks[1:]{for j:=range block.Instrs{
+  i:=&block.Instrs[j]
+  if i.Op!=IRCall{continue}
+  if provider.versionSymbol(i.Symbol){versions=append(versions,i);continue}
+  if i.Symbol==0||int(i.Symbol)>=len(p.Symbols){continue}
+  obj:=p.Symbols[i.Symbol].Object
+  if obj!=nil&&obj.Name()=="localVersion"{if local!=nil{t.Fatal("duplicate local actual proof control")};local=i}
+ }}
+ if len(versions)!=2||local==nil||local.Instance==0||local.Instance==versions[0].Instance{t.Fatal("different actual Version call roster")}
+ first,second:=versions[0],versions[1]
+ if first.Span==second.Span||len(second.Results)!=1{t.Fatal("different actual checked Version call spans")}
+ v:=&owner.Values[second.Results[0]]
+ oldSpan,oldValueSpan:=second.Span,v.Span
+ // Same checked canonical call/signature/owner, but duplicate first
+ // checked source site using the second result. Ordinary valid shape
+ // is not authority for a copied source occurrence.
+ second.Span,v.Span=first.Span,first.Span
+ ordinary:=verifyTypedIR(p)
+ failure:=provider.checkConcreteIR()
+ second.Span,v.Span=oldSpan,oldValueSpan
+ if ordinary!=nil||failure==nil||verifyTypedIR(p)!=nil||provider.checkConcreteIR()!=nil{
+  t.Fatal("duplicate physical runtime.Version source occurrence not refused/restored",ordinary,failure)
+ }
+ // Removing a source call while preserving its ordinary string SSA
+ // result and span is not authority to substitute a copied constant.
+ originalCall:=*second
+ *second=IRInstr{Op:IRConst,Type:v.Type,Results:originalCall.Results,Span:originalCall.Span,Constant:constant.MakeString(provider.version.value)}
+ ordinary=verifyTypedIR(p)
+ failure=provider.checkConcreteIR()
+ *second=originalCall
+ if ordinary!=nil||failure==nil||!strings.Contains(failure.Error(),"missing actual runtime.Version source call")||verifyTypedIR(p)!=nil||provider.checkConcreteIR()!=nil{
+  t.Fatal("removed physical runtime.Version source occurrence not refused/restored",ordinary,failure)
+ }
+ oldInstance:=second.Instance
+ second.Instance=local.Instance
+ failure=provider.checkConcreteIR()
+ second.Instance=oldInstance
+ if failure==nil||verifyTypedIR(p)!=nil||provider.checkConcreteIR()!=nil{
+  t.Fatal("different actual runtime.Version call instance not refused/restored",failure)
+ }
+ // Source ownership is independent from physical graph identity. A
+ // copied source map entry cannot stand in for this actual call span.
+ call:=provider.versionSpans[second.Span]
+ oldSource:=provider.versionCalls[call]
+ if call==nil||oldSource==nil{t.Fatal("missing checked Version source owner")}
+ delete(provider.versionCalls,call)
+ failure=provider.checkConcreteIR()
+ provider.versionCalls[call]=oldSource
+ if failure==nil||provider.checkConcreteIR()!=nil{t.Fatal("missing actual Version source ownership not refused",failure)}
+ oldFlags,oldExperiment:=p.StockProfile.GoFlags,p.StockProfile.GoExperiment
+ p.StockProfile.GoFlags="-ldflags=-X=runtime.buildVersion=other"
+ _,flagErr:=authenticateTypedIRRuntimeVersion(provider)
+ p.StockProfile.GoFlags=oldFlags
+ p.StockProfile.GoExperiment="regabiargs"
+ _,experimentErr:=authenticateTypedIRRuntimeVersion(provider)
+ p.StockProfile.GoExperiment=oldExperiment
+ if flagErr==nil||experimentErr==nil||provider.revalidate(p,p.StockProfile)!=nil{
+  t.Fatal("unproved linker/experiment profile not refused/restored",flagErr,experimentErr)
+ }
+ if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual restored runtime.Version emission",err)}
+}
+
+func TestTypedIRRuntimeVersionAdjacentRefusals(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,row:=range []struct{name,src string}{
+  {"retained","package main\nimport \"runtime\"\nfunc main(){f:=runtime.Version;println(f())}\n"},
+  {"go","package main\nimport \"runtime\"\nfunc main(){go runtime.Version()}\n"},
+  {"defer","package main\nimport \"runtime\"\nfunc main(){defer runtime.Version()}\n"},
+  {"discarded","package main\nimport \"runtime\"\nfunc main(){runtime.Version()}\n"},
+  {"other-runtime-string","package main\nimport \"runtime\"\nfunc main(){println(runtime.GOROOT())}\n"},
+  {"other-runtime-state","package main\nimport \"runtime\"\nfunc main(){println(runtime.NumCPU())}\n"},
+  {"blank","package main\nimport _ \"runtime\"\nfunc main(){}\n"},
+  {"package-initialization","package main\nimport \"runtime\"\nvar version=runtime.Version()\nfunc main(){println(version)}\n"},
+ }{t.Run(row.name,func(t *testing.T){
+  dir:=t.TempDir()
+  for name,body:=range map[string]string{"go.mod":"module example.test/runtime_version_refusal\n\ngo 1.26.0\n","main.go":row.src}{
+   if err:=os.WriteFile(filepath.Join(dir,name),[]byte(body),0600);err!=nil{t.Fatal(err)}
+  }
+  p,err:=loadTypedIR(dir,".","omit")
+  if err==nil&&p!=nil{
+   q,_,prep:=typedIRErrorsJoinPrepareOrdinary(p);err=prep
+   if err==nil&&q!=nil{err=emitTypedIR(p,q)}
+  }
+  if err==nil{t.Fatal("unproved adjacent runtime operation obtained Version ownership")}
+ })}
+}
