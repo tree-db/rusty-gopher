@@ -139,12 +139,33 @@ func typedIRPlainPanicTotalFmtSite(p *IRProgram,q *typedIRInterfacePlanner,d *ty
     if err!=nil||len(packed)!=n{return false}
 
     // The actual callArguments lowerer samples the original format and
-    // all identifier operands before creating the contextual boxes and
-    // the one fresh variadic slice. An interface-to-any assignment is
-    // the ordinary IRBox whose checked box explicitly reuses dynamic
-    // identity; it is not a concrete reboxing of the error.
-    first:=at-2*n-2
+    // all identifier operands before creating only required contextual
+    // boxes and the one fresh variadic slice. A value already identical
+    // to any enters the pack without a box; another runtime interface
+    // uses an ordinary IRBox which explicitly reuses dynamic identity.
+    // Count the boxes from checked source types, not mutable IR shape.
+    anyType:=types.Universe.Lookup("any").Type()
+    type operand struct{ident *ast.Ident;variable *types.Var;actual types.Type;boxed bool}
+    operands:=make([]operand,n)
+    boxes:=0
+    for k:=range operands{
+        ident,ok:=ast.Unparen(node.Args[k+1]).(*ast.Ident)
+        if !ok{return false}
+        variable,ok:=src.Info.Uses[ident].(*types.Var)
+        if !ok||variable.Pkg()!=src.Type||variable.Parent()==src.Type.Scope()||variable.IsField(){return false}
+        checked:=src.Info.TypeOf(ident)
+        if checked==nil{return false}
+        actual,err:=q.familyBindings.Graph.ActualType(f.Instance,checked)
+        if err!=nil||actual==nil{return false}
+        vt,err:=q.familyBindings.Graph.ActualType(f.Instance,variable.Type())
+        if err!=nil||vt==nil||!types.Identical(vt,actual){return false}
+        boxed:=!types.Identical(actual,anyType)
+        if boxed{boxes++}
+        operands[k]=operand{ident,variable,actual,boxed}
+    }
+    first:=at-n-boxes-2
     if first<0||at>=len(block.Instrs)||!reflect.DeepEqual(block.Instrs[at],call){return false}
+    nextBox:=first+1+n
     formatID,packID:=call.Inputs[0],call.Inputs[1]
     result:=call.Results[0]
     validValue:=func(id IRValueID,want types.Type,span IRSpan)bool{
@@ -153,7 +174,6 @@ func typedIRPlainPanicTotalFmtSite(p *IRProgram,q *typedIRInterfacePlanner,d *ty
         return err==nil&&actual!=nil&&types.Identical(actual,want)
     }
     stringType:=types.Typ[types.String]
-    anyType:=types.Universe.Lookup("any").Type()
     if !validValue(formatID,stringType,p.SpanNode(formatLiteral))||d.uses[formatID]!=1||
         !validValue(packID,types.NewSlice(anyType),call.Span)||d.uses[packID]!=1||
         !validValue(result,stringType,call.Span){return false}
@@ -169,26 +189,21 @@ func typedIRPlainPanicTotalFmtSite(p *IRProgram,q *typedIRInterfacePlanner,d *ty
 
     slots:=map[IRSymbolID]bool{}
     for k,boxID:=range packed{
-        ident,ok:=ast.Unparen(node.Args[k+1]).(*ast.Ident)
-        if !ok{return false}
-        variable,ok:=src.Info.Uses[ident].(*types.Var)
-        if !ok||variable.Pkg()!=src.Type||variable.Parent()==src.Type.Scope()||variable.IsField(){return false}
-        checked:=src.Info.TypeOf(ident)
-        if checked==nil{return false}
-        actual,err:=q.familyBindings.Graph.ActualType(f.Instance,checked)
-        if err!=nil||actual==nil{return false}
-        vt,err:=q.familyBindings.Graph.ActualType(f.Instance,variable.Type())
-        if err!=nil||vt==nil||!types.Identical(vt,actual){return false}
-        load,box:=block.Instrs[first+1+k],block.Instrs[first+1+n+k]
+        operand:=operands[k]
+        ident,variable,actual:=operand.ident,operand.variable,operand.actual
+        load:=block.Instrs[first+1+k]
         if len(load.Results)!=1||len(load.Places)!=1{return false}
         sample,pid:=load.Results[0],load.Places[0]
         if !validValue(sample,actual,p.SpanNode(ident))||d.uses[sample]!=1||
-            !validValue(boxID,anyType,call.Span)||d.uses[boxID]!=1||
             !reflect.DeepEqual(load,IRInstr{Op:IRLoad,Type:f.Values[sample].Type,Span:p.SpanNode(ident),
                 Results:[]IRValueID{sample},Places:[]IRPlaceID{pid}})||
-            !reflect.DeepEqual(box,IRInstr{Op:IRBox,Type:f.Values[boxID].Type,Span:call.Span,
-                Results:[]IRValueID{boxID},Inputs:[]IRValueID{sample}})||
             pid==0||int(pid)>=len(f.Places){return false}
+        if operand.boxed{
+            if nextBox>=at-1||!validValue(boxID,anyType,call.Span)||d.uses[boxID]!=1||
+                !reflect.DeepEqual(block.Instrs[nextBox],IRInstr{Op:IRBox,Type:f.Values[boxID].Type,Span:call.Span,
+                    Results:[]IRValueID{boxID},Inputs:[]IRValueID{sample}}){return false}
+            nextBox++
+        }else if boxID!=sample||!types.Identical(actual,anyType){return false}
         slot:=q.familyBindings.locals[f.Instance][variable]
         if slot==0||int(slot)>=len(p.Symbols){return false}
         sym,pl:=p.Symbols[slot],f.Places[pid]
@@ -207,10 +222,33 @@ func typedIRPlainPanicTotalFmtSite(p *IRProgram,q *typedIRInterfacePlanner,d *ty
         spec:=specs[k];d.spec=&spec
         switch spec.verb{
         case 'd':
-            basic,ok:=types.Unalias(actual).Underlying().(*types.Basic)
-            if !ok||basic.Kind()==types.Uintptr||basic.Info()&types.IsInteger==0||
-                basic.Info()&types.IsUntyped!=0||proof.ReuseDynamic||proof.Dynamic==nil||
-                !types.Identical(proof.Dynamic.Go,actual)||d.methodTextFmt(){return false}
+            if iface,isInterface:=typedIRRuntimeInterface(actual);isInterface{
+                // A flow-insensitive family of a cross-block Load still
+                // includes its initial nil. Rejoin the exact checked
+                // short-declaration result only after every actual load
+                // visit is proved assigned and the private source/storage
+                // census succeeds. The ordinary formatter d.value below
+                // independently authenticates its actual dynamic family.
+                if iface.NumMethods()!=0||formal||!proof.ReuseDynamic||proof.Dynamic!=nil||
+                    !d.checkedInterfaceLocalAssignment(sample,slot)||len(d.writes[slot])!=1{return false}
+                if *families==nil{*families=prepareTypedIRDirectFamilies(q)}
+                familyOwner:=(*families).functions[f]
+                if familyOwner==nil{return false}
+                facts:=(*families).value(familyOwner,d.writes[slot][0])
+                if len(facts)==0{return false}
+                for atom:=range facts{
+                    if atom!=(typedIRDirectAtom{kind:directFamilyConcrete,typ:atom.typ})||
+                        atom.typ==0||int(atom.typ)>=len(p.Types)||
+                        !typedIRPlainPanicClosedDecimalConcrete(p.Types[atom.typ].Go){return false}
+                }
+            }else{
+                if proof.ReuseDynamic||proof.Dynamic==nil||!types.Identical(proof.Dynamic.Go,actual){return false}
+                if !typedIRFmtSignedDecimalIntSliceSpec(&spec,actual){
+                    basic,ok:=types.Unalias(actual).Underlying().(*types.Basic)
+                    if !ok||basic.Kind()==types.Uintptr||basic.Info()&types.IsInteger==0||
+                        basic.Info()&types.IsUntyped!=0||d.methodTextFmt(){return false}
+                }
+            }
         case 'v':
             if types.Identical(actual,types.Universe.Lookup("error").Type()){
                 if !proof.ReuseDynamic||proof.Dynamic!=nil{return false}
@@ -230,6 +268,7 @@ func typedIRPlainPanicTotalFmtSite(p *IRProgram,q *typedIRInterfacePlanner,d *ty
         }
         if err:=d.value(boxID);err!=nil{return false}
     }
+    if nextBox!=at-1{return false}
     d.spec=nil
     // Canonical local loads are not an arbitrary escaped or same-block
     // mutable slot grant. Parameters/receiver have a separate actual
@@ -254,6 +293,17 @@ func typedIRPlainPanicTotalFmtSite(p *IRProgram,q *typedIRInterfacePlanner,d *ty
         }
     }}
     return true
+}
+
+// The new closed dynamic decimal family admits only predeclared
+// integral values or the separately proved exact unnamed []int
+// aggregate. No named callback, nil, formal, pointer, nested or
+// unknown family atom becomes a no-unwind leaf.
+func typedIRPlainPanicClosedDecimalConcrete(t types.Type)bool{
+    if typedIRFmtSignedDecimalIntSlice(t){return true}
+    if t==nil{return false}
+    basic,ok:=types.Unalias(t).(*types.Basic)
+    return ok&&basic.Kind()!=types.Uintptr&&basic.Info()&types.IsInteger!=0&&basic.Info()&types.IsUntyped==0
 }
 
 // Only the already admitted concrete aggregate whose visible child
