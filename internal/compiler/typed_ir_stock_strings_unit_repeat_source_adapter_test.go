@@ -155,3 +155,24 @@ func init(){go early()}
         })
     }
 }
+
+// Unlike the source/copy receipt above, execute these exact existing
+// original neutral Test roots in native Go and Go-free Rust debug/release.
+// The fixture source is unchanged; no synthesized Rust assertions.
+func TestTypedIRStockStringsUnitMixedRepeatProductionParity(t *testing.T){
+    typedIRMathPureOriginalUnitParity(t,func(t *testing.T)typedIRMathUnitFixture{
+        const pkg="example.invalid/parts-unit-proof"
+        return typedIRMathUnitFixture{
+            source:map[string]string{
+                "go.mod":"module example.invalid/parts-unit-proof\n\ngo 1.23\n",
+                "parts.go":typedIRStringUnitRepeatLibrary,
+                "parts_test.go":typedIRStringUnitRepeatTests,
+            },
+            roots:map[string]typedIRMathUnitTestRoot{
+                "TestRepeatedBoundaries":{Name:"TestRepeatedBoundaries",Package:pkg,Go:"parts_test.go"},
+                "TestSafeCounts":{Name:"TestSafeCounts",Package:pkg,Go:"parts_test.go"},
+            },
+            nativePackage:pkg,stockIter:true,
+        }
+    })
+}

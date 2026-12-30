@@ -594,6 +594,9 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
     p:=q.program
     var indexOrigin,cutOrigin,splitNOrigin,equalFoldOrigin,toLowerOrigin,splitOrigin,prefixOrigin,suffixOrigin,repeatOrigin *types.Func
     unitProfile:=typedIRMathPureOrdinaryUnit(p,p.StockProfile)
+    // Only the new direct operations belong to the checked ordinary routes.
+    // Explicit capsule byte lexical owners must see their original calls.
+    directSplitAffixProfile:=typedIRMathPureOrdinaryCommand(p,p.StockProfile)||unitProfile
     // Do not change the existing Reader-only provider or empty import
     // treatment. Activate only on actual physical canonical operations (including Index value references).
     for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
@@ -617,12 +620,15 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
             if toLowerOrigin!=nil&&toLowerOrigin!=fn{return nil,fmt.Errorf("different actual stock ToLower origin")}
             toLowerOrigin=fn
         case "Split":
+            if !directSplitAffixProfile{continue}
             if splitOrigin!=nil&&splitOrigin!=fn{return nil,fmt.Errorf("different actual stock Split origin")}
             splitOrigin=fn
         case "HasPrefix":
+            if !directSplitAffixProfile{continue}
             if prefixOrigin!=nil&&prefixOrigin!=fn{return nil,fmt.Errorf("different actual stock HasPrefix origin")}
             prefixOrigin=fn
         case "HasSuffix":
+            if !directSplitAffixProfile{continue}
             if suffixOrigin!=nil&&suffixOrigin!=fn{return nil,fmt.Errorf("different actual stock HasSuffix origin")}
             suffixOrigin=fn
         case "Repeat":

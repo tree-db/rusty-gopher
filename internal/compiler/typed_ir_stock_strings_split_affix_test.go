@@ -210,3 +210,42 @@ discarded 123456
 `
  typedIRNumericProductionParityExactHeapSourceFirst(t,"example.invalid/ordinary-stock-strings-affix-parity",func(*testing.T)string{return source},"",expected)
 }
+
+// This copied route marker is only an adjacent discovery refusal. It is
+// not a capsule manifest, selected stock owner, or a capsule grant. The
+// actual ordinary checked graph and its three physical direct calls are
+// unchanged, then restored. Explicit capsule operations are independently
+// prepared by the existing byte lexical transaction, not this discovery.
+func TestTypedIRStockStringsSplitAffixDiscoveryScope(t *testing.T){
+    p:=typedIRStringIndexTestProgram(t,`package main
+import "strings"
+func main(){println(len(strings.Split("a:b",":")),strings.HasPrefix("abc","a"),strings.HasSuffix("abc","c"))}
+`)
+    q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+    if err!=nil||q==nil||q.familyBindings==nil||stock==nil||stock.stringIndex==nil||
+        p.dependencyCapsuleInput!=nil||!typedIRMathPureOrdinaryCommand(p,p.StockProfile){t.Fatal("missing actual ordinary Split/affix graph",err)}
+    original:=stock.stringIndex
+    sites:=map[string]int{}
+    for _,site:=range original.sites{
+        if !original.splitAffixOrigin(site.origin){t.Fatal("not actual direct Split/affix call")}
+        sites[site.origin.Name()]++
+    }
+    if len(sites)!=3||sites["Split"]!=1||sites["HasPrefix"]!=1||sites["HasSuffix"]!=1||original.revalidate()!=nil{
+        t.Fatal("different original ordinary physical operation scope",sites)
+    }
+    // A copied excluded route is not enough to authorize any capsule.
+    // It must leave these operations unclaimed by the ordinary owner,
+    // in both discovery and final preparation, just as before the new
+    // cases were introduced.
+    prior:=p.dependencyCapsuleInput
+    p.dependencyCapsuleInput=&typedIRDependencyCapsuleInput{}
+    if typedIRMathPureOrdinaryCommand(p,p.StockProfile)||typedIRMathPureOrdinaryUnit(p,p.StockProfile){t.Fatal("copied excluded route accepted as ordinary")}
+    for _,discovery:=range []bool{true,false}{
+        found,e:=prepareTypedIRStringIndexProvider(q,q.familyBindings,discovery)
+        if e!=nil||found!=nil{t.Fatal("ordinary discovery stole excluded direct Split/affix operations",discovery,e)}
+    }
+    p.dependencyCapsuleInput=prior
+    if !typedIRMathPureOrdinaryCommand(p,p.StockProfile)||original.revalidate()!=nil||verifyTypedIR(p)!=nil{
+        t.Fatal("different restored actual ordinary Split/affix graph")
+    }
+}
