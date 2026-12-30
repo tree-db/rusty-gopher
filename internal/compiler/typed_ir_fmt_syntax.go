@@ -185,6 +185,24 @@ func typedIRFmtSignedDecimalIntSliceSpec(spec *typedIRFmtSpec,t types.Type)bool{
 // reached by an arbitrary runtime directive.
 func(e *irRustEmitter) staticAggregateFmtBranches(t types.Type,ref string)([]string,error){
     var parts []string
+    if _,pointer:=types.Unalias(t).(*types.Pointer);pointer{
+        demanded,err:=e.interfaces.fmtPointerAddressDemand(e.p,t)
+        if err!=nil{return nil,err}
+        if demanded{
+            actual:=e.interfaces.fmtConcreteAlready(t)
+            if actual==nil||e.pointerCarrier()!="crate::go_memory::Ptr"||e.compoundChannelBox{
+                return nil,fmt.Errorf("different actual ordinary pointer diagnostic carrier")
+            }
+            base,err:=e.base(actual.ID);if err!=nil||base.Kind!=IRTypePointer||base.Elem==0{return nil,fmt.Errorf("different actual pointer diagnostic type")}
+            elem,err:=e.rustType(base.Elem);if err!=nil{return nil,err}
+            rt,err:=e.rustType(actual.ID);if err!=nil{return nil,err}
+            memory,handled,err:=e.memoryType(actual.ID)
+            if err!=nil||!handled||rt!=memory||rt!="crate::go_memory::Ptr<"+elem+">"{
+                return nil,fmt.Errorf("different actual pointer diagnostic representation")
+            }
+            parts=append(parts,"if spec.bare_pointer_address() { const { assert!(std::mem::size_of::<"+elem+">() > 0); }; return Ok(("+ref+").diagnostic_address_bytes()); }")
+        }
+    }
     if typedIRFmtOrdinaryAggregateSupported(t){
         expression,err:=e.aggregateFmtExpression(t,ref,0,map[types.Type]bool{});if err!=nil{return nil,err}
         parts=append(parts,"if spec.ordinary_aggregate() { return "+expression+"; }")
