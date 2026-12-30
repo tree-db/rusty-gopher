@@ -18,9 +18,10 @@ import (
  "treedb.dev/readonly"
 )
 type point struct {KeyHex string; ValueHex string; Nil bool; Has bool}
+type taggedPoint struct {Boundary int; Kind string; KeyHex string; ValueHex string; Nil bool; Has bool}
 type scanRow struct {KeyHex string; ValueHex string; Nil bool}
 type scanReceipt struct {Tag string; Rows []scanRow; ErrorNil bool; CloseNil bool}
-type modeReceipt struct {Verify bool; Geometry readonly.QualificationLongGeometry; Points []point; Scans []scanReceipt; Close1 bool; Close2 bool; ClosedGet bool; ClosedHas bool; ClosedIterator bool}
+type modeReceipt struct {Verify bool; Geometry readonly.QualificationLongGeometry; Points []point; Tagged []taggedPoint; RootSearch []readonly.QualificationRootSearch; Scans []scanReceipt; Close1 bool; Close2 bool; ClosedGet bool; ClosedHas bool; ClosedIterator bool}
 type result struct {Schema string; Modes []modeReceipt}
 func longKey(sector string,i int)string{return "long/"+sector+"/"+strings.Repeat("p",192)+"/"+fmt.Sprintf("%04d",2*i)}
 func hx(s string)string{return hex.EncodeToString([]byte(s))}
@@ -42,6 +43,25 @@ func queryKeys(g readonly.QualificationLongGeometry)([]string,error){
  out:=make([]string,0,len(set))
  for k:=range set{out=append(out,k)}
  sort.Strings(out);return out,nil
+}
+func taggedKeys(g readonly.QualificationLongGeometry)([]taggedPoint,error){
+ rows,leaves:=g.Root.Indexed,g.Leaves
+ if len(rows)!=4||len(leaves)!=4{return nil,fmt.Errorf("different separator fixture geometry")}
+ out:=make([]taggedPoint,0,9)
+ seen:=map[string]bool{}
+ for i:=1;i<len(rows);i++{
+  sep:=rows[i].KeyHex
+  if len(sep)<256{return nil,fmt.Errorf("missing actual long separator")}
+  if len(leaves[i].Keys)==0||leaves[i].Keys[0].KeyHex!=sep{return nil,fmt.Errorf("different actual separator tie")}
+  left:=""
+  for _,k:=range leaves[i-1].Keys{if k.Flags&node.FlagTombstone==0&&k.KeyHex>=rows[i-1].KeyHex&&k.KeyHex<sep{left=k.KeyHex}}
+  right:=sep+"00"
+  if left==""||(i+1<len(rows)&&right>=rows[i+1].KeyHex){return nil,fmt.Errorf("missing actual neighboring separator route")}
+  for _,p:=range []taggedPoint{{Boundary:i,Kind:"left",KeyHex:left},{Boundary:i,Kind:"tie",KeyHex:sep},{Boundary:i,Kind:"right",KeyHex:right}}{
+   if seen[p.KeyHex]{return nil,fmt.Errorf("duplicate tagged query")};seen[p.KeyHex]=true;out=append(out,p)
+  }
+ }
+ return out,nil
 }
 func scan(db *readonly.DB,tag string,start,end []byte,reverse bool)(scanReceipt,error){
  var it iterator.Iterator;var err error
@@ -69,6 +89,18 @@ func observe(dir string,verify bool)(modeReceipt,error){
   if has!=(v!=nil){return out,fmt.Errorf("native Get/Has nil mismatch")}
   out.Points=append(out.Points,point{q,hex.EncodeToString(v),v==nil,has})
  }
+ tagged,err:=taggedKeys(g);if err!=nil{return out,err}
+ for _,p:=range tagged{
+  key,err:=hex.DecodeString(p.KeyHex);if err!=nil{return out,err}
+  v,e:=db.Get(key);if e!=nil{return out,e}
+  has,e:=db.Has(key);if e!=nil{return out,e}
+  if has!=(v!=nil){return out,fmt.Errorf("native tagged Get/Has nil mismatch")}
+  p.ValueHex,p.Nil,p.Has=hex.EncodeToString(v),v==nil,has
+  out.Tagged=append(out.Tagged,p)
+ }
+ routeQueries:=append([]string(nil),queries...)
+ for _,p:=range tagged{routeQueries=append(routeQueries,p.KeyHex)}
+ out.RootSearch,err=readonly.QualificationObserveRootSearch(db,g.Root,routeQueries);if err!=nil{return out,err}
  for _,r:=range []struct{Tag string; Start,End []byte; Reverse bool}{
   {"forward",nil,nil,false},{"reverse",nil,nil,true},{"long-B-forward",[]byte("long/B/"),[]byte("long/C/"),false},{"long-B-reverse",[]byte("long/B/"),[]byte("long/C/"),true},
  }{

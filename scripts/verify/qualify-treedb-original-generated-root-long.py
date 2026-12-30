@@ -8,10 +8,10 @@ from pathlib import Path
 BASE="scripts/verify/qualify-treedb-original-generated-keyflags.py"
 BASE_SHA="9e1cda07de98910dd22c39952f8612e6b5d1eaf032531b31dce51e27d97a2114"
 DIR="testdata/typed_ir/treedb_readonly_generated_root_long"
-EXT_SHA="eab9d2c217e3869681221b8f05f73faf02250ec9383c1fc88b7de7beb54e857d"
-ROOT_BRIDGE_SHA="16fd62a9bed53655786da2ac498acf10e9269817a072fea460767de9d9d74cec"
-ROOT_READ_SHA="25c78a28adcc7930b537d75013cee545bc10bf1bbe0a1b4204f2178676ba4323"
-DRIVER_SHA="d2ae6b498dab1f2788a105c30000ab0c1091fe4597e5d06e4141b4d674b0a20c"
+EXT_SHA="1bf6b0c0cc2d17d292bddd7d822abaf2158afca4a89b931944519a8f458b66e8"
+ROOT_BRIDGE_SHA="bc0062e73cd4e5c999e7defe392dae4abb4ded4da736aa4eb72b6af07db192eb"
+ROOT_READ_SHA="b258128b8547fb6feb8ae2711bfc6a4deb51913d496b1ad97028b37f17bc0c1e"
+DRIVER_SHA="fa4b7f987a16e5eb01b2e2386c4840e5083c2fc26eeeebd51bd86d2cb0644df5"
 PROFILE_SHA="f58518d4f11c8faade3aeb6788e9462f19a6c48799ca4206756e9efb924472c6"
 PACKAGE="treedb-readonly-generated-root-long"
 PINS={
@@ -20,18 +20,18 @@ PINS={
   "internal/node/node.go": "38c41690394708d3940676d0b6bed7658e1bb06eeb9d17e7f7d9f1410f93e737",
   "internal/node/internal.go": "d9839a8251ea856635f93f15fa53838924a7fc32850f3b63764df3f23d311de0",
   "internal/node/leaf.go": "347506c0f13572e8378a897dbee8c6c4e703c52ec00c108f3e7d32a32af117ce",
-  "main.go": "33641a00f93e206613693b9151c33e4fa515a269f6e7b4cb18dc3de1fe1b1407",
+  "main.go": "2baf0ff8a6b6890407a4907de400e72f58f34c764f51e9f3da92a1278966487c",
   "internal/node/leaf_prefix_v2.go": "c23f1ac75921a51ca9c9adee5ef2e62b785e699ba54f4f3c9eb693177c5a81d3",
   "internal/node/leaf_columnar.go": "fe86ffaa72f474af60f74267e86a55e31c88d22d671d3ed36924e0d3348ee5c7",
   "internal/node/leaf_valueptr.go": "98f2c11c12cfd386409e02d5308cd7dddfa27a827a53f173175595ff2de3910f",
   "internal/node/value_bridge.go": "338cacc7e530fb9b2dda5935a38c60e282ea0dfffe1a03e2f8e0108a6b2142d1",
   "internal/node/builder.go": "0256b6783ea7eb027fc04c99eb9836c46cf35a72a34bb8408759bae0a256a49b",
   "internal/node/search_bridge.go": "fd8897700c43f2d575446acf73abd0f25aa276f50ab49ec924ceb6188b3b1823",
-  "internal/node/internal_prefix.go": "a292e4826f512e509230f62d55600f67f8fdf79abb6fbb991d87a476e5e3ce94",
+  "internal/node/internal_prefix.go": "7762e7d89c9b0a806fa02930d2948f697f89f798aa5274dd8aad329d8496786a",
   "engine/page/child_ref.go": "7dfdc51c569213a6fe2334dec56097077cc52347bbac39451286f39a298d02e2",
   "engine/page/value_ptr_flags.go": "cc54e83e652c842ec4b084b4a4da56b1a8de241a71f23b8b38cfc01b05b3e205",
   "engine/page/value_log.go": "d947904e44d8fbf4031448e820c05901a2b27bbf11215061211897a1c5a0f4e9",
-  "internal/node/root_bridge.go": "5fccd0b00faf563e6572561241b58c191c51a7a81d6fa11eaff713ffa277c7bc"
+  "internal/node/root_bridge.go": "fd09d0e7d2b0f64577ca14b36ebfdba45ef571cad24c7f43163c74ae365dde27"
 }
 
 def req(x,why):
@@ -51,7 +51,7 @@ def source_map(base,repo):
     s=base.source_map(repo)
     req({k:base.sha(v) for k,v in s.items()}==base.SOURCE_PINS,"different old exact qualified ordinary restart source")
     e=json.loads(base.checked(repo,DIR+"/root-source.json",EXT_SHA))
-    req(e["schema"]=="treedb-original-generated-root-extension/v1" and e["original"]=="2981ed978647a4c197912596e2581eec663cd9fd"
+    req(e["schema"]=="treedb-original-generated-root-extension/v2" and e["original"]=="2981ed978647a4c197912596e2581eec663cd9fd"
         and e["original_tree"]=="71db458e2a0bdf346cfcc62423a7fa4d40a7d608"
         and e["original_blobs"]=={"internal_prefix":"2616c0bb4cf48f4638a657f0d2219faf375b9a5c","node":"19d2e66ed14bf807759a152419c17c4abf7fd0e1","child_ref":"b67896ef0819271935013d5bd0bf0ca0c1935eeb","value_ptr_flags":"b0ae9af515fd01ba4c42b30161f87af6f26c7f83","value_log":"ab4b274c28c386ede931f045b0a6dafb9d8bd70c"} and e["native_builder_page_sha256"]=="4de81f5fb22bc98ccd43dea420c521c70999790a9469d75a01a5c44af3ae7a31",
         "different exact original root declaration provenance")
@@ -87,12 +87,19 @@ def exact_root_abi(base,generated,root,abi):
     # Physical original declarations, not the synthetic wrappers alone.
     orig=base.raw(generated/"src/go/internal/node/internal_prefix.rs")
     page=base.raw(generated/"src/go/engine/page/child_ref.rs")
-    req(re.search(rb"^pub fn s_140_g_getInternalPrefixEntryRefView\(",orig,re.M) is not None and re.search(rb"^pub fn s_146_g_ValuePtr\(",page,re.M) is not None
-        and b.count(b"crate::ir_pkg_3_g_node::s_140_g_getInternalPrefixEntryRefView(")==1
-        and b.count(b"crate::ir_pkg_2_g_page::s_146_g_ValuePtr(")==1
-        and base.exported(generated,root,"go/internal/node/internal_prefix.rs",b"s_140_g_getInternalPrefixEntryRefView")==b"crate::ir_pkg_3_g_node::s_140_g_getInternalPrefixEntryRefView"
-        and base.exported(generated,root,"go/engine/page/child_ref.rs",b"s_146_g_ValuePtr")==b"crate::ir_pkg_2_g_page::s_146_g_ValuePtr","different selected original physical root operations")
-    abi["root_entry"]=get_export;abi["root_value_ptr"]=ptr_export;abi["root_child_record"]=child;abi["root_log_record"]=log
+    req(re.search(rb"^pub fn s_147_g_getInternalPrefixEntryRefView\(",orig,re.M) is not None and re.search(rb"^pub fn s_153_g_ValuePtr\(",page,re.M) is not None
+        and b.count(b"crate::ir_pkg_3_g_node::s_147_g_getInternalPrefixEntryRefView(")==1
+        and b.count(b"crate::ir_pkg_2_g_page::s_153_g_ValuePtr(")==1
+        and base.exported(generated,root,"go/internal/node/internal_prefix.rs",b"s_147_g_getInternalPrefixEntryRefView")==b"crate::ir_pkg_3_g_node::s_147_g_getInternalPrefixEntryRefView"
+        and base.exported(generated,root,"go/engine/page/child_ref.rs",b"s_153_g_ValuePtr")==b"crate::ir_pkg_2_g_page::s_153_g_ValuePtr","different selected original physical root operations")
+    search_shape=rb"\(mut "+base.IDENT+rb": crate::go_memory::Ptr<crate::go_memory_types::("+base.RECORD+rb")>, mut "+base.IDENT+rb": crate::go_memory::Slice<u8>\) -> \(u16, crate::go_memory_types::("+base.RECORD+rb"), bool, crate::go_interface::InterfaceValue\) \{$"
+    search,snode,sref=base.unique(re.findall(rb"^pub fn (s_[0-9]+_g_ObserveInternalRootSearch)"+search_shape,b,re.M),"actual root search bridge")
+    original,onode,oref=base.unique(re.findall(rb"^pub fn (s_[0-9]+_g_searchInternalPrefix)"+search_shape,orig,re.M),"actual original root search")
+    search_export=base.exported(generated,root,"go/internal/node/root_bridge.rs",search)
+    original_export=base.exported(generated,root,"go/internal/node/internal_prefix.rs",original)
+    req(snode==onode==receiver and sref==oref==child and search_export==b"crate::ir_pkg_3_g_node::s_68_g_ObserveInternalRootSearch"
+        and original_export==b"crate::ir_pkg_3_g_node::s_156_g_searchInternalPrefix" and b.count(original_export+b"(")==1,"different selected original root search ABI/owner")
+    abi["root_entry"]=get_export;abi["root_value_ptr"]=ptr_export;abi["root_child_record"]=child;abi["root_log_record"]=log;abi["root_search"]=search_export
     return abi
 
 def assemble(base,repo,source,generated,out,receipt):
@@ -129,6 +136,30 @@ def assemble(base,repo,source,generated,out,receipt):
     assets={k:base.checked(repo,k,v) for k,v in base.ASSETS.items()}
     leaf=base.leaf_derived(assets[base.BASE_LEAF]);reader=base.reader_derived(assets[base.BASE_READER])
     req(base.sha(leaf)=="94f2460934e603e67135210a995e2c508f7ee16c6d58435bc94e19b2ff8dd1d6" and base.sha(reader)=="90b4db699c2ff7baaf454b7c825061c8022e7283429910a4513eec959d907f72","different prior leaf or reader derivation")
+    # Root-specific accepted point route: preserve prior derived reader and
+    # mechanically replace only point search, ownership, pointer handoff.
+    old_reader=reader
+    changes=[
+      (b"opts:OpenOptions,children:Vec<Child>,frontiers:",b"opts:OpenOptions,children:Vec<Child>,root_search:Option<crate::generated_root::ValidatedRootSearch>,frontiers:"),
+      (b"let children=decode_children(&index,checked.selected,opts.max_key_bytes).map_err(ReaderError::Layout)?;",b"let (children,root_search)=decode_children(&index,checked.selected,opts.max_key_bytes).map_err(ReaderError::Layout)?;"),
+      (b"owner,opts,children,frontiers:checked.frontiers,closed:false",b"owner,opts,children,root_search:Some(root_search),frontiers:checked.frontiers,closed:false"),
+      (b"self.load_leaf_query(i,None)?",b"self.load_leaf_query(i,None,None)?"),
+      (b"fn load_leaf_query(&self,i:usize,target:Option<&[u8]>)->R<(Vec<Row>,Option<(usize,bool)>)>{",b"fn load_leaf_query(&self,i:usize,target:Option<&[u8]>,point_pointer:Option<ReadPtr>)->R<(Vec<Row>,Option<(usize,bool)>)>{"),
+      (b"        let page=self.read(child.pointer)?;",b"        let pointer=match (target,point_pointer){\n            (Some(_),Some(p))=>{\n                if p.file_id!=child.pointer.file_id||p.offset!=child.pointer.offset||p.length!=child.pointer.length{return Err(ReaderError::InvalidFormat);}\n                p\n            },\n            (None,None)=>child.pointer,\n            _=>return Err(ReaderError::InvalidFormat),\n        };\n        let page=self.read(pointer)?;"),
+      (b"let (rows,search)=self.load_leaf_query(self.child_index(key),Some(key))?;",b"let (index,pointer)=self.root_search.as_ref().ok_or(ReaderError::InvalidFormat)?.search(key).map_err(ReaderError::Layout)?;\n        let (rows,search)=self.load_leaf_query(index,Some(key),Some(pointer))?;"),
+      (b"self.children.clear();self.frontiers.clear();a.and(b)",b"self.root_search.take();self.children.clear();self.frontiers.clear();a.and(b)"),
+    ]
+    for before,after in changes:reader=base.once(reader,before,after)
+    inv=reader
+    for before,after in reversed(changes):inv=base.once(inv,after,before)
+    req(inv==old_reader,"noninvertible accepted generated root point route")
+    # Qualification-only observation at the actual validated point-search call.
+    # The original generated search, accepted result and downstream checks are unchanged.
+    old_leaf=leaf
+    anchor=b"        Some(key) if sorted=>Some(keys.search(key,&entries)?),"
+    hook=b"        Some(key) if sorted=>{crate::reader_driver::observe_tagged_page(key,page)?;Some(keys.search(key,&entries)?)},"
+    leaf=base.once(leaf,anchor,hook)
+    req(base.once(leaf,hook,anchor)==old_leaf,"noninvertible qualification-only leaf route observation")
     bridge=base.checked(repo,base.BRIDGE_PATH,base.BRIDGE_SHA)
     req(bridge.count(b"@NODE_RECORD@")==2,"different prior leaf bridge record placeholders")
     bridge=bridge.replace(b"@NODE_RECORD@",abi["record"])
@@ -157,7 +188,7 @@ def assemble(base,repo,source,generated,out,receipt):
     req(b"key.extend_from_slice" not in rootread and b"generated.observe(i,raw.key_len)" in rootread and b"pointer:observed.accepted_pointer()" in rootread
         and rootread.count(b"pointer(raw.file,raw.offset,raw.raw_hint,raw.sub_index)")==1,
         "handwritten accepted root key or pointer remains")
-    req(b"binary_search_by" not in reader and b"self.load_leaf_query(self.child_index(key),Some(key))" in reader and b"keys.search(key,&entries)" in leaf,"different accepted point-search route")
+    req(b"binary_search_by" not in reader and b"self.load_leaf_query(self.child_index(key),Some(key))" not in reader and b"self.load_leaf_query(index,Some(key),Some(pointer))" in reader and b"let page=self.read(pointer)?;" in reader and b"keys.search(key,&entries)" in leaf,"different accepted generated root/leaf point-search route")
     host={"src/go_native_local_inventory.rs":assets["internal/compiler/runtime/go_native_local_inventory.rs"]+assets["internal/compiler/runtime/go_native_local_inventory_read.rs"],
           "src/codec.rs":assets["testdata/typed_ir/treedb_readonly_codec_dict0/codec.rs"],
           "src/vlog_read.rs":assets["testdata/typed_ir/treedb_readonly_vlog_owned_read/vlog_read.rs"],
@@ -178,7 +209,7 @@ def assemble(base,repo,source,generated,out,receipt):
         "generated_original":original,"assembled":actual,"exact_retained_generated_files":sorted(retained),"outer_main_before":base.pin(root),"outer_main_after":base.pin(composed),
         "preserved_initializers_utf8":init.decode(),"actual_abi":{k:v.decode() for k,v in abi.items()},"host_assets":{k:base.pin(v) for k,v in host.items()},
         "locked_dependency_union_before":base.pin(old_bound_lock),"locked_dependency_union_after":base.pin(lock),
-        "qualification_only_original_source_entry":"--qualify-original-source-probe","no_handwritten_accepted_root_key_or_pointer":True,
+        "qualification_only_original_source_entry":"--qualify-original-source-probe","no_handwritten_accepted_root_key_or_pointer":True,"no_handwritten_accepted_point_root_route":True,
         "scope":"default explicit heap root+ordinary prior leaf reader only; no readable or whole TreeDB claim"},sort_keys=True,indent=2)+"\n").encode())
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("phase",choices=["prepare","assemble"])

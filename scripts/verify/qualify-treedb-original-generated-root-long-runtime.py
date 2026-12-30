@@ -12,18 +12,18 @@ DIR="testdata/typed_ir/treedb_readonly_generated_root_long"
 ASSEMBLER="scripts/verify/qualify-treedb-original-generated-root-long.py"
 PACKAGE="treedb-readonly-generated-root-long"
 INPUTS={
-  "scripts/verify/qualify-treedb-original-generated-root-long.py": "5f13b9de03efc136834885a33ea50ba88d327c9cc7e86f03d6d320bbb141ecd3",
-  "testdata/typed_ir/treedb_readonly_generated_root_long/root-source.json": "eab9d2c217e3869681221b8f05f73faf02250ec9383c1fc88b7de7beb54e857d",
-  "testdata/typed_ir/treedb_readonly_generated_root_long/generated-root.rs": "16fd62a9bed53655786da2ac498acf10e9269817a072fea460767de9d9d74cec",
-  "testdata/typed_ir/treedb_readonly_generated_root_long/root-read-derived.rs": "25c78a28adcc7930b537d75013cee545bc10bf1bbe0a1b4204f2178676ba4323",
-  "testdata/typed_ir/treedb_readonly_generated_root_long/reader-driver.rs": "d2ae6b498dab1f2788a105c30000ab0c1091fe4597e5d06e4141b4d674b0a20c",
-  "testdata/typed_ir/treedb_readonly_generated_root_long/reader-oracle.py": "01205bb939bfe9efe9b649d84197405951ed5b15dbd72113471366b2d2341268",
+  "scripts/verify/qualify-treedb-original-generated-root-long.py": "5c843edd268099337c28a47a47f36fa10ae61bfbedc4d982a9b7ba9a8041ce0e",
+  "testdata/typed_ir/treedb_readonly_generated_root_long/root-source.json": "1bf6b0c0cc2d17d292bddd7d822abaf2158afca4a89b931944519a8f458b66e8",
+  "testdata/typed_ir/treedb_readonly_generated_root_long/generated-root.rs": "bc0062e73cd4e5c999e7defe392dae4abb4ded4da736aa4eb72b6af07db192eb",
+  "testdata/typed_ir/treedb_readonly_generated_root_long/root-read-derived.rs": "b258128b8547fb6feb8ae2711bfc6a4deb51913d496b1ad97028b37f17bc0c1e",
+  "testdata/typed_ir/treedb_readonly_generated_root_long/reader-driver.rs": "fa4b7f987a16e5eb01b2e2386c4840e5083c2fc26eeeebd51bd86d2cb0644df5",
+  "testdata/typed_ir/treedb_readonly_generated_root_long/reader-oracle.py": "a79325837e393122bc2b8e8199855eaf90dd39d8f6830b5706427f03288596e0",
   "testdata/typed_ir/treedb_readonly_generated_root_long/native-writer.go": "ed5451fadc480d756da0eaa4e4c299daf5a87382ec8f073d500cdad138e14d8b",
-  "testdata/typed_ir/treedb_readonly_generated_root_long/native-geometry.go": "2c3e466902b638bc2c08d413cd1f25f1bba691b35819f8be3e55d760667d5461",
-  "testdata/typed_ir/treedb_readonly_generated_root_long/native-observer.go": "4b5c559c9c3269b73a286846395b345e69234d4dcbfd573b5986c00258bacd8b",
-  "testdata/typed_ir/treedb_readonly_generated_root_long/native-checker.py": "0188e7edce518f2de6115049e9dd3937fb2248a915f5b9a74df433b997486c6a"
+  "testdata/typed_ir/treedb_readonly_generated_root_long/native-geometry.go": "6d494de86fff01943fc50c369dc8c0d8668129c05cc8bf035624cf44ab83914b",
+  "testdata/typed_ir/treedb_readonly_generated_root_long/native-observer.go": "33f6084ed82a8e35e5313beb72a10f32050cc9b711145bffb95e2dd7474f6179",
+  "testdata/typed_ir/treedb_readonly_generated_root_long/native-checker.py": "9d4e506b5fcc309a2dcf4c6f389d8e6f7ec7013af8c04331bbf827a7b5ecb4ec"
 }
-SOURCE_ORACLE_SHA="524d4a0be06d5b54988b5031f5cd8de64a23b2221c949ebc4bbcc9088e353a08"
+SOURCE_ORACLE_SHA="9a6830e75330130eff68d9b9d73bdf1bc2498a725a26c7458c2134fe2cc62520"
 PROFILE_SHA="f58518d4f11c8faade3aeb6788e9462f19a6c48799ca4206756e9efb924472c6"
 HEAP_FLAG="-gcflags=all=-d=variablemakethreshold=0"
 PHASE="initial"
@@ -88,8 +88,8 @@ def native_long(prior,repo,checkout,r,go,env,native,logs):
         req(native.census(proof/"database")==json.loads(prior.raw(proof/"database.before.json")),"native fixture bytes changed")
         # Independent preparation consumes only checked native actual receipt;
         # no expected value ever enters the Rust binary.
-        run(logs,"private-long-key-only-oracle",[Path(sys.executable).resolve(strict=True),"-B",repo/DIR/"reader-oracle.py","prepare",proof/"native.json",logs/"native-long-independent-checker.stdout",proof/"queries.hex",proof/"expected.stderr"],proof,native_env,timeout=60)
-        result={k:v for k,v in oracle.items() if k not in ("query_keys_hex","native","reference")}
+        run(logs,"private-long-key-only-oracle",[Path(sys.executable).resolve(strict=True),"-B",repo/DIR/"reader-oracle.py","prepare",proof/"native.json",logs/"native-long-independent-checker.stdout",proof/"queries.hex",proof/"expected.stderr",proof/"tagged-queries.tsv"],proof,native_env,timeout=60)
+        result={k:v for k,v in oracle.items() if k not in ("query_keys_hex","tagged_routes","native","reference")}
         result.update({"writer_status":0,"observer_status":0,"source_files":len(before),"selected_external":selected,"actual_database_inverse":True,
             "native_writer_scope":"separate authored long fixture using untouched original public writer","source_probe_oracle_separate":True})
     finally:
@@ -107,8 +107,8 @@ def source_assembly(prior,repo,r,go,env,logs):
     native_probe=r/"source-probe-native"
     run(logs,"source-probe-native-build",[go,"build","-p=1","-buildvcs=false",HEAP_FLAG,"-o",native_probe,"."],source,env,timeout=600)
     out,err=run(logs,"source-probe-native",[native_probe],source,{"PATH":"/usr/bin:/bin","HOME":env["HOME"],"TMPDIR":env["TMPDIR"],"LC_ALL":"C","TZ":"UTC"},timeout=60)
-    req(out==b"" and len(err.splitlines())==136 and prior.sha(err)==SOURCE_ORACLE_SHA
-        and sum(x.startswith(b"internal-root ") for x in err.splitlines())==26 and sum(x.startswith(b"restart-search ") for x in err.splitlines())==28,"different exact independent source-union native oracle")
+    req(out==b"" and len(err.splitlines())==173 and prior.sha(err)==SOURCE_ORACLE_SHA
+        and sum(x.startswith(b"internal-root ") for x in err.splitlines())==26 and sum(x.startswith(b"restart-search ") for x in err.splitlines())==28 and sum(x.startswith(b"internal-search ") for x in err.splitlines())==37,"different exact independent source-union native oracle")
     run(logs,"build-current-compiler",[go,"build","-p=1","-buildvcs=false","-o",compiler,"."],repo,env,timeout=600)
     run(logs,"default-emit",[compiler,"translate","--source",source,"--package",".","--postprocess","none","--backend","typed-ir","--tests","omit","--append-profile","go1.26.3-linux-amd64-v1-heap","--out",generated],r,env,timeout=180)
     before=prior.tree(generated)
@@ -116,7 +116,7 @@ def source_assembly(prior,repo,r,go,env,logs):
     run(logs,"default-assemble",[py,"-B",repo/ASSEMBLER,"assemble","--repository",repo,"--source",source,"--generated",generated,"--out",assembled,"--receipt",r/"assembly-default.json"],r,env,timeout=120)
     rec=json.loads(prior.raw(r/"assembly-default.json"))
     req(rec["runtime_qualified"] is False and rec["generated_original"]==before and rec["assembled"]==prior.tree(assembled) and prior.tree(generated)==before,"different actual source assembly inverse")
-    return compiler,{"generated_files":len(before),"assembled_files":len(rec["assembled"]),"retained_generated_files":len(rec["exact_retained_generated_files"]),"native_source_probe_rows":136,"assembly":prior.pin(prior.raw(r/"assembly-default.json"))}
+    return compiler,{"generated_files":len(before),"assembled_files":len(rec["assembled"]),"retained_generated_files":len(rec["exact_retained_generated_files"]),"native_source_probe_rows":173,"assembly":prior.pin(prior.raw(r/"assembly-default.json"))}
 def public_source_evidence(prior,r,evidence,compiler):
     # Only explicit source, source receipt, generated physical artifacts and
     # assembly receipt. No private native fixture, DB, transcript or ledger.
@@ -220,26 +220,26 @@ def rust_runtime(prior,repo,r,logs,proof,native,minlz,result):
             local={x for x in linked if x.startswith(str(crate)+"/")}
             req(wanted==local and not any(x.endswith(".go") for x in linked),"different actual exact local Rust linkage")
             ps,pe=prior.run(logs,tag+"-source-probe",[exe,"--qualify-original-source-probe"],r,run_base,timeout=180)
-            req(ps==b"" and pe==prior.raw(logs/"source-probe-native.stderr") and len(pe.splitlines())==136,"actual generated original union probe mismatch")
-            rootledger=logs/(tag+".root-ledger");leafledger=logs/(tag+".leaf-ledger")
+            req(ps==b"" and pe==prior.raw(logs/"source-probe-native.stderr") and len(pe.splitlines())==173,"actual generated original union probe mismatch")
+            rootledger=logs/(tag+".root-ledger");leafledger=logs/(tag+".leaf-ledger");routeledger=logs/(tag+".route-ledger");rootsearchledger=logs/(tag+".root-search-ledger")
             try:
-                prior.run(logs,tag+"-reader",[exe,db,proof/"queries.hex"],r,dict(run_base,RG_ROOT_LEDGER=str(rootledger),RG_KEYFLAGS_LEDGER=str(leafledger)),timeout=180)
+                prior.run(logs,tag+"-reader",[exe,db,proof/"queries.hex",proof/"tagged-queries.tsv"],r,dict(run_base,RG_ROOT_LEDGER=str(rootledger),RG_KEYFLAGS_LEDGER=str(leafledger),RG_ROOT_ROUTE_LEDGER=str(routeledger),RG_ROOT_SEARCH_LEDGER=str(rootsearchledger)),timeout=180)
             except Exception:
                 result["first_runtime_boundary"]=safe_runtime_refusal(prior,logs,tag+"-reader")
                 raise
             receipt,_=prior.run(logs,tag+"-independent-oracle",[Path(sys.executable).resolve(strict=True),"-B",repo/DIR/"reader-oracle.py","verify",
-                    proof/"native.json",logs/"native-long-independent-checker.stdout",proof/"queries.hex",proof/"expected.stderr",logs/(tag+"-reader.stdout"),
-                    logs/(tag+"-reader.stderr"),logs/(tag+"-reader.status"),rootledger,leafledger],r,run_base,timeout=60)
-            measure=json.loads(receipt);both=(prior.raw(rootledger),prior.raw(leafledger))
+                    proof/"native.json",logs/"native-long-independent-checker.stdout",proof/"queries.hex",proof/"expected.stderr",proof/"tagged-queries.tsv",logs/(tag+"-reader.stdout"),
+                    logs/(tag+"-reader.stderr"),logs/(tag+"-reader.status"),rootledger,leafledger,routeledger,rootsearchledger],r,run_base,timeout=60)
+            measure=json.loads(receipt);both=(prior.raw(rootledger),prior.raw(leafledger),prior.raw(routeledger),prior.raw(rootsearchledger))
             if first is None:first=both
-            else:req(both==first,"different actual original root/leaf ledgers across build modes")
+            else:req(both==first,"different actual original root/leaf/tagged route/root search ledgers across build modes")
             refusal=controls(prior,r,logs,db,exe,run_base,tag)
             req(prior.tree(crate)==before and prior.tree(vendor)==vend_before and prior.tree(minlz)==min_before and prior.raw(crate/"Cargo.lock")==lock and native.census(db)==db_before,"source/lock/vendor/MinLZ/database inverse")
             # Only aggregate counts published, no private ledger or transcript hashes/keys.
             measure.pop("root_ledger");measure.pop("leaf_ledger")
-            profiles.append({"layout":"default","mode":mode,"status":0,"actual_source_probe_rows_equal":136,"linked_local_rust_files":len(wanted),
+            profiles.append({"layout":"default","mode":mode,"status":0,"actual_source_probe_rows_equal":173,"linked_local_rust_files":len(wanted),
                 "go_in_build_or_runtime_path":False,"actual_registry_packages":package_count,"actual_open_refusals":refusal,"actual_long_reader":measure,"binary":prior.pin(prior.raw(exe))})
-        return {"profiles":profiles,"compact_root_preflight_typed_controls":preflight,"both_private_ledgers_equal":True,"locked_registry":registry,"registry_licenses":licenses,
+        return {"profiles":profiles,"compact_root_preflight_typed_controls":preflight,"both_private_ledgers_equal":True,"both_private_route_ledgers_equal":True,"both_private_root_search_ledgers_equal":True,"locked_registry":registry,"registry_licenses":licenses,
             "vendor_exact_file_census_inverse":True,"minlz_exact_source_inverse":True,"actual_database_inverse":True}
     finally:
         prior.PACKAGE=old_package

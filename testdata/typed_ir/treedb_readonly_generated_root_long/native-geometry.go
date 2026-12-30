@@ -167,3 +167,39 @@ func QualificationCaptureLongGeometry(db *DB)(QualificationLongGeometry,error){
  if out.Live!=381||out.PointerLive==0||out.InlineLive==0||out.LongBoundaries==0{return QualificationLongGeometry{},fmt.Errorf("actual authored long fixture coverage gate: live %d pointer %d inline %d boundaries %d",out.Live,out.PointerLive,out.InlineLive,out.LongBoundaries)}
  return out,nil
 }
+
+ // Qualification-only direct original node search observations on the same
+ // validated selected native root page; not public Get/Has instrumentation.
+ type QualificationRootSearch struct {
+  KeyHex string
+  Method string
+  RootSHA256 string
+  Found bool
+  Ref QualificationRootRow
+ }
+ func QualificationObserveRootSearch(db *DB,root QualificationRootReceipt,queries []string)([]QualificationRootSearch,error){
+  if db==nil||db.closed.Load(){return nil,fmt.Errorf("native search requires open DB")}
+  selected,err:=selectRoot(db.pager,db.vlog,false);if err!=nil{return nil,err}
+  if selected.userRootPageID!=root.UserRootPageID||selected.totalPages!=root.TotalPages{return nil,fmt.Errorf("different native selected root for search")}
+  img,err:=db.pager.Get(selected.userRootPageID);if err!=nil{return nil,err}
+  if len(img)!=page.PageSize||!page.VerifyChecksumNonMutating(img){return nil,fmt.Errorf("native search root checksum/size")}
+  hdr:=page.DecodeHeader(img);before:=sha256.Sum256(img)
+  if hdr.PageID!=root.UserRootPageID||hdr.Flags!=0x9083||hdr.Count!=root.Count||fmt.Sprintf("%x",before)!=root.PageSHA256{return nil,fmt.Errorf("different actual native root image")}
+  n:=node.NewNodeView(img)
+  if n.Type()!=page.PageTypeInternal||n.Count()!=root.Count{return nil,fmt.Errorf("native search original Node header mismatch")}
+  out:=make([]QualificationRootSearch,0,2*len(queries))
+  for _,q:=range queries{
+   key,err:=hex.DecodeString(q);if err!=nil{return nil,err}
+   for _,method:=range []string{"get","has"}{
+    idx,found:=n.SearchInternal(key)
+    ref,refFound,e:=n.SearchInternalChildRef(key)
+    if e!=nil{return nil,e}
+    if found!=refFound||!found||idx>=root.Count{return nil,fmt.Errorf("native original root search result")}
+    // Search returns no key; do not fabricate a returned separator.
+    row,e:=qualificationRootRow(int(idx),nil,ref);if e!=nil{return nil,e}
+    out=append(out,QualificationRootSearch{q,method,root.PageSHA256,found,row})
+   }
+  }
+  if sha256.Sum256(img)!=before{return nil,fmt.Errorf("native root search bytes changed")}
+  return out,nil
+ }
