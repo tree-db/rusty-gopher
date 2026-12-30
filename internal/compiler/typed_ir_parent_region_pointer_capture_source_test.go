@@ -252,7 +252,7 @@ func main(){
    }}
    if direct!=1||literal!=1{t.Fatal("actual direct trigger and literal-launch roster differs")}
    plan,err:=prepareTypedIRSharedPointers(p,q)
-   if plan!=nil||err==nil||!strings.Contains(err.Error(),"unproved spawned empty-interface closure"){
+   if plan!=nil||err==nil||err.Error()!="shared pointer worker requires closed ordinary generated storage: unproved actual spawned shared closure"{
     t.Fatal("pointer-only direct trigger did not reach the actual unsupported literal launch",plan,err)
    }
    return

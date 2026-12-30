@@ -166,6 +166,9 @@ func(l *irASTLower) goClosureStmt(x *ast.GoStmt,ref typedIRCallableRef){
     for k,capture:=range closure.Captures{
         if typedIRLiteralWaitGroupType(capture.Type)!=nil{
             if !typedIRLiteralWaitGroupCapture(l.p,capture){l.bad(x,typedIRGoClosureCaptureRefusal)}
+        }else if typedIRStablePointerRecord(capture.Type)!=nil{
+            if len(closure.Captures)!=1{l.bad(x,typedIRGoClosureCaptureRefusal)}
+            if _,ok:=typedIRStablePointerCapture(l.p,capture,literal);!ok{l.bad(x,typedIRGoClosureCaptureRefusal)}
         }else if _,ok:=typedIRGoImmutableCapture(l.p,capture);!ok{l.bad(x,typedIRGoClosureCaptureRefusal)}
         slot:=slots[k]
         if slot==0||int(slot)>=len(l.program.Symbols){l.bad(x,reject)}
@@ -424,6 +427,17 @@ func verifyTypedIRGoClosureBinding(b *typedIRInstanceBindings,owner *IRFunction,
             // group-related physical rows and lifetime before worker launch.
             if !typedIRLiteralWaitGroupCapture(source,capture)||s.Object!=capture.Var||!types.Identical(p.Types[s.Type].Go,capture.Type)||
                 final&&(!typedIRLiteralWaitGroupFrame(owner,true,slot)||!typedIRLiteralWaitGroupFrame(target,false,slot)||!typedIRWorkerLocalCells(b,owner)){
+                return fmt.Errorf("%s",typedIRGoClosureCaptureRefusal)
+            }
+            continue
+        }
+        if typedIRStablePointerRecord(capture.Type)!=nil{
+            // Provisional source/ordered sample alone grants no Send.
+            // The ordinary complete pointer carrier revalidates the
+            // actual stable slot and every physical field lens.
+            proof,ok:=typedIRStablePointerCapture(source,capture,literal)
+            if !ok||len(closure.Captures)!=1||s.Object!=capture.Var||!types.Identical(p.Types[s.Type].Go,capture.Type)||
+                final&&!typedIRStablePointerCaptureIR(b,owner,target,i,capture,slot,proof){
                 return fmt.Errorf("%s",typedIRGoClosureCaptureRefusal)
             }
             continue

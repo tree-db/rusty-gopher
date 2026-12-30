@@ -26,6 +26,7 @@ type typedIRSharedPointerPlan struct {
     program *IRProgram
     values map[IRTypeID]bool
     emptyInterface bool
+    pointerLiteral bool // exact stable pointer capture, not finite empty-interface authority
     workerGlobals *typedIRWorkerGlobals
     equal *typedIRSharedEqualPlan
     parentMaps *typedIRParentMaps
@@ -108,7 +109,8 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
                     if id==0||int(id)>=len(p.Types){continue}
                     t:=p.Types[id].Go
                     hasEmpty:=typedIRContainsSharedInterface(t,map[types.Type]bool{})
-                    if hasEmpty || (i.Op==IRGo&&typedIRContainsPointer(t,map[types.Type]bool{})) {
+                    stableLiteral:=i.Op==IRGoClosure&&n<i.Index&&typedIRStablePointerRecord(t)!=nil
+                    if hasEmpty || stableLiteral || (i.Op==IRGo&&typedIRContainsPointer(t,map[types.Type]bool{})) {
                         if trigger==nil{hit:=*i;trigger=&hit}
                         empty=empty||hasEmpty
                     }
@@ -186,13 +188,39 @@ func validateTypedIRSharedCarrier(p *IRProgram,q *typedIRInterfacePlanner,empty 
     plan.equal=prepareTypedIRSharedEqual(plan,q)
     boolTemps:=prepareTypedIRSharedBoolTemps(p,q)
     outer:=map[*IRFunction]map[IRSymbolID]bool{}
-    if empty {
+    // Pointer-only spawned literals have their own actual source/IR
+    // mode. Never turn on the finite empty-interface permission to
+    // carry a pointer. The sole stable captured pointer and entered
+    // worker are independently proved before the whole carrier below.
+    pointerLiterals:=0
+    for _,f:=range p.Functions{
+        if f==nil{return fail("missing actual generated body")}
+        for _,block:=range f.Blocks{for _,i:=range block.Instrs{
+            if i.Op!=IRGoClosure{continue}
+            if i.Index<0||i.Index>len(i.Inputs){return fail("different actual literal capture census")}
+            for n,v:=range i.Inputs[:i.Index]{
+                if v==0||int(v)>=len(f.Values){return fail("unproved actual literal capture value")}
+                id:=f.Values[v].Type
+                if id==0||int(id)>=len(p.Types){return fail("unproved actual literal capture type")}
+                if typedIRStablePointerRecord(p.Types[id].Go)==nil{continue}
+                if empty||n!=0||i.Index!=1||len(i.Inputs)!=1||pointerLiterals!=0{return fail("mixed or unproved stable pointer literal")}
+                pointerLiterals++
+            }
+        }}
+    }
+    plan.pointerLiteral=pointerLiterals==1
+    if empty||plan.pointerLiteral {
         if q==nil||q.program!=p||q.stock==nil||q.stock.program!=p||q.stock.bindings==nil||q.inventoryPending{return fail("missing complete checked dynamic/closure owner")}
         for _, f:=range p.Functions {
             if f==nil {return fail("missing actual generated body")}
             for _,block:=range f.Blocks {
                 for _,i:=range block.Instrs {
                     if i.Op!=IRGoClosure{continue}
+                    if plan.pointerLiteral{
+                        if i.Index!=1||len(i.Inputs)!=1||i.Inputs[0]==0||int(i.Inputs[0])>=len(f.Values){return fail("different stable pointer literal input")}
+                        id:=f.Values[i.Inputs[0]].Type
+                        if id==0||int(id)>=len(p.Types)||typedIRStablePointerRecord(p.Types[id].Go)==nil{return fail("unproved stable pointer literal input")}
+                    }
                     if err:=verifyTypedIRGoClosureBinding(q.stock.bindings,f,i,true);err!=nil{return fail("unproved actual immutable Go closure: "+err.Error())}
                     target:=p.Function(i.Symbol)
                     if target==nil||target==f||target.Closure==0{return fail("different actual spawned literal owner")}
@@ -222,11 +250,11 @@ func validateTypedIRSharedCarrier(p *IRProgram,q *typedIRInterfacePlanner,empty 
         // to the complete disjoint per-slot census below.
         if f==nil || f.Symbol==0 || p.Function(f.Symbol)!=f || len(f.Blocks)<2 || f.Entry==0 || len(f.Values)==0 || len(f.Places)==0 ||
             f.ManualAdapter!=0 || f.localResource!=nil || f.RangeDeferOwner!=0 || f.Receiver!=0 ||
-            (!empty&&(f.Closure!=0||len(f.Captures)!=0||len(f.CapturedCells)!=region.ordinaryCaptureCount(f))) || f.Body==nil&&!f.InitOwner {
+            (!empty&&!plan.pointerLiteral&&(f.Closure!=0||len(f.Captures)!=0||len(f.CapturedCells)!=region.ordinaryCaptureCount(f))) || f.Body==nil&&!f.InitOwner {
             return fail("unproved function, capture, method, or defer owner")
         }
         owner:=p.SourcePackage(f.Package)
-        literal:=empty&&plan.spawned[f.Symbol]==f
+        literal:=plan.ownsSpawnedLiteral(f)
         if owner==nil||owner.Type==nil||!owners[owner.Type]||
             (literal&&(f.Decl!=nil||f.InitOwner||f.Closure==0))||
             (!literal&&!f.InitOwner&&(f.Decl==nil||f.Decl.Recv!=nil||f.Closure!=0||len(f.Captures)!=0)) {return fail("different actual generated function owner")}
@@ -298,7 +326,7 @@ func validateTypedIRSharedCarrier(p *IRProgram,q *typedIRInterfacePlanner,empty 
                 case IRSelectCommit:
                     if !plan.bindSelectSite(f,i){return fail("unproved finite shared empty-interface select")}
                 case IRGoClosure:
-                    if !empty||plan.spawned[i.Symbol]==nil||f.InitOwner{return fail("unproved spawned empty-interface closure")}
+                    if !plan.ownsSpawnedLiteral(p.Function(i.Symbol))||f.InitOwner{return fail("unproved actual spawned shared closure")}
                 case IRCall,IRGo:
                     if i.Callee!=0 || i.Receiver!=IRReceiverNone || i.Closure!=0 ||
                         i.Symbol==0 || int(i.Symbol)>=len(p.Symbols) { return fail("unproved actual callable") }
@@ -321,6 +349,9 @@ func validateTypedIRSharedCarrier(p *IRProgram,q *typedIRInterfacePlanner,empty 
 func (e irRustEmitter) placeCarrier()string{
     if e.sharedPointers!=nil && e.sharedPointers.program==e.p { return "crate::go_shared_memory::SharedPlace" }
     return "crate::go_memory::Place"
+}
+func(q *typedIRSharedPointerPlan) ownsSpawnedLiteral(f *IRFunction)bool{
+    return q!=nil&&f!=nil&&(q.emptyInterface||q.pointerLiteral)&&q.spawned[f.Symbol]==f
 }
 func (e irRustEmitter) pointerCarrier()string{
     if e.sharedPointers!=nil && e.sharedPointers.program==e.p { return "crate::go_shared_memory::SharedPtr" }
