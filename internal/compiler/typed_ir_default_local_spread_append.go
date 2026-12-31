@@ -287,5 +287,5 @@ func(e irRustEmitter) defaultLocalSpreadAppendSite(i IRInstr)bool{
 
 func(e irRustEmitter) defaultLocalSpreadAppendClasses(i IRInstr)string{
  if !e.defaultLocalSpreadAppendSite(i){return ""}
- return e.defaultGlobalAppend.get(e.p)
+ return e.defaultGlobalAppend.getSpread(e.p)
 }

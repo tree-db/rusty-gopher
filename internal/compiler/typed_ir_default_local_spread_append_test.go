@@ -287,3 +287,55 @@ func TestTypedIRDefaultLocalSpreadOverlapProductionParity(t *testing.T){
   })
  }
 }
+
+func TestTypedIRDefaultLocalSpreadSeparateSDKPin(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ root:=t.TempDir()
+ source:=`package main
+var g []int
+func put(){g=append(g,9)}
+func main(){var d []byte;a:=[]byte{1,2};d=append(d,a...);put();println(len(d),len(g))}
+`
+ if err:=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/spread-pin\n\ngo 1.23\n"),0600);err!=nil{t.Fatal(err)}
+ if err:=os.WriteFile(filepath.Join(root,"main.go"),[]byte(source),0600);err!=nil{t.Fatal(err)}
+ p,err:=loadTypedIR(root,".","omit");if err!=nil{t.Fatal(err)}
+ b,err:=prepareTypedIRReachableFunctions(p);if err!=nil{t.Fatal(err)}
+ if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
+ inventory,err:=collectTypedIRInterfaceInventory(p,b);if err!=nil{t.Fatal(err)}
+ roots,err:=inventory.localRoots();if err!=nil||len(roots)!=0{t.Fatal("unexpected actual root request",roots,err)}
+ q,err:=inventory.finish();if err!=nil{t.Fatal(err)}
+ if _,err=prepareTypedIRStock(q,b);err!=nil{t.Fatal(err)}
+ roots,err=q.dynamicMethodRoots();if err!=nil||len(roots)!=0{t.Fatal("unexpected actual dynamic roots",roots,err)}
+ if err=b.Graph.AddRoots(roots);err!=nil{t.Fatal(err)}
+ if err=b.AddConcreteBodies();err!=nil{t.Fatal(err)}
+ if err=q.bindDynamicMethods(b);err!=nil{t.Fatal(err)}
+ if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+ var spread,global irRustEmitter
+ var spreadOp,globalOp IRInstr
+ counts:=[2]int{}
+ for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
+  if i.Op!=IRAppend{continue}
+  e:=irRustEmitter{p:p,fn:f,block:block.ID,instructionIndex:j,interfaces:q,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
+  if i.Spread{spread,spreadOp=e,i;counts[0]++}else{global,globalOp=e,i;counts[1]++}
+ }}}
+ if counts!=([2]int{1,1})||!spread.defaultLocalSpreadAppendSite(spreadOp)||!global.defaultGlobalSelfAppendSite(globalOp){t.Fatal("actual source sites not independently admitted",counts)}
+ const rel="cmd/compile/internal/slice/slice.go"
+ original,ok:=defaultByteSpreadSources[rel]
+ if !ok||original!="ea89798244a5a8418423fa9558f63fd55daec7a5bffaecd5afe6ea489fadb909"{t.Fatal("missing actual separate spread pin")}
+ if _,ok:=typedIRDefaultGlobalAppendSources[rel];ok{t.Fatal("spread pin unexpectedly shared with fixed global")}
+ if _,ok:=heapSources[rel];ok{t.Fatal("spread pin unexpectedly shared with allocator")}
+ fresh:=func() *typedIRDefaultGlobalAppendTransaction{return &typedIRDefaultGlobalAppendTransaction{program:p}}
+ memo:=fresh();spread.defaultGlobalAppend=memo;global.defaultGlobalAppend=memo
+ want:=global.defaultGlobalSelfAppendClasses(globalOp)
+ if want==""||spread.defaultLocalSpreadAppendClasses(spreadOp)!=want||!memo.attempted||!memo.spreadAttempted{t.Fatal("actual pinned SDK failed separate class receipts")}
+ t.Cleanup(func(){defaultByteSpreadSources[rel]=original})
+ defaultByteSpreadSources[rel]=strings.Repeat("0",64)
+ memo=fresh();spread.defaultGlobalAppend=memo;global.defaultGlobalAppend=memo
+ if !spread.defaultLocalSpreadAppendSite(spreadOp)||spread.defaultLocalSpreadAppendClasses(spreadOp)!=""||!memo.spreadAttempted||memo.attempted{t.Fatal("mutated separate source pin admitted or touched global cache")}
+ if global.defaultGlobalSelfAppendClasses(globalOp)!=want||!memo.attempted{t.Fatal("spread-only pin mutation affected fixed global")}
+ defaultByteSpreadSources[rel]=original
+ if spread.defaultLocalSpreadAppendClasses(spreadOp)!=""||global.defaultGlobalSelfAppendClasses(globalOp)!=want{t.Fatal("immutable per-transaction receipt changed")}
+ memo=fresh();spread.defaultGlobalAppend=memo;global.defaultGlobalAppend=memo
+ if spread.defaultLocalSpreadAppendClasses(spreadOp)!=want||memo.attempted||global.defaultGlobalSelfAppendClasses(globalOp)!=want{t.Fatal("restored actual independent pin receipts refused")}
+ t.Log("actual spread-only SDK pin refusal and restoration; fixed global unaffected; receipts cached independently")
+}
