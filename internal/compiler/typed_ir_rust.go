@@ -39,6 +39,7 @@ type irRustEmitter struct {
 	frozenArrays *typedIRFrozenArrayPlan // exact same-command by-value worker snapshots
 	sharedScalarArrays *typedIRSharedScalarArrayPlan // exact checked per-element handoff ownership
 	recursiveSlices *typedIRRecursiveSlicePlan // exact checked nominal recursive slice SCC
+ recursiveCallables *typedIRRecursiveCallablePlan // bounded checked direct named callable SCC
 	panicDeferContext *typedIRPanicDeferContextTransaction // immutable graph proof, one emission only
 	negativeShift *typedIRNegativeShiftPlan // exact active-defer signed-shift language marker scope only
 	recoverPlan *typedIRRecoverPlan // exact bounded void recover observation and direct defer ownership
@@ -1038,23 +1039,25 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	complexScalars,err:=prepareTypedIRComplexScalarsWithFmtBoxes(p,sharedPointers,frozenArrays,interfaces,&complexFmtBoxes);if err!=nil{return err}
 	recursiveSlices,err:=prepareTypedIRRecursiveSlicesWithInterfaces(p,sharedPointers,interfaces,interfaces.familyBindings);if err!=nil{return err}
 	if sharedScalarArrays!=nil&&(complexScalars||recursiveSlices!=nil){return fmt.Errorf("conflicting shared scalar array ownership")}
+ recursiveCallables,err:=prepareTypedIRRecursiveCallables(p,interfaces.familyBindings);if err!=nil{return err}
+ if recursiveCallables!=nil&&(library!=nil||sharedPointers!=nil||frozenArrays!=nil||sharedScalarArrays!=nil||complexScalars||recursiveSlices!=nil||privateAppend!=nil||privateAppendPhases!=nil){return fmt.Errorf("conflicting recursive named callable storage ownership")}
 	panicContext:=&typedIRPanicDeferContextTransaction{program:p,bindings:interfaces.familyBindings,planner:interfaces}
 	var negativeShift *typedIRNegativeShiftPlan
 	var recoverPlan *typedIRRecoverPlan
-	if sharedPointers==nil&&!complexScalars&&recursiveSlices==nil{
+	if sharedPointers==nil&&!complexScalars&&recursiveSlices==nil&&recursiveCallables==nil{
 		recoverPlan=prepareTypedIRRecover(p,interfaces)
 		if recoverPlan==nil{negativeShift=prepareTypedIRNegativeShift(p,interfaces,panicContext)}
 	}
 	fmtRecovery,err:=prepareTypedIRFmtRecovery(p,interfaces)
 	if err!=nil{return err}
-	if fmtRecovery!=nil&&(library!=nil||sharedPointers!=nil||complexScalars||recursiveSlices!=nil||recoverPlan!=nil||negativeShift!=nil){
+	if fmtRecovery!=nil&&(library!=nil||sharedPointers!=nil||complexScalars||recursiveSlices!=nil||recursiveCallables!=nil||recoverPlan!=nil||negativeShift!=nil){
 		return fmt.Errorf("implicit fmt recovery cannot compose with another unwind or storage proof")
 	}
 	var readableStatics *typedIRReadableStaticNames
 	if p.Compiler.typedIRReadableLocals{
 		readableStatics,err=prepareTypedIRReadableStaticNames(p);if err!=nil{return err}
 	}
-	e:=irRustEmitter{p:p,interfaces:interfaces,sprintPhase:newTypedIRDirectSprintPhase(interfaces),readableLocals:p.Compiler.typedIRReadableLocals,readableStatics:readableStatics,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,complexFmtBoxes:complexFmtBoxes,frozenArrays:frozenArrays,sharedScalarArrays:sharedScalarArrays,recursiveSlices:recursiveSlices,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,fmtRecovery:fmtRecovery,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
+	e:=irRustEmitter{p:p,interfaces:interfaces,sprintPhase:newTypedIRDirectSprintPhase(interfaces),readableLocals:p.Compiler.typedIRReadableLocals,readableStatics:readableStatics,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,complexFmtBoxes:complexFmtBoxes,frozenArrays:frozenArrays,sharedScalarArrays:sharedScalarArrays,recursiveSlices:recursiveSlices,recursiveCallables:recursiveCallables,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,fmtRecovery:fmtRecovery,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
 	if err!=nil{return err}
 	e.ordinaryResource=ordinaryResource
@@ -1233,7 +1236,8 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	}
 	if err:=appendTypedIRExternalManualAssets(e,&root,out);err!=nil{return err}
 	layouts,err:=e.memoryRecordModule(roots);if err!=nil{return err}
-	out["src/go_memory_types.rs"]=[]byte(layouts)
+ callableLayouts,err:=e.recursiveCallableModule();if err!=nil{return err}
+	out["src/go_memory_types.rs"]=[]byte(layouts+callableLayouts)
 	usesChannel:=typedIRUsesChannel(p,roots)
 	if usesChannel{
 		root.WriteString("mod go_channel;\n")
