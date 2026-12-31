@@ -294,6 +294,93 @@ func(r *typedIRRecursiveCallablePlan)valueSpecConvert(f *IRFunction,i IRInstr,a,
     }
     return false
 }
+// A single unnamed return is an assignment context, not a conversion
+// expression. Join the exact checked ReturnStmt, original direct function
+// sample, actual specialized result type and sole physical return consumer.
+// Existing explicit conversions and ValueSpec receipts remain independent.
+func(r *typedIRRecursiveCallablePlan)returnConvert(f *IRFunction,i IRInstr,a,z types.Type)bool{
+    p,b:=r.program,r.bindings
+    if p==nil||b==nil||b.Program!=p||b.Graph==nil||f==nil||f.Decl==nil||f.Body==nil||f.Body!=f.Decl.Body||
+        f.Closure!=0||f.Receiver!=0||f.InitOwner||len(f.Captures)!=0||f.RangeDeferOwner!=0||
+        f.Instance==0||f.Symbol==0||int(f.Symbol)>=len(p.Symbols)||p.Function(f.Symbol)!=f||b.functions[f.Instance]!=f.Symbol||
+        i.Span.File==0||int(i.Span.File)>=len(p.Files)||len(i.Inputs)!=1||len(i.Results)!=1||a==nil||z==nil||
+        types.Identical(a,z)||!types.AssignableTo(a,z)||!types.Identical(a.Underlying(),z.Underlying()){return false}
+    from,to:=i.Inputs[0],i.Results[0]
+    if from==0||to==0||from==to||int(from)>=len(f.Values)||int(to)>=len(f.Values){return false}
+    v,result:=f.Values[from],f.Values[to]
+    if v.ID!=from||result.ID!=to||result.Span!=i.Span||
+        !r.signature(v.Type)||!r.signature(result.Type)||!types.Identical(typedIRRecursiveCallableType(p,v.Type),a)||
+        !types.Identical(typedIRRecursiveCallableType(p,result.Type),z)||
+        !reflect.DeepEqual(i,IRInstr{Op:IRConvert,Type:result.Type,Span:i.Span,Inputs:[]IRValueID{from},Results:[]IRValueID{to}}){return false}
+    inst:=b.Graph.Instance(f.Instance)
+    if inst==nil||inst.External||inst.InitOwner||inst.Origin==nil||inst.Decl!=f.Decl||inst.Signature==nil||inst.Package==nil||
+        inst.Package.Info==nil||inst.Package.Type==nil||p.SourcePackage(f.Package)!=inst.Package||
+        inst.Package.Info.Defs[f.Decl.Name]!=inst.Origin||f.Signature==0||int(f.Signature)>=len(p.Types){return false}
+    row,sym:=p.Types[f.Signature],p.Symbols[f.Symbol]
+    if row.ID!=f.Signature||row.Kind!=IRTypeSignature||row.Go==nil||!types.Identical(row.Go,inst.Signature)||
+        !r.signature(f.Signature)||len(row.Results)!=1||row.Results[0]!=result.Type||
+        sym.ID!=f.Symbol||sym.Object!=inst.Origin||sym.Kind!=IRSymbolFunc||sym.External||sym.Package!=f.Package||sym.Type!=f.Signature{return false}
+    rawSig,ok:=inst.Origin.Type().(*types.Signature)
+    if !ok||rawSig.Results().Len()!=1||rawSig.Results().At(0).Name()!=""||inst.Signature.Results().Len()!=1||
+        inst.Signature.Results().At(0).Name()!=""||!types.Identical(inst.Signature.Results().At(0).Type(),z){return false}
+    target,err:=b.Graph.ActualType(f.Instance,rawSig.Results().At(0).Type())
+    if err!=nil||!types.Identical(target,z){return false}
+    var ret *ast.ReturnStmt
+    count:=0
+    ast.Inspect(f.Body,func(n ast.Node)bool{
+        if _,ok:=n.(*ast.FuncLit);ok{return false}
+        if x,ok:=n.(*ast.ReturnStmt);ok&&p.SpanNode(x)==i.Span{ret=x;count++}
+        return true
+    })
+    if count!=1||ret==nil||len(ret.Results)!=1{return false}
+    rhs,ok:=ret.Results[0].(*ast.Ident)
+    if !ok||p.SpanNode(rhs)!=v.Span{return false}
+    expr,source,parent,ok:=typedIRWorkerLocalSource(b,f,v.Span,func(e ast.Expr)bool{return e==rhs})
+    if !ok||expr!=rhs||source!=inst.Package||parent!=inst{return false}
+    file:=p.Files[i.Span.File]
+    if file.ID!=i.Span.File||file.Package!=f.Package||file.AST==nil||len(file.Source)==0||p.fileIDs[file.AST]!=file.ID{return false}
+    obj,ok:=source.Info.Uses[rhs].(*types.Func)
+    raw:=source.Info.TypeOf(rhs)
+    if !ok||obj==nil||raw==nil{return false}
+    actual,e:=b.Graph.ActualType(f.Instance,raw)
+    if e!=nil||!types.Identical(actual,a){return false}
+    var producer IRInstr
+    var producerBlock,convertBlock,returnBlock IRBlockID
+    pi,ci:=-1,-1
+    producerCount,convertCount,fromUses,toUses:=0,0,0,0
+    for _,pl:=range f.Places[1:]{if pl.Base==from||pl.Base==to||pl.Index==from||pl.Index==to{return false}}
+    for _,block:=range f.Blocks[1:]{
+        for j,op:=range block.Instrs{
+            for _,x:=range op.Results{
+                if x==from{producer=op;producerBlock=block.ID;pi=j;producerCount++}
+                if x==to{
+                    if !reflect.DeepEqual(op,i){return false};convertBlock=block.ID;ci=j;convertCount++
+                }
+            }
+            if op.Callee==from||op.Callee==to{return false}
+            for _,c:=range op.SelectCases{if c.Channel==from||c.Channel==to||c.Send==from||c.Send==to{return false}}
+            for _,x:=range op.Inputs{
+                if x==to{return false}
+                if x==from{if !reflect.DeepEqual(op,i){return false};fromUses++}
+            }
+        }
+        for _,x:=range block.Term.Inputs{
+            if x==from{return false}
+            if x==to{
+                if !reflect.DeepEqual(block.Term,IRTerminator{Kind:IRReturn,Span:i.Span,Inputs:[]IRValueID{to}}){return false}
+                returnBlock=block.ID;toUses++
+            }
+        }
+    }
+    if producerCount!=1||convertCount!=1||fromUses!=1||toUses!=1||producerBlock==0||
+        producerBlock!=convertBlock||convertBlock!=returnBlock||int(returnBlock)>=len(f.Blocks)||
+        f.Blocks[returnBlock].ID!=returnBlock||pi<0||ci!=pi+1||ci!=len(f.Blocks[returnBlock].Instrs)-1||
+        producer.Op!=IRFuncRef||producer.Span!=v.Span||producer.Type!=v.Type||len(producer.Results)!=1||producer.Results[0]!=from{return false}
+    targetFn,sig,err:=typedIRWorkerLocalFuncRef(b,f,producer)
+    ref,ok:=b.Graph.Resolve(f.Instance,rhs)
+    return err==nil&&targetFn!=nil&&sig!=nil&&types.Identical(sig,a)&&ok&&ref.Kind==typedIRDirectFunction&&
+        ref.Origin==obj&&ref.Instance==producer.Instance&&targetFn.Instance==producer.Instance&&targetFn.Symbol==producer.Symbol
+}
 func(r *typedIRRecursiveCallablePlan)convert(f *IRFunction,i IRInstr)bool{
     p:=r.program
     if f==nil||len(i.Inputs)!=1||len(i.Results)!=1||i.Inputs[0]==0||i.Results[0]==0||
@@ -304,7 +391,7 @@ func(r *typedIRRecursiveCallablePlan)convert(f *IRFunction,i IRInstr)bool{
     if a==nil||z==nil||!types.Identical(a.Underlying(),z.Underlying()){return false}
     if !types.AssignableTo(a,z)&&!types.ConvertibleTo(a,z){return false}
     expr,source,_,ok:=typedIRWorkerLocalSource(r.bindings,f,i.Span,func(e ast.Expr)bool{return true})
-    if !ok||source==nil||source.Info==nil{return r.valueSpecConvert(f,i,a,z)}
+    if !ok||source==nil||source.Info==nil{return r.valueSpecConvert(f,i,a,z)||r.returnConvert(f,i,a,z)}
     if call,yes:=expr.(*ast.CallExpr);yes&&source.Info.Types[call.Fun].IsType(){
         return len(call.Args)==1&&types.Identical(source.Info.TypeOf(call),z)&&
             types.Identical(source.Info.TypeOf(call.Args[0]),a)&&f.Values[i.Inputs[0]].Span==p.SpanNode(call.Args[0])&&
@@ -748,6 +835,98 @@ func typedIRRecursiveCallableRootProjection(p *IRProgram,b *typedIRInstanceBindi
 func typedIRRecursiveCallableActiveMembers(p *IRProgram,b *typedIRInstanceBindings,members map[IRTypeID]typedIRRecursiveCallableMember)map[IRTypeID]typedIRRecursiveCallableMember{
     active,_:=typedIRRecursiveCallableRootProjection(p,b,members);return active
 }
+// Concrete generic nominal members use the same finite carrier as ordinary
+// recursive callable members. This first specialization profile is only
+// package-scope direct self edges with checked predeclared scalar arguments
+// and an actual ordinary function signature witness. Never infer a named
+// instance from the Rust ABI, a printed type name, or a raw generic origin.
+func(r *typedIRRecursiveCallablePlan)concreteGenericMember(id IRTypeID,m typedIRRecursiveCallableMember)bool{
+    p,b:=r.program,r.bindings
+    n:=m.named
+    if p==nil||b==nil||b.Program!=p||b.Graph==nil||n==nil||m.id!=id||id==0||int(id)>=len(p.Types){return false}
+    origin:=n.Origin()
+    if origin==nil||origin==n||origin.Obj()==nil||origin.Obj().Pkg()==nil||n.Obj()!=origin.Obj()||
+        origin.Obj().Parent()!=origin.Obj().Pkg().Scope()||origin.Obj().Pkg().Scope().Lookup(origin.Obj().Name())!=origin.Obj()||
+        origin.Obj().Type()!=origin||n.NumMethods()!=0||origin.NumMethods()!=0{return false}
+    params,args:=origin.TypeParams(),typedIRCopyTypeArgs(n.TypeArgs())
+    if len(args)==0||len(args)>16||typedIRParamLen(params)!=len(args)||typedIRParamLen(n.TypeParams())!=len(args){return false}
+    for j,a:=range args{
+        if a==nil{return false}
+        scalar,ok:=types.Unalias(a).(*types.Basic)
+        if !ok||!typedIRRecursiveCallableLeaf(scalar)||scalar!=types.Typ[scalar.Kind()]||
+            params.At(j)!=n.TypeParams().At(j){return false}
+    }
+    // The exact checker TypeSpec, not a matching type spelling, owns
+    // the generic origin and every declared type parameter object.
+    declarations:=0
+    for _,pkg:=range p.Packages[1:]{
+        if pkg.Source==nil||pkg.Source.Type!=origin.Obj().Pkg(){continue}
+        if pkg.Source.Info==nil||p.packageIDs[pkg.Source.Type]!=pkg.ID{return false}
+        for _,file:=range pkg.Files{
+            if file==0||int(file)>=len(p.Files){return false}
+            fr:=p.Files[file]
+            if fr.ID!=file||fr.Package!=pkg.ID||fr.AST==nil||len(fr.Source)==0||p.fileIDs[fr.AST]!=file{return false}
+            checkedFiles:=0
+            for _,checked:=range pkg.Source.Files{if checked==fr.AST{checkedFiles++}}
+            if checkedFiles!=1{return false}
+            for _,decl:=range fr.AST.Decls{
+                gd,ok:=decl.(*ast.GenDecl);if !ok||gd.Tok!=token.TYPE{continue}
+                for _,raw:=range gd.Specs{
+                    spec,ok:=raw.(*ast.TypeSpec);if !ok||spec.Name==nil||pkg.Source.Info.Defs[spec.Name]!=origin.Obj(){continue}
+                    if spec.Assign.IsValid()||spec.TypeParams==nil{return false}
+                    if _,ok:=spec.Type.(*ast.FuncType);!ok{return false}
+                    j:=0
+                    for _,field:=range spec.TypeParams.List{for _,name:=range field.Names{
+                        if j>=len(args)||pkg.Source.Info.Defs[name]!=params.At(j).Obj(){return false};j++
+                    }}
+                    if j!=len(args){return false};declarations++
+                }
+            }
+        }
+    }
+    if declarations!=1{return false}
+    concrete,err:=types.Instantiate(types.NewContext(),origin,args,true)
+    if err!=nil||!types.Identical(concrete,n)||!types.Identical(concrete.Underlying(),n.Underlying()){return false}
+    row:=p.Types[id]
+    if row.ID!=id||row.Kind!=IRTypeNamed||row.Go!=n||row.Underlying!=m.signature||!r.signature(id){return false}
+    count:=0
+    for _,actual:=range p.Types[1:]{if actual.Go!=nil&&types.Identical(actual.Go,n){if actual.ID!=id{return false};count++}}
+    if count!=1{return false}
+    sigRow:=p.Types[m.signature]
+    self:=false
+    for _,group:=range [][]IRTypeID{sigRow.Params,sigRow.Results}{for _,child:=range group{if child==id{self=true}}}
+    if !self{return false}
+    // A concrete registered type must also occur in an actual emitted
+    // frame's checked specialized signature. Raw template type arguments
+    // are related to the concrete physical row through that same frame,
+    // not by matching another instance with an equal callable ABI.
+    for _,f:=range p.Functions{
+        if f==nil||f.Closure!=0||f.Receiver!=0||f.Decl==nil||f.Instance==0||f.Symbol==0||
+            int(f.Symbol)>=len(p.Symbols)||f.Signature==0||int(f.Signature)>=len(p.Types){continue}
+        inst:=b.Graph.Instance(f.Instance);if inst==nil||inst.External||inst.InitOwner||inst.Origin==nil||inst.Signature==nil||
+            inst.Package==nil||inst.Package.Type==nil||inst.Package.Info==nil||inst.Decl!=f.Decl||f.Body==nil||f.Body!=inst.Decl.Body||
+            p.SourcePackage(f.Package)!=inst.Package||b.functions[f.Instance]!=f.Symbol||
+            inst.Package.Info.Defs[inst.Decl.Name]!=inst.Origin{continue}
+        sym:=p.Symbols[f.Symbol];physical:=p.Types[f.Signature]
+        if sym.ID!=f.Symbol||sym.Object!=inst.Origin||sym.Kind!=IRSymbolFunc||sym.External||sym.Package!=f.Package||sym.Type!=f.Signature||
+            physical.ID!=f.Signature||physical.Kind!=IRTypeSignature||physical.Go==nil||!types.Identical(physical.Go,inst.Signature)||
+            !r.signature(f.Signature){continue}
+        rawSig,ok:=inst.Origin.Type().(*types.Signature);if !ok{continue}
+        valid,witness:=true,false
+        for k,group:=range [][]IRTypeID{physical.Params,physical.Results}{
+            raw,actual:=rawSig.Params(),inst.Signature.Params();if k==1{raw,actual=rawSig.Results(),inst.Signature.Results()}
+            if len(group)!=raw.Len()||len(group)!=actual.Len(){valid=false;break}
+            for j,child:=range group{
+                checked,e:=b.Graph.ActualType(f.Instance,raw.At(j).Type())
+                goType:=typedIRRecursiveCallableType(p,child)
+                if e!=nil||goType==nil||!types.Identical(checked,actual.At(j).Type())||!types.Identical(checked,goType){valid=false;break}
+                if child==id&&types.Identical(goType,n){witness=true}
+            }
+        }
+        if valid&&witness{return true}
+    }
+    return false
+}
 func prepareTypedIRRecursiveCallables(p *IRProgram,b *typedIRInstanceBindings)(*typedIRRecursiveCallablePlan,error){
     members,err:=typedIRRecursiveCallableMembers(p);if err!=nil{return nil,err}
     members,reachable:=typedIRRecursiveCallableRootProjection(p,b,members);if len(members)==0{return nil,nil}
@@ -758,7 +937,9 @@ func prepareTypedIRRecursiveCallables(p *IRProgram,b *typedIRInstanceBindings)(*
     for _,pkg:=range p.Packages[1:]{if pkg.Source==nil||pkg.Source.Type==nil||len(pkg.Source.Type.Imports())!=0{return fail()}}
     r:=&typedIRRecursiveCallablePlan{p,b,members,map[IRTypeID]bool{}}
     for id,m:=range members{
-        if m.named.TypeParams().Len()!=0||m.named.TypeArgs().Len()!=0||!typedIRRecursiveCallableSource(p,m.named)||!r.signature(id){return fail()}
+        if m.named.TypeParams().Len()==0&&m.named.TypeArgs().Len()==0{
+            if !typedIRRecursiveCallableSource(p,m.named)||!r.signature(id){return fail()}
+        }else if !r.concreteGenericMember(id,m){return fail()}
     }
     for _,row:=range p.Types[1:]{
         // nil means inconsistent/unknown root geometry: retain the
