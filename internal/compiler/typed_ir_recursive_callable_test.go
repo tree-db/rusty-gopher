@@ -1538,3 +1538,167 @@ func main(){type Dormant func([]int) Dormant;scan(map[int]string{3:"seven"})}
   })
  }}
 }
+
+func TestTypedIRRecursiveNamedCallableProjectionGraphSource(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,tc:=range []struct{name,source string;dormant,detached bool}{
+  {"disconnected-string-ordinary",`package main
+func main(){println(7);return;for range "x"{println(9)}}
+`,false,true},
+  {"disconnected-string-dormant",`package main
+func main(){type Dormant func([]int) Dormant;println(7);return;for range "x"{println(9)}}
+`,true,true},
+  {"shared-tuple-ordinary",`package main
+func pair(s string)(string,string){return s,s}
+func join(a,b string)string{return a+b}
+func main(){for _,r:=range join(pair("x")){println(r)}}
+`,false,false},
+  {"shared-tuple-dormant",`package main
+func pair(s string)(string,string){return s,s}
+func join(a,b string)string{return a+b}
+func main(){type Dormant func([]int) Dormant;for _,r:=range join(pair("x")){println(r)}}
+`,true,false},
+ }{for _,readable:=range []bool{false,true}{
+  name:=tc.name+"/default";if readable{name=tc.name+"/readable"}
+  t.Run(name,func(t *testing.T){
+   p:=readableStraightActualSource(t,tc.source)
+   p.Compiler.typedIRReadableLocals=readable;p.Compiler.typedIRReadableModules=readable
+   q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+   b:=q.familyBindings;all,err:=typedIRRecursiveCallableMembers(p)
+   want:=0;if tc.dormant{want=1};if err!=nil||len(all)!=want{t.Fatal("actual recursive type roster",err)}
+   states:=0
+   for _,f:=range p.Functions{for _,state:=range f.Values[1:]{
+    if p.Types[state.Type].Kind!=IRTypeRangeState{continue};states++
+    ix:=newTypedIRStaticCallableIndex(b,f,newTypedIRRecursiveMethodFileIndex(p));if ix==nil{t.Fatal("actual frame")}
+    init,ok:=ix.producer(state.ID);at:=ix.positions[state.ID]
+    if !ok||init.Op!=IRRangeInit||len(init.Inputs)!=1||ix.reachable[at.block]==tc.detached{t.Fatal("different observed range component")}
+    if typedIRRecursiveCallableClosedRangeState(p,b,f,state)||
+       !typedIRRecursiveCallableRangeStateReceipt(p,b,f,state,true)||!typedIRRecursiveCallableSyntheticRange(p,b,state.Type){t.Fatal("strict vs independent projected type proof")}
+   }}
+   if states!=1{t.Fatal("different state roster",states)}
+   active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+   if len(active)!=0||tc.dormant&&reached==nil{t.Fatal("dormant projection regression")}
+   plan,err:=prepareTypedIRRecursiveCallables(p,b);if err!=nil||plan!=nil{t.Fatal("ordinary existing route",err)}
+   if err=emitTypedIR(p,q);err!=nil{t.Fatal("ordinary graph source",err)}
+  })
+ }}
+}
+func TestTypedIRRecursiveNamedCallableProjectionDetachedGraphIdentity(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,`package main
+func main(){type Dormant func([]int) Dormant;println(7);return;for range "x"{println(9)}}
+`)
+ q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+ b:=q.familyBindings;all,err:=typedIRRecursiveCallableMembers(p);if err!=nil||len(all)!=1{t.Fatal("actual dormant member",err)}
+ var fn *IRFunction;var state IRValue;var initAt,nextAt typedIRStaticCallablePosition;states:=0
+ for _,f:=range p.Functions{for _,s:=range f.Values[1:]{if p.Types[s.Type].Kind!=IRTypeRangeState{continue};states++;fn=f;state=s
+  for _,bb:=range f.Blocks[1:]{for j,op:=range bb.Instrs{
+   if op.Op==IRRangeInit&&len(op.Results)==1&&op.Results[0]==s.ID{initAt=typedIRStaticCallablePosition{bb.ID,j}}
+   if op.Op==IRRangeNext&&len(op.Inputs)==1&&op.Inputs[0]==s.ID{nextAt=typedIRStaticCallablePosition{bb.ID,j}}
+  }}
+ }}
+ if states!=1||initAt.block==0||nextAt.block==0{t.Fatal("actual detached state")}
+ good:=func(){
+  if typedIRRecursiveCallableClosedRangeState(p,b,fn,state)||!typedIRRecursiveCallableRangeStateReceipt(p,b,fn,state,true)||!typedIRRecursiveCallableSyntheticRange(p,b,state.Type)||verifyTypedIR(p)!=nil{t.Fatal("actual detached inverse")}
+  active,reached:=typedIRRecursiveCallableRootProjection(p,b,all);if len(active)!=0||reached==nil{t.Fatal("dormant inverse")}
+ }
+ bad:=func()bool{
+  active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+  return !typedIRRecursiveCallableRangeStateReceipt(p,b,fn,state,true)&&len(active)==1&&reached==nil
+ }
+ good()
+ done:=fn.Blocks[nextAt.block].Term.Targets[1];oldTerm:=fn.Blocks[done].Term
+ if oldTerm.Kind!=IRReturn{t.Fatal("actual closed detached exit")}
+ // No detached component may connect back to the actual entry.
+ fn.Blocks[done].Term=IRTerminator{Kind:IRJump,Targets:[]IRBlockID{fn.Entry},Span:oldTerm.Span}
+ refused:=bad();fn.Blocks[done].Term=oldTerm
+ if !refused{t.Fatal("cross-component edge admitted")};good()
+ // A second physical detached entry into the canonical range next
+ // block must prevent derivation of one authenticated component root.
+ oldBlocks:=fn.Blocks
+ added:=IRBlock{ID:IRBlockID(len(oldBlocks)),Term:IRTerminator{Kind:IRJump,Targets:[]IRBlockID{nextAt.block},Span:state.Span}}
+ fn.Blocks=append(append([]IRBlock(nil),oldBlocks...),added)
+ refused=bad();fn.Blocks=oldBlocks
+ if !refused{t.Fatal("ambiguous disconnected root admitted")};good()
+}
+func TestTypedIRRecursiveNamedCallableProjectionSharedProducerIdentity(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,`package main
+func pair(s string)(string,string){return s,s}
+func join(a,b string)string{return a+b}
+func main(){type Dormant func([]int) Dormant;for _,r:=range join(pair("x")){println(r)}}
+`)
+ q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+ b:=q.familyBindings;all,err:=typedIRRecursiveCallableMembers(p);if err!=nil||len(all)!=1{t.Fatal("actual dormant member",err)}
+ var fn *IRFunction;var state IRValue;var pair,join *IRInstr;var next IRInstr;states:=0
+ for _,f:=range p.Functions{for _,s:=range f.Values[1:]{if p.Types[s.Type].Kind!=IRTypeRangeState{continue};states++;fn=f;state=s
+  var init IRInstr
+  for bi:=1;bi<len(f.Blocks);bi++{for j:=range f.Blocks[bi].Instrs{op:=&f.Blocks[bi].Instrs[j]
+   if op.Op==IRRangeInit&&len(op.Results)==1&&op.Results[0]==s.ID{init=*op}
+   if op.Op==IRRangeNext&&len(op.Inputs)==1&&op.Inputs[0]==s.ID{next=*op}
+  }}
+  if len(init.Inputs)!=1{t.Fatal("actual sample")}
+  for bi:=1;bi<len(f.Blocks);bi++{for j:=range f.Blocks[bi].Instrs{op:=&f.Blocks[bi].Instrs[j]
+   if op.Op==IRCall&&len(op.Results)==1&&op.Results[0]==init.Inputs[0]{join=op}
+  }}
+  if join==nil||len(join.Inputs)!=2{t.Fatal("actual join result call")}
+  for bi:=1;bi<len(f.Blocks);bi++{for j:=range f.Blocks[bi].Instrs{op:=&f.Blocks[bi].Instrs[j]
+   if op.Op==IRCall&&reflect.DeepEqual(op.Results,join.Inputs){if pair!=nil{t.Fatal("duplicate pair row")};pair=op}
+  }}
+ }}
+ if states!=1||pair==nil||join==nil||len(pair.Inputs)!=1||len(pair.Results)!=2||pair.Results[0]==pair.Results[1]||len(next.Results)==0{t.Fatal("actual shared producer roster")}
+ good:=func()map[IRTypeID]bool{
+  if typedIRRecursiveCallableClosedRangeState(p,b,fn,state)||!typedIRRecursiveCallableRangeStateReceipt(p,b,fn,state,true)||!typedIRRecursiveCallableSyntheticRange(p,b,state.Type)||verifyTypedIR(p)!=nil{t.Fatal("actual shared DAG inverse")}
+  active,reached:=typedIRRecursiveCallableRootProjection(p,b,all);if len(active)!=0||reached==nil{t.Fatal("dormant inverse")};return reached
+ }
+ bad:=func()bool{
+  active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+  return !typedIRRecursiveCallableRangeStateReceipt(p,b,fn,state,true)&&len(active)==1&&reached==nil
+ }
+ reached:=good();roster:=typedIRRecursiveCallableProjectionTypeRoster(p)
+ oldJoin:=*join;oldPair:=*pair
+ // Only type projection can be invariant under an ordinary-valid
+ // same-typed semantic reorder. The strict receipt remains refused.
+ copied:=typedIRRecoverCopiedInstruction(oldJoin)
+ copied.Inputs[0],copied.Inputs[1]=copied.Inputs[1],copied.Inputs[0];*join=copied
+ after:=good();same:=reflect.DeepEqual(roster,typedIRRecursiveCallableProjectionTypeRoster(p))&&reflect.DeepEqual(reached,after)
+ *join=oldJoin
+ if !same{t.Fatal("same-type projection changed physical dependencies")};good()
+ copied=typedIRRecoverCopiedInstruction(oldJoin);copied.Inputs[1]=copied.Inputs[0];*join=copied
+ refused:=bad();*join=oldJoin
+ if !refused{t.Fatal("duplicate same result edge admitted")};good()
+ copied=typedIRRecoverCopiedInstruction(oldPair);copied.Results[1]=copied.Results[0];*pair=copied
+ refused=bad();*pair=oldPair
+ if !refused{t.Fatal("duplicate physical result ordinal admitted")};good()
+ copied=typedIRRecoverCopiedInstruction(oldPair);copied.Inputs[0]=copied.Results[0];*pair=copied
+ refused=bad();*pair=oldPair
+ if !refused{t.Fatal("cyclic producer dependency admitted")};good()
+ id:=oldPair.Results[1];value:=fn.Values[id];wrong:=value;wrong.Type=fn.Values[next.Results[0]].Type;fn.Values[id]=wrong
+ refused=bad();fn.Values[id]=value
+ if !refused{t.Fatal("foreign physical tuple result type admitted")};good()
+}
+func TestTypedIRRecursiveNamedCallableProjectionDetachedActiveRoot(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,`package main
+func main(){
+ type Active func([]int) Active
+ return
+ var keep Active
+ if keep!=nil{keep(nil)}
+ for range "x"{println(1)}
+}
+`)
+ q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+ b:=q.familyBindings;all,err:=typedIRRecursiveCallableMembers(p);if err!=nil||len(all)!=1{t.Fatal("actual active member",err)}
+ states:=0
+ for _,f:=range p.Functions{for _,state:=range f.Values[1:]{
+  if p.Types[state.Type].Kind!=IRTypeRangeState{continue};states++
+  ix:=newTypedIRStaticCallableIndex(b,f,newTypedIRRecursiveMethodFileIndex(p));if ix==nil||ix.reachable[ix.positions[state.ID].block]||
+     !typedIRRecursiveCallableRangeStateReceipt(p,b,f,state,true){t.Fatal("actual detached active state")}
+ }}
+ if states!=1{t.Fatal("different state roster")}
+ active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+ if len(active)!=1||reached==nil{t.Fatal("actual detached related physical type pruned")}
+ for id:=range all{if _,ok:=active[id];!ok||!reached[id]{t.Fatal("missing actual active type")}}
+ plan,err:=prepareTypedIRRecursiveCallables(p,b);if err==nil||plan!=nil{t.Fatal("active unsupported callable admitted")}
+}

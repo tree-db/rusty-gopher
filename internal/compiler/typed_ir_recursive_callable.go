@@ -454,8 +454,10 @@ func typedIRRecursiveCallableRangeStateReceipt(p *IRProgram,b *typedIRInstanceBi
  sample:=init.Inputs[0]
  if sample==0||int(sample)>=len(f.Values)||f.Values[sample].ID!=sample||f.Values[sample].Type!=row.RangeSource||
   !typedIRRecursiveCallableRangeSampleOnlyUse(f,sample,initAt,init){return false}
+ dominates:=ix.dominates
  if projection{
-  if !typedIRRecursiveCallableRangeTypeSample(storage,source,sample,sourceType,initAt){return false}
+  dominates=typedIRRecursiveCallableProjectionOrder(ix,initAt.block)
+  if dominates==nil||!typedIRRecursiveCallableRangeTypeSample(storage,source,sample,sourceType,initAt,dominates){return false}
  }else if !typedIRRecursiveCallableRangeSample(storage,source,sample,sourceType,initAt){return false}
  seen:=map[IRValueID]bool{state.ID:true}
  for i,id:=range next.Results{
@@ -477,7 +479,7 @@ func typedIRRecursiveCallableRangeStateReceipt(p *IRProgram,b *typedIRInstanceBi
  if initAt.block==nextAt.block||initAt.index!=len(first.Instrs)-1||nextAt.index!=0||len(last.Instrs)!=1||
   !reflect.DeepEqual(first.Term,IRTerminator{Kind:IRJump,Targets:[]IRBlockID{nextAt.block},Span:state.Span})||
   !reflect.DeepEqual(last.Term,IRTerminator{Kind:IRBranch,Inputs:[]IRValueID{next.Results[0]},Targets:[]IRBlockID{body,done},Span:state.Span})||
-  !ix.dominates(initAt,nextAt){return false}
+  !dominates(initAt,nextAt){return false}
  return true
 }
 // The common checked frame model already knows which Key, Value and Body
@@ -517,20 +519,83 @@ func typedIRRecursiveCallableProjectionRangeFrame(p *IRProgram,b *typedIRInstanc
  }
  return true
 }
+// Relative dominance is needed only for a projected type dependency,
+// not for the strict source-value receipt. An entry-disconnected range
+// still owns its actual physical rows. Authenticate the closed component
+// and its unique directed root before using that component's own order.
+func typedIRRecursiveCallableProjectionOrder(ix *typedIRStaticCallableIndex,anchor IRBlockID)func(typedIRStaticCallablePosition,typedIRStaticCallablePosition)bool{
+ if ix==nil||ix.f==nil||anchor==0||int(anchor)>=len(ix.f.Blocks)||ix.f.Blocks[anchor].ID!=anchor{return nil}
+ if ix.reachable[anchor]{return ix.dominates}
+ f:=ix.f
+ successors:=make([][]IRBlockID,len(f.Blocks));predecessors:=make([][]IRBlockID,len(f.Blocks))
+ for j,block:=range f.Blocks[1:]{
+  id:=IRBlockID(j+1);if block.ID!=id{return nil}
+  term:=block.Term
+  switch term.Kind{
+  case IRJump:if len(term.Targets)!=1||len(term.Inputs)!=0{return nil}
+  case IRBranch:if len(term.Targets)!=2||len(term.Inputs)!=1{return nil}
+  case IRReturn:if len(term.Targets)!=0{return nil}
+  case IRUnreachable:if len(term.Targets)!=0||len(term.Inputs)!=0{return nil}
+  default:return nil
+  }
+  for _,target:=range term.Targets{
+   if target==0||int(target)>=len(f.Blocks)||f.Blocks[target].ID!=target{return nil}
+   successors[id]=append(successors[id],target)
+   predecessors[target]=append(predecessors[target],id)
+  }
+ }
+ component:=map[IRBlockID]bool{}
+ todo:=[]IRBlockID{anchor}
+ for len(todo)>0{
+  id:=todo[len(todo)-1];todo=todo[:len(todo)-1]
+  if ix.reachable[id]{return nil}
+  if component[id]{continue};component[id]=true
+  todo=append(todo,successors[id]...);todo=append(todo,predecessors[id]...)
+ }
+ root:=IRBlockID(0)
+ for id:=range component{
+  if len(predecessors[id])!=0{continue}
+  if root!=0{return nil};root=id
+ }
+ if root==0{return nil}
+ walk:=func(skip IRBlockID)map[IRBlockID]bool{
+  seen:=map[IRBlockID]bool{};todo:=[]IRBlockID{root}
+  for len(todo)>0{
+   id:=todo[len(todo)-1];todo=todo[:len(todo)-1]
+   if id==skip||seen[id]{continue}
+   seen[id]=true;todo=append(todo,successors[id]...)
+  }
+  return seen
+ }
+ if len(walk(0))!=len(component){return nil}
+ cache:=map[[2]IRBlockID]bool{}
+ return func(def,use typedIRStaticCallablePosition)bool{
+  if !component[def.block]||!component[use.block]||
+   def.index<0||def.index>=len(f.Blocks[def.block].Instrs)||use.index<0||use.index>=len(f.Blocks[use.block].Instrs){return false}
+  if def.block==use.block{return def.index<use.index}
+  key:=[2]IRBlockID{def.block,use.block}
+  if known,ok:=cache[key];ok{return known}
+  result:=!walk(def.block)[use.block];cache[key]=result;return result
+ }
+}
 // The projected type dependency of every physical sample operand is
 // already counted in the complete root roster. Check its source occurrence,
 // its canonical checker/result type, and closed physical dependency/use
 // geometry. Do not claim source operand VALUE identity or invoke a particular
 // ordinary renderer from this type-only proof.
-func typedIRRecursiveCallableRangeTypeSample(x *typedIRExplicitReceiverStorage,source *ast.RangeStmt,id IRValueID,want types.Type,before typedIRStaticCallablePosition)bool{
- if x==nil||x.p==nil||x.f==nil||x.index==nil||x.source==nil||x.source.Info==nil||source==nil||want==nil{return false}
+func typedIRRecursiveCallableRangeTypeSample(x *typedIRExplicitReceiverStorage,source *ast.RangeStmt,id IRValueID,want types.Type,before typedIRStaticCallablePosition,dominates func(typedIRStaticCallablePosition,typedIRStaticCallablePosition)bool)bool{
+ if x==nil||x.p==nil||x.f==nil||x.index==nil||x.source==nil||x.source.Info==nil||source==nil||want==nil||dominates==nil{return false}
  expr:=ast.Unparen(source.X);actual:=x.actual(expr)
  if actual==nil{return false}
  defaulted:=!typedIRMethodSiteIdentical(actual,want)
  if defaulted&&!typedIRMethodSiteIdentical(types.Default(actual),want){return false}
- spans:=map[IRSpan]bool{}
+ spans:=map[IRSpan]map[ast.Expr]bool{}
  ast.Inspect(expr,func(n ast.Node)bool{
-  if e,ok:=n.(ast.Expr);ok{spans[x.p.SpanNode(ast.Unparen(e))]=true}
+  if e,ok:=n.(ast.Expr);ok{
+   e=ast.Unparen(e);span:=x.p.SpanNode(e)
+   if spans[span]==nil{spans[span]=map[ast.Expr]bool{}}
+   spans[span][e]=true
+  }
   if _,nested:=n.(*ast.FuncLit);nested{return false}
   return true
  })
@@ -539,13 +604,21 @@ func typedIRRecursiveCallableRangeTypeSample(x *typedIRExplicitReceiverStorage,s
  // The root defaulting conversion is the one range-statement anchor.
  // The remaining producer spans must belong to the checked expression.
  seen:=map[IRValueID]bool{}
+ activeProducers:=map[typedIRStaticCallablePosition]bool{}
+ completedProducers:=map[typedIRStaticCallablePosition]IRInstr{}
+ sharedProducers:=map[typedIRStaticCallablePosition]IRInstr{}
  var visit func(IRValueID,typedIRStaticCallablePosition,bool)bool
  visit=func(value IRValueID,consumer typedIRStaticCallablePosition,root bool)bool{
   if value==0||int(value)>=len(x.f.Values)||seen[value]||len(seen)>=len(x.f.Values){return false}
   seen[value]=true;v:=x.f.Values[value]
   if v.ID!=value||typedIRRecursiveCallableType(x.p,v.Type)==nil{return false}
   op,ok:=x.index.producer(value);at:=x.index.positions[value]
-  if !ok||!x.index.dominates(at,consumer)||at==consumer{return false}
+  if !ok||!dominates(at,consumer)||at==consumer{return false}
+  ordinal:=-1
+  for j,result:=range op.Results{
+   if result==value{if ordinal>=0{return false};ordinal=j}
+  }
+  if ordinal<0{return false}
   if op.Op==IRInvalid||op.Op>IRGoIndirect||(op.Op==IRBinary||op.Op==IRUnary)&&op.Token==token.ILLEGAL{return false}
   if root{
    if !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,value),want){return false}
@@ -553,7 +626,7 @@ func typedIRRecursiveCallableRangeTypeSample(x *typedIRExplicitReceiverStorage,s
     if len(op.Inputs)!=1||!reflect.DeepEqual(op,IRInstr{Op:IRConvert,Type:v.Type,Span:x.p.SpanNode(source),Inputs:op.Inputs,Results:[]IRValueID{value}})||
        !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,op.Inputs[0]),actual){return false}
    }else if op.Span!=x.p.SpanNode(expr){return false}
-  }else if !spans[op.Span]{return false}
+  }else if len(spans[op.Span])==0{return false}
   // Count every physical reference to this dependency, including the
   // callee position. Closed expression operands have a single consumer
   // in this corridor; do not confuse an unrelated extra use with closure.
@@ -572,11 +645,45 @@ func typedIRRecursiveCallableRangeTypeSample(x *typedIRExplicitReceiverStorage,s
   for _,placeID:=range op.Places{
    if placeID==0||int(placeID)>=len(x.f.Places)||x.f.Places[placeID].ID!=placeID{return false}
   }
+  // Distinct physical results may share exactly one producer and its
+  // dependencies. Before skipping completed dependencies, independently
+  // authenticate each result, the unique checked tuple source and the
+  // complete ordered result roster. This is type custody, not tuple
+  // argument rendering or semantic operand equivalence.
+  if activeProducers[at]{return false}
+  if prior,ok:=completedProducers[at];ok{
+   if !reflect.DeepEqual(prior,op)||len(op.Results)<2||op.Op!=IRCall||len(spans[op.Span])!=1{return false}
+   var tupleExpr ast.Expr
+   for e:=range spans[op.Span]{tupleExpr=e}
+   if _,ok:=tupleExpr.(*ast.CallExpr);!ok{return false}
+   owner,instance:=typedIRMethodSiteSourceOwner(x.b,x.f,tupleExpr)
+   if owner!=x.source||instance==nil||instance!=x.b.Graph.Instance(x.f.Instance){return false}
+   tuple,ok:=x.actual(tupleExpr).(*types.Tuple)
+   if !ok||tuple.Len()!=len(op.Results){return false}
+   resultIDs:=map[IRValueID]bool{}
+   for j,result:=range op.Results{
+    if result==0||int(result)>=len(x.f.Values)||resultIDs[result]||
+       x.f.Values[result].ID!=result||x.f.Values[result].Span!=op.Span||
+       !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,result),tuple.At(j).Type())||
+       x.index.positions[result]!=at{return false}
+    current,ok:=x.index.producer(result)
+    if !ok||!reflect.DeepEqual(current,op){return false}
+    resultIDs[result]=true
+   }
+   sharedProducers[at]=op;return true
+  }
+  activeProducers[at]=true
   for _,input:=range op.Inputs{if !visit(input,at,false){return false}}
   if op.Callee!=0&&!visit(op.Callee,at,false){return false}
+  delete(activeProducers,at);completedProducers[at]=op
   return true
  }
- return visit(id,before,true)
+ if !visit(id,before,true){return false}
+ // Every result in a shared row must have its own independently
+ // authenticated use within the same corridor; unknown or extra
+ // result dependencies remain outside this projection certificate.
+ for _,op:=range sharedProducers{for _,result:=range op.Results{if !seen[result]{return false}}}
+ return true
 }
 // A fresh source sample (or an internal producer within that sample)
 // has exactly its original physical consumer, never an unproved
