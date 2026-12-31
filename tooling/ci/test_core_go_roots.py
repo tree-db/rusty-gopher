@@ -147,6 +147,12 @@ class Check(unittest.TestCase):
         ]
         for i,rows in enumerate(controls):
             with self.subTest(case=i),self.assertRaises(ValueError):q.check_actual(m,set(self.roster["no_tests"]),rows)
+        skipped=mutate(rs,child,lambda r:[{**r,"Action":"skip"}])
+        with self.assertRaises(ValueError) as cm:
+            q.check_actual(m,set(self.roster["no_tests"]),skipped)
+        self.assertIn(f"package={PKG!r}",str(cm.exception))
+        self.assertIn(f"test={n+'/nested'!r}",str(cm.exception))
+        self.assertIn("action=skip",str(cm.exception))
 
     def test_gate_negatives(self):
         bad=[]
@@ -229,12 +235,20 @@ class IntegrationBoundary(unittest.TestCase):
             (root/"main.go").write_text("package main\n")
             (pkg/"source.go").write_text("package compiler\n")
             (pkg/"source_test.go").write_text("package compiler\n")
+            (pkg/"embedded.txt").write_text("actual fixture payload\n")
             paths=[".","./internal/compiler"]
             mod={"Main":True,"Dir":str(root)}
             direct=[{"Dir":str(root),"ImportPath":OTHER,"Module":mod,"GoFiles":["main.go"]},
-                    {"Dir":str(pkg),"ImportPath":PKG,"Module":mod,"GoFiles":["source.go"],"TestGoFiles":["source_test.go"]}]
+                    {"Dir":str(pkg),"ImportPath":PKG,"Module":mod,"GoFiles":["source.go"],
+                     "TestGoFiles":["source_test.go"],"TestEmbedPatterns":["embedded.txt"]}]
             def wire(rows):return "\n".join(json.dumps(r) for r in rows).encode()
-            dirs,meta,source_sha=ci.go_root_source_snapshot(root,paths,wire(direct),q)
+            plain_raw=wire(direct)
+            tracked_paths={"go.mod","main.go","internal/compiler/source.go",
+                           "internal/compiler/source_test.go","internal/compiler/embedded.txt"}
+            dirs,meta,source_sha=ci.go_root_source_snapshot(root,paths,plain_raw,q)
+            resolved=[direct[0],{**direct[1],"TestEmbedFiles":["embedded.txt"]}]
+            resolved_sha=ci.go_root_source_snapshot(root,paths,wire(resolved),q)[2]
+            self.assertNotEqual(source_sha,resolved_sha)
             cache=root/"cache";cache.mkdir()
             src=b"// authored synthetic metadata fixture, not executable\n"
             digest=hashlib.sha256(src).hexdigest()
@@ -244,27 +258,44 @@ class IntegrationBoundary(unittest.TestCase):
             doc={"roots":[q.CAPACITY],"tests":[q.CAPACITY],"fuzz":[],"examples":[],"benchmarks":[],"custom":False}
             def invoke(rows,mode="split",data=None):
                 calls=[]
-                def capture(label,args,env,timeout):
+                def capture(label,args,env,timeout,cwd=None):
+                    self.assertEqual(cwd,root)
                     calls.append(label)
                     if args[0]=="go":return wire(rows)
                     self.assertEqual(args,[root/"observer",generated,PKG,OTHER])
                     return wire([doc if data is None else data])
                 with patch.object(ci,"go_root_capture",capture):
-                    result=ci.go_root_registry_snapshot(root,paths,dirs,meta,source_sha,
+                    result=ci.go_root_registry_snapshot(root,paths,dirs,meta,source_sha,plain_raw,tracked_paths,
                                                         root/"observer",cache,{},q,mode)
                 self.assertEqual(len(calls),2)
                 return result
-            rows=direct+[main,variant]
-            self.assertEqual(invoke(rows)[0]["roots"][PKG],[q.CAPACITY])
+            rows=resolved+[main,variant]
+            result=invoke(rows)
+            self.assertEqual(result[0]["roots"][PKG],[q.CAPACITY])
+            self.assertEqual(result[2]["source_sha256"],resolved_sha)
+            self.assertEqual(result[2]["embed_patterns_sha256"],q.sha({
+                OTHER:{"EmbedPatterns":[],"TestEmbedPatterns":[],"XTestEmbedPatterns":[]},
+                PKG:{"EmbedPatterns":[],"TestEmbedPatterns":["embedded.txt"],"XTestEmbedPatterns":[]}}))
+            self.assertEqual(result[2]["test_embed_files_sha256"],q.sha({
+                OTHER:{"TestEmbedFiles":[],"XTestEmbedFiles":[]},
+                PKG:{"TestEmbedFiles":["embedded.txt"],"XTestEmbedFiles":[]}}))
             self.assertEqual(invoke(rows,"whole",{**doc,"custom":True})[0]["roots"][PKG],[q.CAPACITY])
             with self.assertRaises(ValueError):invoke(rows,"split",{**doc,"custom":True})
-            negatives=[direct,direct+[main,main],direct+[main,{**variant,"ForTest":OTHER}],
-                       direct+[main,{**main,"ImportPath":OTHER+".test"}],
-                       direct+[{**main,"Name":"not-main"}],direct+[{**main,"GoFiles":["not-absolute"]}],
-                       direct+[{**main,"GoFiles":[str(root/"main.go")]}],
-                       [{**direct[0],"GoFiles":[]},direct[1],main]]
+            negatives=[direct,resolved+[main,main],resolved+[main,{**variant,"ForTest":OTHER}],
+                       resolved+[main,{**main,"ImportPath":OTHER+".test"}],
+                       resolved+[{**main,"Name":"not-main"}],resolved+[{**main,"GoFiles":["not-absolute"]}],
+                       resolved+[{**main,"GoFiles":[str(root/"main.go")]}],
+                       [{**resolved[0],"GoFiles":[]},resolved[1],main],
+                       direct+[main,variant],  # actual test embed patterns but no resolved files
+                       [resolved[0],{**resolved[1],"TestEmbedPatterns":["other.txt"]},main],
+                       [resolved[0],{**resolved[1],"XTestEmbedFiles":["embedded.txt"]},main]]
             for i,case in enumerate(negatives):
                 with self.subTest(case=i),self.assertRaises(RuntimeError):invoke(case)
+            tracked_paths.remove("internal/compiler/embedded.txt")
+            with self.assertRaises(RuntimeError):invoke(rows)
+            tracked_paths.add("internal/compiler/embedded.txt")
+            (pkg/"embedded.txt").write_text("changed actual payload\n")
+            self.assertNotEqual(invoke(rows)[2]["source_sha256"],resolved_sha)
             generated.write_bytes(src+b"changed")
             with self.assertRaises(RuntimeError):invoke(rows)
 

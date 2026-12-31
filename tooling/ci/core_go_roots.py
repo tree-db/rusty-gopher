@@ -196,6 +196,8 @@ def check_actual(mapping, no_tests, rows):
             require(runs[k] == 1 and not passes[k], "pass without unique run")
             passes[k] += 1
         else:
+            if a == "skip":
+                raise ValueError(f"unexpected skipped Go test package={p!r} test={test!r} action=skip")
             require(a in ("pause", "cont", "output"), "skipped/failed/unsupported test event")
     require(starts == ends == collections.Counter({p: 1 for p in mapping}), "incomplete package completion")
     require(runs == passes and observed == set(runs) == set(passes),

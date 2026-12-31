@@ -90,12 +90,12 @@ def core_go_roots_module():
     return module
 
 
-def go_root_capture(label, args, env, timeout):
+def go_root_capture(label, args, env, timeout, cwd=ROOT):
     # Separate bounded process group; only print the fixed phase, not a long regex.
     import signal
     import sys
     print("+", label, flush=True)
-    proc = subprocess.Popen([str(x) for x in args], cwd=ROOT, env=env,
+    proc = subprocess.Popen([str(x) for x in args], cwd=cwd, env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     try:
         stdout, stderr = proc.communicate(timeout=timeout)
@@ -215,12 +215,54 @@ def go_root_source_snapshot(root, pkgs, raw, q):
     return dirs, meta, q.sha({"selection": selection, "physical": physical})
 
 
-def go_root_registry_snapshot(root, pkgs, dirs, meta, source_sha, observer, cache, env, q, mode):
+def go_root_resolved_test_source(root, pkgs, plain_raw, direct_raw, expected, tracked_paths, q):
+    """Preserve plain selected source and bind Go's resolved test-only embeds."""
+    check(go_root_source_snapshot(root, pkgs, plain_raw, q) == expected,
+          "plain selected source changed before registry resolution")
+    dirs, meta, _ = expected
+    tested = go_root_source_snapshot(root, pkgs, direct_raw, q)
+    check(tested[:2] == (dirs, meta), "test source package ownership differs")
+    ordinary = {r["ImportPath"]: r for r in go_root_json_objects(plain_raw)}
+    resolved = {r["ImportPath"]: r for r in go_root_json_objects(direct_raw)}
+    check(set(ordinary) == set(resolved) == set(meta), "incomplete test source projection")
+    test_embed_fields = {"TestEmbedFiles": "TestEmbedPatterns", "XTestEmbedFiles": "XTestEmbedPatterns"}
+    pattern_fields = ("EmbedPatterns", "TestEmbedPatterns", "XTestEmbedPatterns")
+    pattern_selection, embed_selection = {}, {}
+    for p in ordinary:
+        a, b = ordinary[p], resolved[p]
+        pattern_selection[p], embed_selection[p] = {}, {}
+        for field in pattern_fields:
+            x, y = a.get(field, []), b.get(field, [])
+            check(isinstance(x, list) and isinstance(y, list)
+                  and all(isinstance(n, str) and n for n in x + y)
+                  and sorted(x) == sorted(y), "test source embed patterns differ")
+            pattern_selection[p][field] = sorted(y)
+        for field in GO_ROOT_SELECTED_FILES:
+            before, after = sorted(a.get(field, [])), sorted(b.get(field, []))
+            if field not in test_embed_fields:
+                check(before == after, "test source ordinary selected files differ")
+                continue
+            patterns = b.get(test_embed_fields[field], [])
+            # cmd/go resolves these only when it constructs the test package.
+            # Never drop already selected embed bytes; bind all actual resolved
+            # files to tracked checkout owners via the physical snapshot above.
+            check(set(before) <= set(after) and bool(patterns) == bool(after)
+                  and (not after or not meta[p]), "invalid resolved test-only embed roster")
+            directory = Path(b["Dir"]).relative_to(root.resolve(strict=True))
+            check(all((directory / n).as_posix() in tracked_paths for n in after),
+                  "resolved test-only embed is not tracked source")
+            embed_selection[p][field] = after
+    return {"source_sha256": tested[2], "embed_patterns_sha256": q.sha(pattern_selection),
+            "test_embed_files_sha256": q.sha(embed_selection)}
+
+
+def go_root_registry_snapshot(root, pkgs, dirs, meta, source_sha, plain_raw, tracked_paths,
+                              observer, cache, env, q, mode):
     """Authenticate the actual Go 1.26.3 synthetic test-main registry source.
     This metadata command does not execute any selected package test binary.
     """
     raw = go_root_capture("actual Go synthetic test-main source metadata",
-                          ["go", "list", "-test", "-json", *pkgs], env, 300)
+                          ["go", "list", "-test", "-json", *pkgs], env, 300, cwd=root)
     rows = go_root_json_objects(raw)
     by_import = {}
     for row in rows:
@@ -233,8 +275,8 @@ def go_root_registry_snapshot(root, pkgs, dirs, meta, source_sha, observer, cach
     direct = [by_import[p] for p in sorted(meta)]
     direct_raw = json.dumps(direct[0]).encode() + b"".join(
         b"\n" + json.dumps(row).encode() for row in direct[1:])
-    check(go_root_source_snapshot(root, pkgs, direct_raw, q) == (dirs, meta, source_sha),
-          "direct source metadata differs from selected package census")
+    resolved_source = go_root_resolved_test_source(
+        root, pkgs, plain_raw, direct_raw, (dirs, meta, source_sha), tracked_paths, q)
     docs, pins, consumed = {}, {}, set(meta)
     for p, no_tests in meta.items():
         generated = by_import.get(p + ".test")
@@ -261,7 +303,7 @@ def go_root_registry_snapshot(root, pkgs, dirs, meta, source_sha, observer, cach
               and path == cache / digest[:2] / (digest + "-d"),
               "invalid content-addressed synthetic source")
         output = go_root_capture("inspect actual Go synthetic main source",
-                                 [observer, path, p, dirs["."]], env, 30)
+                                 [observer, path, p, dirs["."]], env, 30, cwd=root)
         doc = go_root_json_objects(output)
         check(len(doc) == 1 and path.read_bytes() == data, "synthetic source changed during inspection")
         docs[p] = doc[0]
@@ -272,7 +314,140 @@ def go_root_registry_snapshot(root, pkgs, dirs, meta, source_sha, observer, cach
         owner = by_import[package].get("ForTest")
         check(owner in meta and not meta[owner] and package.endswith(" [" + owner + ".test]"),
               "unrecognized test-specific package metadata")
-    return q.source_registry(meta, docs, mode), pins
+    return q.source_registry(meta, docs, mode), pins, resolved_source
+
+
+def go_root_real_fixture(root, observer, cache, env, q, tracked_paths, temp):
+    """Small actual Go regression of the same source registry and shard gates.
+    Only Core A runs it; the fixture lives outside first-party package census.
+    """
+    prefix = "tooling/ci/testdata/core_go_registry/"
+    fixture_source = root / prefix
+    fixture_tracked = {p[len(prefix):] for p in tracked_paths if p.startswith(prefix)}
+    check(fixture_tracked == {
+        "go.mod", "main.go", "internal/compiler/compiler.go",
+        "internal/compiler/compiler_test.go", "internal/compiler/compiler_external_test.go",
+        "internal/compiler/testdata/fixture.txt", "internal/compiler/testdata/external.txt",
+        "custom/custom.go", "custom/custom_test.go"}, "wrong real registry fixture roster")
+
+    def snapshot(directory):
+        check(directory.is_dir() and not directory.is_symlink(), "missing real registry fixture")
+        result = {}
+        for path in sorted(directory.rglob("*")):
+            check(not path.is_symlink(), "symlink in real registry fixture")
+            if path.is_dir():
+                continue
+            check(path.is_file(), "nonregular real registry fixture input")
+            data = path.read_bytes()
+            result[path.relative_to(directory).as_posix()] = {
+                "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                "mode": path.stat().st_mode & 0o777}
+        check(set(result) == fixture_tracked, "real registry fixture physical roster differs")
+        return result
+
+    before = snapshot(fixture_source)
+    fixture = temp / "registry-fixture"
+    shutil.copytree(fixture_source, fixture)
+    check(snapshot(fixture) == before, "real fixture copy differs")
+    marker = temp / "registry-fixture-custom-entry"
+    fixture_env = {**env, "RG_CORE_FIXTURE_MARKER": str(marker), "RG_CORE_FIXTURE_SKIP": "0"}
+    custom = "example.invalid/go2rust/custom"
+    other = "example.invalid/go2rust"
+    normal = [".", "./internal/compiler"]
+    whole_pkgs = packages(fixture_tracked)
+    check(whole_pkgs == [".", "./custom", "./internal/compiler"], "wrong fixture Go package roster")
+    names = sorted([q.CAPACITY, "TestMain", "TestCase2", "TestÉtat", "Test中2_١",
+                    "TestNested", "Test外", "FuzzÉtat", "Example"])
+    expected = {other: [], q.COMPILER: names}
+    identity = {"commit": "0" * 40, "tree": "1" * 40, "compiler": "2" * 64}
+
+    def no_marker():
+        check(not marker.exists() and not marker.is_symlink(), "fixture custom TestMain unexpectedly executed")
+
+    def registry(pkgs, mode):
+        plain = go_root_capture("fixture actual plain Go source metadata", ["go", "list", "-json", *pkgs],
+                                fixture_env, 90, cwd=fixture)
+        dirs, meta, source = go_root_source_snapshot(fixture, pkgs, plain, q)
+        roster, pins, resolved = go_root_registry_snapshot(
+            fixture, pkgs, dirs, meta, source, plain, fixture_tracked,
+            observer, cache, fixture_env, q, mode)
+        check(resolved["source_sha256"] != source, "actual test-only fixture embeds not resolved")
+        embeds = {p: {"TestEmbedFiles": [], "XTestEmbedFiles": []} for p in meta}
+        embeds[q.COMPILER] = {"TestEmbedFiles": ["testdata/fixture.txt"],
+                              "XTestEmbedFiles": ["testdata/external.txt"]}
+        check(resolved["test_embed_files_sha256"] == q.sha(embeds), "actual resolved fixture embed roster differs")
+        return roster, meta, q.sha({"selected": source, "resolved_test": resolved, "synthetic_main": pins})
+
+    roster, meta, source = registry(normal, "split")
+    check(roster["roots"] == expected, "real fixture root registry differs")
+    no_marker()
+    args = ["go", "test", "-buildvcs=false", "-count=1", "-p=1", "-timeout=60s", "-json"]
+    listed = go_root_json_objects(go_root_capture("fixture actual compiled root list",
+                                 args + ["-list", "^(Test|Example|Fuzz)", *normal],
+                                 fixture_env, 90, cwd=fixture))
+    check(q.discover_list(meta, listed) == roster, "real fixture compiled root registry differs")
+    receipts = []
+    for i, role in enumerate(q.ROLES):
+        part = q.split(roster, "split")[i]
+        rows = []
+        if i == 0:
+            rows.extend(go_root_json_objects(go_root_capture("fixture no-test package",
+                        args + ["."], fixture_env, 90, cwd=fixture)))
+        rows.extend(go_root_json_objects(go_root_capture("fixture exact assigned Go roots",
+                    args + ["-run", q.exact_selector(part[q.COMPILER]), "./internal/compiler"],
+                    fixture_env, 90, cwd=fixture)))
+        receipts.append(q.receipt(roster, "split", role, identity, source, rows))
+    split_result = q.gate(q.pack_roster(roster), receipts, "split", identity)
+    check(split_result["roots"] == len(names), "fixture split receipt differs")
+    no_marker()
+
+    # Native go test exits zero for this intentional subtest skip. The real
+    # same gate must nonetheless reject the full escaped package/test identity.
+    skipped = go_root_json_objects(go_root_capture("fixture intentional Go subtest skip",
+                  args + ["-run", q.exact_selector(["TestNested"]), "./internal/compiler"],
+                  {**fixture_env, "RG_CORE_FIXTURE_SKIP": "1"}, 90, cwd=fixture))
+    try:
+        q.check_actual({q.COMPILER: ["TestNested"]}, set(), skipped)
+    except ValueError as exc:
+        check(str(exc) == f"unexpected skipped Go test package={q.COMPILER!r} test={'TestNested/child'!r} action=skip",
+              "fixture skip rejection lost exact identity")
+    else:
+        raise RuntimeError("fixture skipped subtest was accepted")
+    no_marker()
+
+    # A real custom entrypoint must be rejected in split mode before any
+    # test process. Source inventory in whole mode must also leave it untouched.
+    try:
+        registry(whole_pkgs, "split")
+    except ValueError as exc:
+        check(str(exc) == "custom TestMain requires whole-process source review",
+              "fixture custom split rejection differs")
+    else:
+        raise RuntimeError("fixture accepted custom TestMain in split")
+    no_marker()
+    whole, _, whole_source = registry(whole_pkgs, "whole")
+    check(whole["roots"] == {**expected, custom: ["TestNested", "TestÉtat"]},
+          "fixture whole registry differs")
+    no_marker()
+    rows = go_root_json_objects(go_root_capture("fixture unfiltered whole Go suite",
+                                   args + whole_pkgs, fixture_env, 90, cwd=fixture))
+    check(marker.is_file() and not marker.is_symlink() and marker.read_bytes() == b"one\n"
+          and marker.stat().st_mode & 0o777 == 0o600, "fixture custom TestMain did not execute exactly once")
+    whole_receipts = [q.receipt(whole, "whole", role, identity, whole_source, rows if i == 0 else [])
+                      for i, role in enumerate(q.ROLES)]
+    whole_result = q.gate(q.pack_roster(whole), whole_receipts, "whole", identity)
+    check(whole_result["roots"] == len(names) + 2, "fixture whole receipt differs")
+    again, _, again_source = registry(whole_pkgs, "whole")
+    check(again == whole and again_source == whole_source and marker.read_bytes() == b"one\n",
+          "fixture whole source inverse differs")
+    check(snapshot(fixture_source) == before and snapshot(fixture) == before,
+          "fixture source/input bytes changed")
+    print("Real Go registry fixture: resolved internal/external test-only embeds, "
+          f"exact Unicode split {split_result['parts']}, whole {whole_result['parts']}, "
+          "custom TestMain once, escaped test-level skip rejected.", flush=True)
+    return {"split": split_result, "whole": whole_result,
+            "skip_identity_rejected": True, "custom_entrypoint_once": True,
+            "source_inverse": True}
 
 
 def go_shard_checks(cli, role):
@@ -288,8 +463,9 @@ def go_shard_checks(cli, role):
           b"go version go1.26.3 linux/amd64", "wrong qualification Go toolchain")
     test_env = {**base, "RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST": "1"}
     listing_args = ["go", "list", "-json", *pkgs]
-    dirs, meta, source_sha = go_root_source_snapshot(
-        ROOT, pkgs, go_root_capture("actual first-party Go package metadata", listing_args, test_env, 180), q)
+    plain_raw = go_root_capture("actual first-party Go package metadata", listing_args, test_env, 180)
+    dirs, meta, source_sha = go_root_source_snapshot(ROOT, pkgs, plain_raw, q)
+    tracked_paths = set(filter(None, tracked.split("\0")))
     # Build only the authored AST observer in an owned scratch directory.
     # A private Go cache owns and authenticates cmd/go's generated main source.
     with tempfile.TemporaryDirectory(prefix="core-go-source-registry-") as scratch:
@@ -311,6 +487,7 @@ def go_shard_checks(cli, role):
         check(observer.is_file() and not observer.is_symlink(), "missing registry observer executable")
         observer_sha = hashlib.sha256(observer.read_bytes()).hexdigest()
         if role == "core_a":
+            go_root_real_fixture(ROOT, observer, cache, registry_env, q, tracked_paths, temp)
             run("go", "build", "-trimpath", "-buildvcs=false", "-o", cli, ".", env=base)
             run("go", "vet", *pkgs, env=base)
         check(cli.is_file() and not cli.is_symlink(), "missing exact Core compiler")
@@ -323,8 +500,9 @@ def go_shard_checks(cli, role):
             return {"commit": commit, "tree": tree, "compiler": hashlib.sha256(cli.read_bytes()).hexdigest()}
         before = identity()
         args = ["go", "test", "-buildvcs=false", "-count=1", "-timeout=45m", "-json"]
-        roster, registry_pins = go_root_registry_snapshot(
-            ROOT, pkgs, dirs, meta, source_sha, observer, cache, registry_env, q, mode)
+        roster, registry_pins, resolved_source = go_root_registry_snapshot(
+            ROOT, pkgs, dirs, meta, source_sha, plain_raw, tracked_paths,
+            observer, cache, registry_env, q, mode)
         if mode == "split":
             # source_registry has refused any actual custom TestMain before the
             # compiled listing process may enter its package.
@@ -351,15 +529,16 @@ def go_shard_checks(cli, role):
             check(len(compiler_paths) == 1, "wrong actual compiler test package")
             execute("exact assigned compiler Go roots", ["-run", q.exact_selector(part[q.COMPILER])], compiler_paths)
         proof = q.receipt(roster, mode, role, before,
-                          q.sha({"selected": source_sha, "synthetic_main": registry_pins}), observed)
+                          q.sha({"selected": source_sha, "resolved_test": resolved_source,
+                                 "synthetic_main": registry_pins}), observed)
         check(run("git", "ls-files", "-z", capture=True).decode() == tracked,
               "first-party tracked source roster changed")
-        check(go_root_source_snapshot(
-            ROOT, pkgs, go_root_capture("final first-party Go package metadata", listing_args, test_env, 180), q)
+        final_plain_raw = go_root_capture("final first-party Go package metadata", listing_args, test_env, 180)
+        check(go_root_source_snapshot(ROOT, pkgs, final_plain_raw, q)
               == (dirs, meta, source_sha), "actual selected Go source custody changed")
-        check(go_root_registry_snapshot(ROOT, pkgs, dirs, meta, source_sha,
+        check(go_root_registry_snapshot(ROOT, pkgs, dirs, meta, source_sha, final_plain_raw, tracked_paths,
                                         observer, cache, registry_env, q, mode)
-              == (roster, registry_pins), "actual synthetic registry custody changed")
+              == (roster, registry_pins, resolved_source), "actual synthetic/test source registry custody changed")
         check(observer_source.read_bytes() == observer_bytes
               and copied_observer.read_bytes() == observer_bytes
               and hashlib.sha256(observer.read_bytes()).hexdigest() == observer_sha,
