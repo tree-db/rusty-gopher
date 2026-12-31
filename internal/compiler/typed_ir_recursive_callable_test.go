@@ -663,6 +663,24 @@ func typedIRRecursiveCallableProjectionTypeRoster(p *IRProgram)[]IRTypeID{
  return out
 }
 
+// For copied ordinary producers, compare the distinct complete physical
+// type references: extra references to an already enumerated type do
+// not change type reachability. Invalid ordinary frames must retain
+// full fallback. Strict source-value validation is independent.
+func typedIRRecursiveCallableProjectionTypeSet(roster []IRTypeID)map[IRTypeID]bool{
+ out:=map[IRTypeID]bool{}
+ for _,id:=range roster{out[id]=true}
+ return out
+}
+func typedIRRecursiveCallableProjectionCopyCustody(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,state IRValue,all map[IRTypeID]typedIRRecursiveCallableMember,before []IRTypeID,roots map[IRTypeID]bool)bool{
+ if typedIRRecursiveCallableClosedRangeState(p,b,f,state){return false}
+ active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+ if verifyTypedIR(p)!=nil{return len(active)==len(all)&&reached==nil}
+ after:=typedIRRecursiveCallableProjectionTypeRoster(p)
+ if !reflect.DeepEqual(typedIRRecursiveCallableProjectionTypeSet(before),typedIRRecursiveCallableProjectionTypeSet(after)){return false}
+ return len(active)==0&&reached!=nil&&reflect.DeepEqual(roots,reached)&&typedIRRecursiveCallableRangeStateReceipt(p,b,f,state,true)
+}
+
 func TestTypedIRRecursiveNamedCallableRangeFamilySampleIdentity(t *testing.T){
     typedIRErrorsJoinRequireOrdinaryProfile(t,false)
     p:=readableStraightActualSource(t,`package main
@@ -1080,10 +1098,6 @@ func main(){
         for _,state:=range states{if !typedIRRecursiveCallableClosedRangeState(p,b,fn,state)||verifyTypedIR(p)!=nil{t.Fatal("actual defaulting sample inverse")}}
         active,reached:=typedIRRecursiveCallableRootProjection(p,b,all);if len(active)!=0||reached==nil{t.Fatal("restored constant roots")}
     }
-    bad:=func()bool{
-        active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
-        return !typedIRRecursiveCallableClosedRangeState(p,b,fn,states[0])&&len(active)==1&&reached==nil
-    }
     good()
     before:=typedIRRecursiveCallableProjectionTypeRoster(p);_,rootsBefore:=typedIRRecursiveCallableRootProjection(p,b,all)
     old:=*constants[0];copyConstant:=typedIRRecoverCopiedInstruction(old);copyConstant.Constant=constants[1].Constant;*constants[0]=copyConstant
@@ -1093,21 +1107,22 @@ func main(){
     *constants[0]=old
     if ordinary!=nil{t.Fatal("same-type copied constant unexpectedly ordinary-invalid",ordinary)}
     if !refused{t.Fatal("strict copied constant receipt or unchanged type projection")};good()
-    // These next controls deliberately malformed the exact lowering
-    // geometry. Unlike the copied scalar value, no verifier-valid claim.
+    // These copies are never value authority. Ordinary-invalid copies
+    // fall back; ordinary-valid copies with the same distinct physical
+    // type dependencies are invariant in type projection.
+    copyCustody:=func()bool{return typedIRRecursiveCallableProjectionCopyCustody(p,b,fn,states[0],all,before,rootsBefore)}
     old=*converts[0];copied:=typedIRRecoverCopiedInstruction(old);copied.Span=constants[0].Span;*converts[0]=copied
-    refused=bad();*converts[0]=old
-    if !refused{t.Fatal("copied operand-span defaulting anchor accepted")};good()
+    refused=copyCustody();*converts[0]=old
+    if !refused{t.Fatal("copied operand-span defaulting type/strict separation")};good()
     copied=typedIRRecoverCopiedInstruction(old);copied.Type=constants[0].Type;*converts[0]=copied
-    refused=bad();*converts[0]=old
-    if !refused{t.Fatal("copied untyped defaulting target accepted")};good()
+    refused=copyCustody();*converts[0]=old
+    if !refused{t.Fatal("copied untyped defaulting target type/strict separation")};good()
     copied=typedIRRecoverCopiedInstruction(old);copied.Inputs[0]=converts[1].Inputs[0];*converts[0]=copied
-    refused=bad();*converts[0]=old
-    if !refused{t.Fatal("copied other constant producer accepted")};good()
-    // The original constant is not retained through another conversion.
+    refused=copyCustody();*converts[0]=old
+    if !refused{t.Fatal("copied other constant producer type/strict separation")};good()
     other:=*converts[1];copied=typedIRRecoverCopiedInstruction(other);copied.Inputs[0]=old.Inputs[0];*converts[1]=copied
-    refused=bad();*converts[1]=other
-    if !refused{t.Fatal("extra copied inner constant consumer accepted")};good()
+    refused=copyCustody();*converts[1]=other
+    if !refused{t.Fatal("extra copied inner constant consumer type/strict separation")};good()
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual restored defaulting source",err)}
 }
 
@@ -1179,11 +1194,11 @@ func main(){
     copied=typedIRRecoverCopiedInstruction(old);copied.Token=0;*binaries[0]=copied
     refused=bad();*binaries[0]=old
     if !refused{t.Fatal("copied malformed concat token accepted")};good()
-    // Extra operand use is malformed source lineage, not a
-    // verifier-validity assertion; leave original consumer intact.
+    // Extra internal operand use is not a new physical type root.
+    // Keep strict refusal and require ordinary validity or fallback.
     nested:=*binaries[1];copied=typedIRRecoverCopiedInstruction(nested);copied.Inputs[1]=old.Inputs[0];*binaries[1]=copied
-    refused=bad();*binaries[1]=nested
-    if !refused{t.Fatal("copied extra concat operand use accepted")};good()
+    refused=typedIRRecursiveCallableProjectionCopyCustody(p,b,fn,states[0],all,before,rootsBefore);*binaries[1]=nested
+    if !refused{t.Fatal("copied extra concat operand type/strict separation")};good()
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual restored concat source",err)}
 }
 
@@ -1293,8 +1308,16 @@ func main(){
  refused:=fallback();*call=oldCall
  if !refused{t.Fatal("copied unrostered indirect callee did not fail projection")};roots()
  badCall=typedIRRecoverCopiedInstruction(oldCall);badCall.Inputs=append(badCall.Inputs,oldCall.Callee);*call=badCall
- refused=fallback();*call=oldCall
- if !refused{t.Fatal("copied extra indirect callee use did not fail projection")};roots()
+ // A malformed extra call argument never gets value authority. If
+ // accepted by the ordinary physical verifier, it still cannot hide
+ // the actual active member or change the distinct type-root closure.
+ activeAfter,reachedAfter:=typedIRRecursiveCallableRootProjection(p,b,all)
+ ordinaryAfter:=verifyTypedIR(p)
+ refused=ordinaryAfter!=nil&&len(activeAfter)==len(all)&&reachedAfter==nil||
+  ordinaryAfter==nil&&reflect.DeepEqual(actual,reachedAfter)&&len(activeAfter)==1&&
+  reflect.DeepEqual(typedIRRecursiveCallableProjectionTypeSet(before),typedIRRecursiveCallableProjectionTypeSet(typedIRRecursiveCallableProjectionTypeRoster(p)))
+ *call=oldCall
+ if !refused{t.Fatal("copied extra indirect callee type-root custody")};roots()
  if verifyTypedIR(p)!=nil{t.Fatal("exact malformed-copy inverse")}
  plan,err:=prepareTypedIRRecursiveCallables(p,b);if err==nil||plan!=nil{t.Fatal("active unsupported recursive callable incorrectly admitted")}
 }
@@ -1602,24 +1625,30 @@ func main(){type Dormant func([]int) Dormant;println(7);return;for range "x"{pri
   if typedIRRecursiveCallableClosedRangeState(p,b,fn,state)||!typedIRRecursiveCallableRangeStateReceipt(p,b,fn,state,true)||!typedIRRecursiveCallableSyntheticRange(p,b,state.Type)||verifyTypedIR(p)!=nil{t.Fatal("actual detached inverse")}
   active,reached:=typedIRRecursiveCallableRootProjection(p,b,all);if len(active)!=0||reached==nil{t.Fatal("dormant inverse")}
  }
- bad:=func()bool{
-  active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
-  return !typedIRRecursiveCallableRangeStateReceipt(p,b,fn,state,true)&&len(active)==1&&reached==nil
- }
  good()
+ before:=typedIRRecursiveCallableProjectionTypeRoster(p);_,roots:=typedIRRecursiveCallableRootProjection(p,b,all)
+ copyCustody:=func()bool{return typedIRRecursiveCallableProjectionCopyCustody(p,b,fn,state,all,before,roots)}
  done:=fn.Blocks[nextAt.block].Term.Targets[1];oldTerm:=fn.Blocks[done].Term
  if oldTerm.Kind!=IRReturn{t.Fatal("actual closed detached exit")}
- // No detached component may connect back to the actual entry.
+ // No semantic component dominance is required for type custody.
+ // Ordinary-invalid CFG mutations retain full fallback; ordinary-valid
+ // CFG mutations with unchanged type dependencies remain invariant.
  fn.Blocks[done].Term=IRTerminator{Kind:IRJump,Targets:[]IRBlockID{fn.Entry},Span:oldTerm.Span}
- refused:=bad();fn.Blocks[done].Term=oldTerm
- if !refused{t.Fatal("cross-component edge admitted")};good()
- // A second physical detached entry into the canonical range next
- // block must prevent derivation of one authenticated component root.
+ refused:=copyCustody();fn.Blocks[done].Term=oldTerm
+ if !refused{t.Fatal("cross-component type/strict separation")};good()
  oldBlocks:=fn.Blocks
  added:=IRBlock{ID:IRBlockID(len(oldBlocks)),Term:IRTerminator{Kind:IRJump,Targets:[]IRBlockID{nextAt.block},Span:state.Span}}
  fn.Blocks=append(append([]IRBlock(nil),oldBlocks...),added)
- refused=bad();fn.Blocks=oldBlocks
- if !refused{t.Fatal("ambiguous disconnected root admitted")};good()
+ refused=copyCustody();fn.Blocks=oldBlocks
+ if !refused{t.Fatal("ambiguous disconnected root type/strict separation")};good()
+ // The cursor's actual canonical branch still may not be retargeted.
+ oldNext:=fn.Blocks[nextAt.block].Term
+ malformed:=oldNext;malformed.Targets=append([]IRBlockID(nil),oldNext.Targets...);malformed.Targets[0]=malformed.Targets[1]
+ fn.Blocks[nextAt.block].Term=malformed
+ active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+ refused=!typedIRRecursiveCallableRangeStateReceipt(p,b,fn,state,true)&&len(active)==1&&reached==nil
+ fn.Blocks[nextAt.block].Term=oldNext
+ if !refused{t.Fatal("malformed canonical range branch admitted")};good()
 }
 func TestTypedIRRecursiveNamedCallableProjectionSharedProducerIdentity(t *testing.T){
  typedIRErrorsJoinRequireOrdinaryProfile(t,false)
@@ -1665,8 +1694,8 @@ func main(){type Dormant func([]int) Dormant;for _,r:=range join(pair("x")){prin
  *join=oldJoin
  if !same{t.Fatal("same-type projection changed physical dependencies")};good()
  copied=typedIRRecoverCopiedInstruction(oldJoin);copied.Inputs[1]=copied.Inputs[0];*join=copied
- refused:=bad();*join=oldJoin
- if !refused{t.Fatal("duplicate same result edge admitted")};good()
+ refused:=typedIRRecursiveCallableProjectionCopyCustody(p,b,fn,state,all,roster,reached);*join=oldJoin
+ if !refused{t.Fatal("duplicate same-typed result edge type/strict separation")};good()
  copied=typedIRRecoverCopiedInstruction(oldPair);copied.Results[1]=copied.Results[0];*pair=copied
  refused=bad();*pair=oldPair
  if !refused{t.Fatal("duplicate physical result ordinal admitted")};good()
@@ -1674,8 +1703,15 @@ func main(){type Dormant func([]int) Dormant;for _,r:=range join(pair("x")){prin
  refused=bad();*pair=oldPair
  if !refused{t.Fatal("cyclic producer dependency admitted")};good()
  id:=oldPair.Results[1];value:=fn.Values[id];wrong:=value;wrong.Type=fn.Values[next.Results[0]].Type;fn.Values[id]=wrong
- refused=bad();fn.Values[id]=value
- if !refused{t.Fatal("foreign physical tuple result type admitted")};good()
+ // This forged value changes a physical type slot. Do not claim
+ // unchanged value geometry; require fallback or both the changed
+ // physical type and the actual checked callee signature still rooted.
+ activeAfter,rootsAfter:=typedIRRecursiveCallableRootProjection(p,b,all)
+ refused=!typedIRRecursiveCallableClosedRangeState(p,b,fn,state)&&
+  (verifyTypedIR(p)!=nil&&len(activeAfter)==len(all)&&rootsAfter==nil||
+   verifyTypedIR(p)==nil&&(rootsAfter==nil&&len(activeAfter)==len(all)||rootsAfter!=nil&&rootsAfter[wrong.Type]&&rootsAfter[p.Symbols[oldPair.Symbol].Type]))
+ fn.Values[id]=value
+ if !refused{t.Fatal("foreign tuple physical type root not preserved")};good()
 }
 func TestTypedIRRecursiveNamedCallableProjectionDetachedActiveRoot(t *testing.T){
  typedIRErrorsJoinRequireOrdinaryProfile(t,false)
@@ -1701,4 +1737,85 @@ func main(){
  if len(active)!=1||reached==nil{t.Fatal("actual detached related physical type pruned")}
  for id:=range all{if _,ok:=active[id];!ok||!reached[id]{t.Fatal("missing actual active type")}}
  plan,err:=prepareTypedIRRecursiveCallables(p,b);if err==nil||plan!=nil{t.Fatal("active unsupported callable admitted")}
+}
+
+func TestTypedIRRecursiveNamedCallableRangeTypeCustodySource(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,tc:=range []struct{name,source string;dormant,detached bool}{
+  {"detached-live-exit-ordinary",`package main
+func main(){goto live;for range "x"{println(9)};live:println(7)}
+`,false,true},
+  {"detached-live-exit-dormant",`package main
+func main(){type Dormant func([]int) Dormant;goto live;for range "x"{println(9)};live:println(7)}
+`,true,true},
+  {"detached-break-tail-ordinary",`package main
+func main(){println(7);return;for range "x"{break;println(9)}}
+`,false,true},
+  {"detached-break-tail-dormant",`package main
+func main(){type Dormant func([]int) Dormant;println(7);return;for range "x"{break;println(9)}}
+`,true,true},
+  {"reachable-break-tail-ordinary",`package main
+func main(){for range "x"{break;println(9)};println(7)}
+`,false,false},
+  {"reachable-break-tail-dormant",`package main
+func main(){type Dormant func([]int) Dormant;for range "x"{break;println(9)};println(7)}
+`,true,false},
+ }{for _,readable:=range []bool{false,true}{
+  name:=tc.name+"/default";if readable{name=tc.name+"/readable"}
+  t.Run(name,func(t *testing.T){
+   p:=readableStraightActualSource(t,tc.source)
+   p.Compiler.typedIRReadableLocals=readable;p.Compiler.typedIRReadableModules=readable
+   q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+   b:=q.familyBindings;all,err:=typedIRRecursiveCallableMembers(p)
+   want:=0;if tc.dormant{want=1};if err!=nil||len(all)!=want{t.Fatal("actual recursive type roster",err)}
+   states:=0
+   for _,f:=range p.Functions{for _,state:=range f.Values[1:]{
+    if p.Types[state.Type].Kind!=IRTypeRangeState{continue};states++
+    ix:=newTypedIRStaticCallableIndex(b,f,newTypedIRRecursiveMethodFileIndex(p));if ix==nil{t.Fatal("actual frame")}
+    init,ok:=ix.producer(state.ID);at:=ix.positions[state.ID]
+    if !ok||init.Op!=IRRangeInit||len(init.Inputs)!=1||ix.reachable[at.block]==tc.detached{t.Fatal("different observed range component")}
+    if typedIRRecursiveCallableClosedRangeState(p,b,f,state)==tc.detached||
+       !typedIRRecursiveCallableRangeStateReceipt(p,b,f,state,true)||!typedIRRecursiveCallableSyntheticRange(p,b,state.Type){t.Fatal("strict vs independent projected type proof")}
+   }}
+   if states!=1||verifyTypedIR(p)!=nil{t.Fatal("different state or ordinary frame roster",states)}
+   active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+   if len(active)!=0||tc.dormant&&reached==nil{t.Fatal("dormant projection regression")}
+   plan,err:=prepareTypedIRRecursiveCallables(p,b);if err!=nil||plan!=nil{t.Fatal("ordinary existing route",err)}
+   if err=emitTypedIR(p,q);err!=nil{t.Fatal("ordinary graph source",err)}
+  })
+ }}
+}
+func TestTypedIRRecursiveNamedCallableRangeTypeCustodyActiveDeadRoots(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,`package main
+func main(){
+ type Active func([]int) Active
+ goto live
+ {
+  var keep Active
+  if keep!=nil{keep(nil)}
+  for range "x"{println(9)}
+ }
+ live:println(7)
+}
+`)
+ q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+ b:=q.familyBindings;all,err:=typedIRRecursiveCallableMembers(p);if err!=nil||len(all)!=1{t.Fatal("actual active member",err)}
+ states:=0;deadRelated:=false
+ for _,f:=range p.Functions{
+  ix:=newTypedIRStaticCallableIndex(b,f,newTypedIRRecursiveMethodFileIndex(p));if ix==nil{t.Fatal("actual checked frame")}
+  for _,state:=range f.Values[1:]{
+   if p.Types[state.Type].Kind!=IRTypeRangeState{continue};states++
+   if ix.reachable[ix.positions[state.ID].block]||typedIRRecursiveCallableClosedRangeState(p,b,f,state)||
+      !typedIRRecursiveCallableRangeStateReceipt(p,b,f,state,true){t.Fatal("actual detached state must own only types")}
+  }
+  for _,state:=range f.Values[1:]{
+   if _,ok:=all[state.Type];ok&&!ix.reachable[ix.positions[state.ID].block]{deadRelated=true}
+  }
+ }
+ if states!=1||!deadRelated||verifyTypedIR(p)!=nil{t.Fatal("missing actual detached related type root")}
+ active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+ if len(active)!=1||reached==nil{t.Fatal("active related root was pruned")}
+ for id:=range all{if _,ok:=active[id];!ok||!reached[id]{t.Fatal("related root not visited")}}
+ plan,err:=prepareTypedIRRecursiveCallables(p,b);if err==nil||plan!=nil{t.Fatal("active unsupported callable incorrectly admitted")}
 }

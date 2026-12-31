@@ -12,6 +12,13 @@ import(
 // error family and a separately sealed nested total value method are
 // not a general fmt callback or unwind permission.
 func typedIRPlainPanicTotalFmtLeaf(p *IRProgram,q *typedIRInterfacePlanner,source,imported *types.Package)bool{
+    return typedIRPlainPanicTotalFmtLeafMode(p,q,source,imported,false)||
+        typedIRPlainPanicTotalFmtLeafMode(p,q,source,imported,true)
+}
+
+// A mode is a complete import receipt. Never accept a partial mix of
+// unrelated leaf proofs that individually omit different source sites.
+func typedIRPlainPanicTotalFmtLeafMode(p *IRProgram,q *typedIRInterfacePlanner,source,imported *types.Package,terminalMixed bool)bool{
     if !typedIRPlainPanicCallbackFreeComposition(p,q)||source==nil||imported==nil||
         imported.Path()!="fmt"||!imported.Complete()||!q.ownsStandardImport(source,imported)||
         q.familyBindings==nil||q.familyBindings.Program!=p||q.familyBindings.Graph==nil{return false}
@@ -49,7 +56,7 @@ func typedIRPlainPanicTotalFmtLeaf(p *IRProgram,q *typedIRInterfacePlanner,sourc
             })
         }
         if len(calls)!=len(uses){return false}
-        for call,id:=range calls{if !uses[id]||call.Ellipsis.IsValid()||len(call.Args)<2{return false}}
+        for call,id:=range calls{if !uses[id]||call.Ellipsis.IsValid()||len(call.Args)<1||!terminalMixed&&len(call.Args)<2{return false}}
         for _,place:=range f.Places[1:]{
             if place.Symbol!=0&&int(place.Symbol)<len(p.Symbols){
                 obj:=p.Symbols[place.Symbol].Object
@@ -86,7 +93,9 @@ func typedIRPlainPanicTotalFmtLeaf(p *IRProgram,q *typedIRInterfacePlanner,sourc
             if err!=nil||plan==nil||plan.kind!=typedIRStdSprintf{return false}
             if d==nil{d,err=q.nativeFmtDomainCensus(f);if err!=nil||d==nil{return false}}
             d.plan=plan
-            if !typedIRPlainPanicTotalFmtSite(p,q,d,src,f,block,j,i,call,&families){return false}
+            if terminalMixed{
+                if !typedIRPlainPanicTerminalMixedFmtSite(p,q,d,src,f,block,j,i,call){return false}
+            }else if !typedIRPlainPanicTotalFmtSite(p,q,d,src,f,block,j,i,call,&families){return false}
             seen[call]=true
             if src.Type==source{active=true}
         }}
