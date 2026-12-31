@@ -1,0 +1,35 @@
+{
+  "schema": "TREEDB_ORIGINAL_GROUPED_FRAME_SOURCE_WITNESS_TEMPLATE_V1",
+  "original": "2981ed978647a4c197912596e2581eec663cd9fd",
+  "original_tree": "71db458e2a0bdf346cfcc62423a7fa4d40a7d608",
+  "scope": "Private exact original declaration excerpts and synthetic package/import/module envelopes only. No executable bridge, observer, driver, source compiler, runtime, integration or public scope. Whole original valuelog package not represented. Full four original error initializer group preserved. Future native wrapper and filled input-only main explicitly require review.",
+  "physical_upstream": {
+    "internal/valuelog/read_grouped_batch.go": "6af19a6af750bee5921ce4e3d2d7650cb30586da",
+    "internal/valuelog/vptr_summary.go": "0b2720966b72bc39300b9f573d246348a455c1a4",
+    "internal/valuelog/valuelog.go": "ade8e1a9a0cb91d79bf4bc5b3ed6f0fdba2f59fd"
+  },
+  "files": {
+    "go.mod": "module treedb.dev\n\ngo 1.23\n",
+    "internal/valuelog/read_grouped_batch.go": "package valuelog\n\nimport \"encoding/binary\"\n\nfunc parseGroupedFramePayloadAll(payload []byte) (FrameHeader, int, [MaxFrameK + 1]uint32, uint32, []byte, error) {\n\tvar offsets [MaxFrameK + 1]uint32\n\tif len(payload) < FrameHeaderSize {\n\t\treturn FrameHeader{}, 0, offsets, 0, nil, ErrCorrupt\n\t}\n\tif payload[0] != FrameVersion {\n\t\treturn FrameHeader{}, 0, offsets, 0, nil, ErrCorrupt\n\t}\n\tk := int(payload[2])\n\tif k <= 0 || k > MaxFrameK {\n\t\treturn FrameHeader{}, 0, offsets, 0, nil, ErrCorrupt\n\t}\n\tridBytes := k * 8\n\toffsetBytes := (k + 1) * 4\n\tprefixLen := FrameHeaderSize + ridBytes + offsetBytes\n\tif len(payload) < prefixLen {\n\t\treturn FrameHeader{}, 0, offsets, 0, nil, ErrCorrupt\n\t}\n\tframe := FrameHeader{\n\t\tVersion:  payload[0],\n\t\tFlags:    payload[1],\n\t\tK:        uint8(k),\n\t\tReserved: payload[3],\n\t\tDictID:   binary.LittleEndian.Uint64(payload[4:12]),\n\t}\n\tridOff := FrameHeaderSize\n\tfor i := 0; i < k; i++ {\n\t\tif binary.LittleEndian.Uint64(payload[ridOff:ridOff+8]) == 0 {\n\t\t\treturn FrameHeader{}, 0, offsets, 0, nil, ErrCorrupt\n\t\t}\n\t\tridOff += 8\n\t}\n\toff := FrameHeaderSize + ridBytes\n\tprev := uint32(0)\n\tfor i := 0; i < k+1; i++ {\n\t\tcur := binary.LittleEndian.Uint32(payload[off : off+4])\n\t\tif cur < prev {\n\t\t\treturn FrameHeader{}, 0, offsets, 0, nil, ErrCorrupt\n\t\t}\n\t\toffsets[i] = cur\n\t\tprev = cur\n\t\toff += 4\n\t}\n\trawLen := offsets[k]\n\tframePayload, _, err := splitFrameSummaryTrailer(payload, prefixLen, frame.Flags)\n\tif err != nil {\n\t\treturn FrameHeader{}, 0, offsets, 0, nil, err\n\t}\n\tif len(framePayload) == 0 && rawLen != 0 {\n\t\treturn FrameHeader{}, 0, offsets, 0, nil, ErrCorrupt\n\t}\n\tif frame.Flags&frameFlagEncoded == 0 && uint32(len(framePayload)) != rawLen {\n\t\treturn FrameHeader{}, 0, offsets, 0, nil, ErrCorrupt\n\t}\n\treturn frame, k, offsets, rawLen, framePayload, nil\n}\n",
+    "internal/valuelog/vptr_summary.go": "package valuelog\n\nimport \"encoding/binary\"\n\nconst (\n\tvaluePtrSummaryVersion    = byte(1)\n\tvaluePtrSummaryAADTag     = \"vptr-summary-v1\"\n\tvaluePtrSummaryHeaderSize = 4 // version(1) + entryCount(1) + distinctFileCount(2)\n\tvaluePtrSummaryCRCSize    = 4\n\tvaluePtrSummaryLenSize    = 4\n\tvaluePtrSummaryEntryHdr   = 3  // subIndex(1) + ptrCount(2)\n\tvaluePtrSummaryPtrSize    = 14 // fileIdx(2) + offset(8) + length(4)\n)\n\nfunc stripFrameSummaryTrailerBytes(afterPrefix []byte, flags byte) (framePayload, summaryEnvelope []byte, err error) {\n\tif flags&FrameFlagHasValuePtrSummary == 0 {\n\t\treturn afterPrefix, nil, nil\n\t}\n\tif len(afterPrefix) < valuePtrSummaryLenSize {\n\t\treturn nil, nil, ErrCorrupt\n\t}\n\ttrailerLen := binary.LittleEndian.Uint32(afterPrefix[len(afterPrefix)-valuePtrSummaryLenSize:])\n\tif trailerLen == 0 {\n\t\treturn nil, nil, ErrCorrupt\n\t}\n\tif uint64(trailerLen)+valuePtrSummaryLenSize > uint64(len(afterPrefix)) {\n\t\treturn nil, nil, ErrCorrupt\n\t}\n\tpayloadEnd := len(afterPrefix) - valuePtrSummaryLenSize - int(trailerLen)\n\treturn afterPrefix[:payloadEnd], afterPrefix[payloadEnd : len(afterPrefix)-valuePtrSummaryLenSize], nil\n}\n\nfunc splitFrameSummaryTrailer(body []byte, prefixLen int, flags byte) (framePayload, summaryEnvelope []byte, err error) {\n\tif prefixLen < 0 || prefixLen > len(body) {\n\t\treturn nil, nil, ErrCorrupt\n\t}\n\treturn stripFrameSummaryTrailerBytes(body[prefixLen:], flags)\n}\n",
+    "internal/valuelog/valuelog.go": "package valuelog\n\nimport \"errors\"\n\nconst (\n\tFrameVersion    = 1\n\tFrameHeaderSize = 12\n\tMaxFrameK       = 255\n)\n\nconst (\n\tFrameFlagCompressed         byte = 1 << 0\n\tFrameFlagEncrypted          byte = 1 << 1\n\tFrameFlagHasValuePtrSummary byte = 1 << 2\n\tframeFlagEncoded            byte = FrameFlagCompressed | FrameFlagEncrypted\n\tframeFlagKnown              byte = FrameFlagCompressed | FrameFlagEncrypted | FrameFlagHasValuePtrSummary\n)\n\nvar (\n\tErrCorrupt         = errors.New(\"valuelog: corrupt record\")\n\tErrRecordTooLarge  = errors.New(\"valuelog: record too large\")\n\tErrMissingDict     = errors.New(\"valuelog: missing dict bytes\")\n\tErrMissingTemplate = errors.New(\"valuelog: missing template bytes\")\n)\n\ntype FrameHeader struct {\n\tVersion byte\n\tFlags   byte\n\tK       uint8\n\t// Reserved stores per-frame metadata:\n\t//   - For compressed block frames (Flags&FrameFlagCompressed, DictID==0),\n\t//     this holds the BlockCodec ID (Snappy, LZ4, ZSTD, ZSTDByteSplit4, or MinLZ).\n\t//   - For compressed dict frames (Flags&FrameFlagCompressed, DictID!=0),\n\t//     0 selects ZSTD-dict and uint8(BlockCodecLZ4) selects LZ4-dict.\n\tReserved uint8\n\tDictID   uint64\n}\n"
+  },
+  "pins": {
+    "go.mod": {
+      "bytes": 27,
+      "sha256": "9ffc0dca4dbff083c4b1f29c8aa65a275ea2176efa868138ff9a7613ac1f2cf2"
+    },
+    "internal/valuelog/read_grouped_batch.go": {
+      "bytes": 1783,
+      "sha256": "ff9dc69190d43d0263ab490471fd714280ea59d0becc3f8de39daa765f03b8c4"
+    },
+    "internal/valuelog/vptr_summary.go": {
+      "bytes": 1403,
+      "sha256": "c3e11f64eedb6202321ce1853633bc2559db5894e92f5b06e17578562e2f45c5"
+    },
+    "internal/valuelog/valuelog.go": {
+      "bytes": 1153,
+      "sha256": "dd0230cdc4c729f2c0dd8538d8d73434ede5d743ebb1d572b53ce8453bd72df3"
+    }
+  }
+}
