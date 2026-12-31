@@ -1,0 +1,161 @@
+{
+  "schema": "M_DURABLE_SCALAR_VALIDATORS_SELECTED_SOURCE_TEMPLATE_V1",
+  "original_commit": "2981ed978647a4c197912596e2581eec663cd9fd",
+  "original_tree": "71db458e2a0bdf346cfcc62423a7fa4d40a7d608",
+  "whole_files": {
+    "engine/page/durable_meta_v1.go": {
+      "git": "fe9f182c629a283a81e75a254c4943c6be93ae37",
+      "bytes": 4649,
+      "sha256": "7e1de9a6d2098d192332d0600cbbd42753522a3a78a205dd7eccc9d8bf993de2"
+    },
+    "internal/rootpublication/durable_format_v1.go": {
+      "git": "73dd1429872c558c3f247b4954ab3e1eeffd8342",
+      "bytes": 41836,
+      "sha256": "dec2dcf2af97ffd5035fd1a2f570ad21e4da7a51a724f948dbc3fe2e3a2263ab"
+    },
+    "internal/freelist/generation_v1_format.go": {
+      "git": "3873b8780023b14330480c4b7a6b95055e2a876c",
+      "bytes": 19427,
+      "sha256": "c81febce94dbc8d807bc8cce92b006543728296bf1ec0ffc94968852c7b407d2"
+    },
+    "internal/rootpublication/dependency_directory_v2.go": {
+      "git": "a1c85ea881b324cc64568d0ba73381657ce7de96",
+      "bytes": 6394,
+      "sha256": "85ce0acb1e716d6ce654d254b9af2ba0c22bc72333e12c956749d3683468508d"
+    }
+  },
+  "spans": {
+    "meta": {
+      "start": 668,
+      "end": 847,
+      "lines": [
+        24,
+        30
+      ],
+      "bytes": 179,
+      "sha256": "060d71ab4d7521258664ab82d65962bb2cae5e4be535b6794948074c01e5008c"
+    },
+    "metaValidate": {
+      "start": 1267,
+      "end": 1489,
+      "lines": [
+        44,
+        49
+      ],
+      "bytes": 222,
+      "sha256": "b6e01b8d48bb4e515476e595ba1ba8f45d601b170a84438afa3fe86fbbbb6bfc"
+    },
+    "record": {
+      "start": 32792,
+      "end": 33655,
+      "lines": [
+        884,
+        909
+      ],
+      "bytes": 863,
+      "sha256": "6a8d5cab6d44c6476f7d95d3d4b8d347d02d18249cc94952c983ffd0df08c851"
+    },
+    "rootValidate": {
+      "start": 33656,
+      "end": 35421,
+      "lines": [
+        911,
+        935
+      ],
+      "bytes": 1765,
+      "sha256": "c001dafd7cf26d027c20151a25502ce9685c698c885272732a4c732e0f51051f"
+    },
+    "manifest": {
+      "start": 1894,
+      "end": 2036,
+      "lines": [
+        63,
+        69
+      ],
+      "bytes": 142,
+      "sha256": "76c2fe045d83a35341bf5aad4f082ba213773c233965735a89d3c1145c81a357"
+    },
+    "freelist": {
+      "start": 2127,
+      "end": 2266,
+      "lines": [
+        73,
+        79
+      ],
+      "bytes": 139,
+      "sha256": "fbe9038b6039ade6e7b1fc01f051879c3a555c845d7bdcc6b207d59294f129e9"
+    },
+    "directory": {
+      "start": 306,
+      "end": 413,
+      "lines": [
+        12,
+        16
+      ],
+      "bytes": 107,
+      "sha256": "9e27e1246003eef067d686105e721181bce901164c6c9adf6132c8fae61f1794"
+    },
+    "metaError": {
+      "start": 198,
+      "end": 273,
+      "bytes": 75,
+      "sha256": "25a0faa297920953d8c7e8b014ae066bc20b82e05dbd7cc682be76cd2f732185",
+      "line": 16
+    },
+    "rootError": {
+      "start": 774,
+      "end": 858,
+      "bytes": 84,
+      "sha256": "b935d5ebdc7ef32cfb89352d36d95b9e32affbd303241e8c8448c28c3197b7ca",
+      "line": 32
+    }
+  },
+  "selected_source": {
+    "engine/page/durable_meta_v1.go": {
+      "prior": "engine/page/durable_meta_v1.go",
+      "head": "package page\n\nimport \"errors\"\n\nvar (\n",
+      "sections": [
+        "metaError",
+        "meta",
+        "metaValidate"
+      ],
+      "body": "package page\n\nimport \"errors\"\n\nvar (\n\tErrDurableMetaFormat       = errors.New(\"durable meta V1 format invalid\")\n)\n\ntype DurableMetaV1 struct {\n\tCommitSeq            uint64\n\tDurableSeq           uint64\n\tRootRecordPageID     uint64\n\tMetaProjectionDigest [32]byte\n\tRootRecordDigest     [32]byte\n}\n\nfunc (meta DurableMetaV1) validate() error {\n\tif meta.CommitSeq == 0 || meta.DurableSeq > meta.CommitSeq || meta.RootRecordPageID < 2 || meta.RootRecordDigest == [32]byte{} {\n\t\treturn ErrDurableMetaFormat\n\t}\n\treturn nil\n}\n",
+      "bytes": 517,
+      "sha256": "a70f75d40eeb452df3e0c039a50a338451c48f2c1550eafa91b36da420f2bf02"
+    },
+    "internal/rootpublication/durable_format_v1.go": {
+      "prior": "internal/rootpublication/durable_format_v1.go",
+      "head": "package rootpublication\n\nimport (\n\t\"errors\"\n\t\"treedb.dev/internal/freelist\"\n)\n\nvar (\n",
+      "sections": [
+        "rootError",
+        "manifest",
+        "record",
+        "rootValidate"
+      ],
+      "body": "package rootpublication\n\nimport (\n\t\"errors\"\n\t\"treedb.dev/internal/freelist\"\n)\n\nvar (\n\tErrDurableRootRecordFormat   = errors.New(\"durable root record V1 format invalid\")\n)\n\ntype DependencyManifestRefV1 struct {\n\tFirstPageID uint64\n\tByteLength  uint64\n\tEntryCount  uint32\n\tPageCount   uint32\n\tDigest      [32]byte\n}\n\ntype DurableRootRecordV1 struct {\n\tCommitSeq         uint64\n\tDurableSeq        uint64\n\tUserRootPageID    uint64\n\tSystemRootPageID  uint64\n\tTotalPages        uint64\n\tMaxEntryRevision  uint64\n\tAppliedCommandLSN uint64\n\tLastCommitHeight  uint64\n\n\tFreelist             freelist.GenerationRefV1\n\tFreelistFreeCount    uint64\n\tFreelistRetiredCount uint64\n\tManifest             DependencyManifestRefV1\n\t// Directory is the explicit V2 alternative to the V1 contiguous manifest.\n\t// Its root belongs to this record's index generation and allocator extent.\n\tDirectory DependencyDirectoryRefV2\n\n\tParentRecordPageID   uint64\n\tParentCommitSeq      uint64\n\tParentRecordDigest   [32]byte\n\tMetaProjectionDigest [32]byte\n\t// StoreID binds this store instance across durable roots, format.json, and\n\t// Command WAL segments. Zero denotes an unbound legacy store.\n\tStoreID uint64\n}\n\nfunc (record DurableRootRecordV1) validate(pageID uint64) error {\n\tif pageID < 2 || record.CommitSeq == 0 || record.DurableSeq > record.CommitSeq || record.UserRootPageID < 2 || record.SystemRootPageID < 2 ||\n\t\trecord.TotalPages <= pageID || record.UserRootPageID >= record.TotalPages || record.SystemRootPageID >= record.TotalPages ||\n\t\trecord.Freelist.HeaderPageID < 2 || record.Freelist.GenerationID == 0 || record.Freelist.CommitSeq != record.CommitSeq ||\n\t\trecord.Freelist.HighWater <= record.Freelist.HeaderPageID || record.Freelist.HighWater > record.TotalPages || record.Freelist.Digest == [32]byte{} ||\n\t\trecord.MetaProjectionDigest == [32]byte{} {\n\t\treturn ErrDurableRootRecordFormat\n\t}\n\tif record.Directory != (DependencyDirectoryRefV2{}) {\n\t\tif record.Manifest != (DependencyManifestRefV1{}) || record.Directory.RootPageID < 2 || record.Directory.RootPageID >= record.TotalPages || record.Directory.PhysicalCount > ^uint64(0)-record.Directory.LogicalCount {\n\t\t\treturn ErrDurableRootRecordFormat\n\t\t}\n\t} else if record.Manifest.FirstPageID < 2 || record.Manifest.PageCount == 0 || record.Manifest.ByteLength < 16 || record.Manifest.Digest == [32]byte{} || record.Manifest.FirstPageID >= record.TotalPages || uint64(record.Manifest.PageCount) > record.TotalPages-record.Manifest.FirstPageID {\n\t\treturn ErrDurableRootRecordFormat\n\t}\n\tif record.ParentRecordPageID == 0 {\n\t\tif record.ParentCommitSeq != 0 || record.ParentRecordDigest != [32]byte{} {\n\t\t\treturn ErrDurableRootRecordFormat\n\t\t}\n\t} else if record.ParentRecordPageID < 2 || record.ParentRecordPageID >= record.TotalPages || record.ParentCommitSeq == 0 ||\n\t\trecord.ParentCommitSeq >= record.CommitSeq || record.ParentRecordDigest == [32]byte{} {\n\t\treturn ErrDurableRootRecordFormat\n\t}\n\treturn nil\n}\n",
+      "bytes": 2944,
+      "sha256": "1a64e1f6755872305cc31d36cc1fbeb5f8ea248345b3e79ab281b6c8d3463f07"
+    },
+    "internal/rootpublication/dependency_directory_v2.go": {
+      "prior": "internal/rootpublication/dependency_directory_v2.go",
+      "head": "package rootpublication\n\n",
+      "sections": [
+        "directory"
+      ],
+      "body": "package rootpublication\n\ntype DependencyDirectoryRefV2 struct {\n\tRootPageID    uint64\n\tPhysicalCount uint64\n\tLogicalCount  uint64\n}\n",
+      "bytes": 132,
+      "sha256": "e7c410bde40a3c0cb360753c1338dc28abff1207dc19028d71360fa3121c9109"
+    },
+    "internal/freelist/generation_v1_format.go": {
+      "prior": "internal/freelist/generation_v1_format.go",
+      "head": "package freelist\n\n",
+      "sections": [
+        "freelist"
+      ],
+      "body": "package freelist\n\ntype GenerationRefV1 struct {\n\tHeaderPageID uint64\n\tGenerationID uint64\n\tCommitSeq    uint64\n\tHighWater    uint64\n\tDigest       [32]byte\n}\n",
+      "bytes": 157,
+      "sha256": "8f0dd838c994bd810b17925914c5c61d4c195c2fae473458798419153f74b96d"
+    }
+  },
+  "scope": "Selected declarations only; package/import/var-group envelope explicit synthetic. No original method bodies edited. Native original full checkout is not overlaid by these selected files."
+}

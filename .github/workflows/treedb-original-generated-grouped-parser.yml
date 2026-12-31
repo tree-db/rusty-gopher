@@ -9,12 +9,14 @@ on:
       - '.github/workflows/treedb-original-generated-root-long.yml'
       - '.github/actions/toolchain/**'
       - 'scripts/verify/qualify-treedb-readonly-generated-grouped-parser*.py'
+      - 'scripts/verify/qualify-treedb-readonly-generated-durable-scalar*.py'
       - 'scripts/verify/qualify-treedb-readonly-generated-finalizer*.py'
       - 'scripts/verify/qualify-treedb-readonly-generated-combined-scan*.py'
       - 'scripts/verify/qualify-treedb-original-generated-root-long*.py'
       - 'scripts/verify/qualify-treedb-original-generated-keyflags*.py'
       - 'scripts/verify/prepare-treedb-generated-keyflags-native.py'
       - 'testdata/typed_ir/treedb_readonly_generated_grouped_parser/**'
+      - 'testdata/typed_ir/treedb_readonly_generated_durable_scalar/**'
       - 'testdata/typed_ir/treedb_readonly_generated_finalizer/**'
       - 'testdata/typed_ir/treedb_readonly_generated_combined_scan/**'
       - 'testdata/typed_ir/treedb_readonly_generated_root_long/**'
@@ -48,12 +50,14 @@ on:
       - '.github/workflows/treedb-original-generated-root-long.yml'
       - '.github/actions/toolchain/**'
       - 'scripts/verify/qualify-treedb-readonly-generated-grouped-parser*.py'
+      - 'scripts/verify/qualify-treedb-readonly-generated-durable-scalar*.py'
       - 'scripts/verify/qualify-treedb-readonly-generated-finalizer*.py'
       - 'scripts/verify/qualify-treedb-readonly-generated-combined-scan*.py'
       - 'scripts/verify/qualify-treedb-original-generated-root-long*.py'
       - 'scripts/verify/qualify-treedb-original-generated-keyflags*.py'
       - 'scripts/verify/prepare-treedb-generated-keyflags-native.py'
       - 'testdata/typed_ir/treedb_readonly_generated_grouped_parser/**'
+      - 'testdata/typed_ir/treedb_readonly_generated_durable_scalar/**'
       - 'testdata/typed_ir/treedb_readonly_generated_finalizer/**'
       - 'testdata/typed_ir/treedb_readonly_generated_combined_scan/**'
       - 'testdata/typed_ir/treedb_readonly_generated_root_long/**'
@@ -115,13 +119,13 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
         timeout-minutes: 12
-      - name: Qualify one fresh native writer and Go-free explicit-default original grouped parser reader
+      - name: Qualify one fresh native writer and Go-free explicit-default original grouped parser and scalar validator reader
         id: qualify
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          python3 -B scripts/verify/qualify-treedb-readonly-generated-grouped-parser-runtime.py \
+          python3 -B scripts/verify/qualify-treedb-readonly-generated-durable-scalar-runtime.py \
             --repository "$GITHUB_WORKSPACE" \
             --original-checkout "$GITHUB_WORKSPACE/.ci-inputs/generated-grouped-parser-original" \
             --minlz-checkout "$GITHUB_WORKSPACE/.ci-inputs/generated-grouped-parser-minlz" \
@@ -157,7 +161,7 @@ jobs:
           try:
               with open(sys.argv[1], encoding="utf-8") as f:
                   result = json.load(f)
-              if result.get("schema") != "treedb-bounded-explicit-heap-generated-grouped-parser-runtime/v1" or result.get("status") not in ("PASS", "FAIL"):
+              if result.get("schema") != "treedb-bounded-explicit-heap-generated-durable-scalar-runtime/v1" or result.get("status") not in ("PASS", "FAIL"):
                   raise ValueError()
               outcome = os.environ.get("RG_QUALIFICATION_OUTCOME")
               if outcome not in ("success", "failure", "cancelled", "skipped") or (result["status"] == "PASS") != (outcome == "success"):
