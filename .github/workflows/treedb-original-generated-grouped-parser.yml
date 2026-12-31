@@ -116,6 +116,7 @@ jobs:
       - uses: ./.github/actions/toolchain
         timeout-minutes: 12
       - name: Qualify one fresh native writer and Go-free explicit-default original grouped parser reader
+        id: qualify
         shell: bash
         run: |
           set -euo pipefail
@@ -126,8 +127,47 @@ jobs:
             --minlz-checkout "$GITHUB_WORKSPACE/.ci-inputs/generated-grouped-parser-minlz" \
             --work "$RUNNER_TEMP/rg-generated-grouped-parser-private-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             --evidence "$RUNNER_TEMP/rg-generated-grouped-parser-public-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-      - name: Retain qualification aggregate only (no filled private source)
+      - name: Remove owned private fixture and build state before publication
+        id: private_cleanup
         if: always()
+        env:
+          RG_QUALIFICATION_OUTCOME: ${{ steps.qualify.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'printf "%s\n" '"'"'{"status":"FAIL","phase":"workflow_cleanup_or_aggregate"}'"'"'; exit 1' ERR
+          work="$RUNNER_TEMP/rg-generated-grouped-parser-private-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          evidence="$RUNNER_TEMP/rg-generated-grouped-parser-public-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          test "$(dirname "$work")" = "$RUNNER_TEMP"
+          test "$(dirname "$evidence")" = "$RUNNER_TEMP"
+          test ! -L "$work"
+          if test -d "$work"; then
+            find "$work" -type d -exec chmod u+rwx {} +
+            rm -rf -- "$work"
+          fi
+          test ! -e "$work"
+          test ! -L "$work"
+          test -d "$evidence"
+          test ! -L "$evidence"
+          result="$evidence/RESULT.json"
+          test -f "$result"
+          test ! -L "$result"
+          python3 -B - "$result" <<'PY'
+          import json, os, sys
+          try:
+              with open(sys.argv[1], encoding="utf-8") as f:
+                  result = json.load(f)
+              if result.get("schema") != "treedb-bounded-explicit-heap-generated-grouped-parser-runtime/v1" or result.get("status") not in ("PASS", "FAIL"):
+                  raise ValueError()
+              outcome = os.environ.get("RG_QUALIFICATION_OUTCOME")
+              if outcome not in ("success", "failure", "cancelled", "skipped") or (result["status"] == "PASS") != (outcome == "success"):
+                  raise ValueError()
+          except Exception:
+              raise SystemExit(1)
+          print(json.dumps(result, sort_keys=True))
+          PY
+      - name: Retain qualification aggregate only (no filled private source)
+        if: ${{ always() && steps.private_cleanup.outcome == 'success' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: treedb-generated-grouped-parser-${{ github.run_id }}-${{ github.run_attempt }}
@@ -135,14 +175,3 @@ jobs:
             ${{ runner.temp }}/rg-generated-grouped-parser-public-${{ github.run_id }}-${{ github.run_attempt }}/RESULT.json
           if-no-files-found: warn
           retention-days: 14
-      - name: Remove owned private fixture and build state
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          work="$RUNNER_TEMP/rg-generated-grouped-parser-private-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          test "$(dirname "$work")" = "$RUNNER_TEMP"
-          if test -d "$work" && test ! -L "$work"; then
-            find "$work" -type d -exec chmod u+rwx {} +
-            rm -rf -- "$work"
-          fi

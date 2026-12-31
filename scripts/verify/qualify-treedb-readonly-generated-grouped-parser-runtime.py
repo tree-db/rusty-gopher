@@ -254,6 +254,6 @@ def main():
         except Exception:
             failed=True;result["status"]="FAIL";PHASE="final_input_inverse"
         result["phase"]=PHASE;result["compiler_head"]=checkout["head"];result["compiler_tree"]=checkout["tree"]
-        prior.emit(evidence/"RESULT.json",result);print(json.dumps(result,sort_keys=True))
+        prior.emit(evidence/"RESULT.json",result)  # Workflow publishes only after verified private cleanup.
     if failed:raise SystemExit(1)
 if __name__=="__main__":main()
