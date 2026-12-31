@@ -2391,3 +2391,75 @@ func TestTypedIRRecursiveCallableEquivalentFormsProductionParity(t *testing.T){
         typedIRNumericProductionParityExactSourceFirst(t,"example.invalid/recursivecallableforms",func(*testing.T)string{return tc.source},"",typedIRRecursiveCallableEquivalentFormsExpected)
     })}
 }
+
+const typedIRRecursiveCallableInferredReturnSource=`package main
+type state func(int) state
+func next[T any](v T) state{return nil}
+func inferred() state{return next}
+func explicit() state{return next[int]}
+func main(){
+ a:=inferred()
+ b:=explicit()
+ println(a(7)==nil,b(8)==nil,next[string]("other")==nil)
+}
+`
+const typedIRRecursiveCallableInferredReturnExpected="true true true\n"
+
+func TestTypedIRRecursiveCallableInferredReturnIdentity(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    p:=readableStraightActualSource(t,typedIRRecursiveCallableInferredReturnSource)
+    q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+    b:=q.familyBindings
+    r,err:=prepareTypedIRRecursiveCallables(p,b)
+    if err!=nil||r==nil||len(r.members)!=1{t.Fatal("actual inferred contextual recursive return",err)}
+    var frame *IRFunction
+    var convert *IRInstr
+    var ident,other *ast.Ident
+    for _,f:=range p.Functions{
+        if f.Decl==nil{continue}
+        switch f.Decl.Name.Name{
+        case "inferred":
+            frame=f
+            ret,ok:=f.Body.List[0].(*ast.ReturnStmt)
+            if !ok||len(ret.Results)!=1{t.Fatal("actual bare return")}
+            ident,_=ret.Results[0].(*ast.Ident)
+            for _,block:=range f.Blocks[1:]{for j:=range f.Blocks[block.ID].Instrs{
+                i:=&f.Blocks[block.ID].Instrs[j]
+                if i.Op==IRConvert&&r.related[i.Type]{if convert!=nil{t.Fatal("ambiguous inferred conversion")};convert=i}
+            }}
+        case "main":
+            ast.Inspect(f.Body,func(n ast.Node)bool{
+                if x,ok:=n.(*ast.IndexExpr);ok{
+                    if id,ok:=x.X.(*ast.Ident);ok&&id.Name=="next"{other=id}
+                }
+                return true
+            })
+        }
+    }
+    if frame==nil||convert==nil||ident==nil||other==nil||len(convert.Inputs)!=1||len(convert.Results)!=1{t.Fatal("actual checked inferred operand roster")}
+    src:=p.SourcePackage(frame.Package)
+    saved,yes:=src.Info.Instances[ident];wrong,otherYes:=src.Info.Instances[other]
+    if !yes||!otherYes||saved.TypeArgs.Len()!=1||wrong.TypeArgs.Len()!=1||
+        !types.Identical(saved.TypeArgs.At(0),types.Typ[types.Int])||!types.Identical(wrong.TypeArgs.At(0),types.Typ[types.String]){
+        t.Fatal("actual contextual inference and independent explicit checker instance")
+    }
+    a,z:=typedIRRecursiveCallableType(p,frame.Values[convert.Inputs[0]].Type),typedIRRecursiveCallableType(p,frame.Values[convert.Results[0]].Type)
+    if !r.returnConvert(frame,*convert,a,z)||!r.convert(frame,*convert){t.Fatal("actual inferred return proof")}
+    src.Info.Instances[ident]=wrong
+    copyAccepted:=r.returnConvert(frame,*convert,a,z)
+    src.Info.Instances[ident]=saved
+    if copyAccepted||!r.returnConvert(frame,*convert,a,z){t.Fatal("copied inferred checker metadata or restore")}
+    delete(src.Info.Instances,ident)
+    missingAccepted:=r.returnConvert(frame,*convert,a,z)
+    src.Info.Instances[ident]=saved
+    if missingAccepted||!r.returnConvert(frame,*convert,a,z)||verifyTypedIR(p)!=nil{t.Fatal("deleted inferred checker metadata or restore")}
+    if err:=emitTypedIR(p,q);err!=nil{t.Fatal("actual inferred source emission",err)}
+    p.Compiler.typedIRReadableLocals=true
+    _,bad:=prepareTypedIRRecursiveCallables(p,b)
+    p.Compiler.typedIRReadableLocals=false
+    if bad==nil{t.Fatal("readable recursive profile unexpectedly broadened")}
+}
+
+func TestTypedIRRecursiveCallableInferredReturnProductionParity(t *testing.T){
+    typedIRNumericProductionParityExactSourceFirst(t,"example.invalid/recursivecallableinferred",func(*testing.T)string{return typedIRRecursiveCallableInferredReturnSource},"",typedIRRecursiveCallableInferredReturnExpected)
+}

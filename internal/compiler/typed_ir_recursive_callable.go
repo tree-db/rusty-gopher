@@ -357,19 +357,23 @@ func(r *typedIRRecursiveCallablePlan)returnConvert(f *IRFunction,i IRInstr,a,z t
     if e!=nil||!types.Identical(actual,a){return false}
     ref,ok:=b.Graph.Resolve(f.Instance,rhs)
     if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin!=obj||ref.Signature==nil||!types.Identical(ref.Signature,a){return false}
-    if _,plain:=rhs.(*ast.Ident);!plain{
-        // Only an actual checker function instantiation may use the
-        // indexed syntax here. Rejoin explicit type operands, the full
-        // checker argument tuple (including any inferred suffix), the
-        // specialized graph target and a fresh validated instantiation.
+    originSig,valid:=obj.Type().(*types.Signature)
+    if !valid{return false}
+    _,plain:=rhs.(*ast.Ident)
+    arity:=typedIRParamLen(originSig.TypeParams())
+    if arity==0&&!plain{return false}
+    if arity!=0{
+        // All actual checker function instantiations, including a bare
+        // context-inferred identifier, must rejoin the full current
+        // checker argument tuple and the exact specialized graph target.
+        // Indexed syntax additionally authenticates explicit operands.
         checked,has:=source.Info.Instances[ident]
-        originSig,valid:=obj.Type().(*types.Signature)
         target:=b.Graph.Instance(ref.Instance)
-        if !has||!valid||originSig.Recv()!=nil||checked.Type==nil||checked.TypeArgs==nil||
-            checked.TypeArgs.Len()==0||checked.TypeArgs.Len()!=typedIRParamLen(originSig.TypeParams())||
-            len(explicit)==0||len(explicit)>checked.TypeArgs.Len()||
+        if !has||originSig.Recv()!=nil||checked.Type==nil||checked.TypeArgs==nil||
+            checked.TypeArgs.Len()!=arity||
+            !plain&&len(explicit)==0||len(explicit)>arity||
             target==nil||target.Origin!=obj||target.External||target.InitOwner||target.Signature==nil||
-            len(target.Args)!=checked.TypeArgs.Len(){return false}
+            len(target.Args)!=arity{return false}
         args:=make([]types.Type,checked.TypeArgs.Len())
         for j:=range args{
             args[j],e=b.Graph.ActualType(f.Instance,checked.TypeArgs.At(j))
