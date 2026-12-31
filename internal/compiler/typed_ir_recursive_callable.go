@@ -20,6 +20,7 @@ type typedIRRecursiveCallableMember struct {
 type typedIRRecursiveCallablePlan struct {
     program *IRProgram
     bindings *typedIRInstanceBindings
+    moduleLayout *typedIRReadableModulePlan // nil in legacy layout; never owns readable locals
     members map[IRTypeID]typedIRRecursiveCallableMember
     related map[IRTypeID]bool
 }
@@ -977,10 +978,15 @@ func prepareTypedIRRecursiveCallables(p *IRProgram,b *typedIRInstanceBindings)(*
     members,reachable:=typedIRRecursiveCallableRootProjection(p,b,members);if len(members)==0{return nil,nil}
     fail:=func()(*typedIRRecursiveCallablePlan,error){return nil,fmt.Errorf("recursive named callable requires exact ordinary direct nominal SCC profile")}
     if b==nil||b.Program!=p||b.Graph==nil||p.Entry==0||len(p.TestRoots)!=0||p.archiveSource!=nil||p.manualPlan!=nil||
-        p.ownedV7!=nil||p.IntBits!=64||p.GoSizes==nil||!typedIRChannelOrdinaryOwnership(p)||p.Compiler==nil||(p.Compiler.typedIRReadableLocals||p.Compiler.typedIRReadableModules){return fail()}
+        p.ownedV7!=nil||p.IntBits!=64||p.GoSizes==nil||!typedIRChannelOrdinaryOwnership(p)||p.Compiler==nil||p.Compiler.typedIRReadableLocals{return fail()}
+    // Only the actual ordinary naming transaction can carry this ABI.
+    // It rewrites the package path, never the callable frame or locals.
+    layout:=p.readableModulePlan
+    if p.Compiler.typedIRReadableModules!=(layout!=nil)||
+        layout!=nil&&(layout.program!=p||layout.bindings!=b){return fail()}
     if len(members)>32{return fail()}
     for _,pkg:=range p.Packages[1:]{if pkg.Source==nil||pkg.Source.Type==nil||len(pkg.Source.Type.Imports())!=0{return fail()}}
-    r:=&typedIRRecursiveCallablePlan{p,b,members,map[IRTypeID]bool{}}
+    r:=&typedIRRecursiveCallablePlan{program:p,bindings:b,moduleLayout:layout,members:members,related:map[IRTypeID]bool{}}
     for id,m:=range members{
         if m.named.TypeParams().Len()==0&&m.named.TypeArgs().Len()==0{
             if !typedIRRecursiveCallableSource(p,m.named)||!r.signature(id){return fail()}
@@ -1035,7 +1041,7 @@ func(e irRustEmitter) recursiveCallableModule()(string,error){
     r:=e.recursiveCallables;if r==nil{return "",nil}
     if r.program!=e.p{return "",fmt.Errorf("different recursive callable program")}
     fresh,err:=prepareTypedIRRecursiveCallables(e.p,r.bindings)
-    if err!=nil||fresh==nil||len(fresh.members)!=len(r.members){return "",fmt.Errorf("different recursive callable proof")}
+    if err!=nil||fresh==nil||fresh.moduleLayout!=r.moduleLayout||len(fresh.members)!=len(r.members){return "",fmt.Errorf("different recursive callable proof")}
     ids:=make([]IRTypeID,0,len(r.members))
     for id,m:=range r.members{if fresh.members[id]!=m{return "",fmt.Errorf("different recursive callable member")};ids=append(ids,id)}
     sort.Slice(ids,func(i,j int)bool{return ids[i]<ids[j]})
