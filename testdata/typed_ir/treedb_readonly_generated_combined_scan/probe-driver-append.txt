@@ -1,0 +1,89 @@
+
+// Synthetic qualification schedule only; the accepted key and state are
+// returned by the exact selected original tree package.
+type combinedProbePage struct {
+ Ref page.ChildRef
+ Data []byte
+ Restarts []uint16
+}
+func combinedSameStart(a,b []byte)bool{
+ return len(a)>0&&len(b)>0&&&a[0]==&b[0]
+}
+func combinedRawPrefix(data []byte,count,index uint16)uint16{
+ off:=16+int(count)*4+int(count)+int(index)*2
+ return uint16(data[off])|uint16(data[off+1])<<8
+}
+func combinedRawKeyStart(data []byte,index uint16)int{
+ off:=16+int(index)*2
+ return int(uint16(data[off])|uint16(data[off+1])<<8)
+}
+func combinedInit(s *tree.QualificationCombinedState,p combinedProbePage,n *node.Node,tag string,root int){
+ before:=tree.QualificationCombinedStateFacts(s)
+ ok,e:=tree.QualificationInitCombinedState(s,p.Ref,n)
+ after:=tree.QualificationCombinedStateFacts(s)
+ println("combined-init",tag,root,ok,e==nil,after.Valid,after.KeyValid,after.KeyInScratch,after.Index,after.Count,
+ before.ScratchCap,after.ScratchCap,combinedSameStart(before.Scratch,after.Scratch),
+ combinedSameStart(before.Data,after.Data),combinedSameStart(after.Data,p.Data),
+ combinedSameStart(before.CurrentKey,after.CurrentKey))
+}
+func combinedKey(s *tree.QualificationCombinedState,p combinedProbePage,n *node.Node,tag string,root int,index uint16,previousOwned []byte,previousText string)([]byte,string){
+ before:=tree.QualificationCombinedStateFacts(s)
+ key,flags,e:=tree.QualificationCombinedKeyFlags(s,index)
+ after:=tree.QualificationCombinedStateFacts(s)
+ // Independent scalar geometry only; never reconstruct an accepted key.
+ direct:=false
+ if index<n.Count()&&combinedRawPrefix(p.Data,n.Count(),index)==0{
+  start:=combinedRawKeyStart(p.Data,index)
+  if start>=0&&start<len(p.Data){direct=combinedSameStart(key,p.Data[start:])}
+ }
+ retained:=string(previousOwned)==previousText
+ rawKey:=string(key)
+ if key==nil{rawKey="-"}
+ println("combined-key",tag,root,index,rawKey,flags,e==nil,e==node.ErrCorruptedNode,key==nil,
+ after.Valid,after.KeyValid,after.KeyInScratch,after.Index,after.Count,after.KeyLen,after.KeyCap,
+ before.ScratchLen,before.ScratchCap,after.ScratchLen,after.ScratchCap,
+ combinedSameStart(before.Scratch,after.Scratch),direct,combinedSameStart(key,after.Scratch),
+ combinedSameStart(key,after.CurrentKey),combinedSameStart(after.Data,p.Data),retained)
+ if e!=nil{return previousOwned,previousText}
+ // A real independent owned copy, not a retained alias to mutable scratch.
+ owned:=make([]byte,len(key))
+ copy(owned,key)
+ return owned,string(owned)
+}
+func combinedProbe(pages []combinedProbePage){
+ for root,p:=range pages{
+  n:=node.NewNode(p.Data)
+  s:=tree.QualificationNewCombinedState()
+  combinedInit(s,p,n,"fresh",root)
+  var owned []byte
+  previous:=""
+  for i:=uint16(0);i<n.Count();i++{owned,previous=combinedKey(s,p,n,"forward",root,i,owned,previous)}
+  for i:=int(n.Count())-1;i>=0;i--{owned,previous=combinedKey(s,p,n,"reverse",root,uint16(i),owned,previous)}
+  for _,r:=range p.Restarts{
+   for _,i:=range []uint16{r-1,r,r+1,r+1}{owned,previous=combinedKey(s,p,n,"restart",root,i,owned,previous)}
+  }
+  last:=n.Count()-1
+  for _,i:=range []uint16{0,0,last,1,last,last,0,n.Count()}{
+   owned,previous=combinedKey(s,p,n,"seek",root,i,owned,previous)
+  }
+ }
+ // Same-ref init must retain exactly the same backing, Node and cache.
+ // Across distinct checked actual pages, keep original state and prior
+ // owned snapshot while replacing actual child reference and node.
+ a,b:=pages[0],pages[1]
+ na,nb:=node.NewNode(a.Data),node.NewNode(b.Data)
+ s:=tree.QualificationNewCombinedState()
+ var owned []byte
+ previous:=""
+ combinedInit(s,a,na,"cross-first",0)
+ owned,previous=combinedKey(s,a,na,"cross-first",0,1,owned,previous)
+ firstOwned:=owned
+ firstText:=previous
+ combinedInit(s,a,na,"cross-same",0)
+ owned,previous=combinedKey(s,a,na,"cross-same",0,1,owned,previous)
+ combinedInit(s,b,nb,"cross-next",1)
+ owned,previous=combinedKey(s,b,nb,"cross-next",1,1,owned,previous)
+ combinedInit(s,a,na,"cross-return",0)
+ owned,previous=combinedKey(s,a,na,"cross-return",0,1,owned,previous)
+ println("combined-cross-copy",string(firstOwned)==firstText,string(owned)==previous)
+}

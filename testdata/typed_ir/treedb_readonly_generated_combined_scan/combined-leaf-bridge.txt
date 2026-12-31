@@ -1,0 +1,40 @@
+package tree
+
+import (
+ "treedb.dev/engine/page"
+ "treedb.dev/internal/node"
+)
+
+// Qualification-only observation and transparent calls. The original
+// state, methods, ChildRef, Node, key slice and error are not rewritten.
+type QualificationCombinedState = combinedLeafKeyState
+type QualificationCombinedFacts struct {
+ Valid bool
+ KeyValid bool
+ KeyInScratch bool
+ Index uint16
+ Count uint16
+ KeyLen int
+ KeyCap int
+ ScratchLen int
+ ScratchCap int
+ Data []byte
+ Scratch []byte
+ CurrentKey []byte
+}
+func QualificationNewCombinedState()*QualificationCombinedState{
+ return &combinedLeafKeyState{}
+}
+func QualificationInitCombinedState(s *QualificationCombinedState, ref page.ChildRef, n *node.Node)(bool,error){
+ return s.init(ref,n)
+}
+func QualificationCombinedKeyFlags(s *QualificationCombinedState, index uint16)([]byte,byte,error){
+ return s.keyFlagsAt(index)
+}
+func QualificationCombinedStateFacts(s *QualificationCombinedState)QualificationCombinedFacts{
+ return QualificationCombinedFacts{
+  Valid:s.valid,KeyValid:s.keyValid,KeyInScratch:s.keyInScratch,Index:s.index,Count:s.count,
+  KeyLen:len(s.key),KeyCap:cap(s.key),ScratchLen:len(s.keyScratch),ScratchCap:cap(s.keyScratch),
+  Data:s.data,Scratch:s.keyScratch[:cap(s.keyScratch)],CurrentKey:s.key,
+ }
+}
