@@ -135,11 +135,11 @@ fn preflight_children(p:&[u8],key_budget:usize)->R<Vec<RootRowProof>>{
 /// Actual generated original indexed root entry and its own ValuePtr.
 /// Host computes only independent raw proofs and guards; generated keys
 /// and pointers are sole accepted values, no reconstruction/fallback.
-pub(crate) fn decode_children(index:&[u8],root:Selected,key_budget:usize)->R<Vec<Child>>{
+pub(crate) fn decode_children(index:&[u8],root:Selected,key_budget:usize)->R<(Vec<Child>,crate::generated_root::ValidatedRootSearch)>{
     let p=page(index,root.user)?;
     decode_root_page(p,key_budget)
 }
-fn decode_root_page(p:&[u8],key_budget:usize)->R<Vec<Child>>{
+fn decode_root_page(p:&[u8],key_budget:usize)->R<(Vec<Child>,crate::generated_root::ValidatedRootSearch)>{
     let proof=preflight_children(p,key_budget)?;
     let mut generated=crate::generated_root::GeneratedRootRows::new(p)?;
     let mut rows:Vec<Child>=Vec::with_capacity(proof.len());
@@ -161,8 +161,8 @@ fn decode_root_page(p:&[u8],key_budget:usize)->R<Vec<Child>>{
         rows.push(Child{key:observed.key.clone(),pointer:observed.accepted_pointer(),raw_hint:observed.raw_hint,sub_index:observed.sub_index});
         generated.accept(observed)?;
     }
-    generated.finish(p,proof.len())?;
-    Ok(rows)
+    let owner=generated.finish(p,proof.len())?;
+    Ok((rows,owner))
 }
 #[cfg(test)]
 mod root_tests{

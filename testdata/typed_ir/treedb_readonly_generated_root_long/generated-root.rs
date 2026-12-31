@@ -61,18 +61,49 @@ impl GeneratedRootRows{
         if self.rows.len().checked_add(1)!=Some(self.entries)||self.pointers!=self.entries{return Err(RootFault::Corrupt);}
         self.rows.push(row);Ok(())
     }
-    pub(crate) fn finish(self,page:&[u8],count:usize)->Result<(),RootFault>{
+    pub(crate) fn finish(self,page:&[u8],count:usize)->Result<ValidatedRootSearch,RootFault>{
         if self.entries!=count||self.pointers!=count||self.rows.len()!=count||self.data.to_vec().as_slice()!=page{return Err(RootFault::Corrupt);}
         let digest=format!("{:x}",Sha256::digest(page));let n=u64::try_from(count).map_err(|_|RootFault::Corrupt)?;
         ROOT_LEDGER.with(|l|{
             let mut m=l.borrow_mut();
-            let rec=m.entry((digest,count)).or_insert_with(||RootReceipt{opens:0,rows:self.rows.clone(),entry_calls:0,ptr_calls:0});
+            let rec=m.entry((digest.clone(),count)).or_insert_with(||RootReceipt{opens:0,rows:self.rows.clone(),entry_calls:0,ptr_calls:0});
             if rec.rows!=self.rows{return Err(RootFault::Corrupt);}
             rec.opens=rec.opens.checked_add(1).ok_or(RootFault::Corrupt)?;
             rec.entry_calls=rec.entry_calls.checked_add(n).ok_or(RootFault::Corrupt)?;
             rec.ptr_calls=rec.ptr_calls.checked_add(n).ok_or(RootFault::Corrupt)?;
             Ok(())
-        })
+        })?;
+        Ok(ValidatedRootSearch{data:self.data,node:self.node,rows:self.rows,page:page.to_vec(),digest})
+    }
+}
+// Only returned from full root preflight/indexed row validation; Reader
+// retains this owner only after first-empty and frontier checks.
+pub(crate) struct ValidatedRootSearch{
+    data:Slice<u8>,node:Ptr<Record_8>,rows:Vec<RootObservedRow>,page:Vec<u8>,digest:String,
+}
+impl ValidatedRootSearch{
+    pub(crate) fn search(&self,target:&[u8])->Result<(usize,ReadPtr),RootFault>{
+        let key=Slice::literal(target.to_vec());
+        let (index,ref_,found,error)=crate::ir_pkg_3_g_node::s_68_g_ObserveInternalRootSearch(self.node.clone(),key);
+        if !error.is_nil()||!found||ref_.f_0_g_Kind!=1||ref_.f_1_g_Page!=0{return Err(RootFault::Corrupt);}
+        let index=usize::from(index);
+        let expected=self.rows.get(index).ok_or(RootFault::Corrupt)?;
+        if expected.key.as_slice()>target||self.rows.get(index+1).is_some_and(|row|row.key.as_slice()<=target){return Err(RootFault::Corrupt);}
+        let log=ref_.f_2_g_Log;
+        if ref_.f_0_g_Kind!=expected.kind||ref_.f_1_g_Page!=expected.page||
+            log.f_0_g_FileID!=expected.file||log.f_1_g_Offset!=expected.offset||
+            log.f_2_g_RecordLengthHint!=expected.raw_hint||log.f_3_g_SubIndex!=expected.sub_index{
+            return Err(RootFault::Corrupt);
+        }
+        let ptr=crate::ir_pkg_3_g_node::s_65_g_ObserveRootValuePtr(log.clone());
+        if ptr.f_2_g_FileID!=expected.ptr_file||ptr.f_0_g_Offset!=expected.ptr_offset||ptr.f_1_g_Length!=expected.ptr_length||
+            self.data.to_vec().as_slice()!=self.page.as_slice(){return Err(RootFault::Corrupt);}
+        // Actual generated descriptor and pointer, never stored-pointer substitution.
+        let actual=ReadPtr{file_id:ptr.f_2_g_FileID,offset:ptr.f_0_g_Offset,length:ptr.f_1_g_Length};
+        crate::reader_driver::observe_root_search(target,format!("{}\t{index}\t{found}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            self.digest,ref_.f_0_g_Kind,ref_.f_1_g_Page,log.f_0_g_FileID,log.f_1_g_Offset,
+            log.f_2_g_RecordLengthHint,log.f_3_g_SubIndex,actual.file_id,actual.offset,actual.length))?;
+        Ok((index,actual))
     }
 }
 pub(crate) fn construction_attempts()->u64{ROOT_ATTEMPTS.with(Cell::get)}
