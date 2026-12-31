@@ -417,8 +417,15 @@ func typedIRRecursiveCallableRangeStateReceipt(p *IRProgram,b *typedIRInstanceBi
   if !irRangeVar(dst){continue}
   if i>=arity{return false}
   want:=wantKey;if i==1{want=wantElement}
-  actual:=ix.base.source.Info.TypeOf(dst)
-  if actual==nil||!types.AssignableTo(want,actual){return false}
+  dstOwner,dstInstance:=typedIRMethodSiteSourceOwner(b,f,dst)
+  if dstOwner!=owner||dstInstance!=parent{return false}
+  raw:=ix.base.source.Info.TypeOf(dst)
+  if raw==nil{return false}
+  // Source syntax remains in the original generic declaration. Check
+  // assignability in the same authenticated instance as the source
+  // operand; the physical Next result ordinal is checked below.
+  actual,err:=b.Graph.ActualType(f.Instance,raw)
+  if err!=nil||actual==nil||!types.AssignableTo(want,actual){return false}
  }
 
  var init,next IRInstr

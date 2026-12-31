@@ -1449,3 +1449,92 @@ func main(){
  for id:=range all{if _,ok:=active[id];!ok||!reached[id]{t.Fatal("actual captured related root missing")}}
  plan,err:=prepareTypedIRRecursiveCallables(p,b);if err==nil||plan!=nil{t.Fatal("active unsupported callable incorrectly admitted")}
 }
+
+func TestTypedIRRecursiveNamedCallableSpecializedRangeDestinations(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,tc:=range []struct{name,source string;dormant bool}{
+  {"key-ordinary",`package main
+func scan[K comparable](m map[K]int){for k:=range m{println(k)}}
+func main(){scan(map[int]int{3:7})}
+`,false},
+  {"key-dormant",`package main
+func scan[K comparable](m map[K]int){for k:=range m{println(k)}}
+func main(){type Dormant func([]int) Dormant;scan(map[int]int{3:7})}
+`,true},
+  {"key-value-ordinary",`package main
+func scan[K comparable,V any](m map[K]V){for k,v:=range m{println(k,v)}}
+func main(){scan(map[int]string{3:"seven"})}
+`,false},
+  {"key-value-dormant",`package main
+func scan[K comparable,V any](m map[K]V){for k,v:=range m{println(k,v)}}
+func main(){type Dormant func([]int) Dormant;scan(map[int]string{3:"seven"})}
+`,true},
+  {"assign-ordinary",`package main
+func scan[K comparable,V any](m map[K]V){var k K;var v V;for k,v=range m{println(k,v)}}
+func main(){scan(map[int]string{3:"seven"})}
+`,false},
+  {"assign-dormant",`package main
+func scan[K comparable,V any](m map[K]V){var k K;var v V;for k,v=range m{println(k,v)}}
+func main(){type Dormant func([]int) Dormant;scan(map[int]string{3:"seven"})}
+`,true},
+ }{for _,readable:=range []bool{false,true}{
+  name:=tc.name+"/default";if readable{name=tc.name+"/readable"}
+  t.Run(name,func(t *testing.T){
+   p:=readableStraightActualSource(t,tc.source)
+   p.Compiler.typedIRReadableLocals=readable;p.Compiler.typedIRReadableModules=readable
+   q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+   b:=q.familyBindings;all,err:=typedIRRecursiveCallableMembers(p)
+   want:=0;if tc.dormant{want=1};if err!=nil||len(all)!=want{t.Fatal("actual member roster",err)}
+   stateCount:=0
+   for _,f:=range p.Functions{for _,s:=range f.Values[1:]{
+    row:=p.Types[s.Type];if row.Kind!=IRTypeRangeState{continue};stateCount++
+    owner,parent,roots:=typedIRMethodSiteSourceRoots(b,f)
+    if owner==nil||parent==nil||len(roots)!=1||roots[0]!=f.Body{t.Fatal("missing actual specialized source frame")}
+    var source *ast.RangeStmt;occurrences:=0
+    ast.Inspect(f.Body,func(n ast.Node)bool{if _,ok:=n.(*ast.FuncLit);ok{return false};if r,ok:=n.(*ast.RangeStmt);ok&&p.SpanNode(r)==s.Span{source=r;occurrences++};return true})
+    if occurrences!=1||source==nil{t.Fatal("missing actual range occurrence",occurrences)}
+    var next IRInstr;nextCount:=0
+    for _,bb:=range f.Blocks[1:]{for _,op:=range bb.Instrs{if op.Op==IRRangeNext&&len(op.Inputs)==1&&op.Inputs[0]==s.ID{next=op;nextCount++}}}
+    if nextCount!=1||len(next.Results)!=irRangeArity(source)+1{t.Fatal("different actual range-next roster")}
+    good:=func(){
+     if !typedIRRecursiveCallableRangeStateReceipt(p,b,f,s,true)||!typedIRRecursiveCallableSyntheticRange(p,b,s.Type)||verifyTypedIR(p)!=nil{t.Fatal("actual specialized descriptor inverse refused")}
+     active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+     if len(active)!=0||tc.dormant&&reached==nil{t.Fatal("unexpected dormant projection")}
+    }
+    bad:=func()bool{
+     if typedIRRecursiveCallableClosedRangeState(p,b,f,s)||typedIRRecursiveCallableRangeStateReceipt(p,b,f,s,true)||typedIRRecursiveCallableSyntheticRange(p,b,s.Type){return false}
+     active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+     return len(active)==len(all)&&reached==nil
+    }
+    good()
+    destinations:=0
+    for i,dst:=range []ast.Expr{source.Key,source.Value}{
+     if !irRangeVar(dst){continue};destinations++
+     do,di:=typedIRMethodSiteSourceOwner(b,f,dst)
+     if do!=owner||di!=parent{t.Fatal("different actual destination owner")}
+     expected:=p.Types[row.RangeKey].Go;if i==1{expected=p.Types[row.RangeValue].Go}
+     raw:=owner.Info.TypeOf(dst);if raw==nil{t.Fatal("missing raw checker destination")}
+     actual,err:=b.Graph.ActualType(f.Instance,raw)
+     id:=next.Results[i+1];value:=f.Values[id]
+     if err!=nil||actual==nil||types.Identical(raw,actual)||types.AssignableTo(expected,raw)||
+      !types.AssignableTo(expected,actual)||!types.Identical(expected,p.Types[value.Type].Go){t.Fatal("different measured specialized destination geometry",raw,actual,err)}
+     // Copied malformed checker metadata must not establish a specialized
+     // destination, even though the genuine physical row is unchanged.
+     before,had:=owner.Info.Types[dst];wrong:=before;wrong.Type=types.Typ[types.Bool];owner.Info.Types[dst]=wrong
+     refused:=types.Identical(owner.Info.TypeOf(dst),types.Typ[types.Bool])&&bad()
+     if had{owner.Info.Types[dst]=before}else{delete(owner.Info.Types,dst)}
+     if !refused{t.Fatal("different checker destination type admitted")};good()
+     // Copied malformed physical result must also fail the independent
+     // row/ordinal proof. No ordinary-valid mutation claim.
+     copied:=value;copied.Type=f.Values[next.Results[0]].Type;f.Values[id]=copied
+     refused=bad();f.Values[id]=value
+     if !refused{t.Fatal("different physical destination type admitted")};good()
+    }
+    if destinations!=irRangeArity(source){t.Fatal("different actual destination roster",destinations)}
+   }}
+   if stateCount!=1{t.Fatal("different actual state roster",stateCount)}
+   plan,err:=prepareTypedIRRecursiveCallables(p,b);if err!=nil||plan!=nil{t.Fatal("ordinary existing route",err)}
+   if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual ordinary specialized range source",err)}
+  })
+ }}
+}
