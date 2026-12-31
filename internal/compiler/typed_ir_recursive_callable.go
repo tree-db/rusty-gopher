@@ -333,17 +333,59 @@ func(r *typedIRRecursiveCallablePlan)returnConvert(f *IRFunction,i IRInstr,a,z t
         return true
     })
     if count!=1||ret==nil||len(ret.Results)!=1{return false}
-    rhs,ok:=ret.Results[0].(*ast.Ident)
-    if !ok||p.SpanNode(rhs)!=v.Span{return false}
+    // Expression lowering samples the unparenthesized operand. The
+    // ReturnStmt still owns the contextual conversion's full span.
+    rhs:=ast.Unparen(ret.Results[0])
+    if rhs==nil||p.SpanNode(rhs)!=v.Span{return false}
+    var ident *ast.Ident
+    var explicit []ast.Expr
+    switch x:=rhs.(type){
+    case *ast.Ident:ident=x
+    case *ast.IndexExpr:ident,_=ast.Unparen(x.X).(*ast.Ident);explicit=[]ast.Expr{x.Index}
+    case *ast.IndexListExpr:ident,_=ast.Unparen(x.X).(*ast.Ident);explicit=x.Indices
+    default:return false
+    }
+    if ident==nil{return false}
     expr,source,parent,ok:=typedIRWorkerLocalSource(b,f,v.Span,func(e ast.Expr)bool{return e==rhs})
     if !ok||expr!=rhs||source!=inst.Package||parent!=inst{return false}
     file:=p.Files[i.Span.File]
     if file.ID!=i.Span.File||file.Package!=f.Package||file.AST==nil||len(file.Source)==0||p.fileIDs[file.AST]!=file.ID{return false}
-    obj,ok:=source.Info.Uses[rhs].(*types.Func)
+    obj,ok:=source.Info.Uses[ident].(*types.Func)
     raw:=source.Info.TypeOf(rhs)
-    if !ok||obj==nil||raw==nil{return false}
+    if !ok||obj==nil||obj.Origin()!=obj||raw==nil{return false}
     actual,e:=b.Graph.ActualType(f.Instance,raw)
     if e!=nil||!types.Identical(actual,a){return false}
+    ref,ok:=b.Graph.Resolve(f.Instance,rhs)
+    if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin!=obj||ref.Signature==nil||!types.Identical(ref.Signature,a){return false}
+    if _,plain:=rhs.(*ast.Ident);!plain{
+        // Only an actual checker function instantiation may use the
+        // indexed syntax here. Rejoin explicit type operands, the full
+        // checker argument tuple (including any inferred suffix), the
+        // specialized graph target and a fresh validated instantiation.
+        checked,has:=source.Info.Instances[ident]
+        originSig,valid:=obj.Type().(*types.Signature)
+        target:=b.Graph.Instance(ref.Instance)
+        if !has||!valid||originSig.Recv()!=nil||checked.Type==nil||checked.TypeArgs==nil||
+            checked.TypeArgs.Len()==0||checked.TypeArgs.Len()!=typedIRParamLen(originSig.TypeParams())||
+            len(explicit)==0||len(explicit)>checked.TypeArgs.Len()||
+            target==nil||target.Origin!=obj||target.External||target.InitOwner||target.Signature==nil||
+            len(target.Args)!=checked.TypeArgs.Len(){return false}
+        args:=make([]types.Type,checked.TypeArgs.Len())
+        for j:=range args{
+            args[j],e=b.Graph.ActualType(f.Instance,checked.TypeArgs.At(j))
+            if e!=nil||args[j]==nil||!types.Identical(args[j],target.Args[j]){return false}
+            if j<len(explicit){
+                tv,found:=source.Info.Types[explicit[j]]
+                if !found||!tv.IsType()||tv.Type==nil{return false}
+                operand,err:=b.Graph.ActualType(f.Instance,tv.Type)
+                if err!=nil||!types.Identical(operand,args[j]){return false}
+            }
+        }
+        checkerSig,err:=b.Graph.ActualType(f.Instance,checked.Type)
+        if err!=nil||!types.Identical(checkerSig,a){return false}
+        instantiated,err:=types.Instantiate(types.NewContext(),originSig,args,true)
+        if err!=nil||!types.Identical(instantiated,a)||!types.Identical(instantiated,target.Signature){return false}
+    }
     var producer IRInstr
     var producerBlock,convertBlock,returnBlock IRBlockID
     pi,ci:=-1,-1
@@ -377,9 +419,8 @@ func(r *typedIRRecursiveCallablePlan)returnConvert(f *IRFunction,i IRInstr,a,z t
         f.Blocks[returnBlock].ID!=returnBlock||pi<0||ci!=pi+1||ci!=len(f.Blocks[returnBlock].Instrs)-1||
         producer.Op!=IRFuncRef||producer.Span!=v.Span||producer.Type!=v.Type||len(producer.Results)!=1||producer.Results[0]!=from{return false}
     targetFn,sig,err:=typedIRWorkerLocalFuncRef(b,f,producer)
-    ref,ok:=b.Graph.Resolve(f.Instance,rhs)
-    return err==nil&&targetFn!=nil&&sig!=nil&&types.Identical(sig,a)&&ok&&ref.Kind==typedIRDirectFunction&&
-        ref.Origin==obj&&ref.Instance==producer.Instance&&targetFn.Instance==producer.Instance&&targetFn.Symbol==producer.Symbol
+    return err==nil&&targetFn!=nil&&sig!=nil&&types.Identical(sig,a)&&
+        ref.Instance==producer.Instance&&targetFn.Instance==producer.Instance&&targetFn.Symbol==producer.Symbol
 }
 func(r *typedIRRecursiveCallablePlan)convert(f *IRFunction,i IRInstr)bool{
     p:=r.program
@@ -853,7 +894,7 @@ func(r *typedIRRecursiveCallablePlan)concreteGenericMember(id IRTypeID,m typedIR
     for j,a:=range args{
         if a==nil{return false}
         scalar,ok:=types.Unalias(a).(*types.Basic)
-        if !ok||!typedIRRecursiveCallableLeaf(scalar)||scalar!=types.Typ[scalar.Kind()]||
+        if !ok||!typedIRRecursiveCallableLeaf(scalar)||!types.Identical(scalar,types.Typ[scalar.Kind()])||
             params.At(j)!=n.TypeParams().At(j){return false}
     }
     // The exact checker TypeSpec, not a matching type spelling, owns
@@ -874,7 +915,7 @@ func(r *typedIRRecursiveCallablePlan)concreteGenericMember(id IRTypeID,m typedIR
                 for _,raw:=range gd.Specs{
                     spec,ok:=raw.(*ast.TypeSpec);if !ok||spec.Name==nil||pkg.Source.Info.Defs[spec.Name]!=origin.Obj(){continue}
                     if spec.Assign.IsValid()||spec.TypeParams==nil{return false}
-                    if _,ok:=spec.Type.(*ast.FuncType);!ok{return false}
+                    if _,ok:=ast.Unparen(spec.Type).(*ast.FuncType);!ok{return false}
                     j:=0
                     for _,field:=range spec.TypeParams.List{for _,name:=range field.Names{
                         if j>=len(args)||pkg.Source.Info.Defs[name]!=params.At(j).Obj(){return false};j++
