@@ -41,7 +41,7 @@ func TestTypedIRUntouchedOfficialTypeparamAbsDiff2CurrentSourceRefusal(t *testin
   packages:map[string]string{"absdiff2.go":module},
   expectedSourceRefusal:&typedIRReadableNamingSourceRefusal{
    Code:"typed-ir-unsupported",Path:"absdiff2.go",Line:120,Column:3,
-   Detail:"builtin panic with opaque imported package fmt requires the unwind owner",
+   Detail:"builtin panic with opaque imported package math requires the unwind owner",
   },
  })
 }

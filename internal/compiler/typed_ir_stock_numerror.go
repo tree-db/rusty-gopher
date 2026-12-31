@@ -110,6 +110,7 @@ type typedIRNumErrorOwner struct {
     radixUsed bool
     itoaFiles *typedIRRecursiveMethodFileIndex // actual source occurrence index, only on selected uses
     unitItoa *typedIRItoaUnitReceipt // separate exact unit-only decimal route
+    itoaReferences []*typedIRItoaReferenceReceipt // separate closed ordinary retained route
     formatFloat *types.Func
     formatFloatFiles *typedIRRecursiveMethodFileIndex
     formatFloatFrames map[*IRFunction]*typedIRFormatFloatFrame
@@ -504,6 +505,7 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
     o.source,err=authenticateTypedIRNumErrorSource(s.profile);if err!=nil{return nil,err}
     o.stockTxn=s
     o.factoryMethods=map[typedIRFactoryMethodKey]*typedIRFactoryMethodAuthorization{}
+    o.itoaReferences,err=o.collectItoaReferences();if err!=nil{return nil,err}
     for _,f:=range p.Functions{
         src:=p.SourcePackage(f.Package)
         if src==nil||src.Type==nil{return nil,fmt.Errorf("missing actual strconv call source")}
@@ -515,7 +517,7 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
                 return nil,irUnsupported(place.Span,"stock strconv sentinel projected address not yet implemented")
             }
         }
-        for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+        for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
             _,sym,err:=o.sentinelLoad(f,i);if err!=nil{return nil,err}
             if sym!=0{
                 if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock strconv sentinel import")}
@@ -537,10 +539,17 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
                 if _,err=o.checkFormatFloat(f,i);err!=nil{return nil,err}
             }else if fn==o.itoa{
                 if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock Itoa callable import")}
-                if !typedIRMathPureOrdinaryCommand(p,o.profile)&&o.unitItoa==nil&&typedIRMathPureOrdinaryUnit(p,o.profile){
-                    o.unitItoa,err=prepareTypedIRItoaUnitReceipt(o);if err!=nil{return nil,err}
+                if i.Op==IRFuncRef{
+                    // The separate immutable source/formal roster was checked
+                    // above; rejoin this exact formation, never a direct call.
+                    if len(o.itoaReferences)!=1||o.itoaReferences[0].ref.caller!=f||o.itoaReferences[0].ref.block!=block.ID||
+                        o.itoaReferences[0].ref.index!=j||len(i.Results)!=1||o.itoaReferences[0].ref.instruction.Results[0]!=i.Results[0]{return nil,irUnsupported(i.Span,"unproved actual retained stock Itoa formation")}
+                }else{
+                    if !typedIRMathPureOrdinaryCommand(p,o.profile)&&o.unitItoa==nil&&typedIRMathPureOrdinaryUnit(p,o.profile){
+                        o.unitItoa,err=prepareTypedIRItoaUnitReceipt(o);if err!=nil{return nil,err}
+                    }
+                    if err=o.checkItoa(f,i);err!=nil{return nil,err}
                 }
-                if err=o.checkItoa(f,i);err!=nil{return nil,err}
             }else if o.radixFormatKind(fn)!=0{
                 if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock radix formatting import")}
                 if _,err=o.checkRadixFormat(f,i);err!=nil{return nil,err}
@@ -602,6 +611,7 @@ func(o *typedIRNumErrorOwner) revalidatePrepared(s *preparedTypedIRStock)error{
     if !o.source.same(now){return fmt.Errorf("different final strconv/error source inventory")}
     if o.unitItoa!=nil{if err=o.unitItoa.revalidate(o);err!=nil{return err}}
     if err=o.revalidateParseFloatSitesAt(s);err!=nil{return err}
+    if err=o.revalidateItoaReferences();err!=nil{return err}
     for _,auth:=range o.factoryMethods{
         if auth==nil||auth.exposure==nil||!o.ownsFactoryMethod(auth.exposure.caller,auth.original){
             return fmt.Errorf("different final NumError factory method source owner")
@@ -676,6 +686,7 @@ func(e irRustEmitter) numErrorInstruction(i IRInstr)(string,bool,error){
     }
     if fn==o.itoa{
         if !o.owns(e.p,src.Type,o.stock){return "",true,irUnsupported(i.Span,"missing final prepared stock Itoa owner")}
+        if i.Op==IRFuncRef{return o.itoaReferenceInstruction(e,i)}
         if err=o.checkItoa(e.fn,i);err!=nil{return "",true,err}
         // The argument was already evaluated by the ordinary SSA producer.
         // A discarded decimal result has no further observable effect.
