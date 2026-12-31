@@ -377,8 +377,16 @@ func main(){r:=record{Tail:9};println(r.Z[:])}
 func TestTypedIRBarePointerAddressNativeRust(t *testing.T){
  t.Run("same-type-projected-aliases",func(t *testing.T){typedIRBarePointerAddressNativeRust(t,typedIRPointerAddressNeutral,typedIRPointerAddressOutput)})
  t.Run("unrelated-concrete-types",func(t *testing.T){typedIRBarePointerAddressNativeRust(t,typedIRPointerAddressUnrelatedNeutral,typedIRPointerAddressUnrelatedOutput)})
+ t.Run("mixed-terminal-fatal",func(t *testing.T){
+  typedIRBarePointerAddressNativeRustStatus(t,typedIRPlainPanicMixedTerminalSource("2"),2,typedIRPlainPanicMixedPointerOracle)
+ })
 }
 func typedIRBarePointerAddressNativeRust(t *testing.T,program string,oracle func([]byte)bool){
+ typedIRBarePointerAddressNativeRustStatus(t,program,0,oracle)
+}
+func typedIRBarePointerAddressNativeRustStatus(t *testing.T,program string,wantExit int,oracle func([]byte)bool){
+ t.Helper()
+ if wantExit!=0&&wantExit!=2{t.Fatal("different pointer diagnostic exit contract",wantExit)}
  typedIRErrorsJoinRequireOrdinaryProfile(t,false)
  if runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned ordinary Linux toolchain")}
  need:=func(name string)string{
@@ -432,9 +440,22 @@ func typedIRBarePointerAddressNativeRust(t *testing.T,program string,oracle func
  observe:=func(bin string){
   t.Helper();ctx,cancel:=context.WithTimeout(context.Background(),12*time.Second);defer cancel()
   cmd:=exec.CommandContext(ctx,bin);cmd.Env=[]string{"PATH="+empty,"HOME="+home,"TMPDIR="+tmp,"LC_ALL=C"}
+  if wantExit==2{cmd.Env=append(cmd.Env,"GOTRACEBACK=none")}
   var out,errOut bytes.Buffer;cmd.Stdout=&out;cmd.Stderr=&errOut
-  if e:=cmd.Run();e!=nil||ctx.Err()!=nil||errOut.Len()!=0||!oracle(out.Bytes()){t.Fatalf("actual pointer diagnostic %s: %v %q %q",bin,e,out.Bytes(),errOut.Bytes())}
-  t.Logf("actual raw pointer diagnostic %s: %s",bin,out.Bytes())
+  if wantExit==0{
+   if e:=cmd.Run();e!=nil||ctx.Err()!=nil||errOut.Len()!=0||!oracle(out.Bytes()){t.Fatalf("actual pointer diagnostic %s: %v %q %q",bin,e,out.Bytes(),errOut.Bytes())}
+   t.Logf("actual raw pointer diagnostic %s: %s",bin,out.Bytes())
+   return
+  }
+  // Addresses are process-local. Each actual native or linked Rust
+  // fatal observation must independently satisfy the same relation
+  // oracle; never compare absolute addresses or normalize stderr.
+  e:=cmd.Run()
+  exit,ok:=e.(*exec.ExitError)
+  if !ok||exit.ExitCode()!=2||ctx.Err()!=nil||out.Len()!=0||!oracle(errOut.Bytes()){
+   t.Fatalf("actual fatal pointer diagnostic %s: %v %q %q",bin,e,out.Bytes(),errOut.Bytes())
+  }
+  t.Logf("actual raw fatal pointer diagnostic %s status=2 stderr=%q",bin,errOut.Bytes())
  }
  observe(native)
  for _,readable:=range []bool{false,true}{
