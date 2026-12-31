@@ -143,7 +143,7 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     var startupErr error
     s.runtimeTarget,startupErr=prepareTypedIRRuntimeTargetProvider(p,profile,b)
     if startupErr!=nil{return nil,startupErr}
-    s.noopStartup,startupErr=prepareTypedIRStockNoopStartup(q,profile,typedIRStockCmpSourceSpec())
+    s.noopStartup,startupErr=prepareTypedIRStockNoopStartup(q,profile,typedIRStockOrdinaryNoopSpecs(q)...)
     if startupErr!=nil{return nil,startupErr}
     s.order,startupErr=prepareTypedIRStockOrder(q,b)
     if startupErr!=nil{return nil,startupErr}
