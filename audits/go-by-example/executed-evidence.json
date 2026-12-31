@@ -15,7 +15,7 @@
       "scope": "opt-in",
       "path": "examples/http-server/http-server.go",
       "blob": "42a83b3b928203dc04203922604ab5faebab706e",
-      "reference": "https://github.com/tree-db/rusty-gopher/actions/runs/50642977295/artifacts/17373047988",
+      "reference": "https://github.com/tree-db/rusty-gopher/blob/main/audits/go-by-example/archived-references/50642977295-and-50660974045.md#http-server-and-context-opt-in",
       "detail": "Static HTTP1 profile; unchanged listener exercised on actual private loopback against native Go and both Rust profiles."
     },
     {
@@ -23,7 +23,7 @@
       "scope": "opt-in",
       "path": "examples/context/context.go",
       "blob": "dc2957a64ce8b7c4062025b0b8c9e0db7d1721c4",
-      "reference": "https://github.com/tree-db/rusty-gopher/actions/runs/50642977295/artifacts/17373047988",
+      "reference": "https://github.com/tree-db/rusty-gopher/blob/main/audits/go-by-example/archived-references/50642977295-and-50660974045.md#http-server-and-context-opt-in",
       "detail": "Static HTTP1 profile; unchanged Context executed in Go and both Rust profiles within a private namespace."
     },
     {
@@ -39,7 +39,7 @@
       "scope": "causal",
       "path": "examples/closing-channels/closing-channels.go",
       "blob": "9abc84373f8b950363269ffd9051a13ede8ff844",
-      "reference": "https://github.com/tree-db/rusty-gopher/actions/runs/50660974045/artifacts/17380211990",
+      "reference": "https://github.com/tree-db/rusty-gopher/blob/main/audits/go-by-example/archived-references/50642977295-and-50660974045.md#closing-ranging-and-non-blocking-channels",
       "detail": "Both sender/receiver local orders and cross-edges checked; legal interleaving allowed."
     },
     {
@@ -47,7 +47,7 @@
       "scope": "zero-exit-byte-exact",
       "path": "examples/range-over-channels/range-over-channels.go",
       "blob": "356c1289c85440255c6af3d98a0318ddb0af4b10",
-      "reference": "https://github.com/tree-db/rusty-gopher/actions/runs/50660974045/artifacts/17380211990",
+      "reference": "https://github.com/tree-db/rusty-gopher/blob/main/audits/go-by-example/archived-references/50642977295-and-50660974045.md#closing-ranging-and-non-blocking-channels",
       "detail": "Unchanged closed channel drained FIFO in Go/debug/release."
     },
     {
@@ -55,7 +55,7 @@
       "scope": "zero-exit-byte-exact",
       "path": "examples/non-blocking-channel-operations/non-blocking-channel-operations.go",
       "blob": "2429da187ad280483e4875fe138e84ad358df514",
-      "reference": "https://github.com/tree-db/rusty-gopher/actions/runs/50660974045/artifacts/17380211990",
+      "reference": "https://github.com/tree-db/rusty-gopher/blob/main/audits/go-by-example/archived-references/50642977295-and-50660974045.md#closing-ranging-and-non-blocking-channels",
       "detail": "Unchanged inactive select operations defaulted three times."
     },
     {
