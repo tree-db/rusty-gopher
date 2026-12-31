@@ -19,15 +19,15 @@ ASSETS={
  "selected-finalizer-template.json":"0a4f75eca22fa71f41031a5281d312a69891037d727072b2495063fbe5310f15",
  "fresh-selected-finalizer-fill.py":"7452eab80a5c5d996ca32b16514ee2a9dc3ac177b418f39b8e5d0b4bb623d895",
  "source-graft.py":"04ae392b2dc460821daf0b175869a29ce20004a14bb91f9f3861644ff26acdb2",
- "fresh-source-abi-binder.py":"60082e6ece3f93ac6752e1385bd5d758a2b4ff68f24781e088154363bb04ba8e",
- "static-abi-pins.json":"e7815d45a93d90bef74dfae92bfe0b0f1da3d2f85aaf577870746efc3e6bccca",
+ "fresh-source-abi-binder.py":"53a212e9455ae2e3e0e5a81c0d318bee55de0df2e217c6b7a7a3bbe94acf36f6",
+ "static-abi-pins.json":"d1bbef2d1a12221153a51a1bc90810ad63f6e5fdf1dfa1ccdacc684da4d99c75",
  "recursive-record-rejoin.json":"10efa270645525fcb9168206aa4c908fa3d43fb700c95a06b7fc320bce4fdc41",
  "body-rejoin.json":"ae77cd8cf1be169df36fa5cb5c0d41118299afbd6b33480deb817675f9bb7f75",
  "lexical-rejoin.json":"d3f3e9d09a8f6442f6891eb1128bf84d499961c28ae9f9fd6f316e7ad6bdb5c7",
  "host-transform.json":"a09b1ab328427648a1abb3f6bed965bb81be8dc5364bbfdc9d6365bfdde754d1",
  "driver-transform.json":"d479a638b3dfef2aaa9e5ab9d7bc13f4ba11312f1fc583dd47f8aa45863578bd",
  "a19-host-rebind.json":"c8e5d61d0b6f771f778428d8ee1f80e6ea4147b1436ad17e872314b441dcda31",
- "assemble-finalizer.py":"e221ee8a1ef22c0b3dd6c57458921dea9f4927917f4de6e0e7a5a83022e7e81d",
+ "assemble-finalizer.py":"be3046223651edb5d7944fc0c4f443b73d10190872e21161da7cc4b81eeb10a8",
 }
 PHASE="initial"
 def req(x,why):
