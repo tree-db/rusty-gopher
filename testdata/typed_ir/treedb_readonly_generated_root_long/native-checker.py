@@ -74,7 +74,29 @@ def run(reference,native):
         boundaries+=len(found)
     require(all_keys==sorted(set(all_keys)) and actual_live==sorted(expected) and set(actual_dead)<=deleted,"actual complete physical map inverse")
     require(g["Live"]==len(actual_live)==381 and g["Tombstones"]==tombstones and g["PointerLive"]==pointer>0 and g["InlineLive"]==inline>0 and g["LongBoundaries"]==boundaries>0,"actual real long boundary and value profile census")
+    tags=[];seen_tags=set()
+    require(len(rows)==len(leaves)==4,"different actual separator fixture geometry")
+    for i in range(1,len(rows)):
+        sep=root_keys[i]
+        require(len(sep)>=128 and bytes.fromhex(leaves[i]["Keys"][0]["KeyHex"])==sep,"actual long separator tie")
+        left=max((bytes.fromhex(x["KeyHex"]) for x in leaves[i-1]["Keys"] if not x["Flags"]&TOMBSTONE and root_keys[i-1]<=bytes.fromhex(x["KeyHex"])<sep),default=b"")
+        right=sep+b"\0"
+        require(left and (i+1==len(rows) or right<root_keys[i+1]),"missing actual neighboring separator route")
+        for kind,target_key,child in (("left",left,i-1),("tie",sep,i),("right",right,i)):
+            require(target_key not in seen_tags and bisect.bisect_right(root_keys,target_key)-1==child,"independent tagged root route")
+            seen_tags.add(target_key)
+            tags.append({"Boundary":i,"Kind":kind,"KeyHex":target_key.hex(),"ValueHex":expected.get(target_key,b"").hex(),"Nil":target_key not in expected,"Has":target_key in expected,"ChildSHA256":leaves[child]["SHA256"]})
+    require(len(tags)==9 and all(not p["Nil"] for p in tags if p["Kind"]=="left"),"actual tagged route roster")
+    native_search=[]
+    for target_key in sorted(queries)+[bytes.fromhex(p["KeyHex"]) for p in tags]:
+        i=bisect.bisect_right(root_keys,target_key)-1
+        require(0<=i<len(rows),"independent native root search index")
+        ref=dict(rows[i],KeyHex="")
+        for method in ("get","has"):
+            native_search.append({"KeyHex":target_key.hex(),"Method":method,"RootSHA256":root["PageSHA256"],"Found":True,"Ref":ref})
     for mode in native["Modes"]:
+        require(mode["RootSearch"]==native_search,"actual direct original native root search differs from independent predecessor/descriptor")
+        require(mode["Tagged"]==[{k:v for k,v in p.items() if k!="ChildSHA256"} for p in tags],"actual tagged native Get/Has differs from independent map")
         point=[{"KeyHex":k.hex(),"ValueHex":expected.get(k,b"").hex(),"Nil":k not in expected,"Has":k in expected} for k in sorted(queries)]
         require(mode["Points"]==point,"actual public native Get/Has differs from independent map")
         ranges=[("forward",sorted(expected)),("reverse",sorted(expected,reverse=True)),("long-B-forward",sorted(k for k in expected if k.startswith(b"long/B/"))),("long-B-reverse",sorted((k for k in expected if k.startswith(b"long/B/")),reverse=True))]
@@ -83,7 +105,7 @@ def run(reference,native):
             for row,k in zip(actual["Rows"],ks,strict=True):
                 require(row["KeyHex"]==k.hex() and row["ValueHex"]==expected[k].hex() and (not row["Nil"] or expected[k]==b""),"actual native copied range map; empty-copy nil marker explicitly observed")
         require(all(mode[k] is True for k in ("Close1","Close2","ClosedGet","ClosedHas","ClosedIterator")),"native close")
-    return {"actual_root_rows":len(rows),"actual_long_root_separators":long_root_separators,"actual_distinct_leaf_pages":len(leaves),"actual_long_restart_boundaries":boundaries,"actual_live":len(expected),"actual_empty_live":95,"actual_tombstones":tombstones,"actual_pointer_live":pointer,"actual_inline_live":inline,"point_queries":len(queries),"point_hits":381,"point_misses":len(queries)-381,"expected_generated_search_calls":4*len(queries),"expected_generated_search_hits_at_least":4*381,"query_keys_hex":[k.hex() for k in sorted(queries)],"actual_native_two_modes_exact_reference":True}
+    return {"actual_native_root_search_observations":len(native_search)*len(native["Modes"]),"expected_generated_root_search_calls":len(native_search)*len(native["Modes"]),"tagged_routes":tags,"actual_tagged_query_keys":len(tags),"actual_root_rows":len(rows),"actual_long_root_separators":long_root_separators,"actual_distinct_leaf_pages":len(leaves),"actual_long_restart_boundaries":boundaries,"actual_live":len(expected),"actual_empty_live":95,"actual_tombstones":tombstones,"actual_pointer_live":pointer,"actual_inline_live":inline,"point_queries":len(queries),"point_hits":381,"point_misses":len(queries)-381,"expected_generated_search_calls":4*len(queries),"expected_generated_search_hits_at_least":4*381,"query_keys_hex":[k.hex() for k in sorted(queries)],"actual_native_two_modes_exact_reference":True}
 if __name__=="__main__":
     require(len(sys.argv)==3,"expected distinct writer and native observer receipts")
     rp=Path(sys.argv[1]);np=Path(sys.argv[2]);require(rp!=np,"distinct receipts")

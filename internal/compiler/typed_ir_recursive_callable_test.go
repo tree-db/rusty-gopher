@@ -5,6 +5,7 @@ import (
     "go/types"
     "strings"
     "testing"
+    "reflect"
 )
 
 const typedIRRecursiveCallableNeutralSource=`package main
@@ -631,6 +632,37 @@ func main(){
     }
 }
 
+
+// Snapshot the type-dependency roster, including every real typed reference.
+// Same-type source semantic mutations below are intentionally not accepted
+// by the strict sample receipt. They must not hide or manufacture a type
+// dependency in the independent projection, and must never reach emission.
+func typedIRRecursiveCallableProjectionTypeRoster(p *IRProgram)[]IRTypeID{
+ var out []IRTypeID
+ sym:=func(id IRSymbolID){if id!=0{out=append(out,p.Symbols[id].Type)}}
+ for _,row:=range p.Types[1:]{
+  out=append(out,row.ID,row.Underlying,row.Elem,row.Key,row.Receiver,row.RangeSource,row.RangeKey,row.RangeValue)
+  out=append(out,row.Params...);out=append(out,row.Results...)
+  for _,field:=range row.Fields{out=append(out,field.Type)}
+ }
+ for _,f:=range p.Functions{
+  out=append(out,f.Signature);sym(f.Symbol);sym(f.Receiver)
+  for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals,f.Captures,f.CapturedCells}{for _,id:=range group{sym(id)}}
+  val:=func(id IRValueID){if id!=0{out=append(out,f.Values[id].Type)}}
+  place:=func(id IRPlaceID){if id!=0{out=append(out,f.Places[id].Type)}}
+  for _,v:=range f.Values[1:]{out=append(out,v.Type)}
+  for _,pl:=range f.Places[1:]{out=append(out,pl.Type);sym(pl.Symbol);place(pl.Parent);val(pl.Base);val(pl.Index)}
+  for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+   out=append(out,op.Type,op.DeclaringReceiver);sym(op.Symbol);val(op.Callee)
+   for _,ids:=range [][]IRValueID{op.Inputs,op.Results}{for _,id:=range ids{val(id)}}
+   for _,id:=range op.Places{place(id)}
+   for _,choice:=range op.SelectCases{out=append(out,choice.ChannelType);val(choice.Channel);val(choice.Send)}
+  };for _,id:=range block.Term.Inputs{val(id)}}
+ }
+ for _,pkg:=range p.Packages[1:]{for _,id:=range pkg.Globals{sym(id)}}
+ return out
+}
+
 func TestTypedIRRecursiveNamedCallableRangeFamilySampleIdentity(t *testing.T){
     typedIRErrorsJoinRequireOrdinaryProfile(t,false)
     p:=readableStraightActualSource(t,`package main
@@ -664,13 +696,16 @@ func main(){
     for _,state:=range states{if !typedIRRecursiveCallableClosedNonSliceRangeState(p,b,fn,state){t.Fatal("authentic sampled source not closed")}}
     first,second:=fn.Places[places[0]],fn.Places[places[1]]
     if first.Kind!=IRPlaceSymbol||second.Kind!=IRPlaceSymbol||first.Symbol==second.Symbol||first.Type!=second.Type{t.Fatal("different actual local identity")}
+    before:=typedIRRecursiveCallableProjectionTypeRoster(p)
+    _,rootsBefore:=typedIRRecursiveCallableRootProjection(p,b,all)
     copied:=first;copied.Symbol=second.Symbol;fn.Places[places[0]]=copied
     ordinary:=verifyTypedIR(p)
     accepted:=typedIRRecursiveCallableClosedNonSliceRangeState(p,b,fn,states[0])
     active,reachable:=typedIRRecursiveCallableRootProjection(p,b,all)
+    same:=reflect.DeepEqual(before,typedIRRecursiveCallableProjectionTypeRoster(p))&&reflect.DeepEqual(rootsBefore,reachable)&&typedIRRecursiveCallableRangeStateReceipt(p,b,fn,states[0],true)
     fn.Places[places[0]]=first
     if ordinary!=nil{t.Fatal("copied sampled local unexpectedly ordinary-invalid",ordinary)}
-    if accepted||len(active)!=1||reachable!=nil{t.Fatal("copied same-type range sample accepted")}
+    if accepted||len(active)!=0||reachable==nil||!same{t.Fatal("semantic receipt must reject same-type copy without changing dependency projection")}
     if verifyTypedIR(p)!=nil||!typedIRRecursiveCallableClosedNonSliceRangeState(p,b,fn,states[0])||
         !typedIRRecursiveCallableClosedNonSliceRangeState(p,b,fn,states[1]){t.Fatal("exact sample inverse")}
     active,reachable=typedIRRecursiveCallableRootProjection(p,b,all)
@@ -860,11 +895,13 @@ func main(){
     }}}
     if len(calls)!=2||len(states)!=2||calls[0].Symbol==calls[1].Symbol||calls[0].Instance==calls[1].Instance||calls[0].Type!=calls[1].Type{t.Fatal("missing distinct actual same-ABI targets")}
     for _,state:=range states{if !typedIRRecursiveCallableClosedRangeState(p,bind,fn,state){t.Fatal("actual computed source not closed")}}
+    before:=typedIRRecursiveCallableProjectionTypeRoster(p);_,rootsBefore:=typedIRRecursiveCallableRootProjection(p,bind,all)
     old:=*calls[0];copied:=typedIRRecoverCopiedInstruction(old);copied.Symbol=calls[1].Symbol;copied.Instance=calls[1].Instance;*calls[0]=copied
     ordinary:=verifyTypedIR(p);accepted:=typedIRRecursiveCallableClosedRangeState(p,bind,fn,states[0]);active,reached:=typedIRRecursiveCallableRootProjection(p,bind,all)
+    same:=reflect.DeepEqual(before,typedIRRecursiveCallableProjectionTypeRoster(p))&&reflect.DeepEqual(rootsBefore,reached)&&typedIRRecursiveCallableRangeStateReceipt(p,bind,fn,states[0],true)
     *calls[0]=old
     if ordinary!=nil{t.Fatal("same-ABI computed target copy unexpectedly invalid",ordinary)}
-    if accepted||len(active)!=1||reached!=nil{t.Fatal("copied actual direct sample target accepted")}
+    if accepted||len(active)!=0||reached==nil||!same{t.Fatal("strict target receipt must reject while type dependencies remain unchanged")}
     for _,state:=range states{if !typedIRRecursiveCallableClosedRangeState(p,bind,fn,state)||verifyTypedIR(p)!=nil{t.Fatal("computed target inverse")}}
     active,reached=typedIRRecursiveCallableRootProjection(p,bind,all);if len(active)!=0||reached==nil{t.Fatal("restored projected roots")}
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual restored source",err)}
@@ -920,11 +957,13 @@ func main(){
     if verifyTypedIR(p)!=nil||!typedIRRecursiveCallableClosedRangeState(p,bind,first,states[0]){t.Fatal("literal owner inverse")}
     a,z:=first.Places[places[0]],first.Places[places[1]]
     if a.Kind!=IRPlaceSymbol||z.Kind!=IRPlaceSymbol||a.Symbol==z.Symbol||a.Type!=z.Type{t.Fatal("missing same-type distinct literal locals")}
+    before:=typedIRRecursiveCallableProjectionTypeRoster(p);_,rootsBefore:=typedIRRecursiveCallableRootProjection(p,bind,all)
     copied:=a;copied.Symbol=z.Symbol;first.Places[places[0]]=copied
     ordinary:=verifyTypedIR(p);accepted=typedIRRecursiveCallableClosedRangeState(p,bind,first,states[0]);active,reached=typedIRRecursiveCallableRootProjection(p,bind,all)
+    same:=reflect.DeepEqual(before,typedIRRecursiveCallableProjectionTypeRoster(p))&&reflect.DeepEqual(rootsBefore,reached)&&typedIRRecursiveCallableRangeStateReceipt(p,bind,first,states[0],true)
     first.Places[places[0]]=a
     if ordinary!=nil{t.Fatal("same-type literal local copy unexpectedly invalid",ordinary)}
-    if accepted||len(active)!=1||reached!=nil{t.Fatal("copied literal sampled source accepted")}
+    if accepted||len(active)!=0||reached==nil||!same{t.Fatal("strict local receipt must reject while type dependencies remain unchanged")}
     for _,state:=range states{if !typedIRRecursiveCallableClosedRangeState(p,bind,first,state)||verifyTypedIR(p)!=nil{t.Fatal("literal sampled local inverse")}}
     active,reached=typedIRRecursiveCallableRootProjection(p,bind,all);if len(active)!=0||reached==nil{t.Fatal("restored literal roots")}
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual restored literal source",err)}
@@ -1046,10 +1085,14 @@ func main(){
         return !typedIRRecursiveCallableClosedRangeState(p,b,fn,states[0])&&len(active)==1&&reached==nil
     }
     good()
+    before:=typedIRRecursiveCallableProjectionTypeRoster(p);_,rootsBefore:=typedIRRecursiveCallableRootProjection(p,b,all)
     old:=*constants[0];copyConstant:=typedIRRecoverCopiedInstruction(old);copyConstant.Constant=constants[1].Constant;*constants[0]=copyConstant
-    ordinary:=verifyTypedIR(p);refused:=bad();*constants[0]=old
+    ordinary:=verifyTypedIR(p);active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+    refused:=!typedIRRecursiveCallableClosedRangeState(p,b,fn,states[0])&&len(active)==0&&reached!=nil&&
+        reflect.DeepEqual(before,typedIRRecursiveCallableProjectionTypeRoster(p))&&reflect.DeepEqual(rootsBefore,reached)&&typedIRRecursiveCallableRangeStateReceipt(p,b,fn,states[0],true)
+    *constants[0]=old
     if ordinary!=nil{t.Fatal("same-type copied constant unexpectedly ordinary-invalid",ordinary)}
-    if !refused{t.Fatal("copied constant value accepted")};good()
+    if !refused{t.Fatal("strict copied constant receipt or unchanged type projection")};good()
     // These next controls deliberately malformed the exact lowering
     // geometry. Unlike the copied scalar value, no verifier-valid claim.
     old=*converts[0];copied:=typedIRRecoverCopiedInstruction(old);copied.Span=constants[0].Span;*converts[0]=copied
@@ -1106,9 +1149,15 @@ func main(){
         return !typedIRRecursiveCallableClosedRangeState(p,b,fn,states[0])&&len(active)==1&&reached==nil
     }
     good()
+    before:=typedIRRecursiveCallableProjectionTypeRoster(p);_,rootsBefore:=typedIRRecursiveCallableRootProjection(p,b,all)
+    semanticCopy:=func()bool{
+        active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+        return !typedIRRecursiveCallableClosedRangeState(p,b,fn,states[0])&&len(active)==0&&reached!=nil&&
+            reflect.DeepEqual(before,typedIRRecursiveCallableProjectionTypeRoster(p))&&reflect.DeepEqual(rootsBefore,reached)&&typedIRRecursiveCallableRangeStateReceipt(p,b,fn,states[0],true)
+    }
     old:=*binaries[0];copied:=typedIRRecoverCopiedInstruction(old)
     copied.Inputs[0],copied.Inputs[1]=copied.Inputs[1],copied.Inputs[0];*binaries[0]=copied
-    ordinary:=verifyTypedIR(p);refused:=bad();*binaries[0]=old
+    ordinary:=verifyTypedIR(p);refused:=semanticCopy();*binaries[0]=old
     if ordinary!=nil{t.Fatal("same-type copied concat order unexpectedly invalid",ordinary)}
     if !refused{t.Fatal("copied concat operand order accepted")};good()
     var places []IRPlaceID
@@ -1124,7 +1173,7 @@ func main(){
     a,z:=fn.Places[places[0]],fn.Places[places[1]]
     if a.Kind!=IRPlaceSymbol||z.Kind!=IRPlaceSymbol||a.Symbol==z.Symbol||a.Type!=z.Type{t.Fatal("missing distinct same-type local source")}
     other:=a;other.Symbol=z.Symbol;fn.Places[places[0]]=other
-    ordinary=verifyTypedIR(p);refused=bad();fn.Places[places[0]]=a
+    ordinary=verifyTypedIR(p);refused=semanticCopy();fn.Places[places[0]]=a
     if ordinary!=nil{t.Fatal("same-type copied concat local unexpectedly invalid",ordinary)}
     if !refused{t.Fatal("copied concat source local accepted")};good()
     copied=typedIRRecoverCopiedInstruction(old);copied.Token=0;*binaries[0]=copied
@@ -1136,4 +1185,267 @@ func main(){
     refused=bad();*binaries[1]=nested
     if !refused{t.Fatal("copied extra concat operand use accepted")};good()
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual restored concat source",err)}
+}
+
+func TestTypedIRRecursiveNamedCallableIndirectRangeProjection(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,tc:=range []struct{name,source string;dormant bool}{
+  {"indirect-ordinary",`package main
+func text()string{return "a雪"}
+func main(){
+    src:=text
+    for _,r:=range src(){println(r)}
+}
+`,false},
+  {"indirect-dormant",`package main
+func text()string{return "a雪"}
+func main(){
+    type Dormant func([]int) Dormant
+    src:=text
+    for _,r:=range src(){println(r)}
+}
+`,true},
+ }{for _,readable:=range []bool{false,true}{
+  name:=tc.name+"/default";if readable{name=tc.name+"/readable"}
+  t.Run(name,func(t *testing.T){
+   p:=readableStraightActualSource(t,tc.source)
+   p.Compiler.typedIRReadableLocals=readable;p.Compiler.typedIRReadableModules=readable
+   q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+   b:=q.familyBindings;all,err:=typedIRRecursiveCallableMembers(p)
+   want:=0;if tc.dormant{want=1};if err!=nil||len(all)!=want{t.Fatal("actual member roster",err)}
+   states:=0
+   for _,fn:=range p.Functions{for _,v:=range fn.Values[1:]{
+    if p.Types[v.Type].Kind!=IRTypeRangeState{continue};states++
+    if typedIRRecursiveCallableClosedRangeState(p,b,fn,v){t.Fatal("unexpected strict indirect sample admission")}
+    if !typedIRRecursiveCallableRangeStateReceipt(p,b,fn,v,true)||!typedIRRecursiveCallableSyntheticRange(p,b,v.Type){t.Fatal("independent type-only synthetic descriptor refused")}
+   }}
+   if states!=1{t.Fatal("different actual state count",states)}
+   active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+   if len(active)!=0||tc.dormant&&reached==nil{t.Fatal("unexpected active callable root")}
+   plan,err:=prepareTypedIRRecursiveCallables(p,b);if err!=nil||plan!=nil{t.Fatal("ordinary existing route",err)}
+   if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual ordinary indirect range source",err)}
+  })
+ }}
+}
+func TestTypedIRRecursiveNamedCallableIndirectRangeActiveProjection(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,`package main
+func text()string{return "a"}
+func other()string{return "b"}
+func main(){
+ type Active func([]int) Active
+ var keep Active
+ if keep!=nil{keep(nil)}
+ first,second:=text,other
+ for _,r:=range first(){println(r)}
+ for _,r:=range second(){println(r)}
+}
+`)
+ q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+ b:=q.familyBindings;all,err:=typedIRRecursiveCallableMembers(p);if err!=nil||len(all)!=1{t.Fatal("actual active roster",err)}
+ var fn *IRFunction;var states []IRValue;var places []IRPlaceID
+ for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+  if i.Op!=IRRangeInit{continue}
+  if len(i.Inputs)!=1||len(i.Results)!=1{t.Fatal("different actual range geometry")}
+  var callee IRValueID;var place IRPlaceID
+  for _,bb:=range f.Blocks[1:]{for _,op:=range bb.Instrs{
+   if len(op.Results)==1&&op.Results[0]==i.Inputs[0]{if op.Op!=IRCall||op.Callee==0||callee!=0{t.Fatal("expected actual indirect sample")};callee=op.Callee}
+  }}
+  for _,bb:=range f.Blocks[1:]{for _,op:=range bb.Instrs{
+   if len(op.Results)==1&&op.Results[0]==callee{if op.Op!=IRLoad||len(op.Places)!=1||place!=0{t.Fatal("expected actual local callee")};place=op.Places[0]}
+  }}
+  if callee==0||place==0||fn!=nil&&fn!=f{t.Fatal("missing actual sample locals")}
+  fn=f;states=append(states,f.Values[i.Results[0]]);places=append(places,place)
+ }}}
+ if fn==nil||len(states)!=2||len(places)!=2{t.Fatal("different actual indirect roster")}
+ roots:=func()map[IRTypeID]bool{
+  for _,state:=range states{if typedIRRecursiveCallableClosedRangeState(p,b,fn,state)||!typedIRRecursiveCallableRangeStateReceipt(p,b,fn,state,true){t.Fatal("strict/typed receipt separation")}}
+  active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+  if len(active)!=1||reached==nil{t.Fatal("active physical callable root lost")}
+  for id:=range all{if _,ok:=active[id];!ok||!reached[id]{t.Fatal("actual related root pruned")}}
+  return reached
+ }
+ actual:=roots()
+ before:=typedIRRecursiveCallableProjectionTypeRoster(p)
+ first,second:=fn.Places[places[0]],fn.Places[places[1]]
+ if first.Kind!=IRPlaceSymbol||second.Kind!=IRPlaceSymbol||first.Symbol==second.Symbol||first.Type!=second.Type{t.Fatal("distinct same-type indirect callee sources required")}
+ copied:=first;copied.Symbol=second.Symbol;fn.Places[places[0]]=copied
+ ordinary:=verifyTypedIR(p);after:=roots()
+ same:=reflect.DeepEqual(before,typedIRRecursiveCallableProjectionTypeRoster(p))&&reflect.DeepEqual(actual,after)
+ fn.Places[places[0]]=first
+ if ordinary!=nil||!same{t.Fatal("same-type indirect source copy changed active dependencies",ordinary)}
+ roots()
+ if verifyTypedIR(p)!=nil{t.Fatal("exact inverse")}
+ var call *IRInstr
+ for bi:=1;bi<len(fn.Blocks);bi++{for j:=range fn.Blocks[bi].Instrs{
+  op:=&fn.Blocks[bi].Instrs[j]
+  if op.Op==IRCall&&op.Callee!=0&&p.Types[fn.Values[op.Callee].Type].Go!=nil&&
+      types.Identical(p.Types[fn.Values[op.Callee].Type].Go,p.Types[first.Type].Go){
+   if call==nil{call=op}
+  }
+ }}
+ if call==nil{t.Fatal("missing actual projected call row")}
+ fallback:=func()bool{
+  active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+  return len(active)==len(all)&&reached==nil
+ }
+ oldCall:=*call;badCall:=typedIRRecoverCopiedInstruction(oldCall);badCall.Callee=IRValueID(len(fn.Values));*call=badCall
+ refused:=fallback();*call=oldCall
+ if !refused{t.Fatal("copied unrostered indirect callee did not fail projection")};roots()
+ badCall=typedIRRecoverCopiedInstruction(oldCall);badCall.Inputs=append(badCall.Inputs,oldCall.Callee);*call=badCall
+ refused=fallback();*call=oldCall
+ if !refused{t.Fatal("copied extra indirect callee use did not fail projection")};roots()
+ if verifyTypedIR(p)!=nil{t.Fatal("exact malformed-copy inverse")}
+ plan,err:=prepareTypedIRRecursiveCallables(p,b);if err==nil||plan!=nil{t.Fatal("active unsupported recursive callable incorrectly admitted")}
+}
+
+func TestTypedIRRecursiveNamedCallableRangeFrameProjection(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,tc:=range []struct{name,source string;dormant bool}{
+  {"slice-ordinary",`package main
+func main(){
+ s:="ab"
+ for _,r:=range s[1:]{println(r)}
+}
+`,false},
+  {"slice-dormant",`package main
+func main(){
+ type Dormant func([]int) Dormant
+ s:="ab"
+ for _,r:=range s[1:]{println(r)}
+}
+`,true},
+  {"callback-ordinary",`package main
+func seq(yield func(int)bool){yield(1)}
+func main(){
+ for x:=range seq{
+  s:="ab"
+  for _,r:=range s{println(x,r)}
+ }
+}
+`,false},
+  {"callback-dormant",`package main
+func seq(yield func(int)bool){yield(1)}
+func main(){
+ type Dormant func([]int) Dormant
+ for x:=range seq{
+  s:="ab"
+  for _,r:=range s{println(x,r)}
+ }
+}
+`,true},
+ }{for _,readable:=range []bool{false,true}{
+  name:=tc.name+"/default";if readable{name=tc.name+"/readable"}
+  t.Run(name,func(t *testing.T){
+   p:=readableStraightActualSource(t,tc.source)
+   p.Compiler.typedIRReadableLocals=readable;p.Compiler.typedIRReadableModules=readable
+   q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+   b:=q.familyBindings;all,err:=typedIRRecursiveCallableMembers(p)
+   want:=0;if tc.dormant{want=1};if err!=nil||len(all)!=want{t.Fatal("actual member roster",err)}
+   states:=0
+   for _,fn:=range p.Functions{for _,v:=range fn.Values[1:]{
+    if p.Types[v.Type].Kind!=IRTypeRangeState{continue};states++
+    if typedIRRecursiveCallableClosedRangeState(p,b,fn,v){t.Fatal("unexpected strict new sample/frame admission")}
+    if !typedIRRecursiveCallableRangeStateReceipt(p,b,fn,v,true)||!typedIRRecursiveCallableSyntheticRange(p,b,v.Type){t.Fatal("independent type-only synthetic descriptor refused")}
+   }}
+   if states!=1{t.Fatal("different actual state count",states)}
+   active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+   if len(active)!=0||tc.dormant&&reached==nil{t.Fatal("unexpected active callable root")}
+   plan,err:=prepareTypedIRRecursiveCallables(p,b);if err!=nil||plan!=nil{t.Fatal("ordinary existing route",err)}
+   if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual ordinary range frame/source",err)}
+  })
+ }}
+}
+func TestTypedIRRecursiveNamedCallableRangeCallbackFrameIdentity(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,`package main
+func seq(yield func(int)bool){yield(1)}
+func main(){
+ type Dormant func([]int) Dormant
+ for x:=range seq{
+  s:="a";for _,r:=range s{println(x,r)}
+  for y:=range seq{
+   s:="b";for _,r:=range s{println(x,y,r)}
+  }
+ }
+}
+`)
+ q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+ b:=q.familyBindings;all,err:=typedIRRecursiveCallableMembers(p);if err!=nil||len(all)!=1{t.Fatal("actual dormant roster",err)}
+ var frames []*IRFunction;var states []IRValue
+ for _,f:=range p.Functions{for _,v:=range f.Values[1:]{
+  if p.Types[v.Type].Kind==IRTypeRangeState{frames=append(frames,f);states=append(states,v)}
+ }}
+ if len(states)!=2||frames[0]==frames[1]{t.Fatal("different actual nested frame roster")}
+ outer,inner:=0,1
+ c0,c1:=b.Graph.Closure(frames[0].Closure),b.Graph.Closure(frames[1].Closure)
+ if c0==nil||c1==nil{t.Fatal("missing actual callbacks")}
+ if c0.Parent==c1.ID{outer,inner=1,0}
+ c,d:=b.Graph.Closure(frames[outer].Closure),b.Graph.Closure(frames[inner].Closure)
+ if c.Range==nil||d.Range==nil||c.Parent!=0||d.Parent!=c.ID{t.Fatal("different lexical callback relationship")}
+ f:=frames[inner];state:=states[inner]
+ good:=func(){
+  for j,frame:=range frames{
+   if typedIRRecursiveCallableClosedRangeState(p,b,frame,states[j])||!typedIRRecursiveCallableRangeStateReceipt(p,b,frame,states[j],true)||
+      !typedIRRecursiveCallableSyntheticRange(p,b,states[j].Type){t.Fatal("actual strict/projection frame inverse")}
+  }
+  active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+  if len(active)!=0||reached==nil||verifyTypedIR(p)!=nil{t.Fatal("actual dormant nested frame projection inverse")}
+ }
+ bad:=func()bool{
+  active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+  return !typedIRRecursiveCallableRangeStateReceipt(p,b,f,state,true)&&len(active)==1&&reached==nil
+ }
+ good()
+ // Exact graph and source frame inverse, no verifier-valid mutation claim.
+ oldClosure:=f.Closure;f.Closure=c.ID;refused:=bad();f.Closure=oldClosure
+ if !refused{t.Fatal("foreign callback ID admitted")};good()
+ oldParent:=d.Parent;d.Parent=d.ID;refused=bad();d.Parent=oldParent
+ if !refused{t.Fatal("cyclic callback parent admitted")};good()
+ oldRange:=d.Range;d.Range=c.Range;refused=bad();d.Range=oldRange
+ if !refused{t.Fatal("foreign checked outer range admitted")};good()
+ oldLexical:=d.LexicalOwner;d.LexicalOwner=c.Range;refused=bad();d.LexicalOwner=oldLexical
+ if !refused{t.Fatal("foreign lexical source admitted")};good()
+ oldBody:=f.Body;f.Body=c.Range.Body;refused=bad();f.Body=oldBody
+ if !refused{t.Fatal("foreign callback body admitted")};good()
+ owner,inst,roots:=typedIRMethodSiteSourceRoots(b,f)
+ copiedRoots:=append([]ast.Node(nil),roots...);copiedRoots[2]=c.Range.Body
+ if typedIRRecursiveCallableProjectionRangeFrame(p,b,f,d,owner,inst,copiedRoots,state.Span.File){t.Fatal("copied root roster admitted")}
+ good()
+ oldSignature:=d.Signature;d.Signature=types.NewSignatureType(nil,nil,nil,types.NewTuple(),types.NewTuple(),false)
+ refused=bad();d.Signature=oldSignature
+ if !refused{t.Fatal("different checked yield signature admitted")};good()
+ oldPhysical:=f.Signature;f.Signature=p.Function(b.functions[f.Instance]).Signature
+ refused=bad();f.Signature=oldPhysical
+ if !refused{t.Fatal("different registered callback signature admitted")};good()
+ // This nested-parent fixture tests source/physical frame identity only;
+ // no separate ordinary emitter or runtime authority is asserted here.
+}
+func TestTypedIRRecursiveNamedCallableRangeCallbackActiveProjection(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,`package main
+func seq(yield func(int)bool){yield(1)}
+func main(){
+ type Active func([]int) Active
+ var keep Active
+ for x:=range seq{
+  if keep!=nil{keep(nil)}
+  s:="a";for _,r:=range s{println(x,r)}
+ }
+}
+`)
+ q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+ b:=q.familyBindings;all,err:=typedIRRecursiveCallableMembers(p);if err!=nil||len(all)!=1{t.Fatal("actual active roster",err)}
+ stateCount:=0;capturedRelated:=false
+ for _,f:=range p.Functions{for _,v:=range f.Values[1:]{
+  if p.Types[v.Type].Kind!=IRTypeRangeState{continue};stateCount++
+  if !typedIRRecursiveCallableRangeStateReceipt(p,b,f,v,true){t.Fatal("actual callback descriptor refused")}
+  actual:=&typedIRRecursiveCallablePlan{program:p,bindings:b,members:all}
+  for _,id:=range f.Captures{if actual.relatedGo(p.Types[p.Symbols[id].Type].Go,map[types.Type]bool{}){capturedRelated=true}}
+ }}
+ if stateCount!=1||!capturedRelated{t.Fatal("actual active captured dependency missing")}
+ active,reached:=typedIRRecursiveCallableRootProjection(p,b,all)
+ if len(active)!=1||reached==nil{t.Fatal("actual active captured root pruned")}
+ for id:=range all{if _,ok:=active[id];!ok||!reached[id]{t.Fatal("actual captured related root missing")}}
+ plan,err:=prepareTypedIRRecursiveCallables(p,b);if err==nil||plan!=nil{t.Fatal("active unsupported callable incorrectly admitted")}
 }
