@@ -746,6 +746,7 @@ func (e irRustEmitter) memoryAppend(i IRInstr) (string, bool, error) {
 	if defaultGlobal{
 		noGrowth=e.checkedOrdinaryNoGrowthAppend(i)
 		if noGrowth==nil{classes=e.defaultGlobalSelfAppendClasses(i)}
+		if noGrowth==nil&&classes==""&&i.Spread{classes=e.defaultLocalSpreadAppendClasses(i)}
 	}
 	if classes==""&&noGrowth==nil{
 		return "", true, fmt.Errorf("typed memory: append needs the authenticated Go target heap-growth profile")

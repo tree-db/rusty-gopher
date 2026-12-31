@@ -29,6 +29,10 @@ var typedIRDefaultGlobalAppendSources = map[string]string{
 }
 
 func typedIRDefaultGlobalAppendClasses(p *IRProgram) string {
+    return typedIRDefaultAppendClasses(p,false)
+}
+
+func typedIRDefaultAppendClasses(p *IRProgram,spread bool) string {
     if p==nil||p.Compiler==nil{return ""}
     profile:=p.StockProfile
     if profile==nil||profile.GoVersion!="go1.26.3"||profile.GoOS!="linux"||profile.GoArch!="amd64"||
@@ -43,6 +47,12 @@ func typedIRDefaultGlobalAppendClasses(p *IRProgram) string {
     pins:=make(map[string]string,len(heapSources)+len(typedIRDefaultGlobalAppendSources))
     for k,v:=range heapSources{pins[k]=v}
     for k,v:=range typedIRDefaultGlobalAppendSources{pins[k]=v}
+    if spread{
+        for k,v:=range defaultByteSpreadSources{
+            if prior,ok:=pins[k];ok&&prior!=v{return ""}
+            pins[k]=v
+        }
+    }
     classes:=""
     for rel,digest:=range pins{
         path:=filepath.Join(root,"src",filepath.FromSlash(rel))
@@ -278,6 +288,8 @@ type typedIRDefaultGlobalAppendTransaction struct{
     program *IRProgram
     attempted bool
     classes string
+    spreadAttempted bool
+    spreadClasses string
     ownershipAttempted bool
     ownershipOwner *Package
     pgoDirs []string
@@ -327,6 +339,17 @@ func(t *typedIRDefaultGlobalAppendTransaction) get(p *IRProgram)string{
         t.classes=typedIRDefaultGlobalAppendClasses(p)
     }
     return t.classes
+}
+
+// Spread needs the independently pinned pre-SSA slice escape rewrite too.
+// Its receipt never changes the existing fixed-count global transaction.
+func(t *typedIRDefaultGlobalAppendTransaction) getSpread(p *IRProgram)string{
+    if t==nil||p==nil||t.program!=p{return ""}
+    if !t.spreadAttempted{
+        t.spreadAttempted=true
+        t.spreadClasses=typedIRDefaultAppendClasses(p,true)
+    }
+    return t.spreadClasses
 }
 
 func(e irRustEmitter) defaultGlobalSelfAppendClasses(i IRInstr)string{
