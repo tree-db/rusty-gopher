@@ -215,6 +215,10 @@ mod stored_leaf_tests {
     }
     #[test]
     fn same_ref_mismatch_refuses_before_original_init(){
+        // The Rust test harness replaces main: run its exact generated
+        // initializer sequence once on this isolated positive test thread.
+        crate::go_iter_startup::initialize();
+        crate::ir_pkg_3_g_node::s_9_g_init_vars_3();
         let page=fixture();
         let mut reference=Record_32::default();
         reference.f_0_g_Kind=1;
@@ -222,26 +226,26 @@ mod stored_leaf_tests {
         reference.f_2_g_Log.f_1_g_Offset=64;
         reference.f_2_g_Log.f_2_g_RecordLengthHint=128;
         let mut scan=GeneratedCombinedScan::lazy();
-        let (_,rows,search)=decode_leaf_scan(&page,true,4096,&mut scan,reference.clone()).unwrap();
-        assert!(search.is_none());
-        assert_eq!(scan.attempts(),1);
+        let (_,rows,search)=decode_leaf_scan(&page,true,4096,&mut scan,reference.clone()).expect("RG_A19_SR_FIRST_DECODE");
+        assert!(search.is_none(),"RG_A19_SR_FIRST_SEARCH");
+        assert_eq!(scan.attempts(),1,"RG_A19_SR_FIRST_ATTEMPTS");
         let initial=crate::generated_combined::attempt_counts();
         let saved=rows[1].key.clone();
         let mut wrong=reference.clone();
         wrong.f_2_g_Log.f_2_g_RecordLengthHint=129;
-        assert!(matches!(scan.begin_page(wrong,&page,3),Err(LeafFault::GeneratedKey)));
-        assert_eq!(scan.attempts(),1);
-        assert_eq!(crate::generated_combined::attempt_counts(),initial);
+        assert!(matches!(scan.begin_page(wrong,&page,3),Err(LeafFault::GeneratedKey)),"RG_A19_SR_DESCRIPTOR_REFUSAL");
+        assert_eq!(scan.attempts(),1,"RG_A19_SR_DESCRIPTOR_LOCAL_ATTEMPTS");
+        assert_eq!(crate::generated_combined::attempt_counts(),initial,"RG_A19_SR_DESCRIPTOR_GLOBAL_ATTEMPTS");
         let mut other=page.clone();other[4095]^=1;
-        assert!(matches!(scan.begin_page(reference.clone(),&other,3),Err(LeafFault::GeneratedKey)));
-        assert_eq!(scan.attempts(),1);
-        assert_eq!(crate::generated_combined::attempt_counts(),initial);
-        let (_,again,_)=decode_leaf_scan(&page,true,4096,&mut scan,reference).unwrap();
-        assert_eq!(scan.attempts(),2);
-        assert_eq!(crate::generated_combined::attempt_counts(),(initial.0,initial.1+1));
-        assert_eq!(saved,b"abd".to_vec());
-        assert_eq!(rows[1].key,saved);
-        assert_eq!(again[1].key,saved);
+        assert!(matches!(scan.begin_page(reference.clone(),&other,3),Err(LeafFault::GeneratedKey)),"RG_A19_SR_BACKING_REFUSAL");
+        assert_eq!(scan.attempts(),1,"RG_A19_SR_BACKING_LOCAL_ATTEMPTS");
+        assert_eq!(crate::generated_combined::attempt_counts(),initial,"RG_A19_SR_BACKING_GLOBAL_ATTEMPTS");
+        let (_,again,_)=decode_leaf_scan(&page,true,4096,&mut scan,reference).expect("RG_A19_SR_SECOND_DECODE");
+        assert_eq!(scan.attempts(),2,"RG_A19_SR_SECOND_ATTEMPTS");
+        assert_eq!(crate::generated_combined::attempt_counts(),(initial.0,initial.1+1),"RG_A19_SR_SECOND_GLOBAL_ATTEMPTS");
+        assert_eq!(saved,b"abd".to_vec(),"RG_A19_SR_EXPECTED_KEY");
+        assert_eq!(rows[1].key,saved,"RG_A19_SR_OWNED_KEY");
+        assert_eq!(again[1].key,saved,"RG_A19_SR_REPEATED_KEY");
     }
     #[test]
     fn checksum_flags_budget_prefix_and_bounds_fail_closed() {

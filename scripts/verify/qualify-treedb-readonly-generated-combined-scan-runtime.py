@@ -16,10 +16,10 @@ INPUTS={
   "testdata/typed_ir/treedb_readonly_generated_combined_scan/root_read.rs": "f566e9a71ac861ac14f24cf0ea77d8be1ab79b46a8d8208cbf1643c87a5678fb",
   "testdata/typed_ir/treedb_readonly_generated_combined_scan/generated_combined.rs": "4bf0292eb86aa7fc56356e663ef47fa48a16079980f8d1193dffce44f9ec3d1d",
   "testdata/typed_ir/treedb_readonly_generated_combined_scan/generated_keyflags.rs": "0a1f92100ceb550325f5ed87a0e68f181986d9b9b89e5f2369e37ebbc156a348",
-  "testdata/typed_ir/treedb_readonly_generated_combined_scan/leaf_read.rs": "67b83dc0501b8cb337ed08b6987dfacbe5af3f62616143b71808e19af2bbca25",
+  "testdata/typed_ir/treedb_readonly_generated_combined_scan/leaf_read.rs": "0a241c7eb182f31fb09e0b129ec9cd7fa7bc81456f34b7c9ca7d8c0a39c648ad",
   "testdata/typed_ir/treedb_readonly_generated_combined_scan/reader.rs": "39cb2cb6742d0491234aa4afba6d19846ba9994f15df817a8d7171bb60b33e28",
   "testdata/typed_ir/treedb_readonly_generated_combined_scan/reader_driver.rs": "72fdad49561a9aadd3286a5b7ff146453989f922ef99beba8d8760ea1ad04c79",
-  "scripts/verify/qualify-treedb-readonly-generated-combined-scan.py": "8b46d8b09ce04c30838cc01124d961ad35a42bac9ec8b3ed823ef90e793c099a",
+  "scripts/verify/qualify-treedb-readonly-generated-combined-scan.py": "6d3b1f62c5bf0267443433a60d178402b1c582f0fb38e9e7bbdf14fcf2e9187b",
   "testdata/typed_ir/treedb_readonly_generated_combined_scan/node-data-original.txt": "719da81d66b55dba6bd8ac588f83ca4eedab69ae25d5f6631d64e65ffb8f8bc0",
   "testdata/typed_ir/treedb_readonly_generated_combined_scan/combined-leaf-state.txt": "33ec335d9c4ec0a5a217857be3b845990eb0c29aac836f4456215d1809f83eca",
   "testdata/typed_ir/treedb_readonly_generated_combined_scan/combined-leaf-bridge.txt": "4f06c5f54fa5231dd1f3e61427502966841faf78f65b46486b3f27259f13c81c",
@@ -80,7 +80,41 @@ def safe_failure(label,out,err):
             if isinstance(code,dict) and isinstance(code.get("code"),str) and re.fullmatch("E[0-9]{4}",code["code"]):codes.add(code["code"].encode())
     # Labels supplied only by internal fixed steps and numeric acquisition indices.
     req(re.fullmatch("[a-z0-9-]+",label) is not None,"different internal process label")
-    print("private qualification step failed: "+json.dumps({"step":label,"rust_error_codes":[x.decode() for x in sorted(codes)[:16]]},sort_keys=True),flush=True)
+    report={"step":label,"rust_error_codes":[x.decode() for x in sorted(codes)[:16]]}
+    if label=="default-combined-same-ref-test":
+        # The positive test uses only fixed checkpoint tokens. Never emit
+        # panic/assertion text, file paths, private source bytes or values.
+        unit=b"leaf_read::stored_leaf_tests::same_ref_mismatch_refuses_before_original_init"
+        failed=bool(re.search(rb"(?m)^test "+re.escape(unit)+rb" \.\.\. FAILED\r?$",out))
+        report["same_ref_unit_failed"]=failed
+        if failed:
+            phases=(
+                (b"RG_A19_SR_FIRST_DECODE","FIRST_DECODE"),(b"RG_A19_SR_FIRST_SEARCH","FIRST_SEARCH"),
+                (b"RG_A19_SR_FIRST_ATTEMPTS","FIRST_ATTEMPTS"),(b"RG_A19_SR_DESCRIPTOR_REFUSAL","DESCRIPTOR_REFUSAL"),
+                (b"RG_A19_SR_DESCRIPTOR_LOCAL_ATTEMPTS","DESCRIPTOR_LOCAL_ATTEMPTS"),(b"RG_A19_SR_DESCRIPTOR_GLOBAL_ATTEMPTS","DESCRIPTOR_GLOBAL_ATTEMPTS"),
+                (b"RG_A19_SR_BACKING_REFUSAL","BACKING_REFUSAL"),(b"RG_A19_SR_BACKING_LOCAL_ATTEMPTS","BACKING_LOCAL_ATTEMPTS"),
+                (b"RG_A19_SR_BACKING_GLOBAL_ATTEMPTS","BACKING_GLOBAL_ATTEMPTS"),(b"RG_A19_SR_SECOND_DECODE","SECOND_DECODE"),
+                (b"RG_A19_SR_SECOND_ATTEMPTS","SECOND_ATTEMPTS"),(b"RG_A19_SR_SECOND_GLOBAL_ATTEMPTS","SECOND_GLOBAL_ATTEMPTS"),
+                (b"RG_A19_SR_EXPECTED_KEY","EXPECTED_KEY"),(b"RG_A19_SR_OWNED_KEY","OWNED_KEY"),
+                (b"RG_A19_SR_REPEATED_KEY","REPEATED_KEY"),
+            )
+            both=out+b"\n"+err
+            found=[code for marker,code in phases if marker in both]
+            report["same_ref_checkpoint"]=found[0] if len(found)==1 else ("AMBIGUOUS" if found else "UNLOCATED")
+            locations={
+                b"src/leaf_read.rs":"LEAF_TEST",b"src/generated_combined.rs":"COMBINED_ADAPTER",
+                b"src/generated_keyflags.rs":"KEYFLAGS_ADAPTER",b"src/go_memory.rs":"MEMORY",
+                b"src/go_iter_startup.rs":"ITER_STARTUP",b"src/go/internal/node/node.rs":"ORIGINAL_NODE",
+                b"src/go/internal/node/leaf.rs":"ORIGINAL_LEAF",b"src/go/internal/tree/combined_leaf_state.rs":"ORIGINAL_COMBINED",
+                b"src/go/internal/tree/combined_leaf_bridge.rs":"ORIGINAL_COMBINED_BRIDGE",
+            }
+            pattern=rb"(?m)^thread '"+re.escape(unit)+rb"'(?: \([0-9]+\))? panicked at ("+b"|".join(re.escape(x) for x in locations)+rb"):(\d{1,5}):\d{1,4}:"
+            observed={(locations[path],int(line)) for path,line in re.findall(pattern,both) if 1<=int(line)<=10000}
+            if len(observed)==1:
+                source,line=observed.pop()
+                report["same_ref_panic_source"]=source
+                report["same_ref_panic_line"]=line
+    print("private qualification step failed: "+json.dumps(report,sort_keys=True),flush=True)
 def safe_run(prior,logs,label,argv,cwd,env,timeout=600,status=0):
     req(re.fullmatch("[a-z0-9-]+",label) is not None,"different internal process label")
     out=logs/(label+".stdout");err=logs/(label+".stderr");st=logs/(label+".status")

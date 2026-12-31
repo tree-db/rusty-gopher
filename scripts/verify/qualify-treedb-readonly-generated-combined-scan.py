@@ -16,7 +16,7 @@ HOST_PINS={
   "root_read.rs": "f566e9a71ac861ac14f24cf0ea77d8be1ab79b46a8d8208cbf1643c87a5678fb",
   "generated_combined.rs": "4bf0292eb86aa7fc56356e663ef47fa48a16079980f8d1193dffce44f9ec3d1d",
   "reader.rs": "39cb2cb6742d0491234aa4afba6d19846ba9994f15df817a8d7171bb60b33e28",
-  "leaf_read.rs": "67b83dc0501b8cb337ed08b6987dfacbe5af3f62616143b71808e19af2bbca25",
+  "leaf_read.rs": "0a241c7eb182f31fb09e0b129ec9cd7fa7bc81456f34b7c9ca7d8c0a39c648ad",
   "reader_driver.rs": "72fdad49561a9aadd3286a5b7ff146453989f922ef99beba8d8760ea1ad04c79"
 }
 ACTUAL_ABI={
