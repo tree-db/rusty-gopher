@@ -1,0 +1,308 @@
+package tree
+
+import (
+	"treedb.dev/engine/page"
+	"treedb.dev/internal/node"
+)
+
+const (
+	iteratorLeafPrefixCompressedFlag uint16 = 0x8000
+	iteratorLeafColumnarFlag         uint16 = 0x4000
+	iteratorLeafPrefixV2Flag         uint16 = 0x2000
+	iteratorLeafPackedValuePtrFlag   uint16 = 0x1000
+	iteratorLeafEntryRevisionFlag    uint16 = 0x0040
+	iteratorLeafRestartInterval             = 16
+)
+
+type combinedLeafKeyState struct {
+	valid bool
+
+	ref          page.ChildRef
+	data         []byte
+	count        uint16
+	valDirStart  int
+	flagsStart   int
+	prefixStart  int
+	headerEnd    int
+	keysBlobBase int
+	packedPtr    bool
+	keyInScratch bool
+
+	keyScratch   []byte
+	fixedScratch bool
+	key          []byte
+	flags        byte
+	index        uint16
+	keyValid     bool
+	keyStart     int
+	keyEnd       int
+}
+func getUint16LE(b []byte) uint16 {
+	return uint16(b[0]) | uint16(b[1])<<8
+}
+
+func getUint16LEAt(b []byte, off int) uint16 {
+	_ = b[off+1]
+	return uint16(b[off]) | uint16(b[off+1])<<8
+}
+func (s *combinedLeafKeyState) resetPage() {
+	s.valid = false
+	s.ref = page.ChildRef{}
+	s.data = nil
+	s.count = 0
+	s.valDirStart = 0
+	s.flagsStart = 0
+	s.prefixStart = 0
+	s.headerEnd = 0
+	s.keysBlobBase = 0
+	s.packedPtr = false
+	s.keyInScratch = false
+	s.key = nil
+	s.flags = 0
+	s.index = 0
+	s.keyValid = false
+	s.keyStart = 0
+	s.keyEnd = 0
+}
+
+func sameChildRef(a, b page.ChildRef) bool {
+	if a.Kind != b.Kind {
+		return false
+	}
+	if a.Kind == page.ChildRefPage {
+		return a.Page == b.Page
+	}
+	return a.Log.FileID == b.Log.FileID && a.Log.Offset == b.Log.Offset && a.Log.GroupedSubIndex() == b.Log.GroupedSubIndex()
+}
+
+func (s *combinedLeafKeyState) init(ref page.ChildRef, n *node.Node) (bool, error) {
+	if s.valid && sameChildRef(s.ref, ref) {
+		return true, nil
+	}
+
+	s.resetPage()
+
+	if n.Type() != page.PageTypeLeaf {
+		return false, nil
+	}
+
+	data := n.Data()
+	if len(data) < node.NodeHeaderSize {
+		return false, node.ErrCorruptedNode
+	}
+	rawFlags := getUint16LE(data[12:14])
+	required := iteratorLeafPrefixCompressedFlag | iteratorLeafColumnarFlag | iteratorLeafPrefixV2Flag
+	if rawFlags&required != required {
+		return false, nil
+	}
+
+	count := n.Count()
+	valDirStart := node.NodeHeaderSize + int(count)*node.DirectoryEntrySize
+	flagsStart := valDirStart + int(count)*node.DirectoryEntrySize
+	prefixStart := flagsStart + int(count)
+	headerEnd := prefixStart + int(count)*node.DirectoryEntrySize
+	if rawFlags&iteratorLeafEntryRevisionFlag != 0 {
+		headerEnd += int(count) * page.EntryRevisionSize
+	}
+	if headerEnd > len(data) {
+		return false, node.ErrCorruptedNode
+	}
+
+	keysBlobBase := len(data)
+	if count > 0 {
+		firstKeyOff := node.NodeHeaderSize
+		if firstKeyOff+2 > len(data) {
+			return false, node.ErrCorruptedNode
+		}
+		keysBlobBase = int(getUint16LEAt(data, firstKeyOff))
+		if keysBlobBase < headerEnd || keysBlobBase > len(data) {
+			return false, node.ErrCorruptedNode
+		}
+	}
+
+	s.valid = true
+	s.ref = ref
+	s.data = data
+	s.count = count
+	s.valDirStart = valDirStart
+	s.flagsStart = flagsStart
+	s.prefixStart = prefixStart
+	s.headerEnd = headerEnd
+	s.keysBlobBase = keysBlobBase
+	s.packedPtr = rawFlags&iteratorLeafPackedValuePtrFlag != 0
+	return true, nil
+}
+
+func (s *combinedLeafKeyState) ensureScratch(size int) []byte {
+	if size == 0 {
+		return []byte{}
+	}
+	if cap(s.keyScratch) < size {
+		if s.fixedScratch {
+			return nil
+		}
+		s.keyScratch = make([]byte, size)
+	}
+	s.keyScratch = s.keyScratch[:size]
+	return s.keyScratch
+}
+
+func (s *combinedLeafKeyState) setKey(index uint16, key []byte, flags byte, keyStart int, keyEnd int, inScratch bool) {
+	s.index = index
+	s.key = key
+	s.flags = flags
+	s.keyValid = true
+	s.keyStart = keyStart
+	s.keyEnd = keyEnd
+	s.keyInScratch = inScratch
+}
+
+func (s *combinedLeafKeyState) keyMetaAt(index uint16) (prefixLen int, keyStart int, keyEnd int, suffix []byte, flags byte, err error) {
+	if !s.valid || index >= s.count {
+		return 0, 0, 0, nil, 0, node.ErrCorruptedNode
+	}
+	data := s.data
+
+	keyOff := node.NodeHeaderSize + int(index)*2
+	keyStart = int(getUint16LEAt(data, keyOff))
+	keyEnd = len(data)
+	if index+1 < s.count {
+		keyEnd = int(getUint16LEAt(data, keyOff+2))
+	}
+	if keyStart < s.keysBlobBase || keyEnd < keyStart || keyEnd > len(data) {
+		return 0, 0, 0, nil, 0, node.ErrCorruptedNode
+	}
+
+	flags = data[s.flagsStart+int(index)]
+	prefixLen = int(getUint16LEAt(data, s.prefixStart+int(index)*2))
+	if prefixLen > len(data) {
+		return 0, 0, 0, nil, 0, node.ErrCorruptedNode
+	}
+	return prefixLen, keyStart, keyEnd, data[keyStart:keyEnd], flags, nil
+}
+
+func (s *combinedLeafKeyState) keyFlagsAt(index uint16) (key []byte, flags byte, err error) {
+	if !s.valid || index >= s.count {
+		return nil, 0, node.ErrCorruptedNode
+	}
+	if s.keyValid {
+		if s.index == index {
+			return s.key, s.flags, nil
+		}
+		if s.index+1 == index {
+			return s.advanceOne(index)
+		}
+	}
+	return s.rebuildAt(index)
+}
+
+func (s *combinedLeafKeyState) advanceOne(index uint16) (key []byte, flags byte, err error) {
+	data := s.data
+	flags = data[s.flagsStart+int(index)]
+	prefixLen := int(getUint16LEAt(data, s.prefixStart+int(index)*2))
+	if prefixLen > len(s.key) {
+		return nil, 0, node.ErrCorruptedNode
+	}
+
+	keyStart := s.keyEnd
+	keyEnd := len(data)
+	if index+1 < s.count {
+		keyEnd = int(getUint16LEAt(data, node.NodeHeaderSize+int(index+1)*2))
+	}
+	if keyStart < s.keysBlobBase || keyEnd < keyStart || keyEnd > len(data) {
+		return nil, 0, node.ErrCorruptedNode
+	}
+	suffix := data[keyStart:keyEnd]
+
+	if index&(iteratorLeafRestartInterval-1) == 0 {
+		if prefixLen != 0 {
+			return nil, 0, node.ErrCorruptedNode
+		}
+		s.setKey(index, suffix, flags, keyStart, keyEnd, false)
+		return suffix, flags, nil
+	}
+	if prefixLen == 0 {
+		s.setKey(index, suffix, flags, keyStart, keyEnd, false)
+		return suffix, flags, nil
+	}
+	totalLen := prefixLen + len(suffix)
+	if s.keyInScratch && cap(s.keyScratch) >= totalLen {
+		cur := s.keyScratch[:totalLen]
+		copy(cur[prefixLen:], suffix)
+		s.keyScratch = cur
+		s.setKey(index, cur, flags, keyStart, keyEnd, true)
+		return cur, flags, nil
+	}
+	prevKey := s.key
+	cur := s.ensureScratch(totalLen)
+	if len(cur) != totalLen {
+		return nil, 0, node.ErrCorruptedNode
+	}
+	copy(cur, prevKey[:prefixLen])
+	copy(cur[prefixLen:], suffix)
+	s.setKey(index, cur, flags, keyStart, keyEnd, true)
+	return cur, flags, nil
+}
+
+func (s *combinedLeafKeyState) rebuildAt(index uint16) (key []byte, flags byte, err error) {
+	restart := index - (index & (iteratorLeafRestartInterval - 1))
+	prefixLen, keyStart, keyEnd, suffix, flags, err := s.keyMetaAt(restart)
+	if err != nil {
+		return nil, 0, err
+	}
+	if prefixLen != 0 {
+		return nil, 0, node.ErrCorruptedNode
+	}
+	key = suffix
+	if restart == index {
+		s.setKey(index, key, flags, keyStart, keyEnd, false)
+		return key, flags, nil
+	}
+
+	prev := key
+	prevInScratch := false
+	prevStart := keyStart
+	prevEnd := keyEnd
+	for i := restart + 1; i <= index; i++ {
+		prefixLen, keyStart, keyEnd, suffix, flags, err = s.keyMetaAt(i)
+		if err != nil {
+			return nil, 0, err
+		}
+		if prefixLen > len(prev) {
+			return nil, 0, node.ErrCorruptedNode
+		}
+		if prefixLen == 0 {
+			key = suffix
+			prev = key
+			prevInScratch = false
+			prevStart = keyStart
+			prevEnd = keyEnd
+			continue
+		}
+		totalLen := prefixLen + len(suffix)
+		if prevInScratch && cap(s.keyScratch) >= totalLen {
+			cur := s.keyScratch[:totalLen]
+			copy(cur[prefixLen:], suffix)
+			s.keyScratch = cur
+			key = cur
+			prev = key
+			prevInScratch = true
+			prevStart = keyStart
+			prevEnd = keyEnd
+			continue
+		}
+		cur := s.ensureScratch(totalLen)
+		if len(cur) != totalLen {
+			return nil, 0, node.ErrCorruptedNode
+		}
+		copy(cur, prev[:prefixLen])
+		copy(cur[prefixLen:], suffix)
+		key = cur
+		prev = key
+		prevInScratch = true
+		prevStart = keyStart
+		prevEnd = keyEnd
+	}
+	s.setKey(index, key, flags, prevStart, prevEnd, prevInScratch)
+	return key, flags, nil
+}

@@ -1,0 +1,44 @@
+package main
+
+// Private original-package native observer. Its appended driver is the same
+// exact synthetic source driver used by the selected source probe.
+import (
+ "crypto/sha256"
+ "encoding/json"
+ "fmt"
+ "os"
+ "path/filepath"
+ "strings"
+ "treedb.dev/engine/page"
+ "treedb.dev/internal/node"
+ "treedb.dev/internal/tree"
+ "treedb.dev/readonly"
+)
+type combinedNativeProof struct{
+ Schema string
+ Geometry readonly.QualificationLongGeometry
+ Pages []readonly.QualificationCombinedPage
+}
+func main(){
+ if len(os.Args)!=3{panic("private native observer expects DB and fresh output")}
+ dir,dest:=os.Args[1],os.Args[2]
+ if !filepath.IsAbs(dir)||filepath.Clean(dir)!=dir||!filepath.IsAbs(dest)||filepath.Clean(dest)!=dest{panic("noncanonical private paths")}
+ actual,e:=filepath.EvalSymlinks(dir);if e!=nil||actual!=dir{panic("nonphysical DB")}
+ actual,e=filepath.EvalSymlinks(filepath.Dir(dest));if e!=nil||actual!=filepath.Dir(dest){panic("nonphysical output parent")}
+ rel,e:=filepath.Rel(dir,dest);if e!=nil||rel=="."||(rel!=".."&&!strings.HasPrefix(rel,".."+string(filepath.Separator))){panic("output inside DB")}
+ if _,e=os.Lstat(dest);!os.IsNotExist(e){panic("output not fresh")}
+ db,e:=readonly.Open(readonly.Options{Dir:dir,VerifyChecksums:true});if e!=nil{panic(e)}
+ defer db.Close()
+ g,e:=readonly.QualificationCaptureLongGeometry(db);if e!=nil{panic(e)}
+ actualPages,e:=readonly.QualificationCaptureCombinedPages(db,g);if e!=nil{panic(e)}
+ pages:=make([]combinedProbePage,0,len(actualPages))
+ for _,p:=range actualPages{pages=append(pages,combinedProbePage{p.Ref,p.Data,p.Restarts})}
+ combinedProbe(pages)
+ for ix,p:=range actualPages{if fmt.Sprintf("%x",sha256.Sum256(p.Data))!=g.Leaves[ix].SHA256{panic("original retained state changed page")}}
+ if e=db.Close();e!=nil{panic(e)}
+ raw,e:=json.Marshal(combinedNativeProof{"TREEDB_ORIGINAL_COMBINED_LEAF_NATIVE_V1",g,actualPages});if e!=nil{panic(e)}
+ f,e:=os.OpenFile(dest,os.O_WRONLY|os.O_CREATE|os.O_EXCL,0600);if e!=nil{panic(e)}
+ if _,e=f.Write(append(raw,'\n'));e!=nil{f.Close();panic(e)}
+ if e=f.Sync();e!=nil{f.Close();panic(e)}
+ if e=f.Close();e!=nil{panic(e)}
+}

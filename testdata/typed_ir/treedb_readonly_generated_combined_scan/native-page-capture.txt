@@ -1,0 +1,48 @@
+package readonly
+
+import (
+ "crypto/sha256"
+ "fmt"
+ "treedb.dev/engine/page"
+ "treedb.dev/internal/node"
+)
+
+// Synthetic private native-only capture. Return actual decoded bytes
+// and exact indexed original ChildRef; no writer or accepted reconstruction.
+type QualificationCombinedPage struct {
+ RootIndex int
+ Ref page.ChildRef
+ Data []byte
+ Restarts []uint16
+}
+func QualificationCaptureCombinedPages(db *DB,g QualificationLongGeometry)([]QualificationCombinedPage,error){
+ if db==nil||db.closed.Load(){return nil,fmt.Errorf("closed private native observer")}
+ selected,e:=selectRoot(db.pager,db.vlog,false);if e!=nil{return nil,e}
+ if selected.userRootPageID!=g.Root.UserRootPageID||selected.totalPages!=g.Root.TotalPages{return nil,fmt.Errorf("different selected root")}
+ root,e:=db.pager.Get(selected.userRootPageID);if e!=nil{return nil,e}
+ if len(root)!=page.PageSize||!page.VerifyChecksumNonMutating(root)||fmt.Sprintf("%x",sha256.Sum256(root))!=g.Root.PageSHA256{return nil,fmt.Errorf("different selected root image")}
+ before:=sha256.Sum256(root)
+ n:=node.NewNodeView(root)
+ if n.Type()!=page.PageTypeInternal||int(n.Count())!=len(g.Leaves)||len(g.Leaves)!=4{return nil,fmt.Errorf("different native root geometry")}
+ out:=make([]QualificationCombinedPage,0,len(g.Leaves))
+ for ix,leaf:=range g.Leaves{
+  key,ref,e:=n.GetInternalEntryRefView(uint16(ix));if e!=nil{return nil,e}
+  row,e:=qualificationRootRow(ix,key,ref);if e!=nil{return nil,e}
+  if row!=g.Root.Indexed[ix]||row!=g.Root.Sequential[ix]||ix!=leaf.RootIndex{return nil,fmt.Errorf("different original child reference")}
+  data,e:=db.vlog.Read(ref.Log.ValuePtr());if e!=nil{return nil,e}
+  if len(data)!=page.PageSize||!page.VerifyChecksumNonMutating(data)||fmt.Sprintf("%x",sha256.Sum256(data))!=leaf.SHA256{return nil,fmt.Errorf("different actual leaf image")}
+  hdr:=page.DecodeHeader(data)
+  if hdr.PageID!=leaf.PageID||hdr.Flags!=0xf044||hdr.Count!=leaf.Count{return nil,fmt.Errorf("different leaf header")}
+  copied:=make([]byte,len(data))
+  copy(copied,data)
+  if sha256.Sum256(copied)!=sha256.Sum256(data){return nil,fmt.Errorf("private leaf copy differs")}
+  p:=QualificationCombinedPage{RootIndex:ix,Ref:ref,Data:copied}
+  for _,r:=range leaf.Boundaries{
+   if r.RestartIndex<=0||r.RestartIndex+1>=int(leaf.Count)||r.RestartIndex%16!=0||r.SharedBytes<128{return nil,fmt.Errorf("different long restart geometry")}
+   p.Restarts=append(p.Restarts,uint16(r.RestartIndex))
+  }
+  out=append(out,p)
+ }
+ if sha256.Sum256(root)!=before{return nil,fmt.Errorf("root image changed")}
+ return out,nil
+}
