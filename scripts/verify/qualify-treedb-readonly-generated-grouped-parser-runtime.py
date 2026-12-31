@@ -4,7 +4,7 @@ One fresh writer, one public/native direct state/finalizer/grouped capture each,
 fresh selected source emit for genuinely fresh input; no retained private
 historical source/DB/oracle is transferred into this workflow or public output.
 """
-import argparse,hashlib,importlib.util,json,os,re,stat,subprocess,sys,time
+import argparse,contextlib,hashlib,importlib.util,json,os,re,signal,stat,subprocess,sys,time
 from pathlib import Path
 FINALIZER_DIR="testdata/typed_ir/treedb_readonly_generated_finalizer"
 DIR="testdata/typed_ir/treedb_readonly_generated_grouped_parser"
@@ -71,6 +71,21 @@ def roster(repo):
 def git(repo,*args):
     req(BUDGET is not None,"missing absolute workflow setup budget")
     return BUDGET.check_output(["git","-C",str(repo),*args],stderr=subprocess.DEVNULL,timeout=30)
+@contextlib.contextmanager
+def bounded_readonly_inverse():
+    # Only pure file/tree/hash checks enter this timer. Git queries retain
+    # their existing bounded process-group handling outside this scope.
+    req(BUDGET is not None and signal.getitimer(signal.ITIMER_REAL)==(0.0,0.0),"different private inverse timer ownership")
+    cap=BUDGET.remaining(45*60);saved=signal.getsignal(signal.SIGALRM)
+    def expired(signum,frame):raise TimeoutError("hosted absolute readonly inverse deadline")
+    signal.signal(signal.SIGALRM,expired)
+    try:
+        signal.setitimer(signal.ITIMER_REAL,cap)
+        yield
+    finally:
+        try:signal.setitimer(signal.ITIMER_REAL,0)
+        finally:signal.signal(signal.SIGALRM,saved)
+    BUDGET.remaining(45*60)
 def current(repo):
     head=git(repo,"rev-parse","HEAD").decode().strip();tree=git(repo,"rev-parse","HEAD^{tree}").decode().strip()
     req(os.environ.get("GITHUB_SHA")==head and re.fullmatch("[0-9a-f]{40}",head) and re.fullmatch("[0-9a-f]{40}",tree) and git(repo,"status","--porcelain","--untracked-files=no")==b"","different exact prospective hosted compiler checkout")
@@ -231,7 +246,11 @@ def main():
             remaining();PHASE="actual_default_only_go_free_fresh_reader"
             rt=runtime.run_integrated(a19,old,prior,repo,r,logs,proof,native,minlz,crate,assembly,expected,"fresh_same_native_fixture_source_1489",prepared,readelf_pin,native_inputs,boundary)
             result["runtime"]=clean_runtime(rt)
-            req(current(repo)==checkout and roster(repo)==asset_before and native.census(proof/"database")==fixture and prior.tree(crate)==before and prior.tree(vendor)==vendor_before and prior.tree(minlz)==minlz_before and raw(crate/"Cargo.lock")==lock and prior.pin(raw(readelf))==readelf_pin["binary"],"actual hosted full input inverse")
+            PHASE="primary_input_inverse"
+            req(current(repo)==checkout,"actual hosted compiler checkout inverse")
+            with bounded_readonly_inverse():
+                req(roster(repo)==asset_before and native.census(proof/"database")==fixture and prior.tree(crate)==before and prior.tree(vendor)==vendor_before and prior.tree(minlz)==minlz_before and raw(crate/"Cargo.lock")==lock and prior.pin(raw(readelf))==readelf_pin["binary"],"actual hosted full input inverse")
+            remaining();PHASE="actual_default_only_go_free_fresh_reader"
             result["status"]="PASS"
     except Exception:
         failed=True;result["status"]="FAIL"
@@ -245,15 +264,21 @@ def main():
         # following infrastructure termination or external cancellation.
         BUDGET.begin_inverse()
         try:
-            remaining();req(current(repo)==checkout and roster(repo)==asset_before,"final protected compiler/asset inverse")
-            if fixture is not None:req(native.census(proof/"database")==fixture,"final frozen DB inverse")
-            if before is not None:req(prior.tree(crate)==before and raw(crate/"Cargo.lock")==lock,"final assembled source/lock inverse")
-            if vendor_before is not None:req(prior.tree(vendor)==vendor_before,"final vendor inverse")
-            if minlz_before is not None:req(prior.tree(minlz)==minlz_before,"final MinLZ inverse")
-            if readelf_pin is not None:req(prior.pin(raw(Path(readelf_pin["path"])))==readelf_pin["binary"],"final installed readelf inverse")
+            remaining();req(current(repo)==checkout,"final protected compiler checkout inverse")
+            with bounded_readonly_inverse():
+                req(roster(repo)==asset_before,"final protected asset inverse")
+                if fixture is not None:req(native.census(proof/"database")==fixture,"final frozen DB inverse")
+                if before is not None:req(prior.tree(crate)==before and raw(crate/"Cargo.lock")==lock,"final assembled source/lock inverse")
+                if vendor_before is not None:req(prior.tree(vendor)==vendor_before,"final vendor inverse")
+                if minlz_before is not None:req(prior.tree(minlz)==minlz_before,"final MinLZ inverse")
+                if readelf_pin is not None:req(prior.pin(raw(Path(readelf_pin["path"])))==readelf_pin["binary"],"final installed readelf inverse")
+            remaining()
         except Exception:
             failed=True;result["status"]="FAIL";PHASE="final_input_inverse"
         result["phase"]=PHASE;result["compiler_head"]=checkout["head"];result["compiler_tree"]=checkout["tree"]
         prior.emit(evidence/"RESULT.json",result)  # Workflow publishes only after verified private cleanup.
+    # A local PASS that crossed the reserve during RESULT emission must not
+    # let qualification exit successfully. The workflow outcome gate rejects it.
+    if result["status"]=="PASS":remaining()
     if failed:raise SystemExit(1)
 if __name__=="__main__":main()
