@@ -342,9 +342,9 @@
       "sha256": "807e0c1ece03dd8958a986ba7c8cbb2e0d3b3364ce08e59ffe90a35b35eba732"
     },
     "src/go_fmt_scalar.rs": {
-      "bytes": 82272,
+      "bytes": 83176,
       "mode": 384,
-      "sha256": "9e01c5cab2cd5f7e50b09dc7643fe2c569445924a03efdf48e24421c0f34584a"
+      "sha256": "e18b8c128ad26abee0445f8388e76dc1acfb46d1a7fa671bb0b295c7e297dac5"
     },
     "src/go_interface.rs": {
       "bytes": 25422,

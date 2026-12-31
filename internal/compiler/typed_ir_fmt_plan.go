@@ -272,6 +272,12 @@ func (d *typedIRFmtDomain) concreteFormattedWithPointerOrigin(t types.Type,origi
                 strings.ContainsRune("tbdoOcUfFeEgG",rune(verb)){return nil}
         case types.Int,types.Int8,types.Int16,types.Int32,types.Int64,types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64,types.Uintptr:
             if strings.ContainsRune("vdboxXOcqU",rune(verb)){return nil}
+            // A bare floating verb on an exact predeclared int produces
+            // Go's ordinary wrong-verb diagnostic, not a format fault.
+            // Keep the existing named/other integer and modifier bounds.
+            if types.Identical(actual.Go,types.Typ[types.Int])&&
+                d.spec!=nil&&d.spec.flags==0&&d.spec.width==-1&&d.spec.precision==-1&&
+                strings.ContainsRune("fFeEgG",rune(verb)){return nil}
         case types.Float32,types.Float64:
             if strings.ContainsRune("vfFeEgG",rune(verb)){return nil}
         case types.Complex64,types.Complex128:

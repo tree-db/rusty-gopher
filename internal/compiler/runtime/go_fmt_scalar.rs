@@ -422,6 +422,22 @@ pub fn argument(value:&InterfaceValue,spec:Spec,keys:FormatKeys)->Result<Vec<u8>
                 return Ok(out);
             }
         }
+        // Go's fmtInteger bad-verb fallback writes the same sampled int
+        // in ordinary signed decimal, including the minimum machine int.
+        // The checked planner admits only exact predeclared int and bare
+        // floating directives; do not generalize via the Rust atom alone.
+        if scalar_spec.flags==0&&scalar_spec.width.is_none()&&scalar_spec.precision.is_none()&&
+            matches!(scalar_spec.verb,b'f'|b'F'|b'e'|b'E'|b'g'|b'G')&&
+            value.dynamic_type().is_some_and(|t|t.name=="int"){
+            if let ScalarAtom::Signed(n)=&atom{
+                let mut out=b"%!".to_vec();
+                out.push(scalar_spec.verb);
+                out.extend_from_slice(b"(int=");
+                out.extend(integer(*n as u64,true,Spec{verb:b'd',flags:0,width:None,precision:None})?);
+                out.push(b')');
+                return Ok(out);
+            }
+        }
         return render_atom(atom,scalar_spec);
     }
     if spec.ordinary_aggregate()||spec.byte_text()||spec.byte_decimal(){
