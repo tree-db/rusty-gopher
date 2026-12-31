@@ -61,12 +61,27 @@ func (d *typedIRFmtDomain) immutableRangeInterfaceField(v IRValueID,op IRInstr) 
     record,ok:=local.Type().Underlying().(*types.Struct)
     ordinal:=pl.Field[0]
     if !ok||record.NumFields()==0||record.NumFields()>8||ordinal<0||ordinal>=record.NumFields(){return refuse("different bounded record")}
-    for i:=0;i<record.NumFields();i++{field:=record.Field(i);if field.Embedded()||field.Name()=="_"||!types.Identical(field.Type(),anyType){return refuse("record is not a complete direct interface-field row")}}
+    if !types.Identical(record.Field(ordinal).Type(),anyType){return refuse("different selected checked interface field")}
+    regularScalar:=func(t types.Type)bool{
+        basic,ok:=types.Unalias(t).(*types.Basic)
+        return ok&&basic.Info()&types.IsUntyped==0&&basic.Info()&(types.IsBoolean|types.IsInteger|types.IsString|types.IsFloat)!=0&&
+            types.Identical(t,types.Typ[basic.Kind()])
+    }
+    mixed:=false
+    for i:=0;i<record.NumFields();i++{
+        field:=record.Field(i)
+        if field.Embedded()||field.Name()=="_"{return refuse("record is not a complete direct interface-field row")}
+        if !types.Identical(field.Type(),anyType){
+            if !regularScalar(field.Type()){return refuse("record has a non-scalar regular field")}
+            mixed=true
+        }
+    }
     var loop *ast.RangeStmt
     var selected *ast.SelectorExpr
     fields:=map[*ast.Ident]*ast.SelectorExpr{}
     type selectorKey struct{span IRSpan;ordinal int}
     selectorCounts:=map[selectorKey]int{}
+    physicalSelectorCounts:=map[selectorKey]int{}
     ast.Inspect(f.Body,func(n ast.Node)bool{
         switch x:=n.(type){
         case *ast.RangeStmt:
@@ -76,7 +91,7 @@ func (d *typedIRFmtDomain) immutableRangeInterfaceField(v IRValueID,op IRInstr) 
                 sel:=info.Selections[x]
                 if sel!=nil&&sel.Kind()==types.FieldVal&&!sel.Indirect()&&len(sel.Index())==1&&
                     sel.Index()[0]>=0&&sel.Index()[0]<record.NumFields()&&sel.Obj()==record.Field(sel.Index()[0])&&
-                    info.Uses[x.Sel]==sel.Obj(){
+                    info.Uses[x.Sel]==sel.Obj()&&(!mixed||types.Identical(sel.Type(),sel.Obj().Type())&&info.TypeOf(x)!=nil&&types.Identical(info.TypeOf(x),sel.Obj().Type())){
                     fields[id]=x
                     key:=selectorKey{p.SpanNode(x),sel.Index()[0]}
                     selectorCounts[key]++
@@ -127,7 +142,7 @@ func (d *typedIRFmtDomain) immutableRangeInterfaceField(v IRValueID,op IRInstr) 
         }}
     }
     if initializer==nil||!types.Identical(info.TypeOf(initializer),global.Type())||
-        len(initializer.Elts)==0||len(initializer.Elts)>32{return refuse("different bounded checked initializer")}
+        len(initializer.Elts)==0||len(initializer.Elts)>64{return refuse("different bounded checked initializer")}
     var globalID IRSymbolID
     for _,s:=range p.Symbols{if s.Object==global{
         if globalID!=0||!s.Global||s.Package!=f.Package||!same(s.Type,global.Type()){return refuse("different global storage identity")}
@@ -202,12 +217,20 @@ func (d *typedIRFmtDomain) immutableRangeInterfaceField(v IRValueID,op IRInstr) 
                             f.Places[place.Parent].Kind!=IRPlaceSymbol||place.Base!=0||place.Index!=0||len(place.Field)!=1||
                             len(i.Inputs)!=0||len(i.Results)!=1{return refuse("range record is sampled as an aggregate or escape")}
                         col:=place.Field[0]
-                        if col<0||col>=record.NumFields()||!same(place.Type,anyType)||!valueType(f,i.Results[0],anyType){return refuse("different range field type")}
-                        if place.Span!=i.Span||selectorCounts[selectorKey{i.Span,col}]!=1{return refuse("unbound selected range field read")}
+                        if col<0||col>=record.NumFields(){return refuse("different range field type")}
+                        checked:=record.Field(col).Type()
+                        if !same(place.Type,checked)||!valueType(f,i.Results[0],checked)||mixed&&!same(i.Type,checked){return refuse("different range field type")}
+                        key:=selectorKey{i.Span,col}
+                        if place.Span!=i.Span||selectorCounts[key]!=1{return refuse("unbound selected range field read")}
+                        if mixed{physicalSelectorCounts[key]++}
                     default:return refuse("range record storage has another operation")}
                 }
             }
         }}
+    }
+    if mixed{
+        if len(physicalSelectorCounts)!=len(selectorCounts){return refuse("different complete mixed range field read census")}
+        for key,n:=range selectorCounts{if n!=1||physicalSelectorCounts[key]!=1{return refuse("different complete mixed range field read census")}}
     }
     if owner==nil||p.Packages[f.Package].InitFunction!=owner.Symbol||header.block==0||decl.block==0||binding.block==0||load.block==0||
         rangeInit.block==0||rangeNext.block==0||len(rangeInit.op.Inputs)!=1||len(rangeInit.op.Results)!=1||
@@ -314,6 +337,20 @@ func (d *typedIRFmtDomain) immutableRangeInterfaceField(v IRValueID,op IRInstr) 
             expr:=field
             tv:=info.Types[expr]
             if tv.Type==nil{return refuse("missing checked concrete initializer operand")}
+            checked:=record.Field(col).Type()
+            if !types.Identical(checked,anyType){
+                // Ordinary scalar fields are not dynamically boxed. The
+                // exact contextual checked constant and physical producer
+                // must rejoin the complete ordered row before any dynamic
+                // column obtains evidence.
+                from:=item.op.Inputs[col];concrete:=id[from]
+                if col==ordinal||!regularScalar(checked)||!types.Identical(tv.Type,checked)||tv.Value==nil||
+                    !direct(concrete,item,IRConst,checked,p.SpanNode(ast.Unparen(expr)),from)||
+                    len(concrete.op.Inputs)!=0||!constantEqual(concrete.op.Constant,tv.Value){
+                    return refuse("different checked regular scalar constant producer")
+                }
+                continue
+            }
             actual:=types.Default(tv.Type)
             if actual==nil{return refuse("missing default concrete initializer type")}
             if _,iface:=typedIRRuntimeInterface(actual);iface{return refuse("initializer operand is not a direct concrete value")}
