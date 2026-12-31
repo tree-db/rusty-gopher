@@ -1,0 +1,116 @@
+{
+  "schema": "M_SCALAR_VALIDATOR_EFFECTIVE_A21_HOST_TRANSFORMS_DRAFT_V1",
+  "protected": "0098e697fc523bdf401f061cb0e892803ea7f387",
+  "tree": "f512fa646b31a8a0dfaf0fa7419bdaad2b159cd2",
+  "rows": [
+    {
+      "name": "src/root_read.rs",
+      "old_bytes": 11584,
+      "old_sha256": "f566e9a71ac861ac14f24cf0ea77d8be1ab79b46a8d8208cbf1643c87a5678fb",
+      "new_bytes": 11610,
+      "new_sha256": "357f4c01bd1a58076db7f33655b07da64862ff3c78469b449e1c541df72cb3dd",
+      "operations": [
+        {
+          "old": "pub(crate) enum RootFault{Corrupt,PriorClosureMismatch,UnsupportedLayout,KeyBudget}",
+          "new": "pub(crate) enum RootFault{Corrupt,PriorClosureMismatch,UnsupportedLayout,KeyBudget,GeneratedValidator}",
+          "old_bytes": 83,
+          "old_sha256": "1f167d52f3ac5e33ac94f5e75a1268d9d9546371670b829c6d2d3296f42beaca",
+          "new_bytes": 102,
+          "new_sha256": "db65cdf4d6822248c12c032ce04c5ec97eca9a6836ebe74498616404b47bc6c5",
+          "count": 1
+        },
+        {
+          "old": "    req(seq!=0&&durable<=seq&&record>=2&&m[88..120].iter().any(|&x|x!=0))?;",
+          "new": "    crate::generated_scalar_validators::validate_meta(m,slot,seq,durable,record)?;",
+          "old_bytes": 75,
+          "old_sha256": "285e44ab76e63776c70a97d177097416eaffe05aae7f48e77acbf8f2c402ab08",
+          "new_bytes": 82,
+          "new_sha256": "1f04b3faa8b7de452438c80e9eb76179220b0198bada0c1883f054d680441142",
+          "count": 1
+        }
+      ],
+      "inverse": true
+    },
+    {
+      "name": "src/root_v1.rs",
+      "old_bytes": 10265,
+      "old_sha256": "874f0d340a9a60aa23e560934755a3cdd720866f644f0cf8fbb864e3184633c1",
+      "new_bytes": 9698,
+      "new_sha256": "39b7e27ae6e91c826b529f9642b1ec9f19d9184c1d0532f17f75959d42048857",
+      "operations": [
+        {
+          "old": "fn validate_root_structure(record:&[u8],s:Selected)->R<()>{\n    let p=s.proof;let free_header=u64at(record,96);let free_gen=u64at(record,104);\n    let free_seq=u64at(record,112);let high=u64at(record,120);\n    require(p.record>=2&&p.total>p.record&&s.user>=2&&s.user<p.total&&s.system>=2&&s.system<p.total\n        &&free_header>=2&&free_gen!=0&&free_seq==p.seq&&high>free_header&&high<=p.total\n        &&!zero(&record[128..160])&&!zero(&record[280..312]))?;\n    // Version 1 exclusively carries the contiguous manifest projection;\n    // version2 directory records are explicitly rejected before this call.\n    require(p.manifest>=2&&p.pages>0&&p.bytes>=16&&!zero(&record[200..232])\n        &&p.manifest<p.total&&u64::from(p.pages)<=p.total-p.manifest)?;\n    let parent=u64at(record,232);let seq=u64at(record,240);let digest=&record[248..280];\n    if parent==0{require(seq==0&&zero(digest))}\n    else{require(parent>=2&&parent<p.total&&seq>0&&seq<p.seq&&!zero(digest))}\n}",
+          "new": "fn validate_root_structure(record:&[u8],s:Selected)->R<()>{\n    match crate::generated_scalar_validators::validate_root(record,s.proof.slot,s.proof.record){\n        Ok(())=>Ok(()),\n        Err(RootFault::Corrupt)=>Err(V1Fault::Corrupt),\n        Err(e)=>Err(V1Fault::Root(e)),\n    }\n}",
+          "old_bytes": 971,
+          "old_sha256": "a5c4a0bcbf98e95e938ead4afa08573fe2f883584663b5205f8275cc617649ba",
+          "new_bytes": 283,
+          "new_sha256": "0054173137f1f0d715ba8cc563efefc534376d7da31a5ecf8a79659a83daa8ec",
+          "count": 1
+        },
+        {
+          "old": "            Err(V1Fault::Host(e))=>return Err(V1Fault::Host(e)),\n            Err(_)=>{}",
+          "new": "            Err(V1Fault::Host(e))=>return Err(V1Fault::Host(e)),\n            Err(V1Fault::Root(RootFault::GeneratedValidator))=>return Err(V1Fault::Root(RootFault::GeneratedValidator)),\n            Err(_)=>{}",
+          "old_bytes": 87,
+          "old_sha256": "3186700d4404782ea1f3ae2aa2188fc8b8886eeef5f355eb0099a4b1bda691b2",
+          "new_bytes": 208,
+          "new_sha256": "38f2db2010579cd531e0cbc294a21e79f2ccf98c8d797951976ad9e49afcf3fa",
+          "count": 1
+        }
+      ],
+      "inverse": true
+    },
+    {
+      "name": "src/reader_driver.rs",
+      "old_bytes": 12858,
+      "old_sha256": "9e295280207865160ec05bc26f205962a12df1e010cf66ff303330763a871f6f",
+      "new_bytes": 13641,
+      "new_sha256": "e103cd5cc545738a1148a2a754950126180fb9b223ac356dc2ec9868c7b3f723",
+      "operations": [
+        {
+          "old": "fn write_grouped_parser_ledger()->io::Result<()>{\n    let path=env::var_os(\"RG_GROUPED_PARSER_LEDGER\").ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,\"missing private grouped parser ledger\"))?;\n    crate::vlog_read::write_grouped_parser_ledger(Path::new(&path))\n}\n",
+          "new": "fn write_grouped_parser_ledger()->io::Result<()>{\n    let path=env::var_os(\"RG_GROUPED_PARSER_LEDGER\").ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,\"missing private grouped parser ledger\"))?;\n    crate::vlog_read::write_grouped_parser_ledger(Path::new(&path))\n}\nfn write_scalar_validator_ledger()->io::Result<()>{\n    let path=env::var_os(\"RG_SCALAR_VALIDATOR_LEDGER\").ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,\"missing private scalar validator ledger\"))?;\n    crate::generated_scalar_validators::write_ledger(Path::new(&path))\n}\n",
+          "old_bytes": 273,
+          "old_sha256": "f752391f193c181cb7b93d4b85f65d0e3f3da17438e5b4eca70689875de4b7d4",
+          "new_bytes": 555,
+          "new_sha256": "a523bf6201ab841c1aa57749655e44b748d5c79dcf684f5e8ef208225281e245",
+          "count": 1
+        },
+        {
+          "old": "    let mut db=Reader::open(dir,OpenOptions{verify_checksums:verify,..OpenOptions::default()}).map_err(reader_error)?;",
+          "new": "    let scalar_context=format!(\"open:{verify}\");\n    crate::generated_scalar_validators::begin_context(&scalar_context).map_err(reader_error)?;\n    let opened=Reader::open(dir,OpenOptions{verify_checksums:verify,..OpenOptions::default()});\n    crate::generated_scalar_validators::end_context(&scalar_context).map_err(reader_error)?;\n    let mut db=opened.map_err(reader_error)?;",
+          "old_bytes": 118,
+          "old_sha256": "01654834e3aab3404ea1955c0935f51ac591d6f6e3c204a4b80ba6ede730e596",
+          "new_bytes": 378,
+          "new_sha256": "ead07ccf8b28e4ef8b1316b74e3a0842e0c07e4f737598d3ce2b0c5d36a79d1e",
+          "count": 1
+        },
+        {
+          "old": "        let result=Reader::open(Path::new(&args[2]),OpenOptions::default());",
+          "new": "        crate::generated_scalar_validators::begin_context(\"negative-open\").map_err(reader_error)?;\n        let result=Reader::open(Path::new(&args[2]),OpenOptions::default());\n        crate::generated_scalar_validators::end_context(\"negative-open\").map_err(reader_error)?;",
+          "old_bytes": 76,
+          "old_sha256": "1370a7d0ce2bf1fe23d4418ca9c6a25683275d6c834771cbd510faee69a6ea65",
+          "new_bytes": 272,
+          "new_sha256": "b13a9349325817ea462180878a83017916a79fbbec51138a01daf679ffec7225",
+          "count": 1
+        },
+        {
+          "old": ".and_then(|_|write_grouped_parser_ledger())",
+          "new": ".and_then(|_|write_grouped_parser_ledger()).and_then(|_|write_scalar_validator_ledger())",
+          "old_bytes": 43,
+          "old_sha256": "83807b16313d8c6a28553d68db95c13248658a9165048b6070de349e4a2d39b1",
+          "new_bytes": 88,
+          "new_sha256": "746bf9c20f511968120f6d93ba334a25f9e21c4125a8c3acea251d041ddf8f9e",
+          "count": 1
+        }
+      ],
+      "inverse": true
+    }
+  ],
+  "outer_module": {
+    "old": "mod generated_keyflags;\nmod generated_root;\nmod generated_combined;\nmod reader_driver;\n",
+    "new": "mod generated_keyflags;\nmod generated_root;\nmod generated_combined;\nmod generated_scalar_validators;\nmod reader_driver;\n",
+    "count": 1,
+    "actual_fresh_outer_startup_rebind_required": true
+  },
+  "contract": "Only private assembled host output. Exact generated original result sole authority; known own sentinel corrupt and existing fallback, unknown fatal; no earlier/later host preflight changes. Driver context private only, expected data not supplied. Actual fresh original ABI/sentinel/startup and native physical ledger mandatory."
+}
