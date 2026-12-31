@@ -80,6 +80,210 @@ def go_checks(cli, race=False):
     print(f"{len(passed)} Go test roots passed; {len(skipped)} skipped", flush=True)
 
 
+def core_go_roots_module():
+    # -I excludes the script directory from sys.path. Load the exact sibling.
+    import importlib.util
+    path = Path(__file__).with_name("core_go_roots.py")
+    spec = importlib.util.spec_from_file_location("core_go_roots", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def go_root_capture(label, args, env, timeout):
+    # Separate bounded process group; only print the fixed phase, not a long regex.
+    import signal
+    import sys
+    print("+", label, flush=True)
+    proc = subprocess.Popen([str(x) for x in args], cwd=ROOT, env=env,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            stdout, stderr = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            stdout, stderr = proc.communicate(timeout=10)
+        sys.stderr.buffer.write(stdout + stderr)
+        raise RuntimeError(f"{label}: timed out") from None
+    if proc.returncode:
+        sys.stderr.buffer.write(stdout + stderr)
+        raise subprocess.CalledProcessError(proc.returncode, label)
+    return stdout
+
+
+def go_root_json_objects(raw):
+    # Go list -json emits a concatenated sequence of package objects.
+    def unique(pairs):
+        d = {}
+        for key, value in pairs:
+            check(key not in d, "duplicate Go JSON key")
+            d[key] = value
+        return d
+    decoder = json.JSONDecoder(object_pairs_hook=unique)
+    text = raw.decode("utf-8")
+    rows, offset = [], 0
+    while offset < len(text):
+        while offset < len(text) and text[offset].isspace():
+            offset += 1
+        if offset == len(text):
+            break
+        value, offset = decoder.raw_decode(text, offset)
+        check(isinstance(value, dict), "nonobject Go JSON row")
+        rows.append(value)
+    return rows
+
+
+GO_ROOT_SELECTED_FILES = (
+    "GoFiles", "CgoFiles", "CFiles", "CXXFiles", "MFiles", "HFiles", "FFiles",
+    "SFiles", "SwigFiles", "SwigCXXFiles", "SysoFiles", "EmbedFiles",
+    "TestGoFiles", "XTestGoFiles", "TestEmbedFiles", "XTestEmbedFiles",
+)
+
+
+def go_root_source_snapshot(root, pkgs, raw, q):
+    """Project actual selected package ownership and physical selected bytes."""
+    root = root.resolve(strict=True)
+    expected = {}
+    for p in pkgs:
+        path = root / p
+        check(path.is_dir() and path.resolve(strict=True) == path
+              and (path == root or root in path.parents) and path not in expected,
+              "invalid first-party directory census")
+        expected[path] = p
+    check(len(expected) == len(pkgs) and "." in pkgs and root in expected,
+          "invalid first-party directory census")
+    dirs, meta, selection, physical, tests = {}, {}, {}, {}, {}
+    def physical_file(path):
+        check(path.is_file() and not path.is_symlink() and path.resolve(strict=True) == path
+              and root in path.parents, "selected physical source escaped checkout")
+        data = path.read_bytes()
+        rel = path.relative_to(root).as_posix()
+        pin = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        check(rel not in physical or physical[rel] == pin, "selected source changed during census")
+        physical[rel] = pin
+        return rel, data
+    rows = go_root_json_objects(raw)
+    check(len(rows) == len(expected), "incomplete actual first-party go list")
+    for row in rows:
+        check(not row.get("Error") and not row.get("DepsErrors") and not row.get("Incomplete")
+              and not row.get("Standard"), "failed/nonlocal first-party package metadata")
+        directory = Path(row["Dir"])
+        package = row["ImportPath"]
+        check(directory in expected and directory.resolve(strict=True) == directory
+              and package not in meta and expected[directory] not in dirs,
+              "unexpected/duplicate actual first-party package")
+        module = row.get("Module", {})
+        check(module.get("Main") is True and Path(module.get("Dir", "")) == root,
+              "first-party package is not in checked-out main module")
+        rel = expected[directory]
+        dirs[rel] = package
+        fields = {}
+        for field in GO_ROOT_SELECTED_FILES:
+            names = row.get(field, [])
+            check(isinstance(names, list) and all(isinstance(n, str) and n for n in names)
+                  and len(names) == len(set(names)), "invalid selected file roster")
+            if field in ("TestGoFiles", "XTestGoFiles", "GoFiles", "CgoFiles"):
+                check(all(Path(n).name == n and n.endswith(".go") for n in names),
+                      "invalid selected Go file path")
+            fields[field] = sorted(names)
+            for name in names:
+                leaf = Path(name)
+                check(not leaf.is_absolute() and ".." not in leaf.parts, "invalid selected file path")
+                source, data = physical_file(directory / leaf)
+                if field in ("TestGoFiles", "XTestGoFiles"):
+                    check(source not in tests, "duplicate selected test source")
+                    tests[source] = data
+        meta[package] = not (fields["TestGoFiles"] or fields["XTestGoFiles"])
+        selection[package] = {"directory": rel, "files": fields}
+    check(set(dirs) == set(pkgs) and q.COMPILER == dirs.get("./internal/compiler"),
+          "wrong actual first-party package ownership")
+    main = dirs["."]
+    check(all(name == (main if rel == "." else main + "/" + rel.removeprefix("./"))
+              for rel, name in dirs.items()), "noncanonical first-party import path")
+    physical_file(root / "go.mod")
+    if (root / "go.sum").exists() or (root / "go.sum").is_symlink():
+        physical_file(root / "go.sum")
+    # Listing is a separate test process and could execute custom TestMain before M.Run.
+    # No such owner is admitted until reviewed, even when full coverage is requested.
+    q.guard_testmain(tests)
+    return dirs, meta, q.sha({"selection": selection, "physical": physical})
+
+
+def go_shard_checks(cli, role):
+    q = core_go_roots_module()
+    mode = q.event_mode(os.environ.get("GITHUB_EVENT_NAME"), os.environ.get("GITHUB_REF"))
+    check(role in q.ROLES, "invalid Core role")
+    tracked = run("git", "ls-files", "-z", capture=True).decode()
+    pkgs = packages(filter(None, tracked.split("\0")))
+    check("." in pkgs, "root CLI disappeared from first-party packages")
+    print("First-party Go packages:", " ".join(pkgs), flush=True)
+    base = {**os.environ, **PROFILE}
+    check(run("go", "version", env=base, capture=True).strip() ==
+          b"go version go1.26.3 linux/amd64", "wrong qualification Go toolchain")
+    test_env = {**base, "RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST": "1"}
+    listing_args = ["go", "list", "-json", *pkgs]
+    dirs, meta, source_sha = go_root_source_snapshot(
+        ROOT, pkgs, go_root_capture("actual first-party Go package metadata", listing_args, test_env, 180), q)
+    if role == "core_a":
+        run("go", "build", "-trimpath", "-buildvcs=false", "-o", cli, ".", env=base)
+        run("go", "vet", *pkgs, env=base)
+    check(cli.is_file() and not cli.is_symlink(), "missing exact Core compiler")
+    def identity():
+        def git(rev):
+            return run("git", "--no-replace-objects", "rev-parse", "--verify", rev,
+                       capture=True).decode().strip()
+        commit, tree = git("HEAD"), git("HEAD^{tree}")
+        check(commit == os.environ.get("GITHUB_SHA"), "Core did not check out current event SHA")
+        return {"commit": commit, "tree": tree, "compiler": hashlib.sha256(cli.read_bytes()).hexdigest()}
+    before = identity()
+    args = ["go", "test", "-buildvcs=false", "-count=1", "-timeout=45m", "-json"]
+    list_rows = go_root_json_objects(go_root_capture(
+        "actual compiled Go test, example and fuzz-root registry",
+        args + ["-list", "^(Test|Example|Fuzz)", *pkgs], test_env, 300))
+    roster = q.discover_list(meta, list_rows)
+    part = q.split(roster, mode)[q.ROLES.index(role)]
+    observed = []
+    def execute(label, flags, targets):
+        check(targets, "empty Go test invocation")
+        observed.extend(go_root_json_objects(go_root_capture(label, args + flags + targets, test_env, 3000)))
+    if mode == "whole":
+        if role == "core_a":
+            execute("unfiltered whole first-party Go suite", [], pkgs)
+        else:
+            check(not part, "unexpected whole-mode non-A work")
+    else:
+        if role == "core_a":
+            others = [p for p in pkgs if dirs[p] != q.COMPILER]
+            execute("unfiltered other first-party Go packages", [], others)
+        compiler_paths = [p for p in pkgs if dirs[p] == q.COMPILER]
+        check(len(compiler_paths) == 1, "wrong actual compiler test package")
+        execute("exact assigned compiler Go roots", ["-run", q.exact_selector(part[q.COMPILER])], compiler_paths)
+    proof = q.receipt(roster, mode, role, before, source_sha, observed)
+    check(run("git", "ls-files", "-z", capture=True).decode() == tracked,
+          "first-party tracked source roster changed")
+    check(go_root_source_snapshot(
+        ROOT, pkgs, go_root_capture("final first-party Go package metadata", listing_args, test_env, 180), q)
+          == (dirs, meta, source_sha), "actual selected Go source custody changed")
+    check(identity() == before, "Core Git/compiler identity changed during Go qualification")
+    output = Path(os.environ["GITHUB_OUTPUT"])
+    check(output.is_file() and not output.is_symlink(), "missing Core output file")
+    with output.open("a", encoding="ascii") as f:
+        if role == "core_a":
+            f.write("go_roster=" + q.pack_roster(roster) + "\n")
+        f.write("go_receipt=" + q.canonical(proof).decode("ascii") + "\n")
+    print(f"{role}: {proof['actual_count']} of {proof['count']} Go test roots passed; 0 skipped ({mode})",
+          flush=True)
+
+
 def rust_names(output):
     names = set()
     for name in re.findall(rb"^test (\S+) \.\.\. ok$", output, re.M):
@@ -1248,13 +1452,19 @@ def initialized_library_cli_smoke(cli, go_env, rust_env, cargo, work, *, owned=F
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("go","parity","race"))
+    parser.add_argument("command", choices=("go","parity","race","go-shard"))
     parser.add_argument("compiler", type=Path)
+    parser.add_argument("--role", choices=("core_a", "core_b", "core_c"))
     a = parser.parse_args()
     cli = a.compiler.resolve()
-    if a.command == "parity":
+    if a.command == "go-shard":
+        check(a.role is not None, "Core Go shard requires exact role")
+        go_shard_checks(cli, a.role)
+    elif a.command == "parity":
+        check(a.role is None, "role is valid only for go-shard")
         parity(cli)
     else:
+        check(a.role is None, "role is valid only for go-shard")
         go_checks(cli, race=a.command == "race")
 
 

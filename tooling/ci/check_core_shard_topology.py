@@ -55,6 +55,25 @@ MIRROR_CUSTODY_REPLACEMENTS = (
     ("core_b", 104, "162", "b870ed2606121626a47ec1d773654a7b8d4a43fc8b6375f64dcb4c6d3db5308d", "a7ce37dfeecd4511a10e26caaa2f56bd29835536781c68697a79ac27b1c4d508"),
     ("core_b", 105, "163", "70758f14a61a45830a4ce83660c03f2014897e2d6258bc779feb34eb33467068", "829c3fcb375bd5818e159ac6b31eeaed5f96c95229463bc684cfb8858385bfa1"),
 )
+# Reviewed installed-only first-party root migration. The sole legacy
+# workload owner change is A's old combined Go check; its build/vet and
+# all roots are retained by exact partition/whole-mode receipts. B/C
+# insert one check after identity; the required gate verifies the union.
+GO_ROOTS_LEGACY = ("5", "4e824c697f45fda87ae412bec2b06e0ef4cd8051aa877f591a54b0dc85e7ba95")
+GO_ROOTS_HEADER = "9003e06074c2658fdf7360c5f41e26bec755fdc6f52b2308a9bb9c305e226760"
+GO_ROOTS_OLD_GATE = "25ab014e90bf66e86bf705b957755a2c6a2c33641a5fb7bb426b6e8f80a9b49f"
+GO_ROOTS_STEPS = (
+    ("core_a", 4, "8c9cc0b4975649727004b60b346e5118f06c9625ec9f578d4df62e3a885df088"),
+    ("core_b", 4, "24d6eaab8d45c2d82bc783bc61f80ce0dcf999ddaa68b2df9a39a3b27e73cff0"),
+    ("core_c", 4, "7ea3141db6240b56a8036c9a90db04cd8c9daacd9f3c39d763be3c7f108dfd77"),
+    ("required", 1, "6ef9e64daa737d5629ef9dce446825a982fb57001aab68a1af06b9ddefc747c5"),
+)
+GO_ROOTS_CONFIGURATION = {
+    "core_a": ("1d38a94516ba2ba1db9b873a480dc50a78d77b6511cf56b10aed7c6006c3f53b", 69),
+    "core_b": ("e84c2db2f2d081ea6b574982ebf0f357f33b9a4ffa276de77e3b0f2bc8a8bf27", 110),
+    "core_c": ("da02c3e7c5635625aeb0a202958e4323e7abbbcb213e4b86ff00aea58a60ee8e", 117),
+    "required": ("f7938bb9db8e7a9eb2e238662134ff0e2cfd79bb4db19b397c96a14a39278c3a", 3),
+}
 INSTALLED = """      - name: Check exact sharded Core test and archive inventory
         run: python3 -IB tooling/ci/check_core_shard_topology.py installed
 """
@@ -254,7 +273,7 @@ def installed_plan(raw):
     }
 
 
-def verify_installed(candidate, m, *, paired_custody=False, mirror_custody=False):
+def verify_installed(candidate, m, *, paired_custody=False, mirror_custody=False, go_root_custody=False):
     from collections import Counter
     req(m.get("schema") == "rusty-gopher-core-shard-topology/v1" and m.get("legacy_sha256") == BASE_SHA256
         and m.get("legacy_git_blob") == BASE_GIT_BLOB, "unreviewed installed Core manifest")
@@ -273,7 +292,8 @@ def verify_installed(candidate, m, *, paired_custody=False, mirror_custody=False
     actual = Counter(s for job in got.values() for s in job["steps"])
     if paired_custody:
         # The two replaced legacy hashes are fixed in the checker, never provided by a manifest.
-        req(got["core_b"]["steps"][82:90] == list(PAIRED_CUSTODY_STEPS),
+        offset = 1 if go_root_custody else 0
+        req(got["core_b"]["steps"][82 + offset:90 + offset] == list(PAIRED_CUSTODY_STEPS),
             "exact ordered paired-row source custody and replay block missing")
         req(all(actual[h] == 1 for h in PAIRED_CUSTODY_STEPS),
             "paired-row source custody or replay step missing or duplicated")
@@ -287,18 +307,32 @@ def verify_installed(candidate, m, *, paired_custody=False, mirror_custody=False
         # accepted from an edited manifest. All other old workload steps
         # must still appear with their exact original multiplicity.
         for job, index, n, before, after in MIRROR_CUSTODY_REPLACEMENTS:
-            req(got[job]["steps"][index] == after and old[n] == before
+            shifted = index + int(go_root_custody and job in ("core_b", "core_c") and index >= 4)
+            req(got[job]["steps"][shifted] == after and old[n] == before
                 and legacy[before] == 1 and actual[before] == 0 and actual[after] == 1,
                 "unreviewed original pinned input mirror change, missing or duplicate step")
             del legacy[before]
+            legacy[after] += 1
+    if go_root_custody:
+        req(digest(header) == GO_ROOTS_HEADER, "unreviewed Core Go workflow events or permissions")
+        n, before = GO_ROOTS_LEGACY
+        req(old[n] == before and legacy[before] == 1 and actual[before] == 0
+            and actual[GO_ROOTS_OLD_GATE] == 0, "unreviewed old Core Go check or aggregate gate")
+        del legacy[before]
+        for job, (configuration, count) in GO_ROOTS_CONFIGURATION.items():
+            req(got[job]["configuration"] == configuration and len(got[job]["steps"]) == count,
+                "unreviewed Core Go job configuration or extra/missing step")
+        for job, index, after in GO_ROOTS_STEPS:
+            req(got[job]["steps"][index] == after and actual[after] == 1,
+                "wrong/missing/duplicated exact Core Go root step")
             legacy[after] += 1
     req(all(actual[h] == count for h, count in legacy.items()), "legacy Core steps missing, changed or duplicated")
 
 
 def installed():
     verify_installed(Path(INSTALLED_WORKFLOW).read_bytes(), json.loads(Path(PLAN_FILE).read_text(encoding="utf-8")),
-                     paired_custody=True, mirror_custody=True)
-    print("Installed Core preserves 274 legacy workload steps, exact paired-row and ordinary pinned source custody, and exact fail-closed shard topology")
+                     paired_custody=True, mirror_custody=True, go_root_custody=True)
+    print("Installed Core preserves 274 legacy workload obligations, exact paired-row and ordinary pinned source custody, and exact Go root partition/whole-process topology")
 
 
 def gate():
@@ -311,7 +345,19 @@ def gate():
     req(commit == os.environ.get("GITHUB_SHA"), "required job did not check out current event SHA")
     rows = {job: {key: os.environ.get(f"{job.upper()}_{key.upper()}", "")
                   for key in RESULT_FIELDS} for job in JOBS}
-    print(f"Core A/B/C successful for {commit} tree {tree} compiler {verify_gate(commit, tree, rows)}")
+    digest_value = verify_gate(commit, tree, rows)
+    # -I excludes the script directory from sys.path; load the exact sibling.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("core_go_roots", Path(__file__).with_name("core_go_roots.py"))
+    q = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(q)
+    mode = q.event_mode(os.environ.get("GITHUB_EVENT_NAME"), os.environ.get("GITHUB_REF"))
+    receipts = [q.receipt_from_wire(os.environ.get(f"{job.upper()}_GO_RECEIPT", "")) for job in JOBS]
+    result = q.gate(os.environ.get("CORE_A_GO_ROSTER", ""), receipts, mode,
+                    {"commit": commit, "tree": tree, "compiler": digest_value})
+    print(f"Core A/B/C successful for {commit} tree {tree} compiler {digest_value}; "
+          f"{result['roots']} Go test roots passed, {result['skipped']} skipped; "
+          f"partition {result['parts']} ({mode})")
 
 
 def self_test(raw):

@@ -37,6 +37,8 @@ jobs:
       commit: ${{ steps.core_identity.outputs.commit }}
       tree: ${{ steps.core_identity.outputs.tree }}
       compiler_sha256: ${{ steps.core_identity.outputs.compiler_sha256 }}
+      go_roster: ${{ steps.build_go_compiler.outputs.go_roster }}
+      go_receipt: ${{ steps.build_go_compiler.outputs.go_receipt }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -48,7 +50,7 @@ jobs:
       - uses: ./.github/actions/toolchain
       - name: Build, vet and test first-party Go packages
         id: build_go_compiler
-        run: python3 -IB tooling/ci/check.py go "$RUNNER_TEMP/go2rust"
+        run: python3 -IB tooling/ci/check.py go-shard "$RUNNER_TEMP/go2rust" --role core_a
       - name: Record exact Core shard identity
         id: core_identity
         shell: bash
@@ -815,11 +817,12 @@ jobs:
       ${{ ((github.event_name == 'workflow_dispatch' && inputs.verify_readable_gbe_flags_and_sorting)
           || (github.event_name == 'pull_request'
               && github.event.pull_request.head.repo.full_name == github.repository
-              && (github.event.pull_request.head.ref == 'coverage/readable-gbe-flags-and-sorting' || github.event.pull_request.head.ref == 'coverage/qualify-original-natsort-and-higherorder'))) && 40 || 25 }}
+              && (github.event.pull_request.head.ref == 'coverage/readable-gbe-flags-and-sorting' || github.event.pull_request.head.ref == 'coverage/qualify-original-natsort-and-higherorder'))) && 50 || 35 }}
     outputs:
       commit: ${{ steps.core_identity.outputs.commit }}
       tree: ${{ steps.core_identity.outputs.tree }}
       compiler_sha256: ${{ steps.core_identity.outputs.compiler_sha256 }}
+      go_receipt: ${{ steps.go_root_qualification.outputs.go_receipt }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -847,6 +850,9 @@ jobs:
           [[ -f "$bin" && ! -L "$bin" && -x "$bin" ]]
           digest="$(sha256sum -- "$bin" | cut -d ' ' -f 1)"
           printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' "$commit" "$tree" "$digest" >> "$GITHUB_OUTPUT"
+      - name: Verify exact first-party Go root partition
+        id: go_root_qualification
+        run: python3 -IB tooling/ci/check.py go-shard "$RUNNER_TEMP/go2rust" --role core_b
       - name: Check out original CamelCase
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -1786,11 +1792,12 @@ jobs:
       ${{ ((github.event_name == 'workflow_dispatch' && inputs.verify_readable_gbe_flags_and_sorting)
           || (github.event_name == 'pull_request'
               && github.event.pull_request.head.repo.full_name == github.repository
-              && (github.event.pull_request.head.ref == 'coverage/readable-gbe-flags-and-sorting' || github.event.pull_request.head.ref == 'coverage/qualify-original-natsort-and-higherorder'))) && 40 || 25 }}
+              && (github.event.pull_request.head.ref == 'coverage/readable-gbe-flags-and-sorting' || github.event.pull_request.head.ref == 'coverage/qualify-original-natsort-and-higherorder'))) && 50 || 35 }}
     outputs:
       commit: ${{ steps.core_identity.outputs.commit }}
       tree: ${{ steps.core_identity.outputs.tree }}
       compiler_sha256: ${{ steps.core_identity.outputs.compiler_sha256 }}
+      go_receipt: ${{ steps.go_root_qualification.outputs.go_receipt }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -1818,6 +1825,9 @@ jobs:
           [[ -f "$bin" && ! -L "$bin" && -x "$bin" ]]
           digest="$(sha256sum -- "$bin" | cut -d ' ' -f 1)"
           printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' "$commit" "$tree" "$digest" >> "$GITHUB_OUTPUT"
+      - name: Verify exact first-party Go root partition
+        id: go_root_qualification
+        run: python3 -IB tooling/ci/check.py go-shard "$RUNNER_TEMP/go2rust" --role core_c
       - name: Check out original JSON tutorial for record projection
         id: checkout_json_record_tutorial
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -5888,6 +5898,10 @@ jobs:
           CORE_C_COMMIT: ${{ needs.core_c.outputs.commit }}
           CORE_C_TREE: ${{ needs.core_c.outputs.tree }}
           CORE_C_COMPILER_SHA256: ${{ needs.core_c.outputs.compiler_sha256 }}
+          CORE_A_GO_ROSTER: ${{ needs.core_a.outputs.go_roster }}
+          CORE_A_GO_RECEIPT: ${{ needs.core_a.outputs.go_receipt }}
+          CORE_B_GO_RECEIPT: ${{ needs.core_b.outputs.go_receipt }}
+          CORE_C_GO_RECEIPT: ${{ needs.core_c.outputs.go_receipt }}
         run: python3 -IB tooling/ci/check_core_shard_topology.py gate
       - name: Summarize
         if: always()
