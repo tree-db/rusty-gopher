@@ -620,6 +620,7 @@ func (e irRustEmitter) memorySliceView(i IRInstr) (string, bool, error) {
 	if array {
 		return e.recursiveSliceWrap(i.Type,"crate::go_memory::Slice::from_array(&(" + base + "), " + args + ")"), true, nil
 	}
+	if code,handled,err:=e.defaultLocalSpreadTailViewBounds(i,base,bounds);handled||err!=nil{return code,true,err}
 	return e.recursiveSliceWrap(i.Type,"(" + base + ").view(" + args + ")"), true, nil
 }
 
