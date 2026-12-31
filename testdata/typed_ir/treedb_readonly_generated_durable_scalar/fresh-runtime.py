@@ -9,7 +9,7 @@ from pathlib import Path
 A19="scripts/verify/qualify-treedb-readonly-generated-combined-scan-runtime.py"
 A19_SHA="2b1a325cb9e2ef6ebdd7954ba22079f16bf381f305aea319ce7f7b4289a1cc51"
 PACKAGE="treedb-readonly-generated-durable-scalar"
-SCALAR_LEDGER_SHA="5b4bab64f5c0008cfa5f0e6cbcbad53851561407e5bfa75956efa6e16ea50108"
+SCALAR_LEDGER_SHA="e80d73958b6c65c4390a19ab55e45c7ed7f41102330eacd9317cf7bc5f90041f"
 FINALIZER_HELPER_SHA="ed403cccdc49a7575040bc1512d94c0b62ebd15adfdd585a09bc51fc30c9c036"
 NATIVE_MAIN_SHA="57d33801a3cc58cb4f8db8ea62d74ded4e5c0ab20c2a7f85c0ebf0b7d42363d7"
 PHYSICAL_CHECKER_SHA="4ec8966c72045da3867cc9149308267c2ec33231e8e5606c37ef691d761f9fe9"
@@ -280,8 +280,16 @@ def run_integrated(a19,old,prior,repo,r,logs,proof,native,minlz,crate,assembly_r
             if first is None:first=both
             else:req(both==first,"different actual private root/leaf/scan/finalizer ledgers across modes")
             refusal,scalar_controls=controls(a19,old,prior,r,logs,db,exe,run_base,tag,proof,scalar,physical_checker)
+            # Exact private control on one pristine copy per mode, generated
+            # own-format failure and actual older candidate selection. No
+            # expected fields/row outputs enter the executable.
+            fallback_db=r/(tag+"-scalar-selection-fallback")
+            scalar.prepare_fallback(physical_checker,proof,logs,fallback_db)
+            fb=tag+"-scalar-selection-fallback";fbledger=logs/(fb+".scalar-ledger")
+            prior.run(logs,fb,[exe,"--qualify-scalar-fallback",fallback_db],r,dict(run_base,RG_SCALAR_VALIDATOR_LEDGER=str(fbledger)),timeout=90)
+            fallback=scalar.check_fallback(physical_checker,proof,logs,fallback_db,fbledger,logs/(fb+".stdout"),logs/(fb+".stderr"),logs/(fb+".status"))
             req(prior.tree(crate)==before and prior.tree(vendor)==vend_before and prior.tree(minlz)==min_before and raw(crate/"Cargo.lock")==lock and native.census(db)==db_before and raw(source_probe_oracle)==expected,"actual source/lock/vendor/MinLZ/frozen DB/oracle inverse")
-            profiles.append({"layout":"default","mode":mode,"status":0,"actual_source_probe_rows_equal":len(pe.splitlines()),"source_probe_scope":source_probe_scope,"linked_local_rust_files":len(wanted),"go_in_build_or_runtime_path":False,"actual_elf_no_go":True,"actual_registry_packages":count,"actual_open_refusals":refusal,"actual_scalar_control_boundaries":scalar_controls,"actual_long_reader":measure})
+            profiles.append({"layout":"default","mode":mode,"status":0,"actual_source_probe_rows_equal":len(pe.splitlines()),"source_probe_scope":source_probe_scope,"linked_local_rust_files":len(wanted),"go_in_build_or_runtime_path":False,"actual_elf_no_go":True,"actual_registry_packages":count,"actual_open_refusals":refusal,"actual_scalar_control_boundaries":scalar_controls,"actual_scalar_selection_fallback":fallback,"actual_long_reader":measure})
         return {"profiles":profiles,"prior_root_preflight":preflight,"combined_preflight_before_constructor_and_init":True,"same_ref_mismatch_before_init":True,"actual_typed_combined_control_tests":2,"actual_finalizer_host_unit_tests":len(unit_names),"actual_typed_scalar_fault_unit_tests":1,"both_private_ledgers_equal":True,"actual_locked_registry_count":len(registry),"registry_licenses_verified":True,"vendor_exact_file_census_inverse":True,"minlz_exact_source_inverse":True,"actual_database_inverse":True}
     finally:
         prior.PACKAGE,old.PACKAGE,a19.PACKAGE=saved

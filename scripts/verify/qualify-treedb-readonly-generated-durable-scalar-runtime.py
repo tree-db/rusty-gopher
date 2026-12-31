@@ -11,7 +11,7 @@ DIR="testdata/typed_ir/treedb_readonly_generated_grouped_parser"
 A19_DIR="testdata/typed_ir/treedb_readonly_generated_combined_scan"
 PACKAGE="treedb-readonly-generated-durable-scalar"
 SCALAR_DIR="testdata/typed_ir/treedb_readonly_generated_durable_scalar"
-RUNTIME_SHA="dc2b251006f75c35520e7e19e7e439b958ae22dbf60a58182bc1cb6b72450db8"
+RUNTIME_SHA="2f106e86b4b96ba2351c1968674a2dd06833534789e6b9e7c68e95dd07c14ed9"
 SCALAR_ASSETS={
   "native-observer.go": "f118434bed4977cc1b2c247ea5730557b6461c5b7ba0878bcb8d958fc9db4db6",
   "physical-checker.py": "9baab3440e8878b6dad769c39344ee845b351e153edbd95476ba5316bc955c84",
@@ -25,9 +25,10 @@ SCALAR_ASSETS={
   "scalar-symbolic.rs": "b45edd81b87ef6ccfd5a8d10087c580d210cdefd140bd9ae407c4fac17730d24",
   "static-abi-pins.json": "fc5717e17a561c76afcbdf6bd65c3e9275c6e7a5433f2bde67750332d3740fb6",
   "host-binding-plan.json": "830f89ca878c5903d77cf268536d87e292ce3cf207a2f04b979f0a025dd6a764",
-  "assemble-scalar.py": "3d449c8bf183d5ae413424d92a7a6bdb08c786fc548b93fdbac25669b7020b6f",
-  "fresh-runtime.py": "dc2b251006f75c35520e7e19e7e439b958ae22dbf60a58182bc1cb6b72450db8",
-  "ordered-scalar-ledger-checker.py": "5b4bab64f5c0008cfa5f0e6cbcbad53851561407e5bfa75956efa6e16ea50108"
+  "assemble-scalar.py": "30fc876b3deddb8f719d98b1658b0cd303d344b92649089f0aecbca3909f0091",
+  "fresh-runtime.py": "2f106e86b4b96ba2351c1968674a2dd06833534789e6b9e7c68e95dd07c14ed9",
+  "ordered-scalar-ledger-checker.py": "e80d73958b6c65c4390a19ab55e45c7ed7f41102330eacd9317cf7bc5f90041f",
+  "fallback-host-transform.json": "63597ac09b4dd68f2be72b0d6122c3e82e572082338e0e1340f9b10df105ce91"
 }
 GROUPED_OUTER="scripts/verify/qualify-treedb-readonly-generated-grouped-parser-runtime.py"
 GROUPED_OUTER_SHA="396cb80c18745ce64cee468e8035a8d5d8564ee1fc76ab68e848897400f5a595"
@@ -316,6 +317,9 @@ def clean_runtime(rt):
         row.update({"layout":p["layout"],"mode":p["mode"],"source_probe_scope":p["source_probe_scope"],"actual_open_refusals":p["actual_open_refusals"]})
         controls=p["actual_scalar_control_boundaries"];req([x["kind"] for x in controls]==["wal","store","root","manifest","lock"] and [x["actual_scalar_calls"] for x in controls]==[0,4,2,4,0],"different fixed actual scalar control boundaries")
         row["actual_scalar_control_boundaries"]=[{"kind":x["kind"],**take(x,("actual_scalar_calls","actual_meta_calls","actual_root_calls","derived_modified_manifest_copy_projection","new_native_execution","raw_private_ledger_not_published"))} for x in controls]
+        fallback=p["actual_scalar_selection_fallback"]
+        req(fallback=={"actual_original_scalar_calls":4,"actual_older_nil_calls":2,"actual_newer_nil_calls":1,"actual_newer_known_own_format_calls":1,"actual_older_slot_selected":True,"actual_canonical_sha_crc_valid":True,"complete_control_and_original_database_inverse":True,"full_reader_open_success_claimed":False,"new_native_execution":False,"raw_private_ledger_not_published":True},"different actual selection fallback control")
+        row["actual_scalar_selection_fallback"]=take(fallback,("actual_original_scalar_calls","actual_older_nil_calls","actual_newer_nil_calls","actual_newer_known_own_format_calls","actual_older_slot_selected","actual_canonical_sha_crc_valid","complete_control_and_original_database_inverse","full_reader_open_success_claimed","new_native_execution","raw_private_ledger_not_published"))
         m=p["actual_long_reader"];mout=take(m,("actual_reader_rows_equal","actual_status","raw_private_ledger_not_published"))
         mout["root"]=take(m["root"],("actual_generated_root_construction_attempts","actual_generated_root_entry_calls","actual_generated_root_pointer_calls","actual_root_opens","actual_root_rows","all_rows_exact_native"))
         mout["root_search"]=take(m["root_search"],("actual_base_root_search_calls","actual_native_direct_root_search_observations","actual_root_search_calls","actual_root_search_pointer_calls","actual_tagged_root_search_calls","all_actual_generated_root_search_rows_equal_native"))

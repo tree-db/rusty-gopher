@@ -124,3 +124,75 @@ def controls(physical_path,proof_dir,logs,control_db,kind,ledger_path):
  actual=ledger(ledger_path);req(same(actual,expected),"different actual scalar control invocation boundary")
  req(raw(index)==b and raw(proof_dir/"database/index.db")==original and m.db_census(proof_dir/"database")==before,"scalar control and original frozen proof inverse")
  return {"kind":kind,"actual_scalar_calls":len(actual),"actual_meta_calls":sum(r["role"]=="meta" for r in actual),"actual_root_calls":sum(r["role"]=="root" for r in actual),"derived_modified_manifest_copy_projection":kind=="manifest","new_native_execution":False,"raw_private_ledger_not_published":True}
+
+# Separate qualification-only physical control. Preserve ledger()'s strict
+# nil requirement for every existing positive and negative boundary.
+def fallback_projection(physical_path,proof_dir,logs):
+ m,slots,original,before=open_proof(physical_path,proof_dir,logs)
+ older,newer=slots
+ old_id=older["RecordPageID"];new_id=newer["RecordPageID"];i=newer["Slot"]
+ req(older["Slot"]==0 and i==1 and old_id!=new_id and newer["Root"]["Freelist"]["GenerationID"]>0,"different actual two-slot fallback fixture")
+ off=new_id*SIZE;mo=i*SIZE
+ changed=bytearray(original)
+ # A scalar-only invalid value in the newest root. All earlier physical
+ # identities, wire fields, meta projection, page/extent and CRC/SHA gates
+ # remain valid. The later original method alone owns this rejection.
+ changed[off+104:off+112]=bytes(8)
+ changed[off+8:off+12]=bytes(4);changed[off+312:off+344]=bytes(32)
+ root_digest=hashlib.sha256(changed[off:off+SIZE]).digest()
+ changed[off+312:off+344]=root_digest;changed[mo+88:mo+120]=root_digest
+ crc_replace(changed,off);crc_replace(changed,mo)
+ changed=bytes(changed)
+ req(any(root_digest) and changed!=original,"different actual fallback mutation")
+ new_meta=copy.deepcopy(newer["Meta"]);new_meta["RootRecordDigest"]=list(root_digest)
+ new_root=copy.deepcopy(newer["Root"]);new_root["Freelist"]["GenerationID"]=0
+ # Independent checks of the original and exact changed physical fields.
+ old_meta=m.meta_values(m.exact_page(changed,0,1,0))
+ old_root=m.root_values(m.exact_page(changed,old_id,10,0),old_id,old_meta)
+ req(same(old_meta,older["Meta"]) and same(old_root,older["Root"]),"older original slot changed")
+ nm=m.exact_page(changed,i,1,0);nr=m.exact_page(changed,new_id,10,0)
+ req(same(m.meta_values(nm),new_meta) and nr[312:344]==root_digest and nr[280:312]==nm[56:88]
+     and m.u64(nr,104)==0 and m.u64(nr,32)==newer["Root"]["CommitSeq"],"different exact independent fallback fields")
+ canonical=bytearray(nr);canonical[8:12]=bytes(4);canonical[312:344]=bytes(32)
+ req(hashlib.sha256(canonical).digest()==root_digest,"fallback root digest not canonical")
+ expected=expected_rows([older],"scalar-fallback-selection")
+ expected.append(row("scalar-fallback-selection","meta",i,i,new_meta))
+ last=row("scalar-fallback-selection","root",i,new_id,new_root);last["tag"]="format";expected.append(last)
+ selected=("scalar_fallback_selection %d %d %d %d %d\n"%(older["Slot"],older["Meta"]["CommitSeq"],old_id,older["Root"]["UserRootPageID"],older["Root"]["TotalPages"])).encode()
+ expected_census=copy.deepcopy(before);expected_census["index.db"].update(m.pin(changed))
+ return m,original,before,changed,expected_census,expected,selected
+
+def prepare_fallback(physical_path,proof_dir,logs,control_db):
+ # Copy the frozen writer DB without links; never mutate source.
+ import os,shutil
+ m,original,before,changed,expected_census,_,_=fallback_projection(physical_path,proof_dir,logs)
+ db=proof_dir/"database"
+ req(control_db.is_absolute() and control_db.parent.resolve(strict=True)==control_db.parent
+     and not control_db.exists() and not control_db.is_symlink() and control_db.parent!=db
+     and db not in control_db.parents,"fallback copy is not a fresh owned sibling")
+ shutil.copytree(db,control_db,symlinks=False)
+ req(m.db_census(control_db)==before,"fallback copy initially differs from frozen DB")
+ p=control_db/"index.db";req(raw(p)==original,"fallback copied index bytes")
+ p.chmod(0o600)
+ try:
+  fd=os.open(p,os.O_WRONLY|os.O_NOFOLLOW)
+  with os.fdopen(fd,"wb") as f:
+   req(f.write(changed)==len(changed),"short fallback copy write")
+   f.flush()
+ finally:p.chmod(0o400)
+ req(raw(p)==changed and m.db_census(control_db)==expected_census
+     and m.db_census(db)==before,"fallback mutation or original inverse")
+ return expected_census
+
+def check_fallback(physical_path,proof_dir,logs,control_db,ledger_path,stdout,stderr,status):
+ m,original,before,changed,expected_census,expected,selected=fallback_projection(physical_path,proof_dir,logs)
+ req(raw(status)==b"0\n" and raw(stdout)==b"" and raw(stderr)==selected,"actual older slot was not selected")
+ b=raw(ledger_path)
+ req(stat.S_IMODE(ledger_path.lstat().st_mode)==0o600 and 0<len(b)<=128*1024 and b.endswith(b"\n"),"noncanonical fallback scalar ledger")
+ actual=[json.loads(line,object_pairs_hook=unique) for line in b.splitlines()]
+ # Entire row equality enforces exactly the known own format tag at the
+ # last call and all preceding original nil calls. No adapter fault accepted.
+ req(len(actual)==4 and same(actual,expected),"actual typed selection fallback ledger differs")
+ req(raw(control_db/"index.db")==changed and m.db_census(control_db)==expected_census
+     and raw(proof_dir/"database/index.db")==original and m.db_census(proof_dir/"database")==before,"complete fallback and original fixture inverse")
+ return {"actual_original_scalar_calls":4,"actual_older_nil_calls":2,"actual_newer_nil_calls":1,"actual_newer_known_own_format_calls":1,"actual_older_slot_selected":True,"actual_canonical_sha_crc_valid":True,"complete_control_and_original_database_inverse":True,"full_reader_open_success_claimed":False,"new_native_execution":False,"raw_private_ledger_not_published":True}

@@ -1,0 +1,25 @@
+{
+  "schema": "M_DURABLE_SCALAR_FALLBACK_QUALIFICATION_HOST_TRANSFORM_V1",
+  "scope": "Qualification-only selection observation appended after exact previously assembled host proof; no production Reader::open or select_checked changes; deliberately stops before later store/compact-root Open gates. Full Open not claimed.",
+  "rows": [
+    {
+      "path": "src/reader.rs",
+      "old_bytes": 19274,
+      "old_sha256": "39cb2cb6742d0491234aa4afba6d19846ba9994f15df817a8d7171bb60b33e28",
+      "append": "\n// Qualification-only observation of the actual V1 selection seam.\n// This deliberately stops before the later bounded compact-root decoder:\n// the older native slot need not have an admitted compact internal root.\npub(crate) fn qualify_scalar_selection(dir:&Path)->R<crate::root_read::Selected>{\n    let opts=OpenOptions::default();\n    let (idx,base)=resolve_index(dir)?;\n    let _lock=SharedLock::acquire(base.join(\"LOCK\"))?;\n    no_wal(&base.join(\"wal\"),false)?;\n    no_wal(&base.join(\"collection_wal\"),true)?;\n    no_wal(&base,false)?;\n    let index_file=regular_open(&idx)?;\n    let index=read_bounded(&index_file,opts.max_index_bytes)?;\n    let owner=new_local_inventory::<bool>();\n    scan_segments(&owner,&base,\"value_vlog\")?;\n    scan_segments(&owner,&base,\"leaf_vlog\")?;\n    let checked=select_checked(&index,&owner,opts.require_latest).map_err(ReaderError::Root)?;\n    Ok(checked.selected)\n}\n",
+      "new_bytes": 20179,
+      "new_sha256": "38137b270862b7defb77748f61a824013752fc673ce4d17c5699ab175112cfc4",
+      "inverse": true
+    },
+    {
+      "path": "src/reader_driver.rs",
+      "old_bytes": 13641,
+      "old_sha256": "e103cd5cc545738a1148a2a754950126180fb9b223ac356dc2ec9868c7b3f723",
+      "old": "pub(crate) fn run_reader()->ExitCode{\n    match run(){",
+      "new": "pub(crate) fn run_reader()->ExitCode{\n    let args:Vec<_>=env::args_os().collect();\n    if args.len()==3&&args[1]==\"--qualify-scalar-fallback\"{\n        let observed=(||->Result<(),String>{\n            let context=\"scalar-fallback-selection\";\n            crate::generated_scalar_validators::begin_context(context).map_err(reader_error)?;\n            let selected=crate::reader::qualify_scalar_selection(Path::new(&args[2]));\n            crate::generated_scalar_validators::end_context(context).map_err(reader_error)?;\n            let selected=selected.map_err(reader_error)?;\n            let p=selected.proof;\n            eprintln!(\"scalar_fallback_selection {} {} {} {} {}\",p.slot,p.seq,p.record,selected.user,p.total);\n            write_scalar_validator_ledger().map_err(reader_error)\n        })();\n        return if observed.is_ok(){ExitCode::SUCCESS}else{ExitCode::FAILURE};\n    }\n    match run(){",
+      "new_bytes": 14487,
+      "new_sha256": "52da9c7e52a6727afd349fb1d541ddc8d08400ec1e95b72adc78fbe1688f5882",
+      "inverse": true
+    }
+  ]
+}
