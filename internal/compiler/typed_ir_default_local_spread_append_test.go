@@ -226,3 +226,64 @@ func TestTypedIRDefaultLocalSpreadProductionParity(t *testing.T){
   })
  }
 }
+
+const typedIRDefaultLocalSpreadOverlapNeutral = `package main
+
+func main() {
+	var d []byte
+	var nilTail []byte
+	d = append(d, nilTail...)
+	println(d == nil, len(d), cap(d))
+	empty := []byte{}
+	d = append(d, empty...)
+	println(d == nil, len(d), cap(d))
+
+	var dst []byte
+	initial := []byte{1, 2}
+	dst = append(dst, initial...)
+	alias := dst[:cap(dst)]
+	alias[2] = 3
+	alias[3] = 4
+	alias[4] = 5
+	alias[5] = 6
+	alias[6] = 7
+	alias[7] = 8
+	tail := alias[:4]
+	dst = append(dst, tail...)
+	println(len(dst), cap(dst), &dst[0] == &alias[0], dst[0], dst[1], dst[2], dst[3], dst[4], dst[5], alias[6], alias[7])
+	dst[0] = 9
+	alias[5] = 10
+	tail[3] = 11
+	println(dst[0], dst[1], dst[2], dst[3], dst[4], dst[5], alias[0], alias[1], alias[2], alias[3], alias[4], alias[5], alias[6], alias[7], tail[0], tail[1], tail[2], tail[3])
+}
+`
+
+func TestTypedIRDefaultLocalSpreadOverlapActualSource(t *testing.T){
+ p,q:=typedIRDefaultLocalSpreadActual(t,typedIRDefaultLocalSpreadOverlapNeutral)
+ sites:=typedIRDefaultLocalSpreadEmitters(p,q)
+ if len(sites)!=4{t.Fatal("different actual nil/overlap spread roster",len(sites))}
+ for _,e:=range sites{
+  op:=e.fn.Blocks[e.block].Instrs[e.instructionIndex]
+  if !e.defaultLocalSpreadAppendSite(op){t.Fatal("actual nil/overlap direct source proof refused",e.fn.Symbol,e.block,e.instructionIndex)}
+  if e.defaultLocalSpreadAppendClasses(op)!=""{t.Fatal("in-memory unbound profile supplied growth classes")}
+  if e.defaultGlobalSelfAppendSite(op){t.Fatal("old fixed-arity global proof accepted local spread")}
+ }
+}
+
+func TestTypedIRDefaultLocalSpreadOverlapProductionParity(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ const expected="true 0 0\ntrue 0 0\n6 8 true 1 2 1 2 3 4 7 8\n9 2 1 11 3 10 9 2 1 11 3 10 7 8 9 2 1 11\n"
+ const module="example.test/default-spread-overlap"
+ load:=func(t *testing.T)string{
+  t.Helper()
+  if len(typedIRDefaultLocalSpreadOverlapNeutral)!=767||fmt.Sprintf("%x",sha256.Sum256([]byte(typedIRDefaultLocalSpreadOverlapNeutral)))!="f9d7ae823e356ffb811f0e9208dec1aab78a70bbef8cc717cd354eb05eea1111"||
+   len(expected)!=84||fmt.Sprintf("%x",sha256.Sum256([]byte(expected)))!="71f5d92ecafa4e43098e40ec353c32c89aa87d7ce051161bab148a69719d61f0"{t.Fatal("different exact original nil/overlap source/native oracle")}
+  return typedIRDefaultLocalSpreadOverlapNeutral
+ }
+ for _,tc:=range []struct{name string;readable bool}{{"default",false},{"readable",true}}{
+  t.Run(tc.name,func(t *testing.T){
+   stderr:=expected
+   typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t,module,"",load,4,"",&stderr,true,nil,"",tc.readable)
+  })
+ }
+}
