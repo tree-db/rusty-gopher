@@ -1416,6 +1416,15 @@ func (d *typedIRFmtDomain) value(v IRValueID)error{
         if variant!=""{return d.nativeErrorFmt()} // actual stock errorString sentinel
         immutable,err:=d.selectedImmutableTextErrorLoad(op,v);if err!=nil{return err}
         if immutable{return d.nativeErrorFmt()}
+        // The ordinary census treats every formal as nonlocal. Only
+        // an independently checked immutable predeclared float64 formal
+        // family may cross this particular formatter boundary.
+        for _,formal:=range d.fn.Params{
+            if formal==place.Symbol{
+                if family,ok:=typedIRClosedScalarFormalFamily(d.q.program,d.q.familyBindings,d.fn,v,op);ok{return d.checkReturnedFamily(op,0,family)}
+                break
+            }
+        }
         if place.Symbol==0||int(place.Symbol)>=len(d.q.program.Symbols)||!d.locals[place.Symbol]||d.escaped[place.Symbol]||d.q.program.Symbols[place.Symbol].Global{
             return fmt.Errorf("native fmt dynamic value from escaped/nonlocal storage is not yet proved")
         }

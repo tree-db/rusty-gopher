@@ -373,70 +373,28 @@ func typedIRClosedIndexedSourceOccurrences(p *IRProgram,b *typedIRInstanceBindin
 // Any retained/unentered/unknown occurrence denies the whole receipt.
 func typedIRClosedIndexedCallers(q *typedIRInterfacePlanner,target *IRFunction,ordinal int,want types.Type)(typedIRDirectFamily,bool){
  p,b:=q.program,q.familyBindings
- inst:=b.Graph.Instance(target.Instance)
- if inst==nil||inst.Origin==nil||inst.Origin.Exported()||inst.Package==nil||inst.Package.Info==nil{return nil,false}
- origin,source:=inst.Origin,inst.Package
- allUses,ok:=typedIRClosedIndexedSourceOccurrences(p,b,source,target.Package,origin)
+ rows,ok:=typedIRClosedDirectIncomingRoster(p,b,target)
  if !ok{return nil,false}
+ inst:=b.Graph.Instance(target.Instance)
+ if inst==nil||inst.Package==nil{return nil,false}
  family:=typedIRDirectFamily{}
- callerCount:=0
  files:=newTypedIRRecursiveMethodFileIndex(p)
- for _,caller:=range p.Functions{
-  if caller==nil{return nil,false}
-  calls:=map[IRSpan]*ast.CallExpr{}
-  if caller.Package==target.Package&&caller.Body!=nil&&caller.Closure==0&&!caller.InitOwner&&caller.ManualAdapter==0&&caller.localResource==nil{
-   var stack []ast.Node
-   ast.Inspect(caller.Body,func(n ast.Node)bool{
-    if n==nil{stack=stack[:len(stack)-1];return true}
-    if _,nested:=n.(*ast.FuncLit);nested{return false}
-    stack=append(stack,n)
-    call,ok:=n.(*ast.CallExpr);if !ok{return true}
-    id:=typedIRClosedIndexedCallIdent(call)
-    if id==nil||source.Info.Uses[id]!=origin{return true}
-    for _,parent:=range stack{switch parent.(type){case *ast.GoStmt,*ast.DeferStmt:return true}}
-    ref,ok:=b.Graph.Resolve(caller.Instance,call.Fun)
-    if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin!=origin||ref.Closure!=0||ref.DynamicInterface{return true}
-    // Source occurrence known only after a physical direct call to its
-    // actual concrete instance rejoins it (including other instances).
-    sp:=p.SpanNode(call);if _,duplicate:=calls[sp];sp.File==0||duplicate{calls[sp]=nil;return true}
-    calls[sp]=call
-    return true
-   })
+ var previous *IRFunction
+ var ix *typedIRStaticCallableIndex
+ var edges *typedIRClosedIndexedCensus
+ for _,row:=range rows{
+  if ordinal<0||ordinal>=len(row.call.Args)||ordinal>=len(row.op.Inputs)||row.call.Ellipsis.IsValid(){return nil,false}
+  if row.caller!=previous{
+   ix=newTypedIRStaticCallableIndex(b,row.caller,files)
+   if ix==nil||ix.base.source!=inst.Package{return nil,false}
+   edges=typedIRClosedIndexedEdges(row.caller)
+   previous=row.caller
   }
-  for _,pl:=range caller.Places{if pl.Symbol==target.Symbol{return nil,false}}
-  seen:=map[IRSpan]bool{}
-  var ix *typedIRStaticCallableIndex
-  var edges *typedIRClosedIndexedCensus
-  for _,block:=range caller.Blocks{for j,op:=range block.Instrs{
-   // Target symbol or concrete instance cannot be borrowed by a
-   // retained func, closure, deferred or indirect operation.
-   isTarget:=op.Symbol==target.Symbol||op.Instance==target.Instance
-   call,sourceSite:=calls[op.Span]
-   if !isTarget&&(!sourceSite||op.Op!=IRCall){continue}
-   if call==nil||seen[op.Span]||op.Op!=IRCall||caller.Closure!=0||caller.InitOwner||!typedIRStaticCallableFamilyBody(b,caller){return nil,false}
-   actual,ok:=typedIRRegionDirectTarget(b,caller,op)
-   if !ok||actual==nil||op.Symbol!=actual.Symbol||op.Instance!=actual.Instance{return nil,false}
-   actualInst:=b.Graph.Instance(actual.Instance)
-   if actualInst==nil||actualInst.Origin!=origin||actualInst.Signature==nil{return nil,false}
-   ref,ok:=b.Graph.Resolve(caller.Instance,call.Fun)
-   if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin!=origin||ref.Instance!=actual.Instance||ref.Closure!=0||ref.DynamicInterface||!types.Identical(ref.Signature,actualInst.Signature){return nil,false}
-   seen[op.Span]=true
-   ident:=typedIRClosedIndexedCallIdent(call)
-   if _,present:=allUses[ident];!present{return nil,false}
-   allUses[ident]=true
-   if actual!=target{if isTarget{return nil,false};continue}
-   if !isTarget||ordinal>=len(call.Args)||ordinal>=len(op.Inputs)||call.Ellipsis.IsValid(){return nil,false}
-   if ix==nil{ix=newTypedIRStaticCallableIndex(b,caller,files);if ix==nil||ix.base.source!=source{return nil,false};edges=typedIRClosedIndexedEdges(caller)}
-   at:=typedIRStaticCallablePosition{block.ID,j}
-   f,ok:=typedIRClosedIndexedLiteral(q,caller,ix,edges,call.Args[ordinal],op.Inputs[ordinal],want,at)
-   if !ok{return nil,false}
-   family=directFamilyUnion(family,f);callerCount++
-   if callerCount>4096{return nil,false}
-  }}
-  if len(seen)!=len(calls){return nil,false}
+  f,ok:=typedIRClosedIndexedLiteral(q,row.caller,ix,edges,row.call.Args[ordinal],row.op.Inputs[ordinal],want,row.at)
+  if !ok{return nil,false}
+  family=directFamilyUnion(family,f)
  }
- for _,seen:=range allUses{if !seen{return nil,false}}
- return family,callerCount>0&&len(family)>0
+ return family,len(rows)>0&&len(family)>0
 }
 
 func (q *typedIRInterfacePlanner) closedIndexedInterfaceFormalFamily(f *IRFunction,v IRValueID,load IRInstr)(typedIRDirectFamily,bool){
