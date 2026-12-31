@@ -1,0 +1,356 @@
+{
+  "schema": "M_FINALIZER_ACTUAL_STATIC_ABI_REBIND_PINS_V1",
+  "actual_source_receipt": {
+    "bytes": 36833,
+    "sha256": "54f866ccce0139137fc25f7f85a2459b85b696ac1513e055a085eb57b11fac5f"
+  },
+  "actual_observation_receipt": {
+    "bytes": 7619,
+    "sha256": "7c1336163bb01c3189b7dac906b5a73d2c8230e2f65bb72b4ed867ab10514c95"
+  },
+  "static_selected_source_inputs": {
+    "engine/page/child_ref.go": {
+      "bytes": 2159,
+      "sha256": "7dfdc51c569213a6fe2334dec56097077cc52347bbac39451286f39a298d02e2"
+    },
+    "engine/page/page.go": {
+      "bytes": 1832,
+      "sha256": "920204f9a331bd39db78a3d257cfd9b2b4f85f51eafe45ed2ac21e7278ac9dff"
+    },
+    "engine/page/value_log.go": {
+      "bytes": 134,
+      "sha256": "d947904e44d8fbf4031448e820c05901a2b27bbf11215061211897a1c5a0f4e9"
+    },
+    "engine/page/value_ptr_flags.go": {
+      "bytes": 1433,
+      "sha256": "cc54e83e652c842ec4b084b4a4da56b1a8de241a71f23b8b38cfc01b05b3e205"
+    },
+    "go.mod": {
+      "bytes": 27,
+      "sha256": "9ffc0dca4dbff083c4b1f29c8aa65a275ea2176efa868138ff9a7613ac1f2cf2"
+    },
+    "internal/node/builder.go": {
+      "bytes": 396,
+      "sha256": "0256b6783ea7eb027fc04c99eb9836c46cf35a72a34bb8408759bae0a256a49b"
+    },
+    "internal/node/internal.go": {
+      "bytes": 166,
+      "sha256": "d9839a8251ea856635f93f15fa53838924a7fc32850f3b63764df3f23d311de0"
+    },
+    "internal/node/internal_prefix.go": {
+      "bytes": 12272,
+      "sha256": "7762e7d89c9b0a806fa02930d2948f697f89f798aa5274dd8aad329d8496786a"
+    },
+    "internal/node/leaf.go": {
+      "bytes": 28821,
+      "sha256": "347506c0f13572e8378a897dbee8c6c4e703c52ec00c108f3e7d32a32af117ce"
+    },
+    "internal/node/leaf_columnar.go": {
+      "bytes": 1207,
+      "sha256": "fe86ffaa72f474af60f74267e86a55e31c88d22d671d3ed36924e0d3348ee5c7"
+    },
+    "internal/node/leaf_prefix_v2.go": {
+      "bytes": 2264,
+      "sha256": "c23f1ac75921a51ca9c9adee5ef2e62b785e699ba54f4f3c9eb693177c5a81d3"
+    },
+    "internal/node/leaf_valueptr.go": {
+      "bytes": 296,
+      "sha256": "98f2c11c12cfd386409e02d5308cd7dddfa27a827a53f173175595ff2de3910f"
+    },
+    "internal/node/node.go": {
+      "bytes": 5903,
+      "sha256": "28c9e0e250e34eda6a69010f49de8d6cc57aad8ca88b167cfb9c1111ee68d4cb"
+    },
+    "internal/node/root_bridge.go": {
+      "bytes": 398,
+      "sha256": "fd09d0e7d2b0f64577ca14b36ebfdba45ef571cad24c7f43163c74ae365dde27"
+    },
+    "internal/node/search_bridge.go": {
+      "bytes": 122,
+      "sha256": "fd8897700c43f2d575446acf73abd0f25aa276f50ab49ec924ceb6188b3b1823"
+    },
+    "internal/node/value_bridge.go": {
+      "bytes": 291,
+      "sha256": "338cacc7e530fb9b2dda5935a38c60e282ea0dfffe1a03e2f8e0108a6b2142d1"
+    },
+    "internal/tree/combined_leaf_bridge.go": {
+      "bytes": 1265,
+      "sha256": "4f06c5f54fa5231dd1f3e61427502966841faf78f65b46486b3f27259f13c81c"
+    },
+    "internal/tree/combined_leaf_state.go": {
+      "bytes": 7789,
+      "sha256": "33ec335d9c4ec0a5a217857be3b845990eb0c29aac836f4456215d1809f83eca"
+    },
+    "readonly/qualification_finalize_bridge.go": {
+      "bytes": 318,
+      "sha256": "c04674d578722ad494dc4eebdaae83eebbfd6f626a0083795b2c6d9ea8d0f161"
+    },
+    "readonly/vlog_finalize_selected.go": {
+      "bytes": 2461,
+      "sha256": "0f9c789458ed51c583b9e562ab5ab879318431aeb8840c1e4317e8bab74eabf2"
+    }
+  },
+  "static_generated_rust": {
+    "src/go/engine/page/child_ref.rs": {
+      "bytes": 11566,
+      "sha256": "13e78f54cda2ded79e1a3a657b1ba9ea9c4be1f4d8877919939dcab10e64ad34"
+    },
+    "src/go/engine/page/page.rs": {
+      "bytes": 4308,
+      "sha256": "36ebf113da288f6d791d206272db2741f44a488b431f5e26148c72ce8735c463"
+    },
+    "src/go/engine/page/value_log.rs": {
+      "bytes": 404,
+      "sha256": "72347bcf8296860138026c1c2275b14f8586fde47c268c05cdfef470984aaced"
+    },
+    "src/go/engine/page/value_ptr_flags.rs": {
+      "bytes": 4897,
+      "sha256": "eaf7a54939dd0d9b9513b62a74fe15d13b258a76718f74d8f2590db12abd4410"
+    },
+    "src/go/internal/node/builder.rs": {
+      "bytes": 6321,
+      "sha256": "980ad12ae6c42f0b790ca423eb812534e9613f6d2809af755b9d65f519344aa5"
+    },
+    "src/go/internal/node/internal.rs": {
+      "bytes": 58,
+      "sha256": "65111983e115660103ae457ba1d3b995bbbd7c86a7035196535a49d04185f74b"
+    },
+    "src/go/internal/node/internal_prefix.rs": {
+      "bytes": 146830,
+      "sha256": "7245376899c02fc70efb2957cd6fbcc84aefafa803a2dd4fbedf277a459829ac"
+    },
+    "src/go/internal/node/leaf.rs": {
+      "bytes": 394528,
+      "sha256": "e51adfb05fd5e0594f7b639dd238653dd25d3a50ac29274f8e981f10ff0110fe"
+    },
+    "src/go/internal/node/leaf_columnar.rs": {
+      "bytes": 11981,
+      "sha256": "a400b3bbc805d457b2f6c7c3274bc5d3504ece03990fecea7531da9fee8acea8"
+    },
+    "src/go/internal/node/leaf_prefix_v2.rs": {
+      "bytes": 22731,
+      "sha256": "96ea83b93ed8bf44c55424823de0522b6601fd9772f11d33a533fa1f25ccdb74"
+    },
+    "src/go/internal/node/leaf_valueptr.rs": {
+      "bytes": 1869,
+      "sha256": "aee5a7613a2a3f72b15165ed7e6a2a89007a7f4d72aa3b566c9b2ee63d86d65a"
+    },
+    "src/go/internal/node/node.rs": {
+      "bytes": 44792,
+      "sha256": "dc0bf687e3b9665dd7163e7d8661f674369ba66a0be5d77e9218b53691d933cc"
+    },
+    "src/go/internal/node/root_bridge.rs": {
+      "bytes": 5307,
+      "sha256": "64f4d4e4c0c37cfbae3b2517e4b981ea5267c9adf69c524bb306e8ad2fbf5030"
+    },
+    "src/go/internal/node/search_bridge.rs": {
+      "bytes": 1869,
+      "sha256": "d38eceb02b4698105363797c4fbb596633f5a07f41e9d7704c6a7b8f369eead2"
+    },
+    "src/go/internal/node/value_bridge.rs": {
+      "bytes": 3409,
+      "sha256": "564a18d45042ff3a8fae7af02acb2268a9d2c76bab66bbe9cdfb83275e06d7c9"
+    },
+    "src/go/internal/tree/combined_leaf_bridge.rs": {
+      "bytes": 10721,
+      "sha256": "83e1c72b8b9f010b0c15b84f93d70e87c077eff028bbb8e5c986be687f428d31"
+    },
+    "src/go/internal/tree/combined_leaf_state.rs": {
+      "bytes": 108502,
+      "sha256": "bc75e72f408b4bb2ca56aa6cf6f302d72aa4fce669ac4594a8dcaef8bb9895e3"
+    },
+    "src/go/readonly/qualification_finalize_bridge.rs": {
+      "bytes": 4783,
+      "sha256": "a6d6e48d7e72c8c083dc3a74122121c8834b891d0fb8459362953f9d597bd2ee"
+    },
+    "src/go/readonly/vlog_finalize_selected.rs": {
+      "bytes": 27847,
+      "sha256": "b15deaceaaa4c05e440cb5e441aad720906fb4c6bc53b56cf8c87f6acedb9ee7"
+    },
+    "src/go_callable.rs": {
+      "bytes": 4908,
+      "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+    },
+    "src/go_exit.rs": {
+      "bytes": 5911,
+      "sha256": "807e0c1ece03dd8958a986ba7c8cbb2e0d3b3364ce08e59ffe90a35b35eba732"
+    },
+    "src/go_fmt_scalar.rs": {
+      "bytes": 82272,
+      "sha256": "9e01c5cab2cd5f7e50b09dc7643fe2c569445924a03efdf48e24421c0f34584a"
+    },
+    "src/go_interface.rs": {
+      "bytes": 25422,
+      "sha256": "15c13a4267c3d1f5dfc2bcc5165a677566f132cf6050636cbc1af17a9d1184bc"
+    },
+    "src/go_interface_std.rs": {
+      "bytes": 27595,
+      "sha256": "5058b1f9c0d5fd3cde2c45348e32a2f02d729123070920a061692cd623b022e6"
+    },
+    "src/go_iter_startup.rs": {
+      "bytes": 1079,
+      "sha256": "ecd2b6299c76dcc8d18db6427c46aa1111d8a90239da52c0f145137cf42e3104"
+    },
+    "src/go_map.rs": {
+      "bytes": 6971,
+      "sha256": "1db3049c45580454fc6a5c727bccb1caca6af397428fd1b0c3e5946087be1116"
+    },
+    "src/go_memory.rs": {
+      "bytes": 29410,
+      "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+    },
+    "src/go_memory_types.rs": {
+      "bytes": 4626,
+      "sha256": "3c0f412973d3841be79d9643e1a3f152da3e6520e9ca8e6913d5b127fa94d54a"
+    },
+    "src/go_string_range.rs": {
+      "bytes": 2044,
+      "sha256": "b2a6ac01924729dc83eebbc3070b9c4e4d4096f5c60ebd26fe445ebd1bfa86ee"
+    },
+    "src/ir_pkg_1_g_main.rs": {
+      "bytes": 1359,
+      "sha256": "667e5f05da893dc709610f8bc98db7c8375c4f8e4623b1f7f42855dda1999cbd"
+    },
+    "src/ir_pkg_2_g_page.rs": {
+      "bytes": 762,
+      "sha256": "161d5a3d644be24e754d9e3e7a6ecee0242965a5c845b6a2f56fc48a91c8542c"
+    },
+    "src/ir_pkg_3_g_node.rs": {
+      "bytes": 4076,
+      "sha256": "703a9fc70422514b4f052b2efcfa5afcb02d60103b932e8d3784573e473b2e55"
+    },
+    "src/ir_pkg_4_g_tree.rs": {
+      "bytes": 885,
+      "sha256": "72322e461831718229502cd1e5636a570fba96911e043b4c1f6ea04175609307"
+    },
+    "src/ir_pkg_5_g_readonly.rs": {
+      "bytes": 627,
+      "sha256": "8d0e70c03c3242ab8626f0ede4afc9fcf306d04c2ea74cf459cbcb272536aa69"
+    },
+    "src/main.rs": {
+      "bytes": 693,
+      "sha256": "af7df72ec567e0366104e02aac6010932318f4ee707b693cf4ebccf9071a0577"
+    },
+    "src/typed_ir_runtime.rs": {
+      "bytes": 279,
+      "sha256": "0071dc0b22ce381a10a3cba36bc162c88f9ed3b4289132f225e32d5c5c8aa6a1"
+    }
+  },
+  "dynamic_inputs_excluded": [
+    "main.go",
+    "qualification_finalizer_probe.go"
+  ],
+  "dynamic_generated_private_excluded": [
+    "src/go/main.rs",
+    "src/go/qualification_finalizer_probe.rs"
+  ],
+  "physical_symbols": {
+    "DecodePackedValuePtr": {
+      "export": "crate::ir_pkg_2_g_page::s_59_g_DecodePackedValuePtr",
+      "physical_file": "src/go/engine/page/page.rs",
+      "signature": "pub fn s_59_g_DecodePackedValuePtr(mut v_60_g_src: crate::go_memory::Slice<u8>) -> crate::go_memory_types::Record_28 {"
+    },
+    "GetLeafKeyFlagsView": {
+      "export": "crate::ir_pkg_3_g_node::s_30_g_GetLeafKeyFlagsView",
+      "physical_file": "src/go/internal/node/leaf.rs",
+      "signature": "pub fn s_30_g_GetLeafKeyFlagsView(mut v_31_g_n: crate::go_memory::Ptr<crate::go_memory_types::Record_9>, mut v_32_g_index: u16) -> (crate::go_memory::Slice<u8>, u8, crate::go_interface::InterfaceValue) {"
+    },
+    "NewNode": {
+      "export": "crate::ir_pkg_3_g_node::s_27_g_NewNode",
+      "physical_file": "src/go/internal/node/node.rs",
+      "signature": "pub fn s_27_g_NewNode(mut v_28_g_data: crate::go_memory::Slice<u8>) -> crate::go_memory::Ptr<crate::go_memory_types::Record_9> {"
+    },
+    "ObserveInternalRootEntry": {
+      "export": "crate::ir_pkg_3_g_node::s_65_g_ObserveInternalRootEntry",
+      "physical_file": "src/go/internal/node/root_bridge.rs",
+      "signature": "pub fn s_65_g_ObserveInternalRootEntry(mut v_66_g_n: crate::go_memory::Ptr<crate::go_memory_types::Record_9>, mut v_67_g_index: u16) -> (crate::go_memory::Slice<u8>, crate::go_memory_types::Record_33, crate::go_interface::InterfaceValue) {"
+    },
+    "ObserveInternalRootSearch": {
+      "export": "crate::ir_pkg_3_g_node::s_74_g_ObserveInternalRootSearch",
+      "physical_file": "src/go/internal/node/root_bridge.rs",
+      "signature": "pub fn s_74_g_ObserveInternalRootSearch(mut v_75_g_n: crate::go_memory::Ptr<crate::go_memory_types::Record_9>, mut v_76_g_target: crate::go_memory::Slice<u8>) -> (u16, crate::go_memory_types::Record_33, bool, crate::go_interface::InterfaceValue) {"
+    },
+    "ObserveLeafSearch": {
+      "export": "crate::ir_pkg_3_g_node::s_160_g_ObserveLeafSearch",
+      "physical_file": "src/go/internal/node/search_bridge.rs",
+      "signature": "pub fn s_160_g_ObserveLeafSearch(mut v_161_g_n: crate::go_memory::Ptr<crate::go_memory_types::Record_9>, mut v_162_g_key: crate::go_memory::Slice<u8>) -> (u16, bool, crate::go_interface::InterfaceValue) {"
+    },
+    "ObserveRootValuePtr": {
+      "export": "crate::ir_pkg_3_g_node::s_71_g_ObserveRootValuePtr",
+      "physical_file": "src/go/internal/node/root_bridge.rs",
+      "signature": "pub fn s_71_g_ObserveRootValuePtr(mut v_72_g_ref: crate::go_memory_types::Record_36) -> crate::go_memory_types::Record_28 {"
+    },
+    "ObserveValueMeta": {
+      "export": "crate::ir_pkg_3_g_node::s_47_g_ObserveValueMeta",
+      "physical_file": "src/go/internal/node/value_bridge.rs",
+      "signature": "pub fn s_47_g_ObserveValueMeta(mut v_48_g_n: crate::go_memory::Ptr<crate::go_memory_types::Record_9>, mut v_49_g_index: u16) -> (u8, i64, i64, crate::go_interface::InterfaceValue) {"
+    },
+    "ObserveValueRevision": {
+      "export": "crate::ir_pkg_3_g_node::s_54_g_ObserveValueRevision",
+      "physical_file": "src/go/internal/node/value_bridge.rs",
+      "signature": "pub fn s_54_g_ObserveValueRevision(mut v_55_g_n: crate::go_memory::Ptr<crate::go_memory_types::Record_9>, mut v_56_g_index: u16) -> (u64, crate::go_interface::InterfaceValue) {"
+    },
+    "QualificationCombinedKeyFlags": {
+      "export": "crate::ir_pkg_4_g_tree::s_325_g_QualificationCombinedKeyFlags",
+      "physical_file": "src/go/internal/tree/combined_leaf_bridge.rs",
+      "signature": "pub fn s_325_g_QualificationCombinedKeyFlags(mut v_326_g_s: crate::go_memory::Ptr<crate::go_memory_types::Record_62>, mut v_327_g_index: u16) -> (crate::go_memory::Slice<u8>, u8, crate::go_interface::InterfaceValue) {"
+    },
+    "QualificationCombinedStateFacts": {
+      "export": "crate::ir_pkg_4_g_tree::s_312_g_QualificationCombinedStateFacts",
+      "physical_file": "src/go/internal/tree/combined_leaf_bridge.rs",
+      "signature": "pub fn s_312_g_QualificationCombinedStateFacts(mut v_313_g_s: crate::go_memory::Ptr<crate::go_memory_types::Record_62>) -> crate::go_memory_types::Record_93 {"
+    },
+    "QualificationFinalizeValue": {
+      "export": "crate::ir_pkg_5_g_readonly::s_205_g_QualificationFinalizeValue",
+      "physical_file": "src/go/readonly/qualification_finalize_bridge.rs",
+      "signature": "pub fn s_205_g_QualificationFinalizeValue(mut v_206_g_allow: bool, mut v_207_g_val: crate::go_memory::Slice<u8>, mut v_208_g_dst: crate::go_memory::Slice<u8>, mut v_209_g_copyResult: bool) -> (crate::go_memory::Slice<u8>, bool, u8) {"
+    },
+    "QualificationInitCombinedState": {
+      "export": "crate::ir_pkg_4_g_tree::s_315_g_QualificationInitCombinedState",
+      "physical_file": "src/go/internal/tree/combined_leaf_bridge.rs",
+      "signature": "pub fn s_315_g_QualificationInitCombinedState(mut v_316_g_s: crate::go_memory::Ptr<crate::go_memory_types::Record_62>, mut v_317_g_ref: crate::go_memory_types::Record_33, mut v_318_g_n: crate::go_memory::Ptr<crate::go_memory_types::Record_9>) -> (bool, crate::go_interface::InterfaceValue) {"
+    },
+    "QualificationNewCombinedState": {
+      "export": "crate::ir_pkg_4_g_tree::s_182_g_QualificationNewCombinedState",
+      "physical_file": "src/go/internal/tree/combined_leaf_bridge.rs",
+      "signature": "pub fn s_182_g_QualificationNewCombinedState() -> crate::go_memory::Ptr<crate::go_memory_types::Record_62> {"
+    },
+    "decodeCompactLeafPayload": {
+      "export": "crate::ir_pkg_5_g_readonly::s_424_g_decodeCompactLeafPayload",
+      "physical_file": "src/go/readonly/vlog_finalize_selected.rs",
+      "signature": "pub fn s_424_g_decodeCompactLeafPayload(mut v_425_g_payload: crate::go_memory::Slice<u8>, mut v_426_g_dst: crate::go_memory::Slice<u8>) -> (crate::go_memory::Slice<u8>, bool, crate::go_interface::InterfaceValue) {"
+    },
+    "finalizeValue": {
+      "export": "crate::ir_pkg_5_g_readonly::s_340_g_finalizeValue",
+      "physical_file": "src/go/readonly/vlog_finalize_selected.rs",
+      "signature": "pub fn s_340_g_finalizeValue(mut v_341_g_allowCompactLeaf: bool, mut v_342_g_val: crate::go_memory::Slice<u8>, mut v_343_g_dst: crate::go_memory::Slice<u8>, mut v_344_g_copyResult: bool) -> (crate::go_memory::Slice<u8>, bool, crate::go_interface::InterfaceValue) {"
+    },
+    "hasCompactLeafPayload": {
+      "export": "crate::ir_pkg_5_g_readonly::s_421_g_hasCompactLeafPayload",
+      "physical_file": "src/go/readonly/vlog_finalize_selected.rs",
+      "signature": "pub fn s_421_g_hasCompactLeafPayload(mut v_422_g_payload: crate::go_memory::Slice<u8>) -> bool {"
+    },
+    "isTemplateEncodedPayload": {
+      "export": "crate::ir_pkg_5_g_readonly::s_430_g_isTemplateEncodedPayload",
+      "physical_file": "src/go/readonly/vlog_finalize_selected.rs",
+      "signature": "pub fn s_430_g_isTemplateEncodedPayload(mut v_431_g_payload: crate::go_memory::Slice<u8>) -> bool {"
+    },
+    "main": {
+      "export": "crate::ir_pkg_1_g_main::s_11_g_main",
+      "physical_file": "src/go/main.rs",
+      "signature": "pub fn s_11_g_main() -> () {"
+    },
+    "qualificationFinalizerNativeProbe": {
+      "export": "crate::ir_pkg_1_g_main::s_26_g_qualificationFinalizerNativeProbe",
+      "physical_file": "src/go/qualification_finalizer_probe.rs",
+      "signature": "pub fn s_26_g_qualificationFinalizerNativeProbe() -> () {"
+    }
+  },
+  "outer_startup": [
+    "    crate::go_iter_startup::initialize();",
+    "    crate::ir_pkg_3_g_node::s_12_g_init_vars_3();",
+    "    crate::ir_pkg_5_g_readonly::s_13_g_init_vars_5();",
+    "    crate::ir_pkg_1_g_main::s_11_g_main();"
+  ],
+  "scope": "Observed actual retained source union only; fresh future physical members must equal these exact pins, not guessed IDs. Complete independent prior/current body and recursive carrier review still mandatory before assembly/runtime. Fresh input-bearing main/probe and complete manifest/source/SDK/DB actual separately checked without historical values transplanted."
+}

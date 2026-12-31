@@ -1,0 +1,103 @@
+{
+  "schema": "M_FINALIZER_CURRENT_OBSERVED_HOST_SEAM_V1",
+  "base": "48acdb0c0cb0cc5e68e8ad24e8e791d7ce28a925",
+  "base_file": "testdata/typed_ir/treedb_readonly_vlog_owned_read/vlog_read.rs",
+  "base_sha": "56b27e3092dc5bfd0d8f06824c185c1db39de71c1ba2ffea1f564368f2af3f71",
+  "base_bytes": 18218,
+  "derived_bytes": 23346,
+  "derived_sha": "ceacba36a2126ff828c747733fb7b7b705821850108e33571637de9cde507e81",
+  "changes": [
+    {
+      "name": "variant",
+      "old_bytes": 52,
+      "old_sha": "a9d6797ab21bf080bf70f2c7fa022ea19d6d5b6ed2687e5b83832cdee861996e",
+      "new_bytes": 152,
+      "new_sha": "a8f08d7643119c4f68ae7dc7c84f9061a1af9edd98cb39e7ae02b1a18d1b95c7",
+      "old": "    DifferentOwnerMetadata,\n    CheckpointFrontier,\n",
+      "new": "    DifferentOwnerMetadata,\n    CheckpointFrontier,\n    // Original contract/unknown generated tag is not an original Go error.\n    GeneratedFinalizer,\n"
+    },
+    {
+      "name": "seam",
+      "old_bytes": 1292,
+      "old_sha": "9596319d5724f203f1e4279b0f166927598981d6d17aecfaf9edf8ed1418dc73",
+      "new_bytes": 5210,
+      "new_sha": "9e908d7ec3c38bed9e307c4e43711287d41d2db7d562530bf9c9b6c0d96d9842",
+      "old": "/// Original finalizeValue for the owned Read/ReadUnsafe return path.\n/// Both original public methods call readTo(ptr, nil, true). The\n/// result is always independent owned bytes, including nonnil empty.\n/// Destination-buffer reuse and Go error identity remain separate ABI work.\nfn finalize(allow_compact:bool,val:&[u8],maximum_decoded:usize)->Result<Vec<u8>,ReadFault>{\n    if allow_compact && val.len()>=12 && &val[..8]==COMPACT_MAGIC {\n        let pref=u16::from_le_bytes([val[8],val[9]]) as usize;\n        let suff=u16::from_le_bytes([val[10],val[11]]) as usize;\n        if pref<16 || pref+suff>4096 || 12+pref+suff>4096 || 12+pref+suff!=val.len() {\n            return Err(ReadFault::Corrupt);\n        }\n        if 4096>maximum_decoded {return Err(ReadFault::DecodedBudget{length:4096,maximum:maximum_decoded});}\n        let mut page=vec![0u8;4096];\n        page[..pref].copy_from_slice(&val[12..12+pref]);\n        page[4096-suff..].copy_from_slice(&val[12+pref..]);\n        return Ok(page);\n    }\n    if val.len()>=4 && val[0]==b'T' && val[1]==b'M' && val[2]==1 && val[3]&1!=0 {\n        return Err(ReadFault::UnsupportedTemplatePayload);\n    }\n    if val.len()>maximum_decoded {return Err(ReadFault::DecodedBudget{length:val.len(),maximum:maximum_decoded});}\n    Ok(val.to_vec())\n}\n\n",
+      "new": "/// Actual generated post-decompression finalizer for the bounded owned-read path.\n/// The scalar compact check below is allocation/shape validation only: output\n/// is exclusively the original generated Go function's returned Slice.\n#[derive(Clone,Copy)]\nstruct FinalizeOrigin { ptr:ReadPtr, grouped:bool }\nthread_local! {\n    static FINALIZER_EVENTS:std::cell::RefCell<Vec<String>>=const{std::cell::RefCell::new(Vec::new())};\n    static FINALIZER_ATTEMPTS:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};\n}\n#[cfg(test)]\nfn finalizer_attempts()->usize { FINALIZER_ATTEMPTS.with(std::cell::Cell::get) }\n\n/// The driver writes this private ledger once, in an owned create-new file.\n/// It must not export raw row content or digests in public artifacts.\npub(crate) fn write_finalizer_ledger(path:&std::path::Path)->std::io::Result<()>{\n    use std::io::Write;\n    let mut out=std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;\n    let attempts=FINALIZER_ATTEMPTS.with(std::cell::Cell::get);\n    FINALIZER_EVENTS.with(|events|{\n        writeln!(out,\"RG_GENERATED_FINALIZER_V1\\t{attempts}\")?;\n        for row in events.borrow().iter(){writeln!(out,\"{}\",row)?;}\n        out.flush()\n    })\n}\n\nfn finalize_from_origin(origin:Option<FinalizeOrigin>,allow_compact:bool,val:&[u8],maximum_decoded:usize)->Result<Vec<u8>,ReadFault>{\n    use crate::go_memory::Slice;\n    use crate::ir_pkg_5_g_readonly::{\n        s_205_g_QualificationFinalizeValue,s_421_g_hasCompactLeafPayload,s_430_g_isTemplateEncodedPayload\n    };\n    use sha2::{Digest,Sha256};\n    // A bounded independent input. The host always requests an owned\n    // result (original Read/ReadUnsafe: nil dst, copyResult=true).\n    let n=i64::try_from(val.len()).map_err(|_|ReadFault::GeneratedFinalizer)?;\n    let input=Slice::literal(val.to_vec());\n    if input.is_nil()||input.len()!=n||input.cap()!=n{return Err(ReadFault::GeneratedFinalizer);}\n    let compact=allow_compact && s_421_g_hasCompactLeafPayload(input.clone());\n    let (class,expected_len,expected_tag)=if compact{\n        if val.len()<12{return Err(ReadFault::GeneratedFinalizer);}\n        let pref=usize::from(u16::from_le_bytes([val[8],val[9]]));\n        let suff=usize::from(u16::from_le_bytes([val[10],val[11]]));\n        // Invalid compact must still go to actual original typed Corrupt;\n        // it is proven before any page allocation in the original body.\n        if pref<16 || pref+suff>4096 || 12+pref+suff>4096 || 12+pref+suff!=val.len(){\n            (\"compact-invalid\",0usize,1u8)\n        }else{\n            if 4096>maximum_decoded{return Err(ReadFault::DecodedBudget{length:4096,maximum:maximum_decoded});}\n            (\"compact\",4096,0)\n        }\n    }else if s_430_g_isTemplateEncodedPayload(input.clone()){\n        // Template sentinel precedes ordinary decoded budget.\n        (\"template\",0,2)\n    }else{\n        if val.len()>maximum_decoded{return Err(ReadFault::DecodedBudget{length:val.len(),maximum:maximum_decoded});}\n        (\"ordinary\",val.len(),0)\n    };\n    FINALIZER_ATTEMPTS.with(|count|{\n        count.set(count.get().checked_add(1).ok_or(ReadFault::GeneratedFinalizer)?);\n        Ok::<(),ReadFault>(())\n    })?;\n    let (out,used,tag)=s_205_g_QualificationFinalizeValue(allow_compact,input.clone(),Slice::default(),true);\n    // Unknown tags or surprising return contract are not original sentinels.\n    // Reject, never substitute a host result or synthesize reconstructed bytes.\n    if tag!=expected_tag||used||input.to_vec().as_slice()!=val{return Err(ReadFault::GeneratedFinalizer);}\n    if tag!=0 {\n        if !out.is_nil()||out.len()!=0||out.cap()!=0{return Err(ReadFault::GeneratedFinalizer);}\n    }else{\n        let expected=i64::try_from(expected_len).map_err(|_|ReadFault::GeneratedFinalizer)?;\n        if out.is_nil()||out.len()!=expected||out.cap()<expected{return Err(ReadFault::GeneratedFinalizer);}\n        if n>0&&expected>0&&out.index_place(0).address().same(&input.index_place(0).address()){\n            return Err(ReadFault::GeneratedFinalizer);\n        }\n    }\n    // Only a checked original successful output is copied to independent\n    // host-owned bytes. This is not an alternative decoder.\n    let observed=out.to_vec();\n    if let Some(site)=origin{\n        #[cfg(test)]\n        let context=crate::reader_driver::finalizer_context().unwrap_or_else(||\"unit\".to_owned());\n        #[cfg(not(test))]\n        let context=crate::reader_driver::finalizer_context().ok_or(ReadFault::GeneratedFinalizer)?;\n        let event=format!(\"finalize\\t{}\\t{}\\t{}\\t{}\\t{}\\t{}\\t{}\\t{}\\t{:x}\\t{}\\t{:x}\\t{}\",\n          context,site.ptr.file_id,site.ptr.offset,site.ptr.length,site.grouped,allow_compact,class,val.len(),\n          Sha256::digest(val),observed.len(),Sha256::digest(&observed),tag);\n        FINALIZER_EVENTS.with(|events|events.borrow_mut().push(event));\n    }\n    match tag{\n        0=>Ok(observed),\n        1=>Err(ReadFault::Corrupt),\n        2=>Err(ReadFault::UnsupportedTemplatePayload),\n        _=>Err(ReadFault::GeneratedFinalizer),\n    }\n}\n#[cfg(test)]\nfn finalize(allow_compact:bool,val:&[u8],maximum_decoded:usize)->Result<Vec<u8>,ReadFault>{\n    finalize_from_origin(None,allow_compact,val,maximum_decoded)\n}\n\n"
+    },
+    {
+      "name": "grouped",
+      "old_bytes": 94,
+      "old_sha": "5d7b4888864987b2bbfecaccda07eeeb4a2b3bb0746d6eb2a1acb3fe2e196328",
+      "new_bytes": 145,
+      "new_sha": "078081799480bdb14172bdb879b2b4d84eb1d71753b89e1fa753fc8b34b5f150",
+      "old": "    finalize(allow_compact,&raw[offsets[ix] as usize..offsets[ix+1] as usize],maximum_decoded)",
+      "new": "    finalize_from_origin(Some(FinalizeOrigin{ptr,grouped:true}),allow_compact,&raw[offsets[ix] as usize..offsets[ix+1] as usize],maximum_decoded)"
+    },
+    {
+      "name": "ungrouped",
+      "old_bytes": 47,
+      "old_sha": "dfa075183742fa3989122e46a6bf936d12b43f1d84bb9cf69888566bd25c8611",
+      "new_bytes": 99,
+      "new_sha": "4686bffc79d716fd23a46234753f3c30074f36de6b8a6d04ed0787ea8c883c35",
+      "old": "        finalize(meta,&payload,maximum_decoded)",
+      "new": "        finalize_from_origin(Some(FinalizeOrigin{ptr,grouped:false}),meta,&payload,maximum_decoded)"
+    },
+    {
+      "name": "test-startup",
+      "old_bytes": 18,
+      "old_sha": "4cac18b5000313ba15852f94c069b02f102aee3aa5baa2747412488b22e55209",
+      "new_bytes": 222,
+      "new_sha": "cac3a84725e4c1f0f31ca1d3b21feaf1fd3a957512b1f9fb837b759827e4ffa6",
+      "old": "    use super::*;\n",
+      "new": "    use super::*;\n    fn initialize_original_finalizer(){\n        crate::go_iter_startup::initialize();\n        crate::ir_pkg_3_g_node::s_12_g_init_vars_3();\n        crate::ir_pkg_5_g_readonly::s_13_g_init_vars_5();\n    }\n"
+    },
+    {
+      "name": "test-grouped_original_offsets_trailer_hints_and_no_silent_fallback",
+      "old_bytes": 73,
+      "old_sha": "f9508ece5eab94e186aba8b8e1176bc7f582d9cafef3a14ae032de788023e7db",
+      "new_bytes": 114,
+      "new_sha": "1ae735f0d8f50172fb1ffcf6284821572d80b5bb5ce94d5f31c0cdd9d6fb498b",
+      "old": "    fn grouped_original_offsets_trailer_hints_and_no_silent_fallback() {\n",
+      "new": "    fn grouped_original_offsets_trailer_hints_and_no_silent_fallback() {\n        initialize_original_finalizer();\n"
+    },
+    {
+      "name": "test-actual_host_checksum_flag_hint_and_subindex_error_classes",
+      "old_bytes": 69,
+      "old_sha": "59bad12ac87cad3e363a9d2b1910421720d81b2a8fab168fe9ba95dc45fb1982",
+      "new_bytes": 110,
+      "new_sha": "37d2e8e6de488c035329c76854d58d1a8c203a5bd5c4464841317b6ce98cfa6e",
+      "old": "    fn actual_host_checksum_flag_hint_and_subindex_error_classes() {\n",
+      "new": "    fn actual_host_checksum_flag_hint_and_subindex_error_classes() {\n        initialize_original_finalizer();\n"
+    },
+    {
+      "name": "test-checkpoint_frontier_owned_read",
+      "old_bytes": 41,
+      "old_sha": "1c87e8be503004c8818f4811b7470cf0d3539f67033b836883d954c267cc0232",
+      "new_bytes": 82,
+      "new_sha": "3c2d381f4282eb515ff2f05ee94f9ada52c3a772c7ced8b372eb146deedf6f35",
+      "old": "    fn checkpoint_frontier_owned_read(){\n",
+      "new": "    fn checkpoint_frontier_owned_read(){\n        initialize_original_finalizer();\n"
+    },
+    {
+      "name": "test-source_compact_reconstitution_template_and_empty_owned_result",
+      "old_bytes": 73,
+      "old_sha": "f0f824e9623e56d3bbc7c3aa899a49bafc459ffae61d8a5b33ecfd4bf276f9ec",
+      "new_bytes": 114,
+      "new_sha": "64fb18edad04dde9a8d2f50a4044b38b8fcbf0922a37b2c0583f8910f8c51e1b",
+      "old": "    fn source_compact_reconstitution_template_and_empty_owned_result() {\n",
+      "new": "    fn source_compact_reconstitution_template_and_empty_owned_result() {\n        initialize_original_finalizer();\n"
+    },
+    {
+      "name": "unit-controls",
+      "old_bytes": 167,
+      "old_sha": "ef695d4a2f19f5760c3b218175c8543629c9d19261b9e3c65c25e1c0ec0edc3a",
+      "new_bytes": 806,
+      "new_sha": "e19411bec3004a96d8fb5d3d5628059e81da3dc889b8a192e6f4fe2a22da4bcc",
+      "old": "        let out=finalize(true,&compact,4096).unwrap();\n        assert!(matches!(finalize(true,&compact,4095),Err(ReadFault::DecodedBudget{length:4096,maximum:4095})));",
+      "new": "        let before=finalizer_attempts();\n        let out=finalize(true,&compact,4096).unwrap();\n        assert_eq!(finalizer_attempts(),before+1);\n        assert!(matches!(finalize(true,&compact,4095),Err(ReadFault::DecodedBudget{length:4096,maximum:4095})));\n        assert_eq!(finalizer_attempts(),before+1);\n        let mut malformed=compact.clone();malformed[8]=15;\n        assert!(matches!(finalize(true,&malformed,0),Err(ReadFault::Corrupt)));\n        assert_eq!(finalizer_attempts(),before+2);\n        assert!(matches!(finalize(false,b\"TM\\x01\\x01\",0),Err(ReadFault::UnsupportedTemplatePayload)));\n        assert_eq!(finalizer_attempts(),before+3);\n        assert!(matches!(finalize(false,b\"x\",0),Err(ReadFault::DecodedBudget{length:1,maximum:0})));\n        assert_eq!(finalizer_attempts(),before+3);"
+    }
+  ],
+  "inverse": true,
+  "scope": "Exact private mechanical draft. Not a repository file, no execution. Future assembler must verify current actual fresh ABI before applying these fixed symbol IDs or rederive against independently observed new IDs."
+}

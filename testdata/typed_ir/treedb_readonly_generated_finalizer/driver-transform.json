@@ -1,0 +1,20 @@
+{
+  "schema": "M_FINALIZER_PRIVATE_DRIVER_ROUTE_CONTEXT_V1",
+  "base": "48acdb0c0cb0cc5e68e8ad24e8e791d7ce28a925",
+  "path": "testdata/typed_ir/treedb_readonly_generated_combined_scan/reader_driver.rs",
+  "old_sha": "72fdad49561a9aadd3286a5b7ff146453989f922ef99beba8d8760ea1ad04c79",
+  "old_bytes": 11747,
+  "new_sha": "f93dedc452ea5c812bc6795456783f42923f86413cd7cb75f4032a6e034e20ca",
+  "new_bytes": 12542,
+  "operations": [
+    {
+      "old": "pub(crate) fn scan_context()->Option<(bool,String)>{ACTIVE_SCAN.with(|cell|cell.borrow().clone())}\n",
+      "new": "pub(crate) fn scan_context()->Option<(bool,String)>{ACTIVE_SCAN.with(|cell|cell.borrow().clone())}\n/// Private actual call context only; no expected digest or answer enters Rust.\npub(crate) fn finalizer_context()->Option<String>{\n    let route=ACTIVE_ROUTE.with(|cell|cell.borrow().as_ref().map(|r|{\n        format!(\"point:{}:{}:{}:{}:{:x}\",r.verify,r.method,r.boundary,r.kind,Sha256::digest(&r.key))\n    }));\n    let scan=ACTIVE_SCAN.with(|cell|cell.borrow().as_ref().map(|(verify,tag)|format!(\"scan:{verify}:{tag}\")));\n    match (route,scan){(Some(r),None)=>Some(r),(None,Some(s))=>Some(s),_=>None}\n}\nfn write_finalizer_ledger()->io::Result<()>{\n    let path=env::var_os(\"RG_FINALIZER_LEDGER\").ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,\"missing private finalizer ledger\"))?;\n    crate::vlog_read::write_finalizer_ledger(Path::new(&path))\n}\n"
+    },
+    {
+      "old": ".and_then(|_|crate::generated_combined::write_scan_ledger())",
+      "new": ".and_then(|_|crate::generated_combined::write_scan_ledger()).and_then(|_|write_finalizer_ledger())"
+    }
+  ],
+  "inverse": true
+}
