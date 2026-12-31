@@ -18,6 +18,7 @@ type typedIRDefaultLocalSpreadSite struct {
  call *ast.CallExpr
  lhs,base,tail *ast.Ident
  tailObject *types.Var
+ tailView *ast.SliceExpr
 }
 
 func typedIRDefaultLocalSpreadSourceSite(p *IRProgram,src *Package,a *ast.AssignStmt,owner *types.Var)(typedIRDefaultLocalSpreadSite,bool){
@@ -26,12 +27,26 @@ func typedIRDefaultLocalSpreadSourceSite(p *IRProgram,src *Package,a *ast.Assign
  lhs,lok:=a.Lhs[0].(*ast.Ident);call,cok:=a.Rhs[0].(*ast.CallExpr)
  if !lok||!cok||!call.Ellipsis.IsValid()||len(call.Args)!=2{return out,false}
  builtin,bok:=call.Fun.(*ast.Ident);base,aok:=call.Args[0].(*ast.Ident);tail,tok:=call.Args[1].(*ast.Ident)
+ var view *ast.SliceExpr
+ if !tok{
+  view,tok=call.Args[1].(*ast.SliceExpr)
+  if !tok||view.Slice3||view.Max!=nil{return out,false}
+  tail,tok=view.X.(*ast.Ident)
+  if !tok{return out,false}
+  // First admit only direct slice headers and literal integer bounds.
+  // No computed base, call, effectful bound, or general computed grant.
+  for _,bound:=range []ast.Expr{view.Low,view.High}{
+   if bound==nil{continue}
+   literal,ok:=bound.(*ast.BasicLit)
+   if !ok||literal.Kind!=token.INT{return out,false}
+  }
+ }
  if !bok||!aok||!tok||src.Info.Uses[builtin]!=types.Universe.Lookup("append"){return out,false}
  dst,dok:=src.Info.Uses[lhs].(*types.Var);other,ook:=src.Info.Uses[tail].(*types.Var)
  if !dok||!ook||dst==nil||other==nil||owner!=nil&&dst!=owner||src.Info.Uses[base]!=dst||
   dst.Pkg()!=src.Type||other.Pkg()!=src.Type||dst.Parent()==src.Type.Scope()||other.Parent()==src.Type.Scope()||
   p.SpanNode(call).File==0{return out,false}
- return typedIRDefaultLocalSpreadSite{a,call,lhs,base,tail,other},true
+ return typedIRDefaultLocalSpreadSite{a,call,lhs,base,tail,other,view},true
 }
 
 func typedIRDefaultLocalSpreadUniqueValue(f *IRFunction,v IRValueID,def,use typedIRStaticCallablePosition)bool{
@@ -120,6 +135,55 @@ func typedIRDefaultLocalSpreadUses(p *IRProgram,f *IRFunction,src *Package,obj *
  for id,actual:=range src.Info.Uses{if actual==obj&&!sourceUses[id]{return nil,false}}
  for id:=range writes{if !sourceUses[id]{return nil,false}}
  return read,true
+}
+
+// Authenticate the one actual sampled destination header followed by the
+// source slice view's direct header and literal bounds, in source order.
+// Nothing else may run in this interval. The append consumes the view once;
+// the caller separately authenticates the immediate same-owner write.
+func typedIRDefaultLocalSpreadViewOperands(storage *typedIRExplicitReceiverStorage,site typedIRDefaultLocalSpreadSite,op IRInstr,at typedIRStaticCallablePosition,actual types.Type)bool{
+ if storage==nil||site.tailView==nil||site.tailView.X!=site.tail||site.tailView.Slice3||site.tailView.Max!=nil||len(op.Inputs)!=2{return false}
+ p,f,ix:=storage.p,storage.f,storage.index
+ view:=site.tailView
+ receipt:=map[typedIRStaticCallablePosition]bool{}
+ // This is an independent receipt, not a partial failed direct-tail
+ // authentication. Only the verified symbol check below remains shared.
+ s:=&typedIRExplicitReceiverStorage{b:storage.b,p:p,f:f,index:ix,source:storage.source,activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},authenticated:receipt,operandBlock:at.block}
+ header:=op.Inputs[0];headerOp,ok:=ix.producer(header);headerAt:=ix.positions[header]
+ if !ok||headerOp.Op!=IRLoad||headerAt.block!=at.block||!typedIRMethodSiteIdentical(s.actual(site.base),actual)||
+  !s.value(site.base,header,actual,at,0,false){return false}
+ tail:=op.Inputs[1];tailOp,ok:=ix.producer(tail);viewAt:=ix.positions[tail]
+ if !ok||tailOp.Op!=IRSliceView||viewAt.block!=at.block||viewAt.index+1!=at.index||
+  !typedIRMethodSiteIdentical(s.actual(view),actual)||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,tail),actual)||
+  tailOp.Type!=op.Type||tailOp.Type==0||int(tailOp.Type)>=len(p.Types)||p.Types[tailOp.Type].ID!=tailOp.Type||
+  !typedIRMethodSiteIdentical(p.Types[tailOp.Type].Go,actual){return false}
+ var mask uint8
+ nodes:=[]ast.Expr{view.X}
+ for k,bound:=range []ast.Expr{view.Low,view.High}{
+  if bound==nil{continue}
+  literal,ok:=bound.(*ast.BasicLit);if !ok||literal.Kind!=token.INT{return false}
+  mask|=1<<uint(k);nodes=append(nodes,bound)
+ }
+ if len(tailOp.Inputs)!=len(nodes)||!reflect.DeepEqual(tailOp,IRInstr{Op:IRSliceView,Inputs:tailOp.Inputs,Results:[]IRValueID{tail},Type:tailOp.Type,Span:p.SpanNode(view),BoundMask:mask}){return false}
+ prior:=headerAt
+ for k,node:=range nodes{
+  id:=tailOp.Inputs[k];producer,ok:=ix.producer(id);pos:=ix.positions[id]
+  want:=typedIRMethodSiteValueType(p,f,id)
+  if !ok||want==nil||pos.block!=at.block||pos.index<=prior.index||pos.index>=viewAt.index{return false}
+  if k==0{
+   if !typedIRMethodSiteIdentical(want,actual)||producer.Op!=IRLoad{return false}
+  }else{
+   kind,ok:=types.Unalias(want).Underlying().(*types.Basic)
+   if !ok||kind.Info()&types.IsInteger==0||producer.Op!=IRConst{return false}
+  }
+  s.after=prior
+  if !s.value(node,id,want,viewAt,0,false)||!typedIRDefaultLocalSpreadUniqueValue(f,id,pos,viewAt){return false}
+  prior=pos
+ }
+ receipt[viewAt]=true
+ for pos:=range receipt{if pos.block!=at.block||pos.index<headerAt.index||pos.index>viewAt.index{return false}}
+ for k:=headerAt.index;k<=viewAt.index;k++{if !receipt[typedIRStaticCallablePosition{at.block,k}]{return false}}
+ return typedIRDefaultLocalSpreadUniqueValue(f,header,headerAt,at)&&typedIRDefaultLocalSpreadUniqueValue(f,tail,viewAt,at)
 }
 
 func(e irRustEmitter) defaultLocalSpreadAppendSite(i IRInstr)bool{
@@ -239,12 +303,14 @@ func(e irRustEmitter) defaultLocalSpreadAppendSite(i IRInstr)bool{
    seenSites[op.Span]=true
    store:=block.Instrs[j+1]
    storage:=&typedIRExplicitReceiverStorage{b:b,p:p,f:f,index:ix,source:src,activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{}}
-   for k,expr:=range []*ast.Ident{site.base,site.tail}{
-    value:=op.Inputs[k];producer,ok:=ix.producer(value);want:=storage.actual(expr)
-    expected:=point{block.ID,j-2+k}
-    if !ok||producer.Op!=IRLoad||ix.positions[value]!=expected||!typedIRMethodSiteIdentical(want,actual)||
-     !storage.value(expr,value,actual,at,0,false)||!typedIRDefaultLocalSpreadUniqueValue(f,value,expected,at){return false}
-   }
+   if site.tailView==nil{
+    for k,expr:=range []*ast.Ident{site.base,site.tail}{
+     value:=op.Inputs[k];producer,ok:=ix.producer(value);want:=storage.actual(expr)
+     expected:=point{block.ID,j-2+k}
+     if !ok||producer.Op!=IRLoad||ix.positions[value]!=expected||!typedIRMethodSiteIdentical(want,actual)||
+      !storage.value(expr,value,actual,at,0,false)||!typedIRDefaultLocalSpreadUniqueValue(f,value,expected,at){return false}
+    }
+   }else if !typedIRDefaultLocalSpreadViewOperands(storage,site,op,at,actual){return false}
    if !typedIRNoGrowthPlainOp(store)||store.Op!=IRStore||store.Symbol!=0||store.Token!=token.ILLEGAL||store.Constant!=nil||
     store.Type!=0||store.Span!=p.SpanNode(site.assignment)||len(store.Inputs)!=1||store.Inputs[0]!=op.Results[0]||len(store.Results)!=0||len(store.Places)!=1||
     !storage.symbol(site.lhs,store.Places[0],actual)||!typedIRDefaultLocalSpreadUniqueValue(f,op.Results[0],at,point{block.ID,j+1}){return false}

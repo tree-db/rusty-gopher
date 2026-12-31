@@ -38,6 +38,30 @@ func main() {
 }
 `
 
+const typedIRDefaultLocalSpreadViewNeutral = `package main
+
+func exercise(a, b []byte) {
+	var out []byte
+	out = append(out, a[1:3]...)
+	first := out
+	out = append(out, out[:2]...)
+	out[2] = 9
+	same := &first[0] == &out[0]
+	first[1] = 8
+	before := out
+	out = append(out, b[1:]...)
+	detach := &before[0] != &out[0]
+	out[0] = 7
+	out = append(out, out[:0]...)
+	println(len(first), cap(first), len(before), cap(before), len(out), cap(out))
+	println(same, detach, first[0], first[1], before[2], out[0], out[1], out[2], out[len(out)-1])
+}
+
+func main() {
+	exercise([]byte{1, 2, 3, 4}, []byte{10, 11, 12, 13, 14, 15, 16, 17, 18})
+}
+`
+
 func typedIRDefaultLocalSpreadActual(t *testing.T,source string)(*IRProgram,*typedIRInterfacePlanner){
  t.Helper()
  p:=diagnosticCheckedCommand(t,source)
@@ -79,6 +103,11 @@ func main(){var out []int; var empty []int; out=append(out,empty...);println(out
   {"self-overlap",`package main
 func main(){var out []int; tail:=[]int{5,6};out=append(out,tail...);out=append(out,out...);println(len(out),cap(out),out[3])}
 `,2},
+  {"computed-view",typedIRDefaultLocalSpreadViewNeutral,4},
+  {"renamed-computed-view",strings.ReplaceAll(strings.ReplaceAll(typedIRDefaultLocalSpreadViewNeutral,"exercise","collect"),"out","dst"),4},
+  {"mixed-direct-full-view",`package main
+func main(){var d []int;a:=[]int{1,2};d=append(d,a[:]...);d=append(d,a...);println(len(d),cap(d))}
+`,2},
  }{t.Run(tc.name,func(t *testing.T){
   p,q:=typedIRDefaultLocalSpreadActual(t,tc.source);sites:=typedIRDefaultLocalSpreadEmitters(p,q)
   if len(sites)!=tc.count{t.Fatal("different actual spread site roster",len(sites))}
@@ -112,8 +141,23 @@ func main(){var d []int;a:=[]int{1};d=append(d,a...);p:=&d;println(len(*p))}
 func size(a []int)int{return len(a)}
 func main(){var d []int;a:=[]int{1};d=append(d,a...);println(size(d))}
 `},
-  {"computed-tail",`package main
-func main(){var d []int;a:=[]int{1,2};d=append(d,a[:1]...);println(len(d))}
+  {"computed-call",`package main
+func sample(a []int) []int{return a}
+func main(){var d []int;a:=[]int{1,2};d=append(d,sample(a)...);println(len(d))}
+`},
+  {"computed-view-base",`package main
+func sample(a []int) []int{return a}
+func main(){var d []int;a:=[]int{1,2};d=append(d,sample(a)[:1]...);println(len(d))}
+`},
+  {"computed-view-bound",`package main
+func bound()int{return 1}
+func main(){var d []int;a:=[]int{1,2};d=append(d,a[:bound()]...);println(len(d))}
+`},
+  {"dynamic-view-bound",`package main
+func main(){var d []int;a:=[]int{1,2};n:=1;d=append(d,a[:n]...);println(len(d))}
+`},
+  {"three-index-view",`package main
+func main(){var d []int;a:=[]int{1,2};d=append(d,a[:1:2]...);println(len(d))}
 `},
   {"reference-element",`package main
 func main(){var d []*int;n:=1;a:=[]*int{&n};d=append(d,a...);println(len(d))}
@@ -223,6 +267,76 @@ func TestTypedIRDefaultLocalSpreadProductionParity(t *testing.T){
   t.Run(tc.name,func(t *testing.T){
    stderr:=expected
    typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t,module,"",load,4,"",&stderr,true,nil,"",tc.readable)
+  })
+ }
+}
+
+func TestTypedIRDefaultLocalSpreadViewCopiedControls(t *testing.T){
+ p,q:=typedIRDefaultLocalSpreadActual(t,typedIRDefaultLocalSpreadViewNeutral)
+ sites:=typedIRDefaultLocalSpreadEmitters(p,q)
+ if len(sites)!=4{t.Fatal("different actual view roster")}
+ e:=sites[0];f:=e.fn;at:=e.instructionIndex;block:=e.block
+ i:=f.Blocks[block].Instrs[at]
+ if !e.defaultLocalSpreadAppendSite(i){t.Fatal("initial actual computed view receipt absent")}
+ view:=&f.Blocks[block].Instrs[at-1]
+ if view.Op!=IRSliceView||view.BoundMask!=3||len(view.Inputs)!=3||len(f.Params)!=2{t.Fatal("different actual initial view geometry")}
+ base:=&f.Blocks[block].Instrs[at-4]
+ if base.Op!=IRLoad||len(base.Places)!=1||len(base.Results)!=1||base.Results[0]!=view.Inputs[0]{t.Fatal("different actual view base")}
+ pid:=base.Places[0];savedPlace:=f.Places[pid]
+ if savedPlace.Symbol!=f.Params[0]||p.Symbols[f.Params[1]].Type!=savedPlace.Type{t.Fatal("different same-typed view counterpart")}
+ f.Places[pid].Symbol=f.Params[1]
+ if err:=verifyTypedIR(p);err!=nil{f.Places[pid]=savedPlace;t.Fatal("copied view base retarget not ordinary valid",err)}
+ if e.defaultLocalSpreadAppendSite(i){f.Places[pid]=savedPlace;t.Fatal("same-typed view base retarget accepted")}
+ f.Places[pid]=savedPlace
+ savedInputs:=view.Inputs
+ view.Inputs=[]IRValueID{savedInputs[0],savedInputs[2],savedInputs[1]}
+ if err:=verifyTypedIR(p);err!=nil{view.Inputs=savedInputs;t.Fatal("copied view bounds swap not ordinary valid",err)}
+ if e.defaultLocalSpreadAppendSite(i){view.Inputs=savedInputs;t.Fatal("reordered view bounds accepted")}
+ view.Inputs=savedInputs
+ // Deliberately malformed bound-mask metadata must refuse; no claim
+ // that this adversarial copied view is ordinary-verifier valid.
+ savedMask:=view.BoundMask
+ view.BoundMask=5
+ if e.defaultLocalSpreadAppendSite(i){view.BoundMask=savedMask;t.Fatal("copied non-source view mask accepted")}
+ view.BoundMask=savedMask
+ low,high:=&f.Blocks[block].Instrs[at-3],&f.Blocks[block].Instrs[at-2]
+ if low.Op!=IRConst||high.Op!=IRConst||low.Results[0]!=view.Inputs[1]||high.Results[0]!=view.Inputs[2]{t.Fatal("different actual bound producers")}
+ savedConstant:=low.Constant
+ low.Constant=high.Constant
+ if err:=verifyTypedIR(p);err!=nil{low.Constant=savedConstant;t.Fatal("copied view constant not ordinary valid",err)}
+ if e.defaultLocalSpreadAppendSite(i){low.Constant=savedConstant;t.Fatal("copied view constant accepted")}
+ low.Constant=savedConstant
+ src:=p.SourcePackage(f.Package);var sourceBase *ast.Ident
+ ast.Inspect(f.Body,func(n ast.Node)bool{
+  c,ok:=n.(*ast.CallExpr);if ok&&p.SpanNode(c)==i.Span{
+   if v,ok:=c.Args[1].(*ast.SliceExpr);ok{sourceBase,_=v.X.(*ast.Ident)}
+  };return true
+ })
+ if sourceBase==nil||src.Info.Uses[sourceBase]==nil{t.Fatal("missing actual view source base")}
+ binding:=src.Info.Uses[sourceBase];delete(src.Info.Uses,sourceBase)
+ if e.defaultLocalSpreadAppendSite(i){src.Info.Uses[sourceBase]=binding;t.Fatal("omitted view source base binding accepted")}
+ src.Info.Uses[sourceBase]=binding
+ if err:=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+ for _,site:=range sites{
+  op:=site.fn.Blocks[site.block].Instrs[site.instructionIndex]
+  if !site.defaultLocalSpreadAppendSite(op){t.Fatal("restored actual view family receipt absent")}
+ }
+}
+
+func TestTypedIRDefaultLocalSpreadViewProductionParity(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ const expected="2 8 4 8 12 16\ntrue true 2 8 9 7 8 9 18\n"
+ const module="example.test/computed-spread-tail"
+ load:=func(t *testing.T)string{
+  t.Helper()
+  if len(typedIRDefaultLocalSpreadViewNeutral)!=577||fmt.Sprintf("%x",sha256.Sum256([]byte(typedIRDefaultLocalSpreadViewNeutral)))!="e7e281232d5fbebb44fce10ed97d4745eec062853896e440ce98e64d7f803d98"||
+   len(expected)!=39||fmt.Sprintf("%x",sha256.Sum256([]byte(expected)))!="2c3ad19a0d06f69ad877fe6d0903536ee5919069b25071b565a5dce448fc49be"{t.Fatal("different exact measured source/native view capacity oracle")}
+  return typedIRDefaultLocalSpreadViewNeutral
+ }
+ for _,tc:=range []struct{name string;readable bool}{{"default",false},{"readable",true}}{
+  t.Run(tc.name,func(t *testing.T){
+   stderr:=expected
+   typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t,module,"",load,2,"",&stderr,true,nil,"",tc.readable)
   })
  }
 }
