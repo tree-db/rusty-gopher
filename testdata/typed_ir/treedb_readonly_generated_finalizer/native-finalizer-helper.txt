@@ -1,0 +1,151 @@
+package readonly
+
+import (
+ "bytes"
+ "crypto/sha256"
+ "encoding/binary"
+ "fmt"
+ "path/filepath"
+ "treedb.dev/engine/page"
+ "treedb.dev/internal/crc"
+ "treedb.dev/internal/limits"
+ "treedb.dev/internal/node"
+)
+
+const qualificationFinalizerMaxRecord = 4 * 1024 * 1024
+const qualificationFinalizerMaxProof = 64 * 1024 * 1024
+
+type QualificationFinalizerRecord struct {
+ FileID uint32
+ Offset uint64
+ AllowCompact bool
+ SegmentParent string
+ SegmentName string
+ SegmentSize int64
+ Header []byte
+ Body []byte
+ Grouped bool
+ Raw []byte
+ Offsets []uint32
+}
+type QualificationFinalizerRow struct {
+ Role string
+ RootIndex int
+ RowIndex int
+ KeyHex string
+ Pointer page.ValuePtr
+ RecordIndex int
+ SubIndex int
+ Payload []byte
+ CompactMarker bool
+ CompactApplied bool
+ Output []byte
+ UsedDst bool
+ NilOutput bool
+ OwnedCopy bool
+ PublicReadEqual bool
+}
+type QualificationFinalizerProof struct {
+ Schema string
+ Geometry QualificationLongGeometry
+ Records []QualificationFinalizerRecord
+ Rows []QualificationFinalizerRow
+}
+func QualificationFinalizeValue(allow bool,val,dst []byte,copyResult bool)([]byte,bool,uint8){
+ out,used,err:=finalizeValue(allow,val,dst,copyResult)
+ if err==nil{return out,used,0}
+ if err==ErrCorrupt{return out,used,1}
+ if err==ErrUnsupportedTemplatePayload{return out,used,2}
+ return out,used,3
+}
+func qualificationFinalizerReadRecord(s *vlogStore,ptr page.ValuePtr)(QualificationFinalizerRecord,error){
+ var out QualificationFinalizerRecord
+ if ptr.Offset<4||ptr.Offset>uint64(1<<63-1){return out,fmt.Errorf("private actual pointer offset")}
+ seg,err:=s.getSegment(ptr.FileID);if err!=nil{return out,err}
+ start:=int64(ptr.Offset-4)
+ lane,_:=decodeFileID(ptr.FileID)
+ parent:=filepath.Base(filepath.Dir(filepath.FromSlash(seg.path)))
+ if seg.fileID!=ptr.FileID||seg.size<vlogHeaderSize||start>seg.size-vlogHeaderSize||seg.allowCompactLeaf!=allowsCompactLeafPayload(lane,seg.path){return out,fmt.Errorf("private actual local segment profile/bounds")}
+ hdr:=make([]byte,vlogHeaderSize)
+ n,err:=seg.reader.ReadAt(hdr,start);if err!=nil||n!=len(hdr){return out,fmt.Errorf("private actual native record header")}
+ if hdr[4]!=vlogVersion||hdr[5]&^recordFlagGrouped!=0{return out,fmt.Errorf("private actual header identity")}
+ size:=binary.LittleEndian.Uint32(hdr[16:20])
+ if int64(size)>seg.size-start-vlogHeaderSize||uint64(size)+vlogHeaderSize>qualificationFinalizerMaxRecord||limits.MaxRecordSize>0&&int64(vlogHeaderSize)+int64(size)>limits.MaxRecordSize||!page.ValuePtrRecordLengthHintMatches(ptr,uint32(vlogHeaderWithoutCRC)+size){return out,fmt.Errorf("private actual record size/hint")}
+ body:=make([]byte,int(size));if size>0{
+  n,err=seg.reader.ReadAt(body,start+vlogHeaderSize);if err!=nil||n!=len(body){return out,fmt.Errorf("private actual native record payload")}
+ }
+ if !s.verifyChecksums||crc.ChecksumParts(hdr[4:],body)!=binary.LittleEndian.Uint32(hdr[:4]){return out,fmt.Errorf("private actual native record checksum")}
+ out=QualificationFinalizerRecord{FileID:ptr.FileID,Offset:ptr.Offset,AllowCompact:seg.allowCompactLeaf,SegmentParent:parent,SegmentName:filepath.Base(seg.path),SegmentSize:seg.size,Header:hdr,Body:body,Grouped:hdr[5]&recordFlagGrouped!=0}
+ if !out.Grouped{
+  if binary.LittleEndian.Uint64(hdr[8:16])==0{return out,fmt.Errorf("private actual non-grouped record identity")}
+  out.Raw=body
+ }else{
+  raw,offsets,k,e:=s.decodeGroupedBody(body);if e!=nil{return out,e}
+  if k<=0||k>maxFrameK||uint64(len(raw))>qualificationFinalizerMaxRecord||uint64(offsets[k])!=uint64(len(raw)){return out,fmt.Errorf("private actual grouped bounds")}
+  out.Raw=raw
+  out.Offsets=append([]uint32(nil),offsets[:k+1]...)
+ }
+ return out,nil
+}
+func QualificationCaptureFinalizer(db *DB,g QualificationLongGeometry,pages []QualificationCombinedPage)(QualificationFinalizerProof,error){
+ out:=QualificationFinalizerProof{Schema:"TREEDB_ORIGINAL_READONLY_FINALIZER_NATIVE_V1",Geometry:g}
+ if db==nil||db.closed.Load()||len(pages)!=len(g.Leaves){return out,fmt.Errorf("different actual native geometry")}
+ type recordKey struct{File uint32;Offset uint64}
+ seen:=make(map[recordKey]int)
+ total:=0
+ observe:=func(role string,root,row int,key string,ptr page.ValuePtr)error{
+  rk:=recordKey{ptr.FileID,ptr.Offset}
+  ri,ok:=seen[rk]
+  if !ok{
+   rec,e:=qualificationFinalizerReadRecord(db.vlog,ptr);if e!=nil{return e}
+   total+=len(rec.Header)+len(rec.Body)+len(rec.Raw);if total>qualificationFinalizerMaxProof{return fmt.Errorf("private native proof budget")}
+   ri=len(out.Records);seen[rk]=ri;out.Records=append(out.Records,rec)
+  }
+  rec:=out.Records[ri]
+  if !page.ValuePtrRecordLengthHintMatches(ptr,uint32(vlogHeaderWithoutCRC)+uint32(len(rec.Body))){return fmt.Errorf("different actual shared record hint")}
+  ix:=0
+  val:=rec.Raw
+  if rec.Grouped{
+   ix=int(page.ValuePtrSubIndex(ptr))
+   if ix<0||ix+1>=len(rec.Offsets)||rec.Offsets[ix]>rec.Offsets[ix+1]||uint64(rec.Offsets[ix+1])>uint64(len(rec.Raw)){return fmt.Errorf("private actual selected grouped sub-index")}
+   val=rec.Raw[rec.Offsets[ix]:rec.Offsets[ix+1]]
+  }
+  var input []byte
+  if val!=nil{input=make([]byte,len(val));copy(input,val)}
+  before:=sha256.Sum256(input)
+  compact:=hasCompactLeafPayload(input)
+  finalized,used,err:=finalizeValue(rec.AllowCompact,input,nil,true);if err!=nil{return err}
+  actual,e:=db.vlog.Read(ptr);if e!=nil{return e}
+  if used||finalized==nil||actual==nil||!bytes.Equal(finalized,actual){return fmt.Errorf("different original direct/public native VLog output")}
+  if sha256.Sum256(input)!=before{return fmt.Errorf("private original finalizer changed input")}
+  owned:=true
+  if len(input)>0&&len(finalized)>0{
+   owned=&input[0]!=&finalized[0]
+   saved:=sha256.Sum256(finalized);input[0]^=1
+   owned=owned&&sha256.Sum256(finalized)==saved
+   input[0]^=1
+  }
+  if !owned||sha256.Sum256(input)!=before||!bytes.Equal(input,val){return fmt.Errorf("different original owned output")}
+  total+=len(input)+len(finalized);if total>qualificationFinalizerMaxProof{return fmt.Errorf("private native proof budget")}
+  out.Rows=append(out.Rows,QualificationFinalizerRow{role,root,row,key,ptr,ri,ix,input,compact,rec.AllowCompact&&compact,finalized,used,finalized==nil,owned,true})
+  return nil
+ }
+ for root,p:=range pages{
+  if p.RootIndex!=root||fmt.Sprintf("%x",sha256.Sum256(p.Data))!=g.Leaves[root].SHA256{return out,fmt.Errorf("different actual physical page")}
+  if e:=observe("leaf",root,-1,"",p.Ref.Log.ValuePtr());e!=nil{return out,e}
+  leafOutput:=out.Rows[len(out.Rows)-1].Output
+  if !bytes.Equal(leafOutput,p.Data){return out,fmt.Errorf("different native decoded leaf bytes")}
+  n:=node.NewNodeView(p.Data)
+  for i,row:=range g.Leaves[root].Keys{
+   key,flags,e:=n.GetLeafKeyFlagsView(uint16(i));if e!=nil{return out,e}
+   if fmt.Sprintf("%x",key)!=row.KeyHex||flags!=row.Flags{return out,fmt.Errorf("different actual native leaf key/flags")}
+   _,ptr,vflags,_,e:=n.GetLeafValueViewWithRevision(uint16(i));if e!=nil{return out,e}
+   if flags!=vflags{return out,fmt.Errorf("different actual native value flags")}
+   if flags&(node.FlagPointer|node.FlagTombstone)==node.FlagPointer{
+    if e:=observe("value",root,i,row.KeyHex,ptr);e!=nil{return out,e}
+   }
+  }
+  if fmt.Sprintf("%x",sha256.Sum256(p.Data))!=g.Leaves[root].SHA256{return out,fmt.Errorf("native observation changed page")}
+ }
+ return out,nil
+}

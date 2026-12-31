@@ -1,0 +1,133 @@
+package main
+
+import (
+ "bytes"
+ "crypto/sha256"
+ "encoding/hex"
+ "encoding/json"
+ "fmt"
+ "os"
+ "path/filepath"
+ "strings"
+
+ "treedb.dev/engine/page"
+ "treedb.dev/internal/valuelog"
+ "treedb.dev/readonly"
+)
+type builderFixture struct{Name string;DataHex string;SHA256 string}
+type compactInput struct{
+ Source string
+ BuilderName string
+ BuilderSHA256 string
+ BuilderPage []byte
+ Payload []byte
+}
+type control struct{
+ Name string
+ Allow bool
+ CopyResult bool
+ InputBefore []byte
+ DstBefore []byte
+ DstLen int
+ DstCap int
+ Overlap bool
+ Output []byte
+ OutputCap int
+ UsedDst bool
+ Kind uint8
+ AliasInput bool
+ AliasDst bool
+ InputAfter []byte
+ DstAfter []byte
+ OwnedMutation bool
+}
+type proof struct{
+ Schema string
+ Native readonly.QualificationFinalizerProof
+ Compact compactInput
+ Controls []control
+}
+func clone(b []byte)[]byte{if b==nil{return nil};v:=make([]byte,len(b));copy(v,b);return v}
+func filled(n int)[]byte{v:=make([]byte,n);for i:=range v{v[i]=0xa5};return v}
+func one(name string,allow,copyResult,overlap bool,input,dst []byte)control{
+ c:=control{Name:name,Allow:allow,CopyResult:copyResult,InputBefore:clone(input),DstBefore:clone(dst[:cap(dst)]),DstLen:len(dst),DstCap:cap(dst),Overlap:overlap}
+ out,used,kind:=readonly.QualificationFinalizeValue(allow,input,dst,copyResult)
+ c.Output,c.OutputCap,c.UsedDst,c.Kind=clone(out),cap(out),used,kind
+ c.AliasInput=len(out)>0&&len(input)>0 && &out[0]==&input[0]
+ c.AliasDst=len(out)>0&&cap(dst)>0 && &out[0]==&dst[:cap(dst)][0]
+ c.InputAfter,c.DstAfter=clone(input),clone(dst[:cap(dst)])
+ if kind==0&&!used&&!c.AliasInput&&len(input)>0&&len(out)>0{
+  expected:=sha256.Sum256(out)
+  input[0]^=1;c.OwnedMutation=sha256.Sum256(out)==expected;input[0]^=1
+ }
+ if kind>2{panic("unknown original finalizer sentinel")}
+ return c
+}
+func chooseCompact(n readonly.QualificationFinalizerProof,builder string)compactInput{
+ for _,row:=range n.Rows{
+  if row.CompactApplied{return compactInput{Source:"real-native",Payload:clone(row.Payload)}}
+ }
+ raw,e:=os.ReadFile(builder);if e!=nil{panic(e)}
+ var fixtures []builderFixture
+ if e=json.Unmarshal(raw,&fixtures);e!=nil||len(fixtures)!=6{panic("different original Builder roster")}
+ for _,f:=range fixtures{
+  data,e:=hex.DecodeString(f.DataHex);if e!=nil||len(data)!=page.PageSize||fmt.Sprintf("%x",sha256.Sum256(data))!=f.SHA256{panic("different original Builder page")}
+  payload,compacted,e:=valuelog.MaybeCompactLeafLogPayload(data)
+  if e!=nil{panic(e)}
+  if compacted{
+   if len(payload)>=len(data){panic("different actual compact payload")}
+   return compactInput{"original-builder",f.Name,f.SHA256,clone(data),clone(payload)}
+  }
+ }
+ panic("no genuine original Builder compact payload")
+}
+func controls(c compactInput)[]control{
+ p:=c.Payload
+ if len(p)<28||len(p)>=page.PageSize{panic("different genuine compact control input")}
+ malformed:=clone(p[:12])
+ malformed=append(malformed,'T','M',1,1) // benign private invalid shape; compact outer marker remains.
+ backing:=filled(page.PageSize);copy(backing,p)
+ cases:=[]control{
+  one("owned-nil",false,true,false,nil,nil),
+  one("owned-empty",false,true,false,[]byte{},nil),
+  one("owned-ordinary",false,true,false,[]byte{1,0,255,7},nil),
+  one("ordinary-no-copy",false,false,false,[]byte{1,0,255,7},nil),
+  one("ordinary-dst",false,true,false,[]byte{1,0,255,7},filled(12)[:0]),
+  one("empty-dst",false,true,false,[]byte{},filled(12)[:0]),
+  one("short-template-ordinary",true,true,false,[]byte{'T','M',1},nil),
+  one("template-sentinel",true,true,false,[]byte{'T','M',1,1,7},nil),
+  one("real-compact-owned",true,true,false,clone(p),nil),
+  one("real-compact-no-copy-flag",true,false,false,clone(p),nil),
+  one("real-compact-dst",true,true,false,clone(p),filled(page.PageSize)[:0]),
+  one("compact-not-allowed",false,true,false,clone(p),nil),
+  one("compact-short-magic",true,true,false,clone(p[:8]),nil),
+  one("compact-short-header",true,true,false,clone(p[:11]),nil),
+  one("malformed-compact-before-template",true,true,false,clone(malformed),nil),
+  one("malformed-compact-not-allowed",false,true,false,clone(malformed),nil),
+  one("compact-overlap-observe-only",true,true,true,backing[:len(p)],backing[:0]),
+ }
+ return cases
+}
+func main(){
+ if len(os.Args)!=4{panic("private native observer expects DB, Builder fixture and fresh proof")}
+ dir,builder,dest:=os.Args[1],os.Args[2],os.Args[3]
+ for _,p:=range []string{dir,builder,dest}{if !filepath.IsAbs(p)||filepath.Clean(p)!=p{panic("noncanonical private path")}}
+ for _,p:=range []string{dir,builder,filepath.Dir(dest)}{resolved,e:=filepath.EvalSymlinks(p);if e!=nil||resolved!=p{panic("nonphysical private path")}}
+ rel,e:=filepath.Rel(dir,dest);if e!=nil||rel=="."||(rel!=".."&&!strings.HasPrefix(rel,".."+string(filepath.Separator))){panic("output inside DB")}
+ if _,e=os.Lstat(dest);!os.IsNotExist(e){panic("output not fresh")}
+ db,e:=readonly.Open(readonly.Options{Dir:dir,VerifyChecksums:true});if e!=nil{panic(e)}
+ defer db.Close()
+ g,e:=readonly.QualificationCaptureLongGeometry(db);if e!=nil{panic(e)}
+ pages,e:=readonly.QualificationCaptureCombinedPages(db,g);if e!=nil{panic(e)}
+ native,e:=readonly.QualificationCaptureFinalizer(db,g,pages);if e!=nil{panic(e)}
+ if e=db.Close();e!=nil{panic(e)}
+ c:=chooseCompact(native,builder)
+ rows:=controls(c)
+ for _,r:=range rows{if r.Name=="real-compact-owned"&&(!bytes.Equal(r.InputBefore,c.Payload)||r.Kind!=0){panic("different actual genuine compact control")}}
+ raw,e:=json.Marshal(proof{"TREEDB_ORIGINAL_FINALIZER_PROOF_V1",native,c,rows});if e!=nil{panic(e)}
+ if len(raw)>128*1024*1024{panic("private actual proof budget")}
+ f,e:=os.OpenFile(dest,os.O_WRONLY|os.O_CREATE|os.O_EXCL,0600);if e!=nil{panic(e)}
+ if _,e=f.Write(append(raw,'\n'));e!=nil{f.Close();panic(e)}
+ if e=f.Sync();e!=nil{f.Close();panic(e)}
+ if e=f.Close();e!=nil{panic(e)}
+}

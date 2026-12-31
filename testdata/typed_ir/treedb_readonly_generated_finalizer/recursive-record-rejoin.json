@@ -1,0 +1,96 @@
+{
+  "schema": "M_FINALIZER_ACTUAL_RECURSIVE_RECORD_ABI_EQUALITY_V1",
+  "old_full_type": {
+    "bytes": 4626,
+    "sha256": "a097d5a48e25fb9a02e75344183275c0f0d778a919ee1c3440a3e838eeda1072"
+  },
+  "new_full_type": {
+    "bytes": 4626,
+    "sha256": "3c0f412973d3841be79d9643e1a3f152da3e6520e9ca8e6913d5b127fa94d54a"
+  },
+  "records": [
+    {
+      "old_id": 8,
+      "new_id": 9,
+      "old_bytes": 998,
+      "old_sha": "7c554172f4762cfec0ad15a034bef8fa1fd90e65e5ae091f83bbb47593f46819",
+      "new_bytes": 998,
+      "new_sha": "dc5268d105bb617ae2792742e337125096c496c96f64c7af9332f4fa9ad0503d",
+      "exact_nested_record_rename_only": true
+    },
+    {
+      "old_id": 13,
+      "new_id": 14,
+      "old_bytes": 278,
+      "old_sha": "229bd54d627fa6f782a82faf82e9c180c98ca03779ba8c5a2ba45fadb5e10921",
+      "new_bytes": 278,
+      "new_sha": "dc3541ce03de379a20fe93dce7b59d84e0cf00e2f76a99424881bca7928c37ae",
+      "exact_nested_record_rename_only": true
+    },
+    {
+      "old_id": 18,
+      "new_id": 19,
+      "old_bytes": 267,
+      "old_sha": "00331274faa80f2139d8391debe59aa24a19108293935f713e3a0db3282086fe",
+      "new_bytes": 267,
+      "new_sha": "29f8d567d08c19629a0885f8b86a1f80997246bfbd5709d0852473ce72bb8b77",
+      "exact_nested_record_rename_only": true
+    },
+    {
+      "old_id": 27,
+      "new_id": 28,
+      "old_bytes": 106,
+      "old_sha": "9037e483168984f53dd74a9c85b08725a5be4ee9883449644f84e59adfedd9b5",
+      "new_bytes": 106,
+      "new_sha": "ae4f74f70e29606b966cbfb4fc12d636801d969ec1db7ac20e444edf1251d539",
+      "exact_nested_record_rename_only": true
+    },
+    {
+      "old_id": 32,
+      "new_id": 33,
+      "old_bytes": 128,
+      "old_sha": "3be4729831e8f72ea04e4add8f719f8b544be0e45009cb3e8266be1133887135",
+      "new_bytes": 128,
+      "new_sha": "12101e821bc0cb96a3a84535ecb16fa93e1f7a7eb60bbd56489b1455b4b3a54e",
+      "exact_nested_record_rename_only": true
+    },
+    {
+      "old_id": 35,
+      "new_id": 36,
+      "old_bytes": 145,
+      "old_sha": "bd6843ac290b416bada475e9e4dfe0049d69b8cca88debc6f4850db51d3066f9",
+      "new_bytes": 145,
+      "new_sha": "f8b1318d9c866706bef4c293d32ed5df4e759db02d6bb8976fe476b03950fd1b",
+      "exact_nested_record_rename_only": true
+    },
+    {
+      "old_id": 60,
+      "new_id": 62,
+      "old_bytes": 687,
+      "old_sha": "27f634f55b7afdd0d3c4ea1e6b60396759ba479576e2778a382c1f4f68e0e0ef",
+      "new_bytes": 687,
+      "new_sha": "dbe7e6c15c8c0eae96f58929887071e603560a7149b35c2c9663df1a2c47cf98",
+      "exact_nested_record_rename_only": true
+    },
+    {
+      "old_id": 88,
+      "new_id": 93,
+      "old_bytes": 442,
+      "old_sha": "de04721368143196969563111916e4f4316012a0dfde5bc9f46b5e92b6b7a48f",
+      "new_bytes": 442,
+      "new_sha": "4f4d026def6ad4658a10364cf76066c95d62a8ca1d8eaa564f88cb63548feb8e",
+      "exact_nested_record_rename_only": true
+    }
+  ],
+  "exact_mapping": {
+    "8": 9,
+    "13": 14,
+    "18": 19,
+    "27": 28,
+    "32": 33,
+    "35": 36,
+    "60": 62,
+    "88": 93
+  },
+  "scope": "Actual old retained protected A19 selected crate and new actual finalizer union full static type carriers verified; recursive host-visible field names/types/order identical after exact nested record identifiers only. No linking or function body proof by this equality alone."
+}
