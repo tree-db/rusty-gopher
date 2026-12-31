@@ -626,7 +626,7 @@ func main() {
 
 func typedIROfficialList2Source(t *testing.T)map[string]string{
  t.Helper()
- const module="example.test/official-list2\n\ngo 1.23\n"
+ const module="module example.test/official-list2\n\ngo 1.23\n"
  if runtime.Version()!="go1.26.3"{t.Fatal("different pinned official list2 toolchain")}
  raw:=[]byte(typedIROfficialList2Original)
  hash:=sha1.New()

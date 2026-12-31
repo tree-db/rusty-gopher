@@ -345,3 +345,32 @@ func TestTypedIRPlainPanicMixedTerminalReturnCopies(t *testing.T){
  check("copied forbidden return target",false,func(){b.Term=oldTerm})
  if err:=emitTypedIR(p,q);err!=nil{t.Fatal("actual restored source emission",err)}
 }
+
+// Runtime qualification of the independently proved constant-return
+// suffix in the mixed terminal owner: the normal path returns, and
+// the selected failure path terminates before its unreachable return.
+func TestTypedIRPlainPanicMixedTerminalReturnProductionParity(t *testing.T){
+ for _,row:=range []struct{mode,stderr string;status int}{
+  {"0","normal\n",0},
+  {"1","panic: x=7 q=\"checked\"\n",2},
+ }{
+  t.Run(row.mode,func(t *testing.T){
+   const module="example.test/terminal-return-mixed"
+   typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+    layout:"readable",canonicalStockFmt:true,
+    source:map[string]string{"go.mod":"module "+module+"\n\ngo 1.23\n","main.go":typedIRPlainPanicTerminalReturnNeutralSource(row.mode,"return false")},
+    aliases:map[string]string{module:"terminal_return_mixed"},packages:map[string]string{"main.go":module},
+    expectedExit:row.status,expectedStderr:row.stderr,
+    verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+     t.Helper()
+     for _,dir:=range []string{plain,readable}{
+      raw:=readFile(dir,"src/go/main.rs")
+      if bytes.Count(raw,[]byte("crate::go_fmt_scalar::render("))!=4||
+       bytes.Count(raw,[]byte("crate::typed_ir_runtime::write_bytes(&go_panic_message)"))!=4||
+       !bytes.Contains(raw,[]byte(".diagnostic_address_bytes()")){t.Fatal("different actual mixed terminal return source roster")}
+     }
+    },
+   })
+  })
+ }
+}
