@@ -2,7 +2,7 @@
   "schema": "rusty-gopher-core-shard-topology/v1",
   "legacy_sha256": "a12b9db942da5d7e10f6526c398c8bd04ae4522e4e5088dbe09c2b8e0bb8319e",
   "legacy_git_blob": "317b837325c8fa4f4e4f641a34479a9333f02134",
-  "workflow_sha256": "43edeb907013535b977b951074fe265e31808a5527bb627d02cc530ec2d897a6",
+  "workflow_sha256": "4a2a6b2bc82f667c7143fef185b1652a169f76b69d32c3a2437b4fa1a8d62b9d",
   "header_sha256": "9003e06074c2658fdf7360c5f41e26bec755fdc6f52b2308a9bb9c305e226760",
   "legacy_step_sha256": {
     "2": "461e044e33f24e6fd9ef422f240943652a7807222b2a681de5db3a562b6ffe93",
@@ -282,7 +282,7 @@
   },
   "jobs_sha256": {
     "core_a": {
-      "configuration": "e8c80415b238abe0ac128cd0a83854262e6771efd715040abd292a89738b6d02",
+      "configuration": "6c68658814a0ed752d2f7dc49ffa7df9557d5f421235951dc0df64a24662c87e",
       "steps": [
         "461e044e33f24e6fd9ef422f240943652a7807222b2a681de5db3a562b6ffe93",
         "9e50987a475e5f886915f12bd6920c6b69f234c044b6d056764a2f1873b1ae13",

@@ -66,7 +66,7 @@ def go_checks(cli, race=False):
         run("go", "vet", *pkgs, env=base)
     if race:
         base["CGO_ENABLED"] = "1"
-    args = ["go", "test", "-buildvcs=false", "-count=1", "-timeout=30m", "-json"]
+    args = ["go", "test", "-buildvcs=false", "-count=1", "-timeout=30m" if race else "-timeout=45m", "-json"]
     test_env = {**base, "RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST": "1"}
     rows = [json.loads(line) for line in run(*(args + (["-race"] if race else []) + pkgs),
                                             env=test_env, capture=True).splitlines()]

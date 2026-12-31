@@ -1,0 +1,239 @@
+{
+  "schema": "M_GROUPED_PARSER_ACTUAL_RETAINED_UNION_HOST_REBIND_V1",
+  "protected_readback": "44563f23cf2bf3ca059acef10aa85c3700ac49a4",
+  "historical_union_source": "9778a2989afbd64aace630e4b61a4438d319fbd3",
+  "actual_rejoin": {
+    "bytes": 61141,
+    "sha256": "b36afc11bd0195012b9d121ba268639d821585b7a851da63ef7013514fc202fc",
+    "status": "PASS_EXACT_BIJECTIVE_ID_REBIND_ONLY"
+  },
+  "source_of_prior_host": "Exact protected A19 inputs and previously merged finalizer transforms reproduced all exact recorded prior host hashes; then symbolic reviewed grouped changes only; no emitted original source altered.",
+  "actual_startup": [
+    "crate::go_iter_startup::initialize();",
+    "crate::ir_pkg_3_g_node::s_16_g_init_vars_3();",
+    "crate::ir_pkg_5_g_valuelog::s_17_g_init_vars_5();",
+    "crate::ir_pkg_6_g_readonly::s_18_g_init_vars_6();",
+    "crate::ir_pkg_1_g_main::s_15_g_main();"
+  ],
+  "rows": [
+    {
+      "name": "generated_keyflags.rs",
+      "prior_bytes": 11625,
+      "prior_sha": "a9495e115516991af9e67d4c9c7b1bde5515082abcb327cb1b50f2d3c4c7eb73",
+      "symbolic_bytes": 11625,
+      "symbolic_sha": "a9495e115516991af9e67d4c9c7b1bde5515082abcb327cb1b50f2d3c4c7eb73",
+      "pre_startup_operations": [],
+      "actual_token_mapping": {
+        "Record_9": "Record_9",
+        "ir_pkg_3_g_node": "ir_pkg_3_g_node",
+        "s_27_g_NewNode": "s_33_g_NewNode",
+        "s_30_g_GetLeafKeyFlagsView": "s_36_g_GetLeafKeyFlagsView",
+        "s_47_g_ObserveValueMeta": "s_53_g_ObserveValueMeta",
+        "s_54_g_ObserveValueRevision": "s_60_g_ObserveValueRevision",
+        "ir_pkg_2_g_page": "ir_pkg_2_g_page",
+        "s_59_g_DecodePackedValuePtr": "s_65_g_DecodePackedValuePtr",
+        "s_160_g_ObserveLeafSearch": "s_173_g_ObserveLeafSearch"
+      },
+      "token_counts": {
+        "Record_9": 3,
+        "ir_pkg_3_g_node": 5,
+        "s_27_g_NewNode": 1,
+        "s_30_g_GetLeafKeyFlagsView": 1,
+        "s_47_g_ObserveValueMeta": 1,
+        "s_54_g_ObserveValueRevision": 1,
+        "ir_pkg_2_g_page": 1,
+        "s_59_g_DecodePackedValuePtr": 1,
+        "s_160_g_ObserveLeafSearch": 1
+      },
+      "post_operations": [],
+      "derived_bytes": 11625,
+      "derived_sha": "6f4fc51a4b699624ec5e6279b0408f3b1ad8bc8f6e0165cccf4711e832aba04d",
+      "exact_inverse": true
+    },
+    {
+      "name": "generated_root.rs",
+      "prior_bytes": 9408,
+      "prior_sha": "f80d854c678fd21dc692c260e5d02e71fe291ac3a17c79e9dbe86d43029b7123",
+      "symbolic_bytes": 9408,
+      "symbolic_sha": "f80d854c678fd21dc692c260e5d02e71fe291ac3a17c79e9dbe86d43029b7123",
+      "pre_startup_operations": [],
+      "actual_token_mapping": {
+        "Record_9": "Record_9",
+        "Record_33": "Record_33",
+        "ir_pkg_3_g_node": "ir_pkg_3_g_node",
+        "s_27_g_NewNode": "s_33_g_NewNode",
+        "s_65_g_ObserveInternalRootEntry": "s_71_g_ObserveInternalRootEntry",
+        "s_71_g_ObserveRootValuePtr": "s_77_g_ObserveRootValuePtr",
+        "s_74_g_ObserveInternalRootSearch": "s_80_g_ObserveInternalRootSearch"
+      },
+      "token_counts": {
+        "Record_9": 3,
+        "Record_33": 7,
+        "ir_pkg_3_g_node": 5,
+        "s_27_g_NewNode": 1,
+        "s_65_g_ObserveInternalRootEntry": 1,
+        "s_71_g_ObserveRootValuePtr": 2,
+        "s_74_g_ObserveInternalRootSearch": 1
+      },
+      "post_operations": [],
+      "derived_bytes": 9408,
+      "derived_sha": "0523e747359293b0ab95e517a34024de5c60caa4146befc4cd42c905a0b01c58",
+      "exact_inverse": true
+    },
+    {
+      "name": "root_read.rs",
+      "prior_bytes": 11584,
+      "prior_sha": "f566e9a71ac861ac14f24cf0ea77d8be1ab79b46a8d8208cbf1643c87a5678fb",
+      "symbolic_bytes": 11584,
+      "symbolic_sha": "f566e9a71ac861ac14f24cf0ea77d8be1ab79b46a8d8208cbf1643c87a5678fb",
+      "pre_startup_operations": [],
+      "actual_token_mapping": {},
+      "token_counts": {},
+      "post_operations": [],
+      "derived_bytes": 11584,
+      "derived_sha": "f566e9a71ac861ac14f24cf0ea77d8be1ab79b46a8d8208cbf1643c87a5678fb",
+      "exact_inverse": true
+    },
+    {
+      "name": "generated_combined.rs",
+      "prior_bytes": 10062,
+      "prior_sha": "fdce2bb7581bb11e1d98b608004db18c78e0c19c281138215d6a6b5b2d8eff15",
+      "symbolic_bytes": 10062,
+      "symbolic_sha": "fdce2bb7581bb11e1d98b608004db18c78e0c19c281138215d6a6b5b2d8eff15",
+      "pre_startup_operations": [],
+      "actual_token_mapping": {
+        "Record_9": "Record_9",
+        "Record_33": "Record_33",
+        "Record_62": "Record_64",
+        "Record_93": "Record_101",
+        "ir_pkg_4_g_tree": "ir_pkg_4_g_tree",
+        "s_312_g_QualificationCombinedStateFacts": "s_346_g_QualificationCombinedStateFacts",
+        "s_182_g_QualificationNewCombinedState": "s_195_g_QualificationNewCombinedState",
+        "ir_pkg_3_g_node": "ir_pkg_3_g_node",
+        "s_27_g_NewNode": "s_33_g_NewNode",
+        "s_315_g_QualificationInitCombinedState": "s_349_g_QualificationInitCombinedState",
+        "s_325_g_QualificationCombinedKeyFlags": "s_359_g_QualificationCombinedKeyFlags"
+      },
+      "token_counts": {
+        "Record_9": 3,
+        "Record_33": 8,
+        "Record_62": 3,
+        "Record_93": 2,
+        "ir_pkg_4_g_tree": 4,
+        "s_312_g_QualificationCombinedStateFacts": 1,
+        "s_182_g_QualificationNewCombinedState": 1,
+        "ir_pkg_3_g_node": 1,
+        "s_27_g_NewNode": 1,
+        "s_315_g_QualificationInitCombinedState": 1,
+        "s_325_g_QualificationCombinedKeyFlags": 1
+      },
+      "post_operations": [],
+      "derived_bytes": 10064,
+      "derived_sha": "04d369e120ce18d220b6237026b7df2268879c175248147c44c40c9bf89ae78f",
+      "exact_inverse": true
+    },
+    {
+      "name": "reader.rs",
+      "prior_bytes": 19274,
+      "prior_sha": "39cb2cb6742d0491234aa4afba6d19846ba9994f15df817a8d7171bb60b33e28",
+      "symbolic_bytes": 19274,
+      "symbolic_sha": "39cb2cb6742d0491234aa4afba6d19846ba9994f15df817a8d7171bb60b33e28",
+      "pre_startup_operations": [],
+      "actual_token_mapping": {},
+      "token_counts": {},
+      "post_operations": [],
+      "derived_bytes": 19274,
+      "derived_sha": "39cb2cb6742d0491234aa4afba6d19846ba9994f15df817a8d7171bb60b33e28",
+      "exact_inverse": true
+    },
+    {
+      "name": "leaf_read.rs",
+      "prior_bytes": 15166,
+      "prior_sha": "3207df4fb831038b8ad8b1630f75e901b6f9df8d4904559e93ba683d703541fe",
+      "symbolic_bytes": 15166,
+      "symbolic_sha": "3207df4fb831038b8ad8b1630f75e901b6f9df8d4904559e93ba683d703541fe",
+      "pre_startup_operations": [
+        {
+          "old": "        crate::go_iter_startup::initialize();\n        crate::ir_pkg_3_g_node::s_12_g_init_vars_3();\n        crate::ir_pkg_5_g_readonly::s_13_g_init_vars_5();",
+          "new": "        __ACTUAL_UNION_STARTUP__"
+        }
+      ],
+      "actual_token_mapping": {
+        "Record_33": "Record_33"
+      },
+      "token_counts": {
+        "Record_33": 5
+      },
+      "post_operations": [
+        {
+          "old": "        __ACTUAL_UNION_STARTUP__",
+          "new": "        crate::go_iter_startup::initialize();\n        crate::ir_pkg_3_g_node::s_16_g_init_vars_3();\n        crate::ir_pkg_5_g_valuelog::s_17_g_init_vars_5();\n        crate::ir_pkg_6_g_readonly::s_18_g_init_vars_6();",
+          "count": 1
+        }
+      ],
+      "derived_bytes": 15224,
+      "derived_sha": "344736b4f5ff1a80d61f719c2f696bedae2e411fe8653ea870525ccdc8c57825",
+      "exact_inverse": true
+    },
+    {
+      "name": "reader_driver.rs",
+      "prior_bytes": 12542,
+      "prior_sha": "f93dedc452ea5c812bc6795456783f42923f86413cd7cb75f4032a6e034e20ca",
+      "symbolic_bytes": 12858,
+      "symbolic_sha": "9e295280207865160ec05bc26f205962a12df1e010cf66ff303330763a871f6f",
+      "pre_startup_operations": [],
+      "actual_token_mapping": {},
+      "token_counts": {},
+      "post_operations": [],
+      "derived_bytes": 12858,
+      "derived_sha": "9e295280207865160ec05bc26f205962a12df1e010cf66ff303330763a871f6f",
+      "exact_inverse": true
+    },
+    {
+      "name": "vlog_read.rs",
+      "prior_bytes": 23346,
+      "prior_sha": "ceacba36a2126ff828c747733fb7b7b705821850108e33571637de9cde507e81",
+      "symbolic_bytes": 32129,
+      "symbolic_sha": "232ba81db6df68fa2a12dc176aa40d9c5883af2f06b1f2bf948434291217cb50",
+      "pre_startup_operations": [],
+      "actual_token_mapping": {
+        "ir_pkg_5_g_readonly": "ir_pkg_6_g_readonly",
+        "s_205_g_QualificationFinalizeValue": "s_218_g_QualificationFinalizeValue",
+        "s_421_g_hasCompactLeafPayload": "s_463_g_hasCompactLeafPayload",
+        "s_430_g_isTemplateEncodedPayload": "s_472_g_isTemplateEncodedPayload"
+      },
+      "token_counts": {
+        "ir_pkg_5_g_readonly": 1,
+        "s_205_g_QualificationFinalizeValue": 2,
+        "s_421_g_hasCompactLeafPayload": 2,
+        "s_430_g_isTemplateEncodedPayload": 2
+      },
+      "post_operations": [
+        {
+          "old": "__GROUPED_PKG__",
+          "new": "ir_pkg_5_g_valuelog",
+          "count": 1
+        },
+        {
+          "old": "__GROUPED_PARSE__",
+          "new": "s_233_g_QualificationParseGroupedFrame",
+          "count": 2
+        },
+        {
+          "old": "__GROUPED_TAG__",
+          "new": "s_241_g_QualificationGroupedErrorKind",
+          "count": 2
+        },
+        {
+          "old": "        __ACTUAL_UNION_STARTUP__",
+          "new": "        crate::go_iter_startup::initialize();\n        crate::ir_pkg_3_g_node::s_16_g_init_vars_3();\n        crate::ir_pkg_5_g_valuelog::s_17_g_init_vars_5();\n        crate::ir_pkg_6_g_readonly::s_18_g_init_vars_6();",
+          "count": 1
+        }
+      ],
+      "derived_bytes": 32402,
+      "derived_sha": "c02785b34fb7ba4e8761520a5232ee44fd6d3f79cf627e132a5405eb04b334d3",
+      "exact_inverse": true
+    }
+  ],
+  "scope": "Mechanical observed historical retained ABI binding only; neither assembly nor runtime qualified. Fresh native/source and independent dynamically observed ABI/body/record/startup and exact per-file inverse required before actual hosted trial; no expected oracle bytes into Rust."
+}

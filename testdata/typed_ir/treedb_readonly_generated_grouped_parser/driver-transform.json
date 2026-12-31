@@ -1,0 +1,20 @@
+{
+  "schema": "M_GROUPED_PARSER_PRIVATE_LEDGER_DRIVER_TRANSFORM_V1",
+  "protected": "9778a2989afbd64aace630e4b61a4438d319fbd3",
+  "old_bytes": 12542,
+  "old_sha": "f93dedc452ea5c812bc6795456783f42923f86413cd7cb75f4032a6e034e20ca",
+  "new_bytes": 12858,
+  "new_sha": "9e295280207865160ec05bc26f205962a12df1e010cf66ff303330763a871f6f",
+  "operations": [
+    {
+      "old": "fn write_finalizer_ledger()->io::Result<()>{\n    let path=env::var_os(\"RG_FINALIZER_LEDGER\").ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,\"missing private finalizer ledger\"))?;\n    crate::vlog_read::write_finalizer_ledger(Path::new(&path))\n}\n",
+      "new": "fn write_finalizer_ledger()->io::Result<()>{\n    let path=env::var_os(\"RG_FINALIZER_LEDGER\").ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,\"missing private finalizer ledger\"))?;\n    crate::vlog_read::write_finalizer_ledger(Path::new(&path))\n}\nfn write_grouped_parser_ledger()->io::Result<()>{\n    let path=env::var_os(\"RG_GROUPED_PARSER_LEDGER\").ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,\"missing private grouped parser ledger\"))?;\n    crate::vlog_read::write_grouped_parser_ledger(Path::new(&path))\n}\n"
+    },
+    {
+      "old": ".and_then(|_|write_finalizer_ledger())",
+      "new": ".and_then(|_|write_finalizer_ledger()).and_then(|_|write_grouped_parser_ledger())"
+    }
+  ],
+  "inverse": true,
+  "scope": "Private ledger destination only; no expected body/route/row bytes enter generated reader."
+}
