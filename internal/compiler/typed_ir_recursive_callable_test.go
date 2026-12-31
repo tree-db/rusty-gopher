@@ -1819,3 +1819,647 @@ func main(){
  for id:=range all{if _,ok:=active[id];!ok||!reached[id]{t.Fatal("related root not visited")}}
  plan,err:=prepareTypedIRRecursiveCallables(p,b);if err==nil||plan!=nil{t.Fatal("active unsupported callable incorrectly admitted")}
 }
+
+const typedIRConcreteGenericRecursiveOriginal=`// compile
+
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package main
+
+type F func() F
+
+func do[T any]() F {
+	return nil
+}
+
+type G[T any] func() G[T]
+
+//go:noinline
+func dog[T any]() G[T] {
+	return nil
+}
+
+func main() {
+	do[int]()
+	dog[int]()
+}
+`
+const typedIRConcreteGenericRecursiveDistinct=`package main
+type G[T any] func() G[T]
+type H[T any] func() H[T]
+func dog[T any]() G[T]{return nil}
+func doh[T any]() H[T]{return nil}
+func main(){dog[int]();dog[string]();doh[int]();doh[string]()}
+`
+const typedIRConcreteGenericRecursiveObservable=`package main
+type G[T any] func() G[T]
+func firstInt() G[int]{println(1);return G[int](secondInt)}
+func secondInt() G[int]{println(2);return nil}
+func firstString() G[string]{println("a");return G[string](secondString)}
+func secondString() G[string]{println("b");return nil}
+func main(){
+ g:=G[int](firstInt)
+ h:=G[string](firstString)
+ println(g()()==nil,h()()==nil)
+}
+`
+func TestTypedIRConcreteGenericRecursiveCallableSource(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,tc:=range []struct{name,source string;members int}{
+    {"original",typedIRConcreteGenericRecursiveOriginal,2},
+    {"distinct",typedIRConcreteGenericRecursiveDistinct,4},
+    {"observable",typedIRConcreteGenericRecursiveObservable,2},
+ }{t.Run(tc.name,func(t *testing.T){
+    p:=readableStraightActualSource(t,tc.source)
+    q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+    r,err:=prepareTypedIRRecursiveCallables(p,q.familyBindings)
+    if err!=nil||r==nil||len(r.members)!=tc.members{t.Fatal("actual concrete generic nominal SCC",err)}
+    for id,m:=range r.members{
+        if typedIRParamLen(m.named.TypeParams())!=0&&!r.concreteGenericMember(id,m){t.Fatal("missing exact generic member proof",id)}
+    }
+    if tc.name=="distinct"{
+        var gi,gs,hi typedIRRecursiveCallableMember
+        for _,m:=range r.members{
+            a:=typedIRCopyTypeArgs(m.named.TypeArgs())
+            if len(a)!=1{t.Fatal("different actual generic member args")}
+            switch {case m.named.Obj().Name()=="G"&&types.Identical(a[0],types.Typ[types.Int]):gi=m
+            case m.named.Obj().Name()=="G"&&types.Identical(a[0],types.Typ[types.String]):gs=m
+            case m.named.Obj().Name()=="H"&&types.Identical(a[0],types.Typ[types.Int]):hi=m}
+        }
+        if gi.id==0||gs.id==0||hi.id==0||gi.named.Origin()!=gs.named.Origin()||gi.named.Origin()==hi.named.Origin()||
+            types.Identical(gi.named,gs.named)||types.Identical(gi.named,hi.named){t.Fatal("missing distinct actual specialization controls")}
+        // Copied actual checker member with raw origin, differently
+        // instantiated arguments or same-shape different nominal origin.
+        for _,wrong:=range []*types.Named{gi.named.Origin(),gs.named,hi.named}{
+            c:=gi;c.named=wrong
+            if r.concreteGenericMember(gi.id,c){t.Fatal("retargeted generic nominal identity admitted",wrong)}
+        }
+        // Same visible name and ABI never establish a source declaration.
+        fakeName:=types.NewTypeName(gi.named.Obj().Pos(),gi.named.Obj().Pkg(),gi.named.Obj().Name(),nil)
+        fake:=types.NewNamed(fakeName,gi.named.Underlying(),nil)
+        c:=gi;c.named=fake
+        if r.concreteGenericMember(gi.id,c){t.Fatal("forged same-name nominal admitted")}
+        // Replace a physical self-edge result with another actual
+        // specialization. This is a malformed type-row control, not an
+        // assertion that the ordinary verifier accepts the copy.
+        savedSig:=p.Types[gi.signature]
+        badSig:=savedSig;badSig.Results=append([]IRTypeID(nil),savedSig.Results...);badSig.Results[0]=gs.id
+        p.Types[gi.signature]=badSig
+        bad:=r.concreteGenericMember(gi.id,gi)
+        p.Types[gi.signature]=savedSig
+        if bad||!r.concreteGenericMember(gi.id,gi){t.Fatal("copied specialization row identity or inverse")}
+        // A duplicate actual type identity at a different physical ID
+        // fails the independently checked nominal registry census.
+        saved:=p.Types[gs.id];badRow:=p.Types[gi.id];badRow.ID=gs.id;p.Types[gs.id]=badRow
+        bad=r.concreteGenericMember(gi.id,gi)
+        p.Types[gs.id]=saved
+        if bad||!r.concreteGenericMember(gi.id,gi)||!r.concreteGenericMember(gs.id,gs)||!r.concreteGenericMember(hi.id,hi)||verifyTypedIR(p)!=nil{t.Fatal("duplicate specialization identity or inverse")}
+        restored,e:=prepareTypedIRRecursiveCallables(p,q.familyBindings);if e!=nil||restored==nil||len(restored.members)!=4{t.Fatal("actual restored nominal plan",e)}
+    }
+    if err:=emitTypedIR(p,q);err!=nil{t.Fatal("actual generic recursive callable source emission",err)}
+    p.Compiler.typedIRReadableLocals=true
+    _,bad:=prepareTypedIRRecursiveCallables(p,q.familyBindings)
+    p.Compiler.typedIRReadableLocals=false
+    if bad==nil{t.Fatal("generic recursive readable profile broadened")}
+ })}
+}
+func TestTypedIRConcreteGenericRecursiveCallableAdjacentRefusals(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,tc:=range []struct{name,source string}{
+  {"named-argument",`package main
+type Int int
+type G[T any] func() G[T]
+func dog() G[Int]{return nil}
+func main(){dog()}
+`},
+  {"aggregate-argument",`package main
+type G[T any] func() G[T]
+func dog() G[[]int]{return nil}
+func main(){dog()}
+`},
+  {"unproved-local",`package main
+type G[T any] func() G[T]
+func main(){var g G[int];println(g==nil)}
+`},
+ }{t.Run(tc.name,func(t *testing.T){
+    p:=readableStraightActualSource(t,tc.source)
+    q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
+    if err==nil{
+        plan,e:=prepareTypedIRRecursiveCallables(p,q.familyBindings)
+        if e==nil||plan!=nil{t.Fatal("outside concrete generic witness admitted",tc.name)}
+    }
+ })}
+}
+
+/*
+Untouched upstream Staticcheck source:
+dominikh/go-tools@8371db75e9daf10073dc2ba684c2a24a1d6ead95
+unused/testdata/src/example.com/functions/functions.go
+Copyright (c) 2016 Dominik Honnef
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+*/
+const typedIRRecursiveContextualReturnOriginal=`package main
+
+type state func() state //@ used("state", true)
+
+func a() state { //@ used("a", true)
+	return a
+}
+
+func main() { //@ used("main", true)
+	st := a //@ used("st", true)
+	_ = st()
+}
+
+type t1 struct{} //@ used("t1", false)
+type t2 struct{} //@ used("t2", true)
+type t3 struct{} //@ used("t3", true)
+
+func fn1() t1     { return t1{} } //@ used("fn1", false)
+func fn2() (x t2) { return }      //@ used("fn2", true), used("x", true)
+func fn3() *t3    { return nil }  //@ used("fn3", true)
+
+func fn4() { //@ used("fn4", true)
+	const x = 1  //@ used("x", true)
+	const y = 2  //@ used("y", false)
+	type foo int //@ used("foo", false)
+	type bar int //@ used("bar", true)
+
+	_ = x
+	_ = bar(0)
+}
+
+func init() { //@ used("init", true)
+	fn2()
+	fn3()
+	fn4()
+}
+`
+const typedIRRecursiveContextualReturnObservable=`package main
+type state func() state
+func first() state{println("first");return second}
+func second() state{println("second");return nil}
+func main(){st:=first;next:=st();println(next()==nil)}
+`
+func TestTypedIRRecursiveContextualReturnSource(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,tc:=range []struct{name,source string;implicit bool}{
+    {"original",typedIRRecursiveContextualReturnOriginal,true},
+    {"observable",typedIRRecursiveContextualReturnObservable,true},
+    {"explicit",`package main
+type state func() state
+func a() state{return state(a)}
+func main(){st:=a;_=st()}
+`,false},
+ }{t.Run(tc.name,func(t *testing.T){
+    p:=readableStraightActualSource(t,tc.source)
+    q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+    r,err:=prepareTypedIRRecursiveCallables(p,q.familyBindings)
+    if err!=nil||r==nil||len(r.members)!=1{t.Fatal("actual contextual return nominal SCC",err)}
+    var fn,mainFn *IRFunction
+    var conv,producer *IRInstr
+    // Keep physical reference pointers in the actual owning frame.
+    for _,f:=range p.Functions{
+        if f.Decl==nil{continue}
+        if f.Decl.Name.Name=="main"{mainFn=f}
+        for _,block:=range f.Blocks[1:]{for j:=range f.Blocks[block.ID].Instrs{
+            op:=&f.Blocks[block.ID].Instrs[j]
+            if op.Op==IRConvert&&r.related[op.Type]{if conv!=nil{t.Fatal("ambiguous actual conversion")};fn,conv=f,op}
+        }}
+    }
+    if fn==nil||conv==nil||mainFn==nil||len(conv.Inputs)!=1||len(conv.Results)!=1{t.Fatal("missing actual related conversion")}
+    a,z:=typedIRRecursiveCallableType(p,fn.Values[conv.Inputs[0]].Type),typedIRRecursiveCallableType(p,fn.Values[conv.Results[0]].Type)
+    if r.returnConvert(fn,*conv,a,z)!=tc.implicit||!r.convert(fn,*conv){t.Fatal("actual context-specific conversion proof differs")}
+    if tc.name=="observable"{
+        var target *IRInstr
+        for _,block:=range fn.Blocks[1:]{for j:=range fn.Blocks[block.ID].Instrs{
+            op:=&fn.Blocks[block.ID].Instrs[j]
+            for _,v:=range op.Results{if v==conv.Inputs[0]{if producer!=nil{t.Fatal("duplicate actual producer")};producer=op}}
+        }}
+        if producer==nil{t.Fatal("missing actual source producer")}
+        for _,block:=range mainFn.Blocks[1:]{for j:=range mainFn.Blocks[block.ID].Instrs{
+            op:=&mainFn.Blocks[block.ID].Instrs[j]
+            if op.Op==IRFuncRef&&op.Symbol!=producer.Symbol{if target!=nil{t.Fatal("duplicate actual copy target")};target=op}
+        }}
+        if producer==nil||target==nil||producer.Op!=IRFuncRef||producer.Type!=target.Type{t.Fatal("missing same-typed direct producer retarget control")}
+        initial:=*producer
+        copy:=typedIRRecoverCopiedInstruction(initial);copy.Symbol=target.Symbol;copy.Instance=target.Instance;*producer=copy
+        ordinary:=verifyTypedIR(p);wrong:=r.returnConvert(fn,*conv,a,z);_,bad:=prepareTypedIRRecursiveCallables(p,q.familyBindings)
+        *producer=initial
+        if ordinary!=nil||wrong||bad==nil||verifyTypedIR(p)!=nil||!r.returnConvert(fn,*conv,a,z){t.Fatal("ordinary-valid copied same-signature return target or inverse",ordinary,bad)}
+        var term *IRTerminator
+        for _,block:=range fn.Blocks[1:]{if block.Term.Kind==IRReturn&&len(block.Term.Inputs)==1&&block.Term.Inputs[0]==conv.Results[0]{term=&fn.Blocks[block.ID].Term}}
+        if term==nil{t.Fatal("missing actual sole return term")}
+        oldTerm:=*term
+        for _,mutate:=range []func(*IRTerminator){
+            func(x *IRTerminator){x.UseResultSlots=true},
+            func(x *IRTerminator){x.Inputs=[]IRValueID{conv.Inputs[0]}},
+            func(x *IRTerminator){x.Inputs=[]IRValueID{conv.Results[0],conv.Results[0]}},
+            func(x *IRTerminator){x.Span=producer.Span},
+        }{
+            v:=oldTerm;mutate(&v);*term=v;bad:=r.returnConvert(fn,*conv,a,z);*term=oldTerm
+            if bad||!r.returnConvert(fn,*conv,a,z){t.Fatal("copied malformed return consumer or inverse")}
+        }
+        // Same physical value and type are not sufficient to replace
+        // the actual unique owning checked ReturnStmt.
+        oldList:=fn.Body.List
+        var ret *ast.ReturnStmt
+        ast.Inspect(fn.Body,func(n ast.Node)bool{if x,ok:=n.(*ast.ReturnStmt);ok&&p.SpanNode(x)==conv.Span{ret=x};return true})
+        if ret==nil{t.Fatal("missing exact checked ReturnStmt")}
+        fn.Body.List=append(append([]ast.Stmt(nil),oldList...),ret)
+        badOwner:=r.returnConvert(fn,*conv,a,z);fn.Body.List=oldList
+        if badOwner||!r.returnConvert(fn,*conv,a,z)||verifyTypedIR(p)!=nil{t.Fatal("ambiguous checked return owner or inverse")}
+        oldValue:=fn.Values[conv.Results[0]]
+        alteredValue:=oldValue;alteredValue.Type=fn.Values[conv.Inputs[0]].Type;fn.Values[conv.Results[0]]=alteredValue
+        badDestination:=r.returnConvert(fn,*conv,a,z);fn.Values[conv.Results[0]]=oldValue
+        if badDestination||!r.returnConvert(fn,*conv,a,z){t.Fatal("copied wrong physical destination or inverse")}
+        oldConv:=*conv;alter:=typedIRRecoverCopiedInstruction(oldConv);alter.Span=producer.Span;*conv=alter
+        badSpan:=r.returnConvert(fn,*conv,a,z);*conv=oldConv
+        if badSpan||!r.returnConvert(fn,*conv,a,z){t.Fatal("copied conversion context span or inverse")}
+        restored,e:=prepareTypedIRRecursiveCallables(p,q.familyBindings);if e!=nil||restored==nil{t.Fatal("restored actual plan",e)}
+    }
+    if err:=emitTypedIR(p,q);err!=nil{t.Fatal("actual contextual return source emission",err)}
+    p.Compiler.typedIRReadableLocals=true
+    _,badReadable:=prepareTypedIRRecursiveCallables(p,q.familyBindings)
+    p.Compiler.typedIRReadableLocals=false
+    if badReadable==nil{t.Fatal("broadened readable recursive return")}
+ })}
+}
+func TestTypedIRRecursiveContextualReturnAdjacentRefusals(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,tc:=range []struct{name,source string}{
+    {"named-result",`package main
+type state func() state
+func a()(ret state){return a}
+func main(){st:=a;_=st()}
+`},
+    {"multi-result",`package main
+type state func()(state,int)
+func a()(state,int){return a,1}
+func main(){st:=a;_,_=st()}
+`},
+ }{t.Run(tc.name,func(t *testing.T){
+    p:=readableStraightActualSource(t,tc.source)
+    q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
+    if err==nil{
+        plan,e:=prepareTypedIRRecursiveCallables(p,q.familyBindings)
+        if e==nil||plan!=nil{t.Fatal("outside single unnamed return scope admitted",tc.name)}
+    }
+ })}
+}
+
+const typedIRConcreteGenericContextualReturnInteraction=`package main
+type G[T any] func() G[T]
+func firstInt() G[int]{println(1);return secondInt}
+func secondInt() G[int]{println(2);return nil}
+func firstString() G[string]{println("a");return secondString}
+func secondString() G[string]{println("b");return nil}
+func main(){
+ g:=G[int](firstInt)
+ h:=G[string](firstString)
+ println(g()()==nil,h()()==nil)
+}
+`
+func TestTypedIRConcreteGenericContextualReturnInteractionSource(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,typedIRConcreteGenericContextualReturnInteraction)
+ q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+ r,err:=prepareTypedIRRecursiveCallables(p,q.familyBindings)
+ if err!=nil||r==nil||len(r.members)!=2{t.Fatal("actual composed nominal specialization and return context",err)}
+ var intMember,stringMember typedIRRecursiveCallableMember
+ for id,m:=range r.members{
+    args:=typedIRCopyTypeArgs(m.named.TypeArgs())
+    if len(args)!=1||!r.concreteGenericMember(id,m){t.Fatal("missing actual concrete generic member",id)}
+    if types.Identical(args[0],types.Typ[types.Int]){intMember=m}
+    if types.Identical(args[0],types.Typ[types.String]){stringMember=m}
+ }
+ if intMember.id==0||stringMember.id==0||intMember.named.Origin()!=stringMember.named.Origin()||types.Identical(intMember.named,stringMember.named){t.Fatal("distinct actual specialization identities")}
+ var intFrame,mainFrame *IRFunction
+ var intConv,intProducer *IRInstr
+ count:=0
+ for _,f:=range p.Functions{
+    if f.Decl==nil{continue}
+    name:=f.Decl.Name.Name
+    if name=="main"{mainFrame=f}
+    if name!="firstInt"&&name!="firstString"{continue}
+    var conversion *IRInstr
+    for _,block:=range f.Blocks[1:]{for j:=range f.Blocks[block.ID].Instrs{
+        i:=&f.Blocks[block.ID].Instrs[j]
+        if i.Op==IRConvert{if conversion!=nil{t.Fatal("duplicate contextual conversion")};conversion=i}
+    }}
+    if conversion==nil||len(conversion.Inputs)!=1||len(conversion.Results)!=1{t.Fatal("missing contextual conversion",name)}
+    from,to:=f.Values[conversion.Inputs[0]],f.Values[conversion.Results[0]]
+    a,z:=typedIRRecursiveCallableType(p,from.Type),typedIRRecursiveCallableType(p,to.Type)
+    target:=intMember.id;if name=="firstString"{target=stringMember.id}
+    if to.Type!=target||!r.returnConvert(f,*conversion,a,z)||!r.convert(f,*conversion){t.Fatal("exact composed contextual return receipt",name)}
+    count++
+    if name=="firstInt"{
+        intFrame,intConv=f,conversion
+        for _,block:=range f.Blocks[1:]{for j:=range f.Blocks[block.ID].Instrs{
+            i:=&f.Blocks[block.ID].Instrs[j]
+            for _,result:=range i.Results{if result==from.ID{if intProducer!=nil{t.Fatal("duplicate producer")};intProducer=i}}
+        }}
+    }
+ }
+ if count!=2||intFrame==nil||intConv==nil||intProducer==nil||mainFrame==nil||intProducer.Op!=IRFuncRef{t.Fatal("missing actual interaction operands")}
+ var retarget *IRInstr
+ for _,block:=range mainFrame.Blocks[1:]{for j:=range mainFrame.Blocks[block.ID].Instrs{
+    i:=&mainFrame.Blocks[block.ID].Instrs[j]
+    if i.Op==IRFuncRef&&i.Type==intProducer.Type&&i.Symbol!=intProducer.Symbol{if retarget!=nil{t.Fatal("ambiguous same-specialization retarget")};retarget=i}
+ }}
+ if retarget==nil{t.Fatal("missing actual same-specialization target")}
+ a,z:=typedIRRecursiveCallableType(p,intFrame.Values[intConv.Inputs[0]].Type),typedIRRecursiveCallableType(p,intFrame.Values[intConv.Results[0]].Type)
+ saved:=*intProducer;wrong:=typedIRRecoverCopiedInstruction(saved);wrong.Symbol=retarget.Symbol;wrong.Instance=retarget.Instance;*intProducer=wrong
+ ordinary:=verifyTypedIR(p);bad:=r.returnConvert(intFrame,*intConv,a,z);_,badPlan:=prepareTypedIRRecursiveCallables(p,q.familyBindings)
+ *intProducer=saved
+ if ordinary!=nil||bad||badPlan==nil||verifyTypedIR(p)!=nil||!r.returnConvert(intFrame,*intConv,a,z){t.Fatal("same-specialization ordinary-valid copied target or inverse",ordinary,badPlan)}
+ oldValue:=intFrame.Values[intConv.Results[0]];copyValue:=oldValue;copyValue.Type=stringMember.id;intFrame.Values[intConv.Results[0]]=copyValue
+ bad=r.returnConvert(intFrame,*intConv,a,z)
+ intFrame.Values[intConv.Results[0]]=oldValue
+ if bad||!r.returnConvert(intFrame,*intConv,a,z)||verifyTypedIR(p)!=nil{t.Fatal("wrong concrete specialization destination or inverse")}
+ restored,e:=prepareTypedIRRecursiveCallables(p,q.familyBindings)
+ if e!=nil||restored==nil||len(restored.members)!=2{t.Fatal("restored actual composed plan",e)}
+ if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual composed source emission",e)}
+ p.Compiler.typedIRReadableLocals=true
+ _,badReadable:=prepareTypedIRRecursiveCallables(p,q.familyBindings)
+ p.Compiler.typedIRReadableLocals=false
+ if badReadable==nil{t.Fatal("unproved readable composed profile")}
+}
+
+// The existing source-first parity helper exercises the ordinary default
+// layout only. The two unchanged upstream sources retain their provenance
+// and license notices above; the third crosses both proof paths with
+// observable concrete int and string recursive transitions.
+func TestTypedIRConcreteGenericContextualReturnProductionParity(t *testing.T){
+    const module="example.invalid/recursivecallableunion"
+    for _,row:=range []struct{name,source,stderr string;bytes int}{
+        {"official-issue51832",typedIRConcreteGenericRecursiveOriginal,"",359},
+        {"staticcheck-functions",typedIRRecursiveContextualReturnOriginal,"",756},
+        {"interaction",typedIRConcreteGenericContextualReturnInteraction,"1\n2\na\nb\ntrue true\n",351},
+    }{
+        t.Run(row.name,func(t *testing.T){
+            if len(row.source)!=row.bytes{t.Fatal("different exact pinned source size",row.name)}
+            typedIRNumericProductionParityExactSourceFirst(t,module,func(*testing.T)string{return row.source},"",row.stderr)
+        })
+    }
+}
+
+const typedIRRecursiveCallableEquivalentFormsSource=`package main
+type state func() state
+type G[T any] (func() G[T])
+func aliasByte() G[byte]{return nil}
+func canonicalByte() G[uint8]{return nil}
+func aliasRune() G[rune]{return nil}
+func canonicalRune() G[int32]{return nil}
+func plainNext() state{println("plain");return nil}
+func genericNext[T any]() state{println("single");return nil}
+func genericOther[T any]() state{println("alt");return nil}
+func genericPair[T,U any]() state{println("pair");return nil}
+func beginPlain() state{return (plainNext)}
+func beginOne() state{return genericNext[int]}
+func beginParen() state{return (genericNext[string])}
+func beginPair() state{return genericPair[int,string]}
+func main(){
+ p:=beginPlain()
+ a:=beginOne()
+ b:=beginParen()
+ c:=beginPair()
+ alt:=genericOther[int]
+ sameOrigin:=genericNext[uint8]
+ println(p()==nil,a()==nil,b()==nil,c()==nil,alt()==nil,sameOrigin()==nil)
+ println(aliasByte()==nil,canonicalByte()==nil,aliasRune()==nil,canonicalRune()==nil)
+}
+`
+func typedIRRecursiveCallableEquivalentCanonicalSource()string{
+    return strings.NewReplacer("type G[T any] (func() G[T])","type G[T any] func() G[T]",
+        "G[byte]","G[uint8]","G[rune]","G[int32]","return (plainNext)","return plainNext",
+        "return (genericNext[string])","return genericNext[string]").Replace(typedIRRecursiveCallableEquivalentFormsSource)
+}
+const typedIRRecursiveCallableEquivalentFormsExpected="plain\nsingle\nsingle\npair\nalt\nsingle\ntrue true true true true true\ntrue true true true\n"
+
+func TestTypedIRRecursiveCallableEquivalentFormsSource(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    for _,tc:=range []struct{name,source string}{
+        {"equivalent",typedIRRecursiveCallableEquivalentFormsSource},
+        {"canonical",typedIRRecursiveCallableEquivalentCanonicalSource()},
+    }{t.Run(tc.name,func(t *testing.T){
+        p:=readableStraightActualSource(t,tc.source)
+        q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+        b:=q.familyBindings
+        r,err:=prepareTypedIRRecursiveCallables(p,b)
+        if err!=nil||r==nil||len(r.members)!=3{t.Fatal("actual normalized nominal SCC identities",err)}
+        byteMember,runeMember:=IRTypeID(0),IRTypeID(0)
+        for id,m:=range r.members{
+            if typedIRParamLen(m.named.TypeParams())==0{continue}
+            args:=typedIRCopyTypeArgs(m.named.TypeArgs())
+            if len(args)!=1||!r.concreteGenericMember(id,m){t.Fatal("actual checked scalar alias member")}
+            switch{
+            case types.Identical(args[0],types.Typ[types.Uint8]):if byteMember!=0{t.Fatal("duplicate byte/uint8 nominal")};byteMember=id
+            case types.Identical(args[0],types.Typ[types.Int32]):if runeMember!=0{t.Fatal("duplicate rune/int32 nominal")};runeMember=id
+            default:t.Fatal("unexpected specialization",args[0])
+            }
+        }
+        if byteMember==0||runeMember==0||byteMember==runeMember{t.Fatal("distinct actual nominal scalar identities")}
+        var first,mainFrame *IRFunction
+        var conversion,producer,sameOrigin *IRInstr
+        conversions:=0
+        for _,f:=range p.Functions{
+            if f.Decl==nil{continue}
+            name:=f.Decl.Name.Name
+            if name=="main"{mainFrame=f}
+            if name!="beginPlain"&&name!="beginOne"&&name!="beginParen"&&name!="beginPair"{continue}
+            var cv,pr *IRInstr
+            for _,block:=range f.Blocks[1:]{for j:=range f.Blocks[block.ID].Instrs{
+                i:=&f.Blocks[block.ID].Instrs[j]
+                if i.Op==IRConvert&&r.related[i.Type]{if cv!=nil{t.Fatal("duplicate actual contextual conversion",name)};cv=i}
+            }}
+            if cv==nil||len(cv.Inputs)!=1||len(cv.Results)!=1{t.Fatal("missing actual contextual conversion",name)}
+            for _,block:=range f.Blocks[1:]{for j:=range f.Blocks[block.ID].Instrs{
+                i:=&f.Blocks[block.ID].Instrs[j]
+                for _,v:=range i.Results{if v==cv.Inputs[0]{if pr!=nil{t.Fatal("duplicate actual direct function producer")};pr=i}}
+            }}
+            a,z:=typedIRRecursiveCallableType(p,f.Values[cv.Inputs[0]].Type),typedIRRecursiveCallableType(p,f.Values[cv.Results[0]].Type)
+            if pr==nil||pr.Op!=IRFuncRef||!r.returnConvert(f,*cv,a,z)||!r.convert(f,*cv){t.Fatal("actual equivalent direct return receipt",name)}
+            conversions++
+            if name=="beginOne"{first,conversion,producer=f,cv,pr}
+            if name=="beginParen"{sameOrigin=pr}
+        }
+        if conversions!=4||first==nil||conversion==nil||producer==nil||sameOrigin==nil||mainFrame==nil{t.Fatal("actual normalized return site roster")}
+        var other *IRInstr
+        for _,block:=range mainFrame.Blocks[1:]{for j:=range mainFrame.Blocks[block.ID].Instrs{
+            i:=&mainFrame.Blocks[block.ID].Instrs[j]
+            if i.Op!=IRFuncRef||i.Type!=producer.Type{continue}
+            target:=b.Graph.Instance(i.Instance)
+            if target!=nil&&target.Origin!=nil&&target.Origin.Name()=="genericOther"{
+                if other!=nil{t.Fatal("ambiguous actual different-origin target")};other=i
+            }
+        }}
+        if other==nil||sameOrigin.Type!=producer.Type||sameOrigin.Instance==producer.Instance||
+            b.Graph.Instance(sameOrigin.Instance).Origin!=b.Graph.Instance(producer.Instance).Origin{t.Fatal("actual equal ABI origin and distinct argument target controls")}
+        a,z:=typedIRRecursiveCallableType(p,first.Values[conversion.Inputs[0]].Type),typedIRRecursiveCallableType(p,first.Values[conversion.Results[0]].Type)
+        saved:=*producer
+        for _,target:=range []*IRInstr{other,sameOrigin}{
+            wrong:=typedIRRecoverCopiedInstruction(saved);wrong.Symbol=target.Symbol;wrong.Instance=target.Instance;*producer=wrong
+            ordinary:=verifyTypedIR(p);admitted:=r.returnConvert(first,*conversion,a,z);_,bad:=prepareTypedIRRecursiveCallables(p,b)
+            *producer=saved
+            if ordinary!=nil||admitted||bad==nil||verifyTypedIR(p)!=nil||!r.returnConvert(first,*conversion,a,z){t.Fatal("ordinary-valid copied target/specialization or inverse",ordinary,bad)}
+        }
+        // The actual checker metadata is separately authenticated: copying
+        // another real instance of the same origin cannot retarget this
+        // source's checked explicit type operand.
+        src:=p.SourcePackage(first.Package)
+        var ident,alternate *ast.Ident
+        ast.Inspect(first.Body,func(n ast.Node)bool{
+            if x,ok:=n.(*ast.IndexExpr);ok{ident,_=ast.Unparen(x.X).(*ast.Ident)}
+            return true
+        })
+        for _,f:=range p.Functions{
+            if f.Decl==nil||f.Decl.Name.Name!="beginParen"{continue}
+            ast.Inspect(f.Body,func(n ast.Node)bool{
+                if x,ok:=n.(*ast.IndexExpr);ok{alternate,_=ast.Unparen(x.X).(*ast.Ident)}
+                return true
+            })
+        }
+        savedInstance,found:=src.Info.Instances[ident];wrongInstance,otherFound:=src.Info.Instances[alternate]
+        if ident==nil||alternate==nil||!found||!otherFound||savedInstance.TypeArgs.Len()!=1||wrongInstance.TypeArgs.Len()!=1||
+            types.Identical(savedInstance.TypeArgs.At(0),wrongInstance.TypeArgs.At(0)){t.Fatal("actual distinct checker instance metadata")}
+        src.Info.Instances[ident]=wrongInstance
+        wrong:=r.returnConvert(first,*conversion,a,z)
+        src.Info.Instances[ident]=savedInstance
+        if wrong||!r.returnConvert(first,*conversion,a,z)||verifyTypedIR(p)!=nil{t.Fatal("copied checker type argument receipt or inverse")}
+        if err:=emitTypedIR(p,q);err!=nil{t.Fatal("actual equivalent source emission",err)}
+        p.Compiler.typedIRReadableLocals=true
+        _,bad:=prepareTypedIRRecursiveCallables(p,b)
+        p.Compiler.typedIRReadableLocals=false
+        if bad==nil{t.Fatal("readable recursive profile unexpectedly broadened")}
+    })}
+}
+
+func TestTypedIRRecursiveCallableRuntimeIndexReturnRefusal(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    p:=readableStraightActualSource(t,`package main
+type state func() state
+func next() state{return nil}
+func bad() state{refs:=[1]func() state{next};return refs[0]}
+func main(){bad()}
+`)
+    q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal("actual ordinary runtime-index lower",err)}
+    b:=q.familyBindings
+    members,err:=typedIRRecursiveCallableMembers(p)
+    if err!=nil||len(members)!=1{t.Fatal("actual adjacent nominal member census",err)}
+    r:=&typedIRRecursiveCallablePlan{program:p,bindings:b,members:members}
+    checked:=0
+    for _,f:=range p.Functions{
+        if f.Decl==nil||f.Decl.Name.Name!="bad"{continue}
+        for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+            if i.Op!=IRConvert||len(i.Inputs)!=1||len(i.Results)!=1{continue}
+            a,z:=typedIRRecursiveCallableType(p,f.Values[i.Inputs[0]].Type),typedIRRecursiveCallableType(p,f.Values[i.Results[0]].Type)
+            if _,ok:=members[i.Type];!ok{continue}
+            if r.returnConvert(f,i,a,z){t.Fatal("runtime container index borrowed generic direct function context")}
+            checked++
+        }}
+    }
+    if checked!=1||verifyTypedIR(p)!=nil{t.Fatal("actual exact runtime-index contextual conversion control")}
+    if plan,e:=prepareTypedIRRecursiveCallables(p,b);e==nil||plan!=nil{t.Fatal("unproved aggregate/direct return admitted")}
+}
+
+func TestTypedIRRecursiveCallableEquivalentFormsProductionParity(t *testing.T){
+    for _,tc:=range []struct{name,source string}{
+        {"equivalent",typedIRRecursiveCallableEquivalentFormsSource},
+        {"canonical",typedIRRecursiveCallableEquivalentCanonicalSource()},
+    }{t.Run(tc.name,func(t *testing.T){
+        typedIRNumericProductionParityExactSourceFirst(t,"example.invalid/recursivecallableforms",func(*testing.T)string{return tc.source},"",typedIRRecursiveCallableEquivalentFormsExpected)
+    })}
+}
+
+const typedIRRecursiveCallableInferredReturnSource=`package main
+type state func(int) state
+func next[T any](v T) state{return nil}
+func inferred() state{return next}
+func explicit() state{return next[int]}
+func main(){
+ a:=inferred()
+ b:=explicit()
+ println(a(7)==nil,b(8)==nil,next[string]("other")==nil)
+}
+`
+const typedIRRecursiveCallableInferredReturnExpected="true true true\n"
+
+func TestTypedIRRecursiveCallableInferredReturnIdentity(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    p:=readableStraightActualSource(t,typedIRRecursiveCallableInferredReturnSource)
+    q,_,err:=typedIRErrorsJoinPrepareOrdinary(p);if err!=nil{t.Fatal(err)}
+    b:=q.familyBindings
+    r,err:=prepareTypedIRRecursiveCallables(p,b)
+    if err!=nil||r==nil||len(r.members)!=1{t.Fatal("actual inferred contextual recursive return",err)}
+    var frame *IRFunction
+    var convert *IRInstr
+    var ident,other *ast.Ident
+    for _,f:=range p.Functions{
+        if f.Decl==nil{continue}
+        switch f.Decl.Name.Name{
+        case "inferred":
+            frame=f
+            ret,ok:=f.Body.List[0].(*ast.ReturnStmt)
+            if !ok||len(ret.Results)!=1{t.Fatal("actual bare return")}
+            ident,_=ret.Results[0].(*ast.Ident)
+            for _,block:=range f.Blocks[1:]{for j:=range f.Blocks[block.ID].Instrs{
+                i:=&f.Blocks[block.ID].Instrs[j]
+                if i.Op==IRConvert&&r.related[i.Type]{if convert!=nil{t.Fatal("ambiguous inferred conversion")};convert=i}
+            }}
+        case "main":
+            ast.Inspect(f.Body,func(n ast.Node)bool{
+                if x,ok:=n.(*ast.IndexExpr);ok{
+                    if id,ok:=x.X.(*ast.Ident);ok&&id.Name=="next"{other=id}
+                }
+                return true
+            })
+        }
+    }
+    if frame==nil||convert==nil||ident==nil||other==nil||len(convert.Inputs)!=1||len(convert.Results)!=1{t.Fatal("actual checked inferred operand roster")}
+    src:=p.SourcePackage(frame.Package)
+    saved,yes:=src.Info.Instances[ident];wrong,otherYes:=src.Info.Instances[other]
+    if !yes||!otherYes||saved.TypeArgs.Len()!=1||wrong.TypeArgs.Len()!=1||
+        !types.Identical(saved.TypeArgs.At(0),types.Typ[types.Int])||!types.Identical(wrong.TypeArgs.At(0),types.Typ[types.String]){
+        t.Fatal("actual contextual inference and independent explicit checker instance")
+    }
+    a,z:=typedIRRecursiveCallableType(p,frame.Values[convert.Inputs[0]].Type),typedIRRecursiveCallableType(p,frame.Values[convert.Results[0]].Type)
+    if !r.returnConvert(frame,*convert,a,z)||!r.convert(frame,*convert){t.Fatal("actual inferred return proof")}
+    src.Info.Instances[ident]=wrong
+    copyAccepted:=r.returnConvert(frame,*convert,a,z)
+    src.Info.Instances[ident]=saved
+    if copyAccepted||!r.returnConvert(frame,*convert,a,z){t.Fatal("copied inferred checker metadata or restore")}
+    delete(src.Info.Instances,ident)
+    missingAccepted:=r.returnConvert(frame,*convert,a,z)
+    src.Info.Instances[ident]=saved
+    if missingAccepted||!r.returnConvert(frame,*convert,a,z)||verifyTypedIR(p)!=nil{t.Fatal("deleted inferred checker metadata or restore")}
+    if err:=emitTypedIR(p,q);err!=nil{t.Fatal("actual inferred source emission",err)}
+    p.Compiler.typedIRReadableLocals=true
+    _,bad:=prepareTypedIRRecursiveCallables(p,b)
+    p.Compiler.typedIRReadableLocals=false
+    if bad==nil{t.Fatal("readable recursive profile unexpectedly broadened")}
+}
+
+func TestTypedIRRecursiveCallableInferredReturnProductionParity(t *testing.T){
+    typedIRNumericProductionParityExactSourceFirst(t,"example.invalid/recursivecallableinferred",func(*testing.T)string{return typedIRRecursiveCallableInferredReturnSource},"",typedIRRecursiveCallableInferredReturnExpected)
+}
