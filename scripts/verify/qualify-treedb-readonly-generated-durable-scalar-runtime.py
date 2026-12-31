@@ -25,7 +25,7 @@ SCALAR_ASSETS={
   "scalar-symbolic.rs": "b45edd81b87ef6ccfd5a8d10087c580d210cdefd140bd9ae407c4fac17730d24",
   "static-abi-pins.json": "fc5717e17a561c76afcbdf6bd65c3e9275c6e7a5433f2bde67750332d3740fb6",
   "host-binding-plan.json": "830f89ca878c5903d77cf268536d87e292ce3cf207a2f04b979f0a025dd6a764",
-  "assemble-scalar.py": "30fc876b3deddb8f719d98b1658b0cd303d344b92649089f0aecbca3909f0091",
+  "assemble-scalar.py": "e97843411baf644c82b4eb5afdd8d4a96eb96409587aea51de654cb35cef89db",
   "fresh-runtime.py": "2f106e86b4b96ba2351c1968674a2dd06833534789e6b9e7c68e95dd07c14ed9",
   "ordered-scalar-ledger-checker.py": "e80d73958b6c65c4390a19ab55e45c7ed7f41102330eacd9317cf7bc5f90041f",
   "fallback-host-transform.json": "63597ac09b4dd68f2be72b0d6122c3e82e572082338e0e1340f9b10df105ce91"

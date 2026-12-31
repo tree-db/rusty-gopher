@@ -186,11 +186,11 @@ def assemble(repo,source,generated,out,receipt,fresh,scalar_gate,bound_expected)
  req(fallback["schema"]=="M_DURABLE_SCALAR_FALLBACK_QUALIFICATION_HOST_TRANSFORM_V1"
      and [v["path"] for v in fallback["rows"]]==["src/reader.rs","src/reader_driver.rs"],"different exact fallback qualification roster")
  for row in fallback["rows"]:
-  p=row["path"];b=host[p];shape(b,row["old_bytes"],row["old_sha256"])
+  p=row["path"];old_host_bytes=host[p];shape(old_host_bytes,row["old_bytes"],row["old_sha256"])
   if p=="src/reader.rs":
-   extra=row["append"].encode();req(extra and extra not in b,"different fresh qualification append")
-   y=b+extra;req(y.endswith(extra) and y[:-len(extra)]==b,"fallback append inverse")
-  else:y=literal(b,[row])
+   extra=row["append"].encode();req(extra and extra not in old_host_bytes,"different fresh qualification append")
+   y=old_host_bytes+extra;req(y.endswith(extra) and y[:-len(extra)]==old_host_bytes,"fallback append inverse")
+  else:y=literal(old_host_bytes,[row])
   shape(y,row["new_bytes"],row["new_sha256"]);host[p]=y;expected[p]=pin(y)
  out.mkdir(mode=0o700)
  for p,v in sorted(before.items()):
