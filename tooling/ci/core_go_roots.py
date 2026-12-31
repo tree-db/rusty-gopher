@@ -7,6 +7,7 @@ import collections
 import hashlib
 import json
 import re
+import unicodedata
 import zlib
 
 SCHEMA = "rusty-gopher-core-go-roots/v1"
@@ -14,7 +15,6 @@ ALGORITHM = "sha256-pkg-nul-root-first32be-mod3/v1"
 COMPILER = "example.invalid/go2rust/internal/compiler"
 CAPACITY = "TestCompilerCapacityFactsFailClosed"
 ROLES = ("core_a", "core_b", "core_c")
-ROOT = re.compile(r"(?:Test|Example|Fuzz)[A-Za-z0-9_]*\Z")
 IMPORT = re.compile(r"[A-Za-z0-9_.~+/-]+\Z")
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 OID = re.compile(r"[0-9a-f]{40}\Z")
@@ -31,8 +31,24 @@ def canonical(value):
 def sha(value):
     return hashlib.sha256(canonical(value)).hexdigest()
 
+def go_identifier(value):
+    if not isinstance(value, str) or not value:
+        return False
+    # Go identifiers use letter and decimal-digit categories, not Python \w
+    # (which admits other numeric categories). A mismatched Unicode database
+    # fails closed against the actual Go-generated registry.
+    def letter(c):
+        return c == "_" or unicodedata.category(c) in ("Lu", "Ll", "Lt", "Lm", "Lo")
+    return letter(value[0]) and all(letter(c) or unicodedata.category(c) == "Nd" for c in value[1:])
+
 def root_name(value):
-    return isinstance(value, str) and ROOT.fullmatch(value) and value != "TestMain"
+    if not go_identifier(value):
+        return False
+    for prefix in ("Test", "Example", "Fuzz"):
+        if value.startswith(prefix):
+            tail = value[len(prefix):]
+            return prefix == "Example" or not tail or unicodedata.category(tail[0]) != "Ll"
+    return False
 
 def checked_roster(roster):
     """Canonical compact package map, obtained from actual compiled listing."""
@@ -50,22 +66,33 @@ def checked_roster(roster):
         require(p not in no_tests or not names, "no-test package has roots")
     return roster
 
-def guard_testmain(selected_files):
-    """Conservative split-only guard over actual go-list selected test bytes.
-    A lexical occurrence (even in a fixture/comment) refuses split pending review;
-    it is not a proof of complete package-global independence.
-    """
-    require(isinstance(selected_files, dict) and selected_files, "missing selected source census")
-    for rel, data in selected_files.items():
-        require(isinstance(rel, str) and rel.endswith("_test.go") and isinstance(data, bytes),
-                "invalid selected test source")
-        require(not re.search(rb"(?<![A-Za-z0-9_])TestMain(?![A-Za-z0-9_])", data),
-                "TestMain candidate requires whole-process source review")
+def source_registry(meta, observed, mode):
+    """Exact roots from the actual cmd/go synthetic main source, not test execution."""
+    require(mode in ("split", "whole") and isinstance(meta, dict)
+            and all(type(v) is bool for v in meta.values()), "bad source package metadata")
+    require(isinstance(observed, dict) and set(observed) == set(meta), "incomplete source registry")
+    roots = {}
+    for p, row in observed.items():
+        require(isinstance(row, dict) and set(row) == {"roots", "tests", "fuzz", "examples", "benchmarks", "custom"}
+                and type(row["custom"]) is bool, "bad generated source registry")
+        require(mode == "whole" or not row["custom"], "custom TestMain requires whole-process source review")
+        for field, prefix in (("tests", "Test"), ("fuzz", "Fuzz"), ("examples", "Example"), ("benchmarks", "Benchmark")):
+            values = row[field]
+            require(isinstance(values, list) and all(go_identifier(n) and n.startswith(prefix) for n in values)
+                    and len(values) == len(set(values)), "bad generated source registry group")
+        names = row["tests"] + row["fuzz"] + row["examples"]
+        require(row["roots"] == sorted(set(names)) and len(names) == len(set(names)),
+                "generated source registry root mismatch")
+        require(not meta[p] or (not row["custom"] and not names and not row["benchmarks"]),
+                "generated source registry on no-test package")
+        roots[p] = row["roots"]
+    return checked_roster({"packages": sorted(meta), "roots": roots,
+                           "no_tests": sorted(p for p, no in meta.items() if no)})
 
 def discover_list(meta, rows):
     """Parse actual go test -json -list output. No unknown nonempty lines.
     meta: import path -> true iff go list reports zero selected TestGoFiles and XTestGoFiles.
-    TestMain source guard belongs in the outer invocation before this function.
+    Actual source registry and custom-entrypoint guard precede this invocation.
     """
     require(isinstance(meta, dict) and all(type(v) is bool for v in meta.values()), "bad compiled package metadata")
     names = {p: [] for p in meta}
@@ -134,7 +161,7 @@ def flatten(mapping):
 def exact_selector(names):
     require(names == sorted(set(names)) and names and all(root_name(n) for n in names), "invalid exact selector")
     selector = "^(" + "|".join(names) + ")$"
-    require(len(selector.encode("ascii")) <= MAX_WIRE, "exact selector too large")
+    require(len(selector.encode("utf-8")) <= MAX_WIRE, "exact selector too large")
     return selector
 
 def check_actual(mapping, no_tests, rows):

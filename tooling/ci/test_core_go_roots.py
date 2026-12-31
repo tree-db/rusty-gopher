@@ -76,12 +76,35 @@ class Check(unittest.TestCase):
         for event,ref in [("push","refs/heads/feature"),("schedule","refs/heads/main"),("","")]:
             with self.subTest(event=event),self.assertRaises(ValueError):q.event_mode(event,ref)
 
-    def test_testmain_source_guard(self):
-        q.guard_testmain({"compiler_test.go":b"package compiler\nfunc TestX(t *testing.T){}"})
-        for bad in [b"func TestMain(m *testing.M) {}", b"func\nTestMain(m *testing.M) {}", b"// TestMain fixture"]:
-            with self.subTest(bad=bad),self.assertRaises(ValueError):
-                q.guard_testmain({"compiler_test.go":bad})
-        with self.assertRaises(ValueError):q.guard_testmain({})
+    def test_source_registry_and_unicode(self):
+        names = sorted(NAMES[PKG] + ["TestMain", "TestÉtat", "Test中2_١", "Test外", "FuzzÉtat"])
+        docs = {}
+        for pkg, ns in {**NAMES, PKG:names}.items():
+            docs[pkg] = {"roots":ns, "tests":[n for n in ns if n.startswith("Test")],
+                         "fuzz":[n for n in ns if n.startswith("Fuzz")],
+                         "examples":[n for n in ns if n.startswith("Example")],
+                         "benchmarks":[], "custom":False}
+        r = q.source_registry(META, docs, "split")
+        self.assertEqual(r["roots"][PKG], names)
+        self.assertIn("TestMain", q.exact_selector(names))
+        self.assertIn("Test中2_١", q.exact_selector(names))
+        self.assertEqual(q.unpack_roster(q.pack_roster(r)), r)
+        for bad in ("TestⅧ", "Test²", "Test🙂", "TestA|B", "Test A", "Testé", "Test\ud800"):
+            with self.subTest(bad=repr(bad)): self.assertFalse(q.root_name(bad))
+        with self.assertRaises(ValueError):
+            q.exact_selector(["Test" + "中" * (q.MAX_WIRE // 3 + 1)])
+        custom = copy.deepcopy(docs)
+        custom[PKG]["custom"] = True
+        with self.assertRaises(ValueError): q.source_registry(META, custom, "split")
+        self.assertEqual(q.source_registry(META, custom, "whole"), r)
+        bad_rows = []
+        for key,value in (("custom",1), ("roots",names+["TestBad"]), ("tests",["TestMain","TestMain"]),
+                          ("fuzz",["TestWrong"]), ("examples",["FuzzWrong"])):
+            x=copy.deepcopy(docs);x[PKG][key]=value;bad_rows.append(x)
+        x=copy.deepcopy(docs);x[EMPTY]["custom"]=True;bad_rows.append(x)
+        x=copy.deepcopy(docs);x.pop(OTHER);bad_rows.append(x)
+        for x in bad_rows:
+            with self.assertRaises(ValueError):q.source_registry(META,x,"whole")
 
     def test_list_negatives(self):
         rs=listing();pred=lambda r:r.get("Output")==q.CAPACITY+"\n"
@@ -185,14 +208,65 @@ class IntegrationBoundary(unittest.TestCase):
                 with self.subTest(case=i),self.assertRaises((RuntimeError,ValueError,FileNotFoundError)):
                     run(m)
             tst.write_text("package compiler\nfunc TestMain(m *testing.M){}\n")
-            with self.assertRaises(ValueError):
-                run(meta)
+            # Physical source projection is not entrypoint classification.
+            # Only the actual Go registry's custom marker controls split.
+            self.assertNotEqual(before[2],run(meta)[2])
             tst.unlink()
             tst.symlink_to(root/"main.go")
             with self.assertRaises(RuntimeError):
                 run(meta)
             with self.assertRaises(RuntimeError):
                 ci.go_root_json_objects(b'{"Action":"run","Action":"pass"}')
+
+    def test_source_registry_physical_selection(self):
+        import hashlib, tempfile
+        from unittest.mock import patch
+        ci=sibling("check")
+        with tempfile.TemporaryDirectory(prefix="core-go-registry-unit-") as scratch:
+            root=Path(scratch).resolve()
+            pkg=root/"internal/compiler";pkg.mkdir(parents=True)
+            (root/"go.mod").write_text("module example.invalid/go2rust\n")
+            (root/"main.go").write_text("package main\n")
+            (pkg/"source.go").write_text("package compiler\n")
+            (pkg/"source_test.go").write_text("package compiler\n")
+            paths=[".","./internal/compiler"]
+            mod={"Main":True,"Dir":str(root)}
+            direct=[{"Dir":str(root),"ImportPath":OTHER,"Module":mod,"GoFiles":["main.go"]},
+                    {"Dir":str(pkg),"ImportPath":PKG,"Module":mod,"GoFiles":["source.go"],"TestGoFiles":["source_test.go"]}]
+            def wire(rows):return "\n".join(json.dumps(r) for r in rows).encode()
+            dirs,meta,source_sha=ci.go_root_source_snapshot(root,paths,wire(direct),q)
+            cache=root/"cache";cache.mkdir()
+            src=b"// authored synthetic metadata fixture, not executable\n"
+            digest=hashlib.sha256(src).hexdigest()
+            generated=cache/digest[:2]/(digest+"-d");generated.parent.mkdir();generated.write_bytes(src)
+            main={"Dir":str(pkg),"ImportPath":PKG+".test","Name":"main","GoFiles":[str(generated)]}
+            variant={"Dir":str(pkg),"ImportPath":PKG+" ["+PKG+".test]","ForTest":PKG}
+            doc={"roots":[q.CAPACITY],"tests":[q.CAPACITY],"fuzz":[],"examples":[],"benchmarks":[],"custom":False}
+            def invoke(rows,mode="split",data=None):
+                calls=[]
+                def capture(label,args,env,timeout):
+                    calls.append(label)
+                    if args[0]=="go":return wire(rows)
+                    self.assertEqual(args,[root/"observer",generated,PKG,OTHER])
+                    return wire([doc if data is None else data])
+                with patch.object(ci,"go_root_capture",capture):
+                    result=ci.go_root_registry_snapshot(root,paths,dirs,meta,source_sha,
+                                                        root/"observer",cache,{},q,mode)
+                self.assertEqual(len(calls),2)
+                return result
+            rows=direct+[main,variant]
+            self.assertEqual(invoke(rows)[0]["roots"][PKG],[q.CAPACITY])
+            self.assertEqual(invoke(rows,"whole",{**doc,"custom":True})[0]["roots"][PKG],[q.CAPACITY])
+            with self.assertRaises(ValueError):invoke(rows,"split",{**doc,"custom":True})
+            negatives=[direct,direct+[main,main],direct+[main,{**variant,"ForTest":OTHER}],
+                       direct+[main,{**main,"ImportPath":OTHER+".test"}],
+                       direct+[{**main,"Name":"not-main"}],direct+[{**main,"GoFiles":["not-absolute"]}],
+                       direct+[{**main,"GoFiles":[str(root/"main.go")]}],
+                       [{**direct[0],"GoFiles":[]},direct[1],main]]
+            for i,case in enumerate(negatives):
+                with self.subTest(case=i),self.assertRaises(RuntimeError):invoke(case)
+            generated.write_bytes(src+b"changed")
+            with self.assertRaises(RuntimeError):invoke(rows)
 
     def test_installed_migration_topology(self):
         import hashlib

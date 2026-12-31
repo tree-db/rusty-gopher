@@ -212,10 +212,67 @@ def go_root_source_snapshot(root, pkgs, raw, q):
     physical_file(root / "go.mod")
     if (root / "go.sum").exists() or (root / "go.sum").is_symlink():
         physical_file(root / "go.sum")
-    # Listing is a separate test process and could execute custom TestMain before M.Run.
-    # No such owner is admitted until reviewed, even when full coverage is requested.
-    q.guard_testmain(tests)
     return dirs, meta, q.sha({"selection": selection, "physical": physical})
+
+
+def go_root_registry_snapshot(root, pkgs, dirs, meta, source_sha, observer, cache, env, q, mode):
+    """Authenticate the actual Go 1.26.3 synthetic test-main registry source.
+    This metadata command does not execute any selected package test binary.
+    """
+    raw = go_root_capture("actual Go synthetic test-main source metadata",
+                          ["go", "list", "-test", "-json", *pkgs], env, 300)
+    rows = go_root_json_objects(raw)
+    by_import = {}
+    for row in rows:
+        package = row.get("ImportPath")
+        check(isinstance(package, str) and package and package not in by_import
+              and not row.get("Error") and not row.get("DepsErrors") and not row.get("Incomplete"),
+              "invalid/duplicate synthetic test package metadata")
+        by_import[package] = row
+    check(set(meta) <= set(by_import), "missing actual direct source rows")
+    direct = [by_import[p] for p in sorted(meta)]
+    direct_raw = json.dumps(direct[0]).encode() + b"".join(
+        b"\n" + json.dumps(row).encode() for row in direct[1:])
+    check(go_root_source_snapshot(root, pkgs, direct_raw, q) == (dirs, meta, source_sha),
+          "direct source metadata differs from selected package census")
+    docs, pins, consumed = {}, {}, set(meta)
+    for p, no_tests in meta.items():
+        generated = by_import.get(p + ".test")
+        if no_tests:
+            check(generated is None, "unexpected test main for no-test package")
+            docs[p] = {"roots": [], "tests": [], "fuzz": [], "examples": [], "benchmarks": [], "custom": False}
+            pins[p] = None
+            continue
+        check(generated is not None and generated.get("Name") == "main"
+              and not generated.get("ForTest") and not generated.get("DepOnly")
+              and generated.get("Dir") == by_import[p]["Dir"]
+              and isinstance(generated.get("GoFiles"), list)
+              and len(generated["GoFiles"]) == 1
+              and isinstance(generated["GoFiles"][0], str),
+              "invalid synthetic test-main selection")
+        consumed.add(p + ".test")
+        path = Path(generated["GoFiles"][0])
+        check(path.is_absolute() and path.is_file() and not path.is_symlink()
+              and path.resolve(strict=True) == path and cache in path.parents
+              and path.stat().st_uid == os.getuid(), "synthetic source escaped owned registry cache")
+        data = path.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        check(0 < len(data) <= 2 * 1024 * 1024
+              and path == cache / digest[:2] / (digest + "-d"),
+              "invalid content-addressed synthetic source")
+        output = go_root_capture("inspect actual Go synthetic main source",
+                                 [observer, path, p, dirs["."]], env, 30)
+        doc = go_root_json_objects(output)
+        check(len(doc) == 1 and path.read_bytes() == data, "synthetic source changed during inspection")
+        docs[p] = doc[0]
+        pins[p] = {"bytes": len(data), "sha256": digest}
+    # go list -test may also report test-specific dependency variants; they
+    # provide no root authority and must be explicitly tied to a selected owner.
+    for package in set(by_import) - consumed:
+        owner = by_import[package].get("ForTest")
+        check(owner in meta and not meta[owner] and package.endswith(" [" + owner + ".test]"),
+              "unrecognized test-specific package metadata")
+    return q.source_registry(meta, docs, mode), pins
 
 
 def go_shard_checks(cli, role):
@@ -233,47 +290,81 @@ def go_shard_checks(cli, role):
     listing_args = ["go", "list", "-json", *pkgs]
     dirs, meta, source_sha = go_root_source_snapshot(
         ROOT, pkgs, go_root_capture("actual first-party Go package metadata", listing_args, test_env, 180), q)
-    if role == "core_a":
-        run("go", "build", "-trimpath", "-buildvcs=false", "-o", cli, ".", env=base)
-        run("go", "vet", *pkgs, env=base)
-    check(cli.is_file() and not cli.is_symlink(), "missing exact Core compiler")
-    def identity():
-        def git(rev):
-            return run("git", "--no-replace-objects", "rev-parse", "--verify", rev,
-                       capture=True).decode().strip()
-        commit, tree = git("HEAD"), git("HEAD^{tree}")
-        check(commit == os.environ.get("GITHUB_SHA"), "Core did not check out current event SHA")
-        return {"commit": commit, "tree": tree, "compiler": hashlib.sha256(cli.read_bytes()).hexdigest()}
-    before = identity()
-    args = ["go", "test", "-buildvcs=false", "-count=1", "-timeout=45m", "-json"]
-    list_rows = go_root_json_objects(go_root_capture(
-        "actual compiled Go test, example and fuzz-root registry",
-        args + ["-list", "^(Test|Example|Fuzz)", *pkgs], test_env, 300))
-    roster = q.discover_list(meta, list_rows)
-    part = q.split(roster, mode)[q.ROLES.index(role)]
-    observed = []
-    def execute(label, flags, targets):
-        check(targets, "empty Go test invocation")
-        observed.extend(go_root_json_objects(go_root_capture(label, args + flags + targets, test_env, 3000)))
-    if mode == "whole":
+    # Build only the authored AST observer in an owned scratch directory.
+    # A private Go cache owns and authenticates cmd/go's generated main source.
+    with tempfile.TemporaryDirectory(prefix="core-go-source-registry-") as scratch:
+        temp = Path(scratch).resolve(strict=True)
+        cache = temp / "cache"
+        cache.mkdir(mode=0o700)
+        registry_env = {**test_env, "GOCACHE": str(cache)}
+        observer_source = Path(__file__).with_name("core_go_registry.go.txt")
+        check(observer_source.is_file() and not observer_source.is_symlink(),
+              "missing authored registry observer source")
+        observer_bytes = observer_source.read_bytes()
+        copied_observer = temp / "registry.go"
+        with copied_observer.open("xb") as f:
+            f.write(observer_bytes)
+        observer = temp / "registry-observer"
+        go_root_capture("build authored Go test-main registry observer",
+                        ["go", "build", "-mod=readonly", "-p=1", "-trimpath", "-buildvcs=false",
+                         "-o", observer, copied_observer], registry_env, 300)
+        check(observer.is_file() and not observer.is_symlink(), "missing registry observer executable")
+        observer_sha = hashlib.sha256(observer.read_bytes()).hexdigest()
         if role == "core_a":
-            execute("unfiltered whole first-party Go suite", [], pkgs)
+            run("go", "build", "-trimpath", "-buildvcs=false", "-o", cli, ".", env=base)
+            run("go", "vet", *pkgs, env=base)
+        check(cli.is_file() and not cli.is_symlink(), "missing exact Core compiler")
+        def identity():
+            def git(rev):
+                return run("git", "--no-replace-objects", "rev-parse", "--verify", rev,
+                           capture=True).decode().strip()
+            commit, tree = git("HEAD"), git("HEAD^{tree}")
+            check(commit == os.environ.get("GITHUB_SHA"), "Core did not check out current event SHA")
+            return {"commit": commit, "tree": tree, "compiler": hashlib.sha256(cli.read_bytes()).hexdigest()}
+        before = identity()
+        args = ["go", "test", "-buildvcs=false", "-count=1", "-timeout=45m", "-json"]
+        roster, registry_pins = go_root_registry_snapshot(
+            ROOT, pkgs, dirs, meta, source_sha, observer, cache, registry_env, q, mode)
+        if mode == "split":
+            # source_registry has refused any actual custom TestMain before the
+            # compiled listing process may enter its package.
+            list_rows = go_root_json_objects(go_root_capture(
+                "actual compiled Go test, example and fuzz-root registry",
+                args + ["-list", "^(Test|Example|Fuzz)", *pkgs], test_env, 300))
+            check(q.discover_list(meta, list_rows) == roster,
+                  "compiled listing disagrees with actual synthetic source registry")
+        part = q.split(roster, mode)[q.ROLES.index(role)]
+        observed = []
+        def execute(label, flags, targets):
+            check(targets, "empty Go test invocation")
+            observed.extend(go_root_json_objects(go_root_capture(label, args + flags + targets, test_env, 3000)))
+        if mode == "whole":
+            if role == "core_a":
+                execute("unfiltered whole first-party Go suite", [], pkgs)
+            else:
+                check(not part, "unexpected whole-mode non-A work")
         else:
-            check(not part, "unexpected whole-mode non-A work")
-    else:
-        if role == "core_a":
-            others = [p for p in pkgs if dirs[p] != q.COMPILER]
-            execute("unfiltered other first-party Go packages", [], others)
-        compiler_paths = [p for p in pkgs if dirs[p] == q.COMPILER]
-        check(len(compiler_paths) == 1, "wrong actual compiler test package")
-        execute("exact assigned compiler Go roots", ["-run", q.exact_selector(part[q.COMPILER])], compiler_paths)
-    proof = q.receipt(roster, mode, role, before, source_sha, observed)
-    check(run("git", "ls-files", "-z", capture=True).decode() == tracked,
-          "first-party tracked source roster changed")
-    check(go_root_source_snapshot(
-        ROOT, pkgs, go_root_capture("final first-party Go package metadata", listing_args, test_env, 180), q)
-          == (dirs, meta, source_sha), "actual selected Go source custody changed")
-    check(identity() == before, "Core Git/compiler identity changed during Go qualification")
+            if role == "core_a":
+                others = [p for p in pkgs if dirs[p] != q.COMPILER]
+                execute("unfiltered other first-party Go packages", [], others)
+            compiler_paths = [p for p in pkgs if dirs[p] == q.COMPILER]
+            check(len(compiler_paths) == 1, "wrong actual compiler test package")
+            execute("exact assigned compiler Go roots", ["-run", q.exact_selector(part[q.COMPILER])], compiler_paths)
+        proof = q.receipt(roster, mode, role, before,
+                          q.sha({"selected": source_sha, "synthetic_main": registry_pins}), observed)
+        check(run("git", "ls-files", "-z", capture=True).decode() == tracked,
+              "first-party tracked source roster changed")
+        check(go_root_source_snapshot(
+            ROOT, pkgs, go_root_capture("final first-party Go package metadata", listing_args, test_env, 180), q)
+              == (dirs, meta, source_sha), "actual selected Go source custody changed")
+        check(go_root_registry_snapshot(ROOT, pkgs, dirs, meta, source_sha,
+                                        observer, cache, registry_env, q, mode)
+              == (roster, registry_pins), "actual synthetic registry custody changed")
+        check(observer_source.read_bytes() == observer_bytes
+              and copied_observer.read_bytes() == observer_bytes
+              and hashlib.sha256(observer.read_bytes()).hexdigest() == observer_sha,
+              "registry observer changed")
+        check(identity() == before, "Core Git/compiler identity changed during Go qualification")
     output = Path(os.environ["GITHUB_OUTPUT"])
     check(output.is_file() and not output.is_symlink(), "missing Core output file")
     with output.open("a", encoding="ascii") as f:
