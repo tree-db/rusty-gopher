@@ -1,0 +1,122 @@
+{
+  "schema": "M_CURRENT_A19_HOST_ABI_EXACT_REBIND_DRAFT_V1",
+  "base": "48acdb0c0cb0cc5e68e8ad24e8e791d7ce28a925",
+  "source_observation": {
+    "bytes": 7619,
+    "sha256": "7c1336163bb01c3189b7dac906b5a73d2c8230e2f65bb72b4ed867ab10514c95"
+  },
+  "old_to_actual_tokens": {
+    "Record_8": "Record_9",
+    "Record_32": "Record_33",
+    "Record_60": "Record_62",
+    "Record_88": "Record_93",
+    "s_22_g_NewNode": "s_27_g_NewNode",
+    "s_25_g_GetLeafKeyFlagsView": "s_30_g_GetLeafKeyFlagsView",
+    "s_42_g_ObserveValueMeta": "s_47_g_ObserveValueMeta",
+    "s_49_g_ObserveValueRevision": "s_54_g_ObserveValueRevision",
+    "s_54_g_DecodePackedValuePtr": "s_59_g_DecodePackedValuePtr",
+    "s_144_g_ObserveLeafSearch": "s_160_g_ObserveLeafSearch",
+    "s_60_g_ObserveInternalRootEntry": "s_65_g_ObserveInternalRootEntry",
+    "s_66_g_ObserveRootValuePtr": "s_71_g_ObserveRootValuePtr",
+    "s_69_g_ObserveInternalRootSearch": "s_74_g_ObserveInternalRootSearch",
+    "s_281_g_QualificationCombinedStateFacts": "s_312_g_QualificationCombinedStateFacts",
+    "s_166_g_QualificationNewCombinedState": "s_182_g_QualificationNewCombinedState",
+    "s_284_g_QualificationInitCombinedState": "s_315_g_QualificationInitCombinedState",
+    "s_294_g_QualificationCombinedKeyFlags": "s_325_g_QualificationCombinedKeyFlags",
+    "s_9_g_init_vars_3": "s_12_g_init_vars_3"
+  },
+  "file_rows": [
+    {
+      "name": "generated_keyflags.rs",
+      "old_bytes": 11625,
+      "old_sha": "0a1f92100ceb550325f5ed87a0e68f181986d9b9b89e5f2369e37ebbc156a348",
+      "substitutions": {
+        "Record_8": 3,
+        "s_22_g_NewNode": 1,
+        "s_25_g_GetLeafKeyFlagsView": 1,
+        "s_42_g_ObserveValueMeta": 1,
+        "s_49_g_ObserveValueRevision": 1,
+        "s_54_g_DecodePackedValuePtr": 1,
+        "s_144_g_ObserveLeafSearch": 1
+      },
+      "derived_bytes": 11625,
+      "derived_sha": "a9495e115516991af9e67d4c9c7b1bde5515082abcb327cb1b50f2d3c4c7eb73",
+      "additional_actual_readonly_startup": false
+    },
+    {
+      "name": "generated_root.rs",
+      "old_bytes": 9408,
+      "old_sha": "ca73bdf0ca8788dcc26976054fb4ae9739a53d2fb135db026dce0f55d84bd89b",
+      "substitutions": {
+        "Record_8": 3,
+        "Record_32": 7,
+        "s_22_g_NewNode": 1,
+        "s_60_g_ObserveInternalRootEntry": 1,
+        "s_66_g_ObserveRootValuePtr": 2,
+        "s_69_g_ObserveInternalRootSearch": 1
+      },
+      "derived_bytes": 9408,
+      "derived_sha": "f80d854c678fd21dc692c260e5d02e71fe291ac3a17c79e9dbe86d43029b7123",
+      "additional_actual_readonly_startup": false
+    },
+    {
+      "name": "root_read.rs",
+      "old_bytes": 11584,
+      "old_sha": "f566e9a71ac861ac14f24cf0ea77d8be1ab79b46a8d8208cbf1643c87a5678fb",
+      "substitutions": {},
+      "derived_bytes": 11584,
+      "derived_sha": "f566e9a71ac861ac14f24cf0ea77d8be1ab79b46a8d8208cbf1643c87a5678fb",
+      "additional_actual_readonly_startup": false
+    },
+    {
+      "name": "generated_combined.rs",
+      "old_bytes": 10062,
+      "old_sha": "c482bce6933378f622a30137d5e10c5dd8dd403cfa5fdd1608a844f61e5a2622",
+      "substitutions": {
+        "Record_8": 3,
+        "Record_32": 8,
+        "Record_60": 3,
+        "Record_88": 2,
+        "s_281_g_QualificationCombinedStateFacts": 1,
+        "s_166_g_QualificationNewCombinedState": 1,
+        "s_22_g_NewNode": 1,
+        "s_284_g_QualificationInitCombinedState": 1,
+        "s_294_g_QualificationCombinedKeyFlags": 1
+      },
+      "derived_bytes": 10062,
+      "derived_sha": "fdce2bb7581bb11e1d98b608004db18c78e0c19c281138215d6a6b5b2d8eff15",
+      "additional_actual_readonly_startup": false
+    },
+    {
+      "name": "reader.rs",
+      "old_bytes": 19274,
+      "old_sha": "39cb2cb6742d0491234aa4afba6d19846ba9994f15df817a8d7171bb60b33e28",
+      "substitutions": {},
+      "derived_bytes": 19274,
+      "derived_sha": "39cb2cb6742d0491234aa4afba6d19846ba9994f15df817a8d7171bb60b33e28",
+      "additional_actual_readonly_startup": false
+    },
+    {
+      "name": "leaf_read.rs",
+      "old_bytes": 15107,
+      "old_sha": "db3a7ec3c9684762a62ed269f30c43882a7ea470c96ff2bd848cc36139925897",
+      "substitutions": {
+        "Record_32": 5,
+        "s_9_g_init_vars_3": 1
+      },
+      "derived_bytes": 15166,
+      "derived_sha": "3207df4fb831038b8ad8b1630f75e901b6f9df8d4904559e93ba683d703541fe",
+      "additional_actual_readonly_startup": true
+    },
+    {
+      "name": "reader_driver.rs",
+      "old_bytes": 11747,
+      "old_sha": "72fdad49561a9aadd3286a5b7ff146453989f922ef99beba8d8760ea1ad04c79",
+      "substitutions": {},
+      "derived_bytes": 11747,
+      "derived_sha": "72fdad49561a9aadd3286a5b7ff146453989f922ef99beba8d8760ea1ad04c79",
+      "additional_actual_readonly_startup": false
+    }
+  ],
+  "scope": "Private mechanical exact old A19 adapter token mapping only, actual fresh physical complete recursive Record ABI and operation control proof mandatory before assembly; finalizer-specific driver context transform separately reviewed. No broad substitutions across emitted output."
+}
