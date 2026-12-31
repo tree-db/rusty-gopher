@@ -29,5 +29,13 @@ class Harness(unittest.TestCase):
             ci.rust_names(b"test a ... ignored\n")
 
 
+# Keep these in the already-required differential harness step.
+root_spec = importlib.util.spec_from_file_location("rg_core_go_root_tests", p.with_name("test_core_go_roots.py"))
+root_tests = importlib.util.module_from_spec(root_spec)
+root_spec.loader.exec_module(root_tests)
+CoreGoRootChecks = root_tests.Check
+CoreGoRootIntegrationBoundary = root_tests.IntegrationBoundary
+
+
 if __name__ == "__main__":
     unittest.main()
