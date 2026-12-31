@@ -36,11 +36,14 @@ fn event(s:String){EVENTS.with(|events|events.borrow_mut().push(s))}
 pub(crate) struct GeneratedCombinedScan{
     state:Option<Ptr<Record_60>>,live:Option<LivePage>,id:Option<usize>,
     init_attempts:usize,page:PageReceipt,old_copy:Option<(Vec<u8>,Slice<u8>)>,
+    #[cfg(test)] short_scratch_calls:usize,
 }
 impl GeneratedCombinedScan{
-    pub(crate) fn lazy()->Self{Self{state:None,live:None,id:None,init_attempts:0,page:PageReceipt::default(),old_copy:None}}
+    pub(crate) fn lazy()->Self{Self{state:None,live:None,id:None,init_attempts:0,page:PageReceipt::default(),old_copy:None,#[cfg(test)] short_scratch_calls:0}}
     #[cfg(test)]
     pub(crate) fn attempts(&self)->usize{self.init_attempts}
+    #[cfg(test)]
+    pub(crate) fn short_scratch_calls(&self)->usize{self.short_scratch_calls}
     fn state(&self)->Result<Ptr<Record_60>,LeafFault>{self.state.clone().ok_or(LeafFault::GeneratedKey)}
     fn facts(&self)->Result<Record_88,LeafFault>{Ok(crate::ir_pkg_4_g_tree::s_281_g_QualificationCombinedStateFacts(self.state()?))}
     fn validate_ref(&self,reference:&Record_32,page:&[u8])->Result<bool,LeafFault>{
@@ -108,7 +111,15 @@ impl GeneratedCombinedScan{
                 self.page.direct+=1;
             }else{self.page.empty+=1;}
         }else{
-            if !f.f_2_g_KeyInScratch||f.f_7_g_ScratchLen<n||f.f_8_g_ScratchCap<f.f_7_g_ScratchLen||!view_eq(&f.f_10_g_Scratch,&key){return Err(LeafFault::GeneratedKey);}
+            // Facts exports the full-capacity scratch backing separately
+            // from its live logical length. Compare the live subview to
+            // the actual generated key; keep the full backing for reuse.
+            if !f.f_2_g_KeyInScratch||f.f_7_g_ScratchLen!=n||f.f_8_g_ScratchCap<n||
+                f.f_10_g_Scratch.len()!=f.f_8_g_ScratchCap||f.f_10_g_Scratch.cap()!=f.f_8_g_ScratchCap{return Err(LeafFault::GeneratedKey);}
+            let live_scratch=f.f_10_g_Scratch.view(Some(0),Some(n),None);
+            if !view_eq(&live_scratch,&key){return Err(LeafFault::GeneratedKey);}
+            #[cfg(test)]
+            if n<f.f_8_g_ScratchCap{self.short_scratch_calls=self.short_scratch_calls.checked_add(1).ok_or(LeafFault::GeneratedKey)?;}
             self.page.scratch+=1;
             if f.f_8_g_ScratchCap>old.f_8_g_ScratchCap{self.page.growth+=1;}
             if old.f_10_g_Scratch.len()>0&&f.f_10_g_Scratch.len()>0&&

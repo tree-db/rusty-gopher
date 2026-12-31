@@ -229,6 +229,7 @@ mod stored_leaf_tests {
         let (_,rows,search)=decode_leaf_scan(&page,true,4096,&mut scan,reference.clone()).expect("RG_A19_SR_FIRST_DECODE");
         assert!(search.is_none(),"RG_A19_SR_FIRST_SEARCH");
         assert_eq!(scan.attempts(),1,"RG_A19_SR_FIRST_ATTEMPTS");
+        assert_eq!(scan.short_scratch_calls(),0,"RG_A19_SR_FIRST_SHORT_SCRATCH");
         let initial=crate::generated_combined::attempt_counts();
         let saved=rows[1].key.clone();
         let mut wrong=reference.clone();
@@ -242,6 +243,7 @@ mod stored_leaf_tests {
         assert_eq!(crate::generated_combined::attempt_counts(),initial,"RG_A19_SR_BACKING_GLOBAL_ATTEMPTS");
         let (_,again,_)=decode_leaf_scan(&page,true,4096,&mut scan,reference).expect("RG_A19_SR_SECOND_DECODE");
         assert_eq!(scan.attempts(),2,"RG_A19_SR_SECOND_ATTEMPTS");
+        assert_eq!(scan.short_scratch_calls(),1,"RG_A19_SR_SECOND_SHORT_SCRATCH");
         assert_eq!(crate::generated_combined::attempt_counts(),(initial.0,initial.1+1),"RG_A19_SR_SECOND_GLOBAL_ATTEMPTS");
         assert_eq!(saved,b"abd".to_vec(),"RG_A19_SR_EXPECTED_KEY");
         assert_eq!(rows[1].key,saved,"RG_A19_SR_OWNED_KEY");
