@@ -395,7 +395,7 @@ func TestTypedIRCheckedMapRangeNoGrowthOrderedSortParity(t *testing.T){
             layout:"readable",
             source:map[string]string{"go.mod":"module "+module+"\n\ngo 1.26.0\n","main.go":row.source},
             aliases:map[string]string{module:"map_range_ordered_"+row.name},packages:map[string]string{"main.go":module},
-            expectedStderr:row.stderr,expectedExit:0,
+            expectedStderr:row.stderr,expectedExit:0,canonicalStockIterStartup:true,
             verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
                 t.Helper()
                 for _,dir:=range []string{plain,readable}{
