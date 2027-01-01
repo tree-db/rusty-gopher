@@ -2,10 +2,13 @@
 import gzip
 import io
 import json
+import os
 import pathlib
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
+import ordinary_source_artifact_manifest as manifest
 
 from ordinary_source_artifact_manifest import archive, bundle, pin, triple, parents
 
@@ -158,6 +161,57 @@ class OrdinarySourceArtifactManifestTest(unittest.TestCase):
         (p / "empty").mkdir()
         with self.assertRaises(AssertionError):
             bundle(p)
+
+    def test_fifo_replacement_refused_without_blocking(self):
+        p = self.root / "input"
+        p.write_bytes(b"original")
+        real_open = os.open
+
+        def racing_open(path, flags, *args, **kwargs):
+            if not flags & os.O_NONBLOCK or not flags & os.O_NOFOLLOW:
+                raise RuntimeError("open is missing nonblocking/no-follow guard")
+            p.unlink()
+            os.mkfifo(p)
+            return real_open(path, flags, *args, **kwargs)
+
+        with mock.patch.object(manifest.os, "open", side_effect=racing_open):
+            with self.assertRaises(AssertionError):
+                manifest.read(p)
+
+    def test_previously_read_file_mutation_refused(self):
+        p = self.root / "input"
+        p.mkdir()
+        (p / "main.go").write_bytes(b"old")
+        (p / "helper.go").write_bytes(b"same")
+        real_read = manifest.read
+        seen = []
+
+        def racing_read(path, *args, **kwargs):
+            raw = real_read(path, *args, **kwargs)
+            if seen:
+                # Same path and size, changed content after its validated read.
+                seen[0].write_bytes(b"new" if len(seen[0].read_bytes()) == 3 else b"edit")
+            seen.append(path)
+            return raw
+
+        with mock.patch.object(manifest, "read", side_effect=racing_read):
+            with self.assertRaises(AssertionError):
+                bundle(p)
+
+    def test_nested_entries_changed_during_scan_refused(self):
+        p = self.root / "input"
+        (p / "helper").mkdir(parents=True)
+        (p / "helper" / "one.go").write_bytes(b"x")
+        real_read = manifest.read
+
+        def racing_read(path, *args, **kwargs):
+            raw = real_read(path, *args, **kwargs)
+            (p / "helper" / "added.go").write_bytes(b"y")
+            return raw
+
+        with mock.patch.object(manifest, "read", side_effect=racing_read):
+            with self.assertRaises(AssertionError):
+                bundle(p)
 
     def test_symlink_bundle_refused(self):
         p = self.root / "input"

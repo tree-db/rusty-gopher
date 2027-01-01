@@ -7,11 +7,15 @@ if sys.flags.optimize: raise SystemExit('validation requires Python without -O')
 P=pathlib.Path
 def pin(b):
     return {"bytes":len(b),"sha256":hashlib.sha256(b).hexdigest(),"git":hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()}
-def read(p,limit=64*1024*1024):
+def stat_key(s):
+    return (s.st_dev,s.st_ino,s.st_uid,s.st_mode,s.st_nlink,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+def read(p,limit=64*1024*1024,expected=None):
     assert p.is_absolute() and p.resolve(strict=True)==p
     before=p.lstat(); assert stat.S_ISREG(before.st_mode) and before.st_nlink==1 and before.st_size<=limit
-    key=lambda x:(x.st_dev,x.st_ino,x.st_uid,x.st_mode,x.st_nlink,x.st_size,x.st_mtime_ns,x.st_ctime_ns)
-    fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW)
+    key=stat_key
+    if expected is not None: assert key(before)==expected
+    # Validate the descriptor before reading; a racing FIFO must not block open.
+    fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
     try:
         assert key(os.fstat(fd))==key(before)
         with os.fdopen(fd,"rb",closefd=False) as f:b=f.read(limit+1)
@@ -27,16 +31,28 @@ def safe_name(n):
     assert n and not n.startswith("/") and all(x not in ("",".","..") for x in n.split("/"))
 def bundle(root):
     assert root.is_dir() and not root.is_symlink() and root.resolve(strict=True)==root
-    rows={};dirs=set(); total=0
+    rows={};dirs=set(); total=0; snapshot={".":stat_key(root.lstat())}
     for p in root.rglob("*"):
         assert len(rows)+len(dirs)<8192
         n=p.relative_to(root).as_posix();safe_name(n);st=p.lstat()
-        assert not p.is_symlink()
+        assert not p.is_symlink() and p.resolve(strict=True)==p and n not in snapshot
+        snapshot[n]=stat_key(st)
         if stat.S_ISDIR(st.st_mode):dirs.add(n);continue
         assert n!="runner.py" # pass only exact original input files, not runner
-        assert n not in rows; b=read(p,8*1024*1024); total+=len(b); assert total<=256*1024*1024
+        assert n not in rows; b=read(p,8*1024*1024,expected=snapshot[n]); total+=len(b); assert total<=256*1024*1024
         rows[n]=triple(b)
     assert rows and dirs==parents(rows) and len(rows)<=8192
+    # Re-enumerate names and metadata, including every directory and the root.
+    # Detect changes during traversal, without claiming an atomic OS snapshot.
+    assert root.resolve(strict=True)==root and stat_key(root.lstat())==snapshot["."]
+    seen={"."}
+    for p in root.rglob("*"):
+        assert len(seen)<=8192
+        n=p.relative_to(root).as_posix();safe_name(n)
+        assert n in snapshot and n not in seen and not p.is_symlink() and p.resolve(strict=True)==p
+        assert stat_key(p.lstat())==snapshot[n]
+        seen.add(n)
+    assert seen==set(snapshot) and stat_key(root.lstat())==snapshot["."]
     return {"kind":"input_bundle","PINS":rows}
 def reject_duplicate_keys(pairs):
     result={}
