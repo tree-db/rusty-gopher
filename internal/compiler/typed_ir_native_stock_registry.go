@@ -63,6 +63,7 @@ type preparedTypedIRStock struct {
     bindings *typedIRInstanceBindings
     profile *typedIRStockProfile
     ioStartup *typedIRStockIOStartup
+    readerAtPending *typedIRReaderAtUnprovedImport
     runtimeTarget *typedIRRuntimeTargetProvider
     errorWrapping *preparedTypedIRErrorWrapping
     noopStartup *typedIRStockNoopStartup
@@ -192,7 +193,15 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     // lowering all currently reachable concrete bodies. If the dynamic
     // root pass adds bodies the loader creates a new q and transaction.
     if err:=q.prepareStandardEndian(profile,b);err!=nil{return nil,err}
-    if err:=q.prepareNativeStringReader(b);err!=nil{return nil,err}
+    if err:=q.prepareNativeStringReader(b);err!=nil{
+        pending,ok:=err.(*typedIRReaderAtUnprovedImport)
+        if !ok||pending==nil||pending.refusal==nil{return nil,err}
+        if !discovery{return nil,pending.refusal}
+        // No importer was granted by a failed witness. The actual
+        // ordinary discovery graph may still grow; discard this whole
+        // pending transaction on growth and enforce only at convergence.
+        s.readerAtPending=pending
+    }
     s.stringIndex,startupErr=prepareTypedIRStringIndexProvider(q,b,discovery)
     if startupErr!=nil{return nil,startupErr}
     var err error
@@ -375,6 +384,17 @@ func checkTypedIRStockExternalInstance(p *IRProgram,b *typedIRInstanceBindings,i
 func(s *preparedTypedIRStock) matches(p *IRProgram,q *typedIRInterfacePlanner)bool{
     return s!=nil&&p!=nil&&q!=nil&&s.program==p&&s.owner==q&&q.program==p&&q.stock==s&&
         s.profile!=nil&&p.StockProfile==s.profile&&s.bindings!=nil&&s.bindings.Program==p&&s.bindings.Graph!=nil
+}
+
+// Both the loader's fixed-point convergence and the common emitter
+// must reject an unresolved provisional import receipt. Discovery-only
+// stock transactions never acquire final emission authority by existing.
+func(s *preparedTypedIRStock) requireReaderAtConverged(p *IRProgram,q *typedIRInterfacePlanner)error{
+    if s==nil{return fmt.Errorf("missing actual converged ReaderAt stock transaction")}
+    if s.readerAtPending==nil{return nil}
+    if !s.matches(p,q)||s.bindings!=q.familyBindings{return fmt.Errorf("different actual converged ReaderAt stock transaction")}
+    if s.readerAtPending.refusal==nil{return fmt.Errorf("missing actual unresolved ReaderAt import refusal")}
+    return s.readerAtPending.refusal
 }
 
 // Native calls and first-class refs that are actually owned by a provider

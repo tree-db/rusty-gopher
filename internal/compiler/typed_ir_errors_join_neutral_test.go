@@ -55,6 +55,7 @@ func typedIRErrorsJoinPrepareOrdinaryObserved(p *IRProgram,observe func(*typedIR
         if e=b.Graph.AddRoots(roots);e!=nil{return nil,nil,e}
         if e=b.AddConcreteBodies();e!=nil{return nil,nil,e}
         if len(b.Graph.Instances())==beforeInstances&&len(b.Graph.Closures())==beforeClosures{
+            if e=stock.requireReaderAtConverged(p,planner);e!=nil{return nil,nil,e}
             if e=planner.bindDynamicMethods(b);e!=nil{return nil,nil,e}
             break
         }

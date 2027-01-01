@@ -99,6 +99,11 @@ func(q *typedIRInterfacePlanner) stringReaderMethod(fn *types.Func)(*typedIRStri
         plan.operation="read"
         params=[]types.Type{types.NewSlice(types.Typ[types.Uint8])}
         results=[]types.Type{types.Typ[types.Int],types.Universe.Lookup("error").Type()}
+    case "ReadAt":
+        if !typedIRStringReaderAtOrdinary(q.program){return nil,fmt.Errorf("typed strings.Reader.ReadAt requires ordinary source owner")}
+        plan.operation="read_at"
+        params=[]types.Type{types.NewSlice(types.Typ[types.Uint8]),types.Typ[types.Int64]}
+        results=[]types.Type{types.Typ[types.Int],types.Universe.Lookup("error").Type()}
     case "Len":plan.operation="len";results=[]types.Type{types.Typ[types.Int]}
     case "Size":plan.operation="size";results=[]types.Type{types.Typ[types.Int64]}
     case "Reset":plan.operation="reset";params=[]types.Type{types.Typ[types.String]}
@@ -147,6 +152,9 @@ func(q *typedIRInterfacePlanner) stringReaderSite(bindings *typedIRInstanceBindi
     }else{
         plan,err:=q.stringReaderMethod(fn);if err!=nil||plan==nil{return nil,err}
         site.method=plan
+        if plan.operation=="read_at"{
+            if err:=q.checkedStringReaderAtOccurrence(bindings,f,i,plan);err!=nil{return nil,err}
+        }
         if i.Op==IRMethodRef{
             if i.Instance==0||(i.Receiver!=IRReceiverPointer&&i.Receiver!=IRReceiverConstraint)||
                 len(i.Inputs)!=1||len(i.Places)!=0||len(i.Results)!=1{
@@ -211,7 +219,10 @@ func(q *typedIRInterfacePlanner) recordStringReaderUse(f *IRFunction,o *typedIRS
 
 func(q *typedIRInterfacePlanner) prepareNativeStringReader(bindings *typedIRInstanceBindings)error{
     p:=q.program
-    if !p.StockPaths["strings"]{return q.prepareStockIOReaderContract()}
+    if !p.StockPaths["strings"]{
+        if err:=q.prepareStockIOReaderContract();err!=nil{return err}
+        return q.prepareStockIOReaderAtContract(bindings)
+    }
     for _,f:=range p.Functions{
         for _,b:=range f.Blocks{
             for _,i:=range b.Instrs{
@@ -246,7 +257,8 @@ func(q *typedIRInterfacePlanner) prepareNativeStringReader(bindings *typedIRInst
     // solely through an embedded Reader; reserve that actual provider
     // before the stock IO startup inventory, not later during binding.
     if err:=q.prepareStringReaderDynamicUses();err!=nil{return err}
-    return q.prepareStockIOReaderContract()
+    if err:=q.prepareStockIOReaderContract();err!=nil{return err}
+    return q.prepareStockIOReaderAtContract(bindings)
 }
 
 // Own only demanded, actual native selections on boxed concrete types.
@@ -425,6 +437,11 @@ func(q *typedIRInterfacePlanner) prepareStockIOReaderContract()error{
 // explicit compiler barrier.
 func(q *typedIRInterfacePlanner) stringReaderDynamicMethod(d *typedIRDynamicType,m typedIRMethodBinding,declaring types.Type)(*typedIRStringReaderMethod,error){
     plan,err:=q.stringReaderMethod(m.Method);if err!=nil||plan==nil{return plan,err}
+    if plan.operation=="read_at"{
+        if d==nil||len(m.Index)!=1{return nil,fmt.Errorf("typed strings.Reader.ReadAt requires exact concrete pointer selection")}
+        ptr,ok:=d.Go.(*types.Pointer)
+        if !ok||ptr==nil||!typedIRReaderAtIdentical(ptr,plan.owner.ptr)||!typedIRReaderAtTypeOK(declaring,0)||!typedIRReaderAtTypeOK(m.Signature,0){return nil,fmt.Errorf("typed strings.Reader.ReadAt requires exact concrete pointer selection")}
+    }
     if d==nil||m.Selection==nil||m.Selection.Kind()!=types.MethodVal||len(m.Index)==0||
         !types.Identical(d.Go,m.Selection.Recv())||!types.Identical(declaring,plan.owner.ptr)||
         !types.Identical(m.Signature,plan.sig){
@@ -476,7 +493,7 @@ func(e *irRustEmitter) stringReaderMethodCall(plan *typedIRStringReaderMethod,re
     if len(args)!=plan.sig.Params().Len(){return "",fmt.Errorf("typed strings.Reader: emitted method argument tuple differs")}
     actual:=append([]string{receiver},args...)
     actual=append(actual,access)
-    if plan.operation=="read"{
+    if plan.operation=="read"||plan.operation=="read_at"{
         if e.interfaces.nativeStringReaderError==0{return "",fmt.Errorf("typed strings.Reader: missing canonical EOF key")}
         actual=append(actual,irStdMethod(e.interfaces.nativeStringReaderError))
     }

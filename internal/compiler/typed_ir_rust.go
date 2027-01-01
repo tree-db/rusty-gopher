@@ -1002,6 +1002,9 @@ func emitTypedIRInitializedLibrary(p *IRProgram,interfaces *typedIRInterfacePlan
 
 func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterfacePlanner,diagnostics *typedIRDiagnosticTxn,library *typedIRInitializedLibraryPlan,maps ...*typedIRRustSourceMapCapture)error{
 	if p==nil||p.Compiler==nil{return fmt.Errorf("missing typed IR source")}
+	if interfaces!=nil&&interfaces.stock!=nil{
+		if err:=interfaces.stock.requireReaderAtConverged(p,interfaces);err!=nil{return err}
+	}
 	if p.exampleSourceProofMode||p.exampleSourceRoot!=nil{
 		if p.exampleCapture==nil||diagnostics!=nil||library!=nil||len(maps)!=0{return fmt.Errorf("private Example source proof cannot emit ordinary Rust")}
 		if err:=p.exampleCapture.start(p,interfaces);err!=nil{return err}
@@ -1430,6 +1433,11 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	}
 	if readableModules!=nil{
 		if err:=readableModules.finish(rootPath,root.String(),out);err!=nil{return err}
+		if c.typedIRReadableLayoutReceipt{
+			if _,exists:=out["go2rust-rust-layout.json"];exists{return fmt.Errorf("duplicate actual readable layout receipt")}
+			layout,err:=readableModules.layoutReceipt(c.manifest,out);if err!=nil{return err}
+			out["go2rust-rust-layout.json"]=layout
+		}
 	}
 	if exampleMode{if err:=p.exampleCapture.finish(out);err!=nil{return err}}
 	if err:=relativeTestingFmt.finish(e,out);err!=nil{return err}

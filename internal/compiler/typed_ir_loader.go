@@ -882,13 +882,14 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 }
 
 func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest,ordinaryManifest string,readableLocals,readableModules bool,manualOptions ...string)int{
-    return runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest,maintenance,diagnostics,rustSourceMap,sourceManifest,ordinaryManifest,readableLocals,readableModules,"",manualOptions...)
+    return runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest,maintenance,diagnostics,rustSourceMap,sourceManifest,ordinaryManifest,readableLocals,readableModules,"",false,manualOptions...)
 }
 func runTypedIRWithSDKSourceSpec(src,selector,out,selection string,readable bool)int{
     if typedIRSDKSourceSelectionKey(selection)==""{fail("typed-ir-sdk-source-spec","unknown exact versioned SDK source spec")}
-    return runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,"none","","omit","","","",typedIRMaintenanceOptions{},typedIRDiagnosticOptions{},false,"","",readable,readable,selection)
+    return runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,"none","","omit","","","",typedIRMaintenanceOptions{},typedIRDiagnosticOptions{},false,"","",readable,readable,selection,false)
 }
-func runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest,ordinaryManifest string,readableLocals,readableModules bool,sdkSelection string,manualOptions ...string)int{
+func runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest,ordinaryManifest string,readableLocals,readableModules bool,sdkSelection string,readableReceipt bool,manualOptions ...string)int{
+    if readableReceipt&&(!readableLocals||!readableModules||sdkSelection!=""||selector==""||mode!="none"||tests!="omit"){fail("typed-ir-rust-layout-receipt","requires an ordinary combined readable command")}
     sdkKey:=""
     if sdkSelection!=""{
         sdkKey=typedIRSDKSourceSelectionKey(sdkSelection)
@@ -1011,6 +1012,7 @@ func runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appen
 		if program.Entry==0||program.archiveSource!=nil {fail("typed-ir-"+readableLayout,readableLayout+" requires an actual ordinary command")}
 		program.Compiler.typedIRReadableLocals=readableLocals
 		program.Compiler.typedIRReadableModules=readableModules
+		program.Compiler.typedIRReadableLayoutReceipt=readableReceipt
 	}
 	if program.archiveSource!=nil{
 		out,err=program.archiveSource.output(out);if err!=nil{fail("typed-ir-source",err.Error())}
@@ -1160,6 +1162,7 @@ func runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appen
 		if err=bindings.AddConcreteBodies();err!=nil{typedIRReport(program,err)}
 		if diagnosticTxn!=nil{diagnosticTxn.graphReady(bindings);diagnosticTxn.stage="interface"}
 		if len(bindings.Graph.Instances())==beforeInstances&&len(bindings.Graph.Closures())==beforeClosures{
+			if err=interfaces.stock.requireReaderAtConverged(program,interfaces);err!=nil{typedIRReport(program,err)}
 			if err=interfaces.bindDynamicMethods(bindings);err!=nil{typedIRReport(program,err)}
 			break
 		}

@@ -2,7 +2,9 @@ package compiler
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -72,6 +74,8 @@ func TestTypedIRReadableModuleProductActualOrdinaryMultiPackageSource(t *testing
 	if !bytes.Equal(old.Compiler.files["go2rust-manifest.json"],now.Compiler.files["go2rust-manifest.json"]){
 		t.Fatal("ordinary file/source manifest changed under module alias opt-in")
 	}
+	if _,exists:=old.Compiler.files["go2rust-rust-layout.json"];exists{t.Fatal("default output claims readable layout")}
+	if _,exists:=now.Compiler.files["go2rust-rust-layout.json"];exists{t.Fatal("ordinary module-only naming changed its historical output roster")}
 	legacyEmitter:=irRustEmitter{p:old.IRProgram}
 	nowEmitter:=irRustEmitter{p:now.IRProgram}
 	root:=string(now.Compiler.files["src/main.rs"])
@@ -147,7 +151,11 @@ func TestTypedIRReadableModuleProductActualOrdinaryMultiPackageSource(t *testing
 }
 
 func TestTypedIRReadableModuleProductRejectsFinalInventoryDrift(t *testing.T){
-	p:=readableModuleProductEmit(t,true)
+	program,q:=readableModuleProductSource(t,true)
+	program.Compiler.typedIRReadableLocals=true
+	program.Compiler.typedIRReadableLayoutReceipt=true
+	if err:=emitTypedIR(program,q);err!=nil{t.Fatal(err)}
+	p:=&readableModulePlannerChecked{program,q.familyBindings}
 	m,err:=newTypedIRReadableModuleEmission(p.IRProgram,p.bindings)
 	if err!=nil{t.Fatal(err)}
 	p.readableModulePlan=m.plan
@@ -161,6 +169,13 @@ func TestTypedIRReadableModuleProductRejectsFinalInventoryDrift(t *testing.T){
 	}
 	root:=string(out["src/main.rs"])
 	if err:=m.finish("src/main.rs",root,out);err!=nil{t.Fatalf("actual final emitted inventory refused: %v",err)}
+	actual,err:=m.layoutReceipt(p.Compiler.manifest,out);if err!=nil||!bytes.Equal(actual,out["go2rust-rust-layout.json"]){t.Fatalf("different actual readable receipt bytes: %v",err)}
+	copied:=append([]Entry(nil),p.Compiler.manifest...)
+	copied[0].Rust="src/go/other.rs"
+	if got,err:=m.layoutReceipt(copied,out);err==nil||got!=nil{t.Fatal("copied counterpart mapping retarget admitted")}
+	copied=append([]Entry(nil),p.Compiler.manifest...);copied[0].Package="wrong.owner"
+	if got,err:=m.layoutReceipt(copied,out);err==nil||got!=nil{t.Fatal("copied package mapping retarget admitted")}
+	if got,err:=m.layoutReceipt(p.Compiler.manifest,out);err!=nil||!bytes.Equal(got,actual){t.Fatal("restored actual receipt refused",err)}
 	const alias="readable_module_product"
 	wrapper:="src/"+alias+".rs"
 	raw:=out[wrapper]
@@ -250,4 +265,95 @@ func TestTypedIRReadableModuleProductRefusesCombinedUnsupportedProfileAndClearsP
 		t.Fatalf("combined readable emission accepted an unsupported append profile: %v",err)
 	}
 	if p.readableModulePlan!=nil{t.Fatal("refused combined readable emission leaked naming plan")}
+}
+
+// Exercise the actual CLI without building or running the generated Rust.
+// The helper subprocess avoids changing os.Args/streams in the test process.
+func TestTypedIRReadableModuleProductLayoutReceiptCLIChild(t *testing.T){
+    if os.Getenv("RUSTY_GOPHER_LAYOUT_RECEIPT_CLI_CHILD")!="1"{return}
+    if len(os.Args)<4||os.Args[2]!="--"{os.Exit(9)}
+    os.Args=append([]string{"go2rust"},os.Args[3:]...)
+    os.Exit(Run())
+}
+
+func TestTypedIRReadableModuleProductExplicitLayoutReceiptCLI(t *testing.T){
+    work:=t.TempDir()
+    input:=filepath.Join(work,"source")
+    for rel,source:=range readableModuleProductFixture(){
+        file:=filepath.Join(input,filepath.FromSlash(rel))
+        if err:=os.MkdirAll(filepath.Dir(file),0700);err!=nil{t.Fatal(err)}
+        if err:=os.WriteFile(file,[]byte(source),0600);err!=nil{t.Fatal(err)}
+    }
+    exe,err:=os.Executable();if err!=nil{t.Fatal(err)}
+    run:=func(name,backend string,flags []string,want int)string{
+        t.Helper()
+        out:=filepath.Join(work,name)
+        args:=[]string{"-test.run=^TestTypedIRReadableModuleProductLayoutReceiptCLIChild$","--","translate","--source",input,"--package",".","--backend",backend,"--tests","omit","--postprocess","none","--out",out}
+        cmd:=exec.Command(exe,append(args,flags...)...)
+        cmd.Env=append(os.Environ(),"RUSTY_GOPHER_LAYOUT_RECEIPT_CLI_CHILD=1")
+        var stdout,stderr bytes.Buffer
+        cmd.Stdout=&stdout;cmd.Stderr=&stderr
+        err:=cmd.Run()
+        status:=0
+        if err!=nil{if exit,ok:=err.(*exec.ExitError);ok{status=exit.ExitCode()}else{t.Fatal(err)}}
+        if status!=want{t.Fatalf("actual %s CLI status %d want %d: %s %s",name,status,want,stdout.String(),stderr.String())}
+        if want==0{
+            if stderr.Len()!=0{t.Fatal("unexpected successful stderr",name,stderr.String())}
+        }else{
+            var refusal Reject
+            if stdout.Len()!=0||json.Unmarshal(stderr.Bytes(),&refusal)!=nil||refusal.Code!="typed-ir-rust-layout-receipt"{t.Fatal("different actual invalid receipt profile refusal",name,stderr.String())}
+            if _,err:=os.Lstat(out);!os.IsNotExist(err){t.Fatal("refused receipt option created output",name,err)}
+        }
+        return out
+    }
+    defaultOut:=run("default","typed-ir",nil,0)
+    readableOut:=run("ordinary-readable","typed-ir",[]string{"--rust-layout","readable"},0)
+    explicitOut:=run("explicit-readable","typed-ir",[]string{"--rust-layout","readable","--rust-layout-receipt"},0)
+    run("wrong-default","typed-ir",[]string{"--rust-layout-receipt"},2)
+    run("wrong-module-only","typed-ir",[]string{"--rust-layout","readable-modules","--rust-layout-receipt"},2)
+    run("wrong-locals-only","typed-ir",[]string{"--rust-layout","readable-locals","--rust-layout-receipt"},2)
+    run("wrong-legacy","legacy",[]string{"--rust-layout","readable","--rust-layout-receipt"},2)
+    census:=func(root string)map[string][]byte{
+        t.Helper()
+        rows:=map[string][]byte{}
+        if err:=filepath.WalkDir(root,func(path string,entry os.DirEntry,err error)error{
+            if err!=nil{return err}
+            if entry.IsDir(){return nil}
+            info,err:=entry.Info();if err!=nil{return err}
+            if !info.Mode().IsRegular(){t.Fatalf("nonregular actual output %q",path)}
+            rel,err:=filepath.Rel(root,path);if err!=nil{return err}
+            data,err:=os.ReadFile(path);if err!=nil{return err}
+            rows[filepath.ToSlash(rel)]=data
+            return nil
+        });err!=nil{t.Fatal(err)}
+        return rows
+    }
+    const receipt="go2rust-rust-layout.json"
+    plain,readable,explicit:=census(defaultOut),census(readableOut),census(explicitOut)
+    if _,ok:=plain[receipt];ok{t.Fatal("default output roster changed")}
+    if _,ok:=readable[receipt];ok{t.Fatal("ordinary readable output roster changed")}
+    raw,ok:=explicit[receipt];if !ok{t.Fatal("explicit receipt absent")}
+    delete(explicit,receipt)
+    if !reflect.DeepEqual(readable,explicit){t.Fatal("explicit receipt changed actual emitted code or other output bytes")}
+    if !bytes.Equal(plain["go2rust-manifest.json"],readable["go2rust-manifest.json"]){t.Fatal("readable mode changed actual source manifest")}
+    var layout rustLayout
+    if err:=json.Unmarshal(raw,&layout);err!=nil||layout.Schema!="go2rust-rust-layout/v1"||layout.Layout!="readable"||len(layout.Symbols)!=0||len(layout.Packages)!=4||len(layout.Files)!=6{t.Fatal("different actual explicit layout receipt",err)}
+    packages:=map[string]string{}
+    wantPackages:=map[string]string{readableModuleProductPath:"readable_module_product",readableModuleProductPath+"/a/shared/client":"a_shared_client_util",readableModuleProductPath+"/b/shared/client":"b_shared_client_util",readableModuleProductPath+"/foo":"foo"}
+    for _,row:=range layout.Packages{
+        if _,ok:=packages[row.GoPackage];ok||wantPackages[row.GoPackage]!=row.RustModule||len(explicit["src/"+row.RustModule+".rs"])==0{t.Fatal("duplicate/missing actual receipt wrapper",row)}
+        packages[row.GoPackage]=row.RustModule
+    }
+    if !reflect.DeepEqual(packages,wantPackages){t.Fatal("different complete explicit receipt packages")}
+    wantModules:=map[string]string{"main.go":"readable_module_product::main","foo.go":"readable_module_product::foo","foo/mod.go":"foo::mod_","a/shared/client/value.go":"a_shared_client_util::value","a/shared/client/private.go":"a_shared_client_util::private","b/shared/client/make.go":"b_shared_client_util::make"}
+    seen:=map[string]bool{}
+    for _,row:=range layout.Files{
+        module:=packages[row.GoPackage]
+        if module==""||seen[row.Go]||row.Rust!="src/go/"+strings.TrimSuffix(row.Go,".go")+".rs"||len(explicit[row.Rust])==0||row.RustModule!=wantModules[row.Go]||!strings.HasPrefix(row.RustModule,module+"::"){t.Fatal("different actual explicit receipt file",row)}
+        seen[row.Go]=true
+    }
+    for rel,want:=range readableModuleProductFixture(){
+        raw,err:=os.ReadFile(filepath.Join(input,filepath.FromSlash(rel)))
+        if err!=nil||string(raw)!=want{t.Fatal("actual input changed",rel,err)}
+    }
 }

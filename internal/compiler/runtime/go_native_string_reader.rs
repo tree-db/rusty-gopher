@@ -3,7 +3,7 @@
 //! common typed memory backend. No alternate Reader reference type exists.
 
 use crate::go_interface::{InterfaceValue, MethodKey};
-use crate::go_interface_std::{io_error, IoError};
+use crate::go_interface_std::{io_error, new_text_error, IoError};
 use crate::go_memory::{Ptr, Slice};
 
 // These noncapturing functions are generated from the actual canonical
@@ -69,4 +69,32 @@ pub fn read<T: Clone + 'static>(
     (access.after_read)(&mut state, i + n);
     slot.store(state);
     (n, InterfaceValue::nil())
+}
+
+pub fn read_at<T: Clone + 'static>(
+    receiver: Ptr<T>,
+    dst: Slice<u8>,
+    off: i64,
+    access: ReaderAccess<T>,
+    error_method: MethodKey,
+) -> (i64, InterfaceValue) {
+    // Go tests a negative offset before touching even a nil receiver.
+    // Each negative call creates a fresh errorString object.
+    if off < 0 {
+        return (0, new_text_error(b"strings.Reader.ReadAt: negative offset".to_vec(), error_method));
+    }
+    let state = receiver.deref_place().load();
+    let s = (access.bytes)(&state);
+    if off >= s.len() as i64 {
+        return (0, io_error(IoError::Eof, error_method));
+    }
+    let start = usize::try_from(off).expect("invalid strings.Reader.ReadAt offset");
+    let n = dst.len().min((s.len() - start) as i64);
+    for j in 0..n {
+        dst.set(j, s[start + j as usize]);
+    }
+    // Positional reads never advance the cursor or reset prevRune.
+    // EOF is returned for a short copy, not a successful full copy.
+    let err = if n < dst.len() { io_error(IoError::Eof, error_method) } else { InterfaceValue::nil() };
+    (n, err)
 }
