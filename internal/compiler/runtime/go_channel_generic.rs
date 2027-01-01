@@ -170,6 +170,11 @@ impl<T> Chan<T> {
         })))
     }
     pub fn is_nil(&self) -> bool { self.0.is_none() }
+    // Ordinary terminal panic only: the direct interface data word is
+    // the real handle identity, never the address of this descriptor.
+    pub(crate) fn terminal_panic_data_pointer(&self) -> *const () {
+        self.0.as_ref().map_or(std::ptr::null(), |shared| Arc::as_ptr(shared).cast::<()>())
+    }
     pub fn same(&self, other: &Self) -> bool {
         match (&self.0, &other.0) {
             (None, None) => true,
