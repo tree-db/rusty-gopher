@@ -1,0 +1,8 @@
+full-eof:3:true:false:false:false:1:17:3:9:40:41:42:8
+partial-eof:2:false:true:true:false:1:18:3:9:50:51:7:8
+full-nil:3:true:false:true:false:1:19:3:9:60:61:62:8
+full-same-text:3:false:false:true:false:1:20:3:9:70:71:72:8
+partial-same-text:1:false:false:true:false:1:21:3:9:80:7:7:8
+zero-eof:0:true:false:false:false:1:22:0:9:7:7:7:8
+zero-nil:0:true:false:true:false:1:23:0:9:7:7:7:8
+negative-offset-other:0:false:false:true:false:1:-5:3:9:7:7:7:8

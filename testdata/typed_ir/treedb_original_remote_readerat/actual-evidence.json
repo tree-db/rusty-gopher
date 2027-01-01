@@ -1,0 +1,312 @@
+{
+  "schema": "treedb-original-remote-readerat-historical-standard-v1",
+  "scope": "Historical exact reduced original TreeDB remoteReaderAt.ReadAt method, neutral authored local ReaderAt implementations. No full TreeDB, DB, OS/poll or recursive distribution provenance.",
+  "upstream": {
+    "repository": "https://github.com/tree-db/treedb",
+    "commit": "2981ed978647a4c197912596e2581eec663cd9fd",
+    "tree": "71db458e2a0bdf346cfcc62423a7fa4d40a7d608",
+    "path": "readonly/vlog.go",
+    "full": {
+      "bytes": 24121,
+      "sha256": "f6fa247c3c138cbadac8094d30597d305b487608655afffa7838719c58372b40",
+      "git": "c067259f82c37b7b55b7fb5e6820dc017253c7f1"
+    },
+    "span": {
+      "start_byte": 2720,
+      "end_byte_exclusive": 2937,
+      "bytes": 217,
+      "sha256": "93708a6e0ab1dae6547c5f0c440bfdadda87cedf665a4b84e68efb81b3a59f7b"
+    },
+    "license": {
+      "path": "LICENSE",
+      "sha256": "6e9e9b2eba48804d5cc3835ad63993a5a7298c0efc89d30654332195737e92cb",
+      "git": "07cffb13c363a57d469614df63f9550342380416"
+    }
+  },
+  "compiler": {
+    "repository": "https://github.com/tree-db/rusty-gopher",
+    "commit": "fdc558422c8afbac8d09417cf1318b221d7501b9",
+    "tree": "99f5044138e6f106047248c68dc0a8e0ff05b750",
+    "backend": "typed-ir",
+    "go": "go1.26.3 linux/amd64",
+    "rust": "1.93.1 x86_64-unknown-linux-gnu",
+    "toolchain_scope": "Standard pinned rustc/cargo/readelf binaries and versions only, not recursive distro library provenance."
+  },
+  "input_files": {
+    "go.mod": {
+      "bytes": 29,
+      "sha256": "2c286f91186d28c25421ae75346d3493811dbf05c571e63151fba581866cca0e",
+      "git": "f14070e6ffed352504cf1c2fe9edb41a59dcf043"
+    },
+    "main.go": {
+      "bytes": 100,
+      "sha256": "88fb9808f103d34dc71086539b23cf69a8159912a7abadb3a37c39241fefeeb7",
+      "git": "227c95c40e310a6bd3da21930228847bb3f7e1e8"
+    },
+    "readonly/vlog.go": {
+      "bytes": 248,
+      "sha256": "8dc05c34ff4665e235b16327efea79f91b9f425277904bcb12fbf99bcf9586ee",
+      "git": "5f3134821161e15f30f7a3ac36078f3c22bb7c34"
+    },
+    "readonly/qualification_readerat.go": {
+      "bytes": 1646,
+      "sha256": "8b7aeba5691204abe8466db2d0c73bcbd7ba2d4c6e7d8f88d30eb5a93fa9aca1",
+      "git": "1017a6d6bdbbfb8009cec1af79188bedd06650ed"
+    }
+  },
+  "native": {
+    "status": 0,
+    "stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "stderr": {
+      "path": "native.stderr",
+      "bytes": 448,
+      "sha256": "6d083cc5aa9e557c0ebc667f448937f75c312d2f3ec72c95c0a4aae5cbdb826f"
+    },
+    "rows": 8
+  },
+  "source": {
+    "layouts": [
+      "default",
+      "readable"
+    ],
+    "go_counterparts": 3,
+    "packages": 2,
+    "functions": 5,
+    "blocks": 22,
+    "operations": 224,
+    "package_initializers": 0,
+    "original_test_roots": 0,
+    "legacy_fallback": false,
+    "rust_files_per_layout": 16,
+    "total_files_per_layout": 22
+  },
+  "rust_modes": [
+    {
+      "layout": "default",
+      "profile": "debug",
+      "cargo_build_status": 0,
+      "cargo_profile": {
+        "debug_assertions": true,
+        "debuginfo": 2,
+        "opt_level": "0",
+        "overflow_checks": true,
+        "test": false
+      },
+      "artifact_fresh": false,
+      "executable_sha256": "abbae9df8854efb2c4624c27dc6df62190c9024f8672ae2a5a8c4a663347b1e6",
+      "dep_info": {
+        "bytes": 1374,
+        "sha256": "39dd1e3ff66f89676021d0e9f28e0069c1a2558a816e071c91d729cb861c778f",
+        "historical_absolute_paths": true
+      },
+      "linked_rust_paths": [
+        "src/go/main.rs",
+        "src/go/readonly/qualification_readerat.rs",
+        "src/go/readonly/vlog.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/ir_pkg_1_g_main.rs",
+        "src/ir_pkg_2_g_readonly.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "original_counterpart_sha256": "17009979d7c0c182bde31fbabed7776bec41b0337ea34efb48aba5a0b540e004",
+      "neutral_caller_counterpart_sha256": "85010d983baf8f30fdde112494faedcbff1a11a14732562ee3f5a38dc192f1d0",
+      "elf_needed": [
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "status": 0,
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 448,
+        "sha256": "6d083cc5aa9e557c0ebc667f448937f75c312d2f3ec72c95c0a4aae5cbdb826f"
+      },
+      "native_bytes_equal": true
+    },
+    {
+      "layout": "default",
+      "profile": "release",
+      "cargo_build_status": 0,
+      "cargo_profile": {
+        "debug_assertions": false,
+        "debuginfo": 0,
+        "opt_level": "3",
+        "overflow_checks": false,
+        "test": false
+      },
+      "artifact_fresh": false,
+      "executable_sha256": "a30e421ab8f8159ccdf377968588a79c5c97db42ab0352a2831e042494e74360",
+      "dep_info": {
+        "bytes": 1378,
+        "sha256": "e26e9153d2d2641de018e26aa4de08b02c2a05e90dd479dfbf5ec6fca3d8fbbb",
+        "historical_absolute_paths": true
+      },
+      "linked_rust_paths": [
+        "src/go/main.rs",
+        "src/go/readonly/qualification_readerat.rs",
+        "src/go/readonly/vlog.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/ir_pkg_1_g_main.rs",
+        "src/ir_pkg_2_g_readonly.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "original_counterpart_sha256": "17009979d7c0c182bde31fbabed7776bec41b0337ea34efb48aba5a0b540e004",
+      "neutral_caller_counterpart_sha256": "85010d983baf8f30fdde112494faedcbff1a11a14732562ee3f5a38dc192f1d0",
+      "elf_needed": [
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "status": 0,
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 448,
+        "sha256": "6d083cc5aa9e557c0ebc667f448937f75c312d2f3ec72c95c0a4aae5cbdb826f"
+      },
+      "native_bytes_equal": true
+    },
+    {
+      "layout": "readable",
+      "profile": "debug",
+      "cargo_build_status": 0,
+      "cargo_profile": {
+        "debug_assertions": true,
+        "debuginfo": 2,
+        "opt_level": "0",
+        "overflow_checks": true,
+        "test": false
+      },
+      "artifact_fresh": false,
+      "executable_sha256": "cc58d5965aca1dc4d86a82f01fba9a6b27e1d4d6644e94c450e97a4c6a4eccee",
+      "dep_info": {
+        "bytes": 1375,
+        "sha256": "b589b2604209e5df10e99a757fef94ee76427e04280bfa1441fb55900b5bcf36",
+        "historical_absolute_paths": true
+      },
+      "linked_rust_paths": [
+        "src/go/main.rs",
+        "src/go/readonly/qualification_readerat.rs",
+        "src/go/readonly/vlog.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/main.rs",
+        "src/readonly.rs",
+        "src/treedb_dev.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "original_counterpart_sha256": "0f31828d74c35c3e619843995b4c8f10c54316b23a8a086552fda600b17c8695",
+      "neutral_caller_counterpart_sha256": "d7395ea7ae615d131b547f71a9828ccda85b8f32d722aeb37f1d61fe090e74d9",
+      "elf_needed": [
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "status": 0,
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 448,
+        "sha256": "6d083cc5aa9e557c0ebc667f448937f75c312d2f3ec72c95c0a4aae5cbdb826f"
+      },
+      "native_bytes_equal": true
+    },
+    {
+      "layout": "readable",
+      "profile": "release",
+      "cargo_build_status": 0,
+      "cargo_profile": {
+        "debug_assertions": false,
+        "debuginfo": 0,
+        "opt_level": "3",
+        "overflow_checks": false,
+        "test": false
+      },
+      "artifact_fresh": false,
+      "executable_sha256": "94f5bad9ff21b124a0274ebe3b0a398fba3e10b96f14b6547327d1bcff6c4009",
+      "dep_info": {
+        "bytes": 1379,
+        "sha256": "1556f1fa0dd328d9932275bdc476507e62744a03fe5da0d05cf1f256e2ca0106",
+        "historical_absolute_paths": true
+      },
+      "linked_rust_paths": [
+        "src/go/main.rs",
+        "src/go/readonly/qualification_readerat.rs",
+        "src/go/readonly/vlog.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/main.rs",
+        "src/readonly.rs",
+        "src/treedb_dev.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "original_counterpart_sha256": "0f31828d74c35c3e619843995b4c8f10c54316b23a8a086552fda600b17c8695",
+      "neutral_caller_counterpart_sha256": "d7395ea7ae615d131b547f71a9828ccda85b8f32d722aeb37f1d61fe090e74d9",
+      "elf_needed": [
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "status": 0,
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 448,
+        "sha256": "6d083cc5aa9e557c0ebc667f448937f75c312d2f3ec72c95c0a4aae5cbdb826f"
+      },
+      "native_bytes_equal": true
+    }
+  ],
+  "retained_archive": {
+    "bytes": 160820,
+    "sha256": "25783c96ef5d884a648b2b70b23e07fa3497077dacb8794e5df46fdb136d7574",
+    "regular_files": 47,
+    "directories": 8,
+    "source_native_inverse": true
+  },
+  "qualification": "Actual four fresh ordinary linked Rust runs matched measured native outputs exactly. Historical receipt only; fresh hosted qualification is mandatory for the current product."
+}
