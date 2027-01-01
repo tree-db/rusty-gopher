@@ -501,7 +501,7 @@ func typedIRRecoverMixedPartition(p *IRProgram,q *typedIRInterfacePlanner,observ
     v:=reflect.ValueOf(def)
     if v.Kind()!=reflect.Ptr||v.IsNil()||use!=nil||def.Name()!=id.Name||def.Pos()!=id.Pos()||def.Pkg()!=pkg.Type||
        used[id].owner!=nil{valid=false;return false}
-    if typedIRRecoverCurrentStructMemberDef(p,pkg,id,def){return true}
+    if typedIRRecoverCurrentStructMemberDef(p,pkg,id,def)||typedIRRecoverCurrentInterfaceMemberDef(p,pkg,id,def){return true}
     if def.Parent()==nil||def.Parent().Lookup(id.Name)!=def{valid=false;return false}
     return true
    }

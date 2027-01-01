@@ -24,6 +24,32 @@ func main(){
  n:=read[int](c); println(n)
 }
 `,true,"caught true\nbefore\nafter leaf\ncaught false\n31\n"},
+  {"mixed-unrelated-interface-member",`package main
+type Marker interface{ read() }
+func invoke(f func()) { defer func(){println("caught",recover()!=nil)}(); f() }
+func read[T any](v any) T { return v.(T) }
+func main(){
+ var a any = true
+ var b any = 17
+ var c any = 31
+ invoke(func(){read[int](a)})
+ invoke(func(){println("before"); read[int](b); println("after leaf")})
+ n:=read[int](c); println(n)
+}
+`,true,"caught true\nbefore\nafter leaf\ncaught false\n31\n"},
+  {"mixed-unrelated-interface-member-renamed",`package main
+type Marker interface{ unrelatedRead() }
+func invoke(f func()) { defer func(){println("caught",recover()!=nil)}(); f() }
+func read[T any](v any) T { return v.(T) }
+func main(){
+ var a any = true
+ var b any = 17
+ var c any = 31
+ invoke(func(){read[int](a)})
+ invoke(func(){println("before"); read[int](b); println("after leaf")})
+ n:=read[int](c); println(n)
+}
+`,true,"caught true\nbefore\nafter leaf\ncaught false\n31\n"},
   {"mixed-shadowed-owner-print",`package main
 func invoke(f func()) { defer func(){println("caught",recover()!=nil)}(); f() }
 func read[T any](v any) T { return v.(T) }
@@ -352,6 +378,52 @@ func TestTypedIRCompleteMixedPartitionCentralSource(t *testing.T){
     pkg.Info.Defs[a]=original
     if !typedIRRecoverCurrentStructMemberDef(p,pkg,a,original)||!plan.formals.current(p,q)||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil||verifyTypedIR(p)!=nil{t.Fatal("actual same-name member restored")}
     t.Log("EXACT_CENTRAL_MIXED_UNRELATED_MEMBER_DEF_RESTORED")
+   }
+   if c.name=="mixed-unrelated-interface-member"&&layout=="default"{
+    pkg:=p.SourcePackage(owner.Package)
+    if pkg==nil||pkg.Info==nil||pkg.Type==nil{t.Fatal("actual checked interface member owner")}
+    marker,ok:=pkg.Type.Scope().Lookup("Marker").(*types.TypeName)
+    if !ok||marker==nil{t.Fatal("actual named interface owner")}
+    var shell *ast.InterfaceType;var field *ast.Field
+    for _,file:=range pkg.Files{ast.Inspect(file,func(node ast.Node)bool{
+     if spec,ok:=node.(*ast.TypeSpec);ok&&pkg.Info.Defs[spec.Name]==marker{
+      candidate,yes:=spec.Type.(*ast.InterfaceType)
+      if !yes||shell!=nil||candidate.Methods==nil||len(candidate.Methods.List)!=1{t.Fatal("actual original interface owner path")}
+      shell=candidate;field=candidate.Methods.List[0]
+     }
+     return true
+    })}
+    if shell==nil||field==nil||len(field.Names)!=1{t.Fatal("actual original interface member field")}
+    id:=field.Names[0];method,ok:=pkg.Info.Defs[id].(*types.Func)
+    if !ok||method==nil||method.Parent()!=nil{t.Fatal("actual explicit checked nonlexical method")}
+    current:=func()bool{return typedIRRecoverCurrentInterfaceMemberDef(p,pkg,field.Names[0],pkg.Info.Defs[field.Names[0]])}
+    restore:=func(){
+     t.Helper()
+     if !current()||!plan.formals.current(p,q)||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil||verifyTypedIR(p)!=nil{t.Fatal("actual interface member ownership inverse failed")}
+    }
+    refuse:=func(){
+     t.Helper()
+     if current()||plan.formals.current(p,q)||plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("copied interface member acquired ordinary source authority")}
+    }
+    restore()
+    borrowed:=*id;delete(pkg.Info.Defs,id);pkg.Info.Defs[&borrowed]=method;field.Names[0]=&borrowed
+    refuse()
+    field.Names[0]=id;delete(pkg.Info.Defs,&borrowed);pkg.Info.Defs[id]=method;restore()
+    // A fabricated same-name/same-position checked object is not the
+    // original Def even if its signature and owner package match.
+    sig,ok:=method.Type().(*types.Signature)
+    if !ok||sig==nil{t.Fatal("actual method signature")}
+    copied:=types.NewFunc(method.Pos(),pkg.Type,method.Name(),sig)
+    pkg.Info.Defs[id]=copied;refuse();pkg.Info.Defs[id]=method;restore()
+    // Retarget only the interface's cached Type row to an independent
+    // same-shaped interface with a different explicit method object.
+    tv,known:=pkg.Info.Types[shell];if !known||!tv.IsType(){t.Fatal("actual interface Type row")}
+    otherSig:=types.NewSignatureType(nil,nil,nil,types.NewTuple(),types.NewTuple(),false)
+    otherMethod:=types.NewFunc(method.Pos(),pkg.Type,method.Name(),otherSig)
+    other:=types.NewInterfaceType([]*types.Func{otherMethod},nil).Complete()
+    otherTV:=tv;otherTV.Type=other;pkg.Info.Types[shell]=otherTV
+    refuse();pkg.Info.Types[shell]=tv;restore()
+    t.Log("EXACT_CENTRAL_MIXED_UNRELATED_INTERFACE_MEMBER_DEF_RESTORED")
    }
    if c.name=="mixed-assigned"&&layout=="default"{
     var ordinary *typedIRRecoverMixedAssignedReceipt
@@ -688,5 +760,5 @@ func TestTypedIRCompleteMixedPartitionProductionParity(t *testing.T){
    })
   })
  }
- if count!=8{t.Fatal("different complete mixed parity fixture roster",count)}
+ if count!=10{t.Fatal("different complete mixed parity fixture roster",count)}
 }

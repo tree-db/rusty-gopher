@@ -266,6 +266,30 @@ func typedIRRecoverCurrentStructMemberDef(p *IRProgram,pkg *Package,id *ast.Iden
  return count==1&&r.current(field)
 }
 
+// An explicit interface member is not a lexical definition. Rejoin the
+// original owning syntax and the actual checked explicit method object,
+// never exempt an arbitrary same-name function or an actual origin use.
+func typedIRRecoverCurrentInterfaceMemberDef(p *IRProgram,pkg *Package,id *ast.Ident,object types.Object)bool{
+ method,ok:=object.(*types.Func)
+ if !ok||method==nil||method.Parent()!=nil||id==nil||pkg==nil||pkg.Info==nil||pkg.Type==nil||method.Pkg()!=pkg.Type||
+    method.Name()!=id.Name||method.Pos()!=id.Pos()||pkg.Info.Defs[id]!=method||pkg.Info.Uses[id]!=nil||!typedIRRecoverCurrentSourceRole(p,pkg,id){return false}
+ if sig,ok:=method.Type().(*types.Signature);!ok||sig==nil{return false}
+ r,ok:=typedIRRecoverOriginalSourceFile(p,pkg,p.SpanNode(id).File);if !ok{return false}
+ occurrence,ok:=r.nodes[id];if !ok||len(occurrence.path)<3{return false}
+ steps:=occurrence.path;field,fok:=steps[len(steps)-1].parent.(*ast.Field)
+ list,lok:=steps[len(steps)-2].parent.(*ast.FieldList)
+ owner,ook:=steps[len(steps)-3].parent.(*ast.InterfaceType)
+ if !fok||!lok||!ook||field==nil||list==nil||owner==nil||owner.Methods!=list||len(field.Names)!=1||field.Names[0]!=id{return false}
+ if typ,ok:=field.Type.(*ast.FuncType);!ok||typ==nil{return false}
+ if !r.current(owner){return false}
+ tv,known:=pkg.Info.Types[owner]
+ if !known||!tv.IsType()||tv.Type==nil||!typedIRRecoverCapturedCurrentType(tv.Type){return false}
+ iface,ok:=types.Unalias(tv.Type).Underlying().(*types.Interface);if !ok||iface==nil{return false}
+ matches:=0
+ for n:=0;n<iface.NumExplicitMethods();n++{if iface.ExplicitMethod(n)==method{matches++}}
+ return matches==1
+}
+
 func typedIRRecoverOriginalConstantDependencies(p *IRProgram,pkg *Package,expr ast.Expr)bool{
  if p==nil||pkg==nil||pkg.Info==nil||pkg.Type==nil||expr==nil{return false}
  checkedPackage:=false
