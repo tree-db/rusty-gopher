@@ -26,7 +26,9 @@ type irRustEmitter struct {
 	immediateFieldReads *typedIRImmediateFieldReadPlan // actual serial direct pointer-field value rows only
 	immediateFieldStores *typedIRImmediateFieldStorePlan // actual serial immediate discarded pointer-field Stores
 	identityPaths *typedIRIdentityPathPlan // exact surviving ordinary projected-place asset demand
+	projectedArrayReads *typedIRProjectedArrayEmission // one actual terminal array-field value transaction
 	byteRegion *typedIRByteRegionEmission // one optional checked ordinary source/IR region transaction
+	byteSkip *typedIRByteSkipEmission // one optional checked ordinary natural-loop transaction
 	readableLocals bool
 	readableStatics *typedIRReadableStaticNames // one immutable actual package census per emission
 	localTemplate *typedIRReadableLocalTemplate // one actual ordinary function only
@@ -75,11 +77,14 @@ type irRustEmitter struct {
 	focusedFunctionClosure *typedIRFocusedLocalFunctionClosure // exact private two-owner stock preparation sites only
 	focusedClosureNilPredicate *typedIRFocusedClosureNilPredicate // exact private root canonical error nil site only
 	focusedRootCutFragment *typedIRFocusedRootCutFragment // explicit disposable root and independently typed cut trait only
+	ownedStringLastUseEnabled bool // exact ordinary native returned-string move transaction only
+	directUnsignedPrintf *typedIRDirectUnsignedPrintfEmission // actual private scalar formatting row and asset transaction
 	plainScalarEnabled bool // actual serial ordinary whole-command scope
 	plainScalarSlots *typedIRPlainScalarSlots // one checked function frame only
 	plainByteHeaderSlots *typedIRPlainByteHeaderSlots // separately checked private by-value byte header formals
 	readonlyPointerFormals *typedIRReadonlyPointerFormalPlan // actual ordinary readonly by-value pointer carriers only
 	privatePointerLocals *typedIRPrivatePointerLocalPlan // actual ordinary private sampled local pointer carriers only
+	privateCallableLocals *typedIRPrivateCallableLocalPlan // actual ordinary private sampled local callable carriers only
 	plainScalarBoolTemps *typedIRPlainScalarBoolTemps // exact private source/physical untyped boolean certificate
 	block IRBlockID
 	instructionIndex int
@@ -712,6 +717,10 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	e.fn=fn
 	e.plainScalarSlots=prepareTypedIRPlainScalarSlots(e)
 	e.plainByteHeaderSlots=prepareTypedIRPlainByteHeaderSlots(e)
+	if e.privateCallableLocals!=nil&&len(e.privateCallableLocals.frames[fn])!=0{
+		if capture!=nil||external!=nil||capsule!=nil{return "",fmt.Errorf("private callable local with another function emission owner")}
+		if err:=e.privateCallableLocals.recheckFrame(e);err!=nil{return "",err}
+	}
 	var err error
 	e.recoverInterfaceEmission,err=beginTypedIRRecoverInterfaceEmission(e.p,e.interfaces,e.recoverPlan,fn,e.recoverInterfaceBuilds)
 	if err!=nil{return "",err}
@@ -751,11 +760,16 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	}
 	if capture==nil&&external==nil&&capsule==nil {
 		if actions:=planTypedIRInitializerActions(e,fn);actions!=nil {
+			if e.privateCallableLocals!=nil&&len(e.privateCallableLocals.frames[fn])!=0{return "",fmt.Errorf("private callable local with initializer action owner")}
 			raw,err:=renderTypedIRInitializerActions(e,actions)
 			if err!=nil{return "",err}
 			return e.finishOrdinaryFunctionEmission(fn,raw)
 		}
 	}
+	var ownedString *typedIRLastUseStringEmission
+	if capture==nil&&external==nil&&capsule==nil{ownedString=prepareTypedIRLastUseStringEmission(e)}
+	var scalarPrintf *typedIRDirectUnsignedPrintfFrame
+	if capture==nil&&external==nil&&capsule==nil{scalarPrintf,err=e.directUnsignedPrintf.prepareFrame(e,ownedString);if err!=nil{return "",err}}
 	var b strings.Builder
 	params,seen,err:=e.callableCaptureParams(fn)
 	if err!=nil{return "",err}
@@ -842,6 +856,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	var valuePrelude []string
 	if e.readableSSA!=nil{valuePrelude=make([]string,len(fn.Values))}
 	for _,v:=range fn.Values[1:]{
+		if e.interfaces!=nil&&e.interfaces.processStreams.ownsValue(fn,v.ID){fmt.Fprintf(&b,"let mut %s: Option<crate::go_process_stream::InheritedStream> = None;\n",e.value(v.ID));continue}
 		if e.atomicInt32Owner().globalValue(fn,v.ID){fmt.Fprintf(&b,"let mut %s: Option<&'static std::sync::atomic::AtomicI32> = None;\n",e.value(v.ID));continue}
         if e.recoverPlan.literalValue(fn,v.ID){fmt.Fprintf(&b,"let mut %s: crate::go_recover::RecoveryLiteral = crate::go_recover::RecoveryLiteral::default();\n",e.value(v.ID));continue}
 		local:=e;local.parentHeader=e.sharedPointers.headers().value(fn,v.ID)
@@ -851,7 +866,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		if e.readableSSA!=nil{
 			e.readableSSA.prepare(v.ID,rt)
 			valuePrelude[v.ID]=fmt.Sprintf("let mut %s: %s = %s;\n",e.value(v.ID),rt,z)
-		}else{fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.value(v.ID),rt,z)}
+		}else{row:=fmt.Sprintf("let mut %s: %s = %s;\n",e.value(v.ID),rt,z);if err:=scalarPrintf.recordPrelude(local,v.ID,b.Len(),row);err!=nil{return "",err};b.WriteString(row)}
 	}
 	if fn.Entry==0||int(fn.Entry)>=len(fn.Blocks){return "",fmt.Errorf("invalid IR entry")}
 	dispatch:=regions==nil
@@ -914,6 +929,9 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
             }
 			if e.readableSSA!=nil{x=e.readableSSA.finish(fn,block.ID,index,i,x)}
 			if e.readableSlots!=nil{x=e.readableSlots.finish(fn,block.ID,index,i,x)}
+			if err:=ownedString.record(local,i,start,x);err!=nil{return "",err}
+			if err:=scalarPrintf.record(local,i,start,x);err!=nil{return "",err}
+			if err:=e.projectedArrayReads.record(local,block.ID,index,i,start,x);err!=nil{return "",err}
 			if err:=e.identityPaths.record(local,block.ID,index,i,start,x);err!=nil{return "",err}
 			b.WriteString(x)
 			if e.privateAppend!=nil{
@@ -937,7 +955,12 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
                 return "",fmt.Errorf("actual private library terminator %s:%d..%d instance %d block %d: %w",path,span.Start,span.End,fn.Instance,block.ID,err)
             }
             return "",err
-        };b.WriteString(x)
+        }
+		if dispatch&&regions==nil&&capture==nil&&external==nil&&capsule==nil{
+			local:=e;local.block,local.instructionIndex=block.ID,len(block.Instrs)
+			x,err=e.byteSkip.term(local,fn,block.ID,block.Term,x);if err!=nil{return "",err}
+		}
+		b.WriteString(x)
 		if capsule!=nil&&capsule.program.carrierPhysical!=nil{
 			if err:=capsule.program.carrierPhysical.record(capsule,e,block.ID,len(block.Instrs),block.Term.Span,true,termStart,x);err!=nil{return "",err}
 		}
@@ -964,6 +987,8 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		raw,err=e.readableSlots.assemble(raw,localPreludeStart,localPrelude,e.local)
 		if err!=nil{return "",err}
 	}
+	raw,err=ownedString.finish(e,raw);if err!=nil{return "",err}
+	raw,err=scalarPrintf.finish(e,raw);if err!=nil{return "",err}
 	return e.finishOrdinaryFunctionEmission(fn,raw)
 }
 
@@ -1100,6 +1125,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		readableStatics,err=prepareTypedIRReadableStaticNames(p);if err!=nil{return err}
 	}
 	e:=irRustEmitter{p:p,interfaces:interfaces,sprintPhase:newTypedIRDirectSprintPhase(interfaces),readableLocals:p.Compiler.typedIRReadableLocals,readableStatics:readableStatics,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,complexFmtBoxes:complexFmtBoxes,frozenArrays:frozenArrays,sharedScalarArrays:sharedScalarArrays,recursiveSlices:recursiveSlices,recursiveCallables:recursiveCallables,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,fmtRecovery:fmtRecovery,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
+	e.ownedStringLastUseEnabled=library==nil&&diagnostics==nil
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
 	if err!=nil{return err}
 	e.ordinaryResource=ordinaryResource
@@ -1119,6 +1145,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	out["src/go_interface_std.rs"]=typedIRInterfaceStdRuntime
 	fmtAsset,err:=typedIRFmtRuntimeAssets(c);if err!=nil{return err}
 	out["src/go_fmt_scalar.rs"]=fmtAsset
+	if library==nil&&diagnostics==nil{e.directUnsignedPrintf=prepareTypedIRDirectUnsignedPrintfEmission(e,typedIRDirectUnsignedPrintfDirect,fmtAsset)}
 	if complexScalars{root.WriteString("mod go_complex_scalar;\n");out["src/go_complex_scalar.rs"]=[]byte(typedIRComplexScalarRuntime)}
 	license,patents:=licenses.Go1263();out["LICENSE-Go"],out["PATENTS-Go"]=license,patents
 	if interfaces.stock!=nil{if err:=interfaces.stock.appendAssets(p,interfaces,&root,out);err!=nil{return err}}
@@ -1137,9 +1164,12 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		if diagnostics==nil{e.byteRegion=prepareTypedIRByteRegionEmission(e)}
 		e.readonlyPointerFormals=prepareTypedIRReadonlyPointerFormals(e)
 		e.privatePointerLocals=prepareTypedIRPrivatePointerLocals(e)
+		if diagnostics==nil{e.privateCallableLocals=prepareTypedIRPrivateCallableLocals(e)}
 		// Region owns first refusal; pointer carriers retain their prior independent plan.
 		// Optional source-map capture is only a receipt, not an asset-selection condition.
 		if diagnostics==nil&&e.byteRegion==nil{e.identityPaths=newTypedIRIdentityPathPlan(e)}
+		if diagnostics==nil&&e.byteRegion==nil{e.projectedArrayReads=prepareTypedIRProjectedArrayEmission(e)}
+		if diagnostics==nil&&e.byteRegion==nil{e.byteSkip=prepareTypedIRByteSkipEmission(e)}
 	}
 	if e.recoverPlan!=nil||e.fmtRecovery!=nil{root.WriteString("mod go_recover;\n");out["src/go_recover.rs"]=[]byte(typedIRRecoverRuntime)}
 	testMode:=len(p.TestRoots)!=0
@@ -1161,8 +1191,8 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		groups:=[][]IRSymbolID{fn.Params,fn.Results,fn.Locals,fn.Captures,fn.CapturedCells}
 		if fn.Receiver!=0{groups=append(groups,[]IRSymbolID{fn.Receiver})}
 		for _,group:=range groups{for _,s:=range group{roots=append(roots,p.Symbols[s].Type)}}
-		for _,v:=range fn.Values[1:]{roots=append(roots,v.Type)}
-		for _,v:=range fn.Places[1:]{roots=append(roots,v.Type)}
+		for _,v:=range fn.Values[1:]{if !interfaces.processStreams.ownsValue(fn,v.ID){roots=append(roots,v.Type)}}
+		for _,v:=range fn.Places[1:]{if !interfaces.processStreams.ownsPlace(fn,v.ID){roots=append(roots,v.Type)}}
 	}
 	for _,pkg:=range p.Packages[1:]{
 		// Even a type-only/blank import initializes the imported package.
@@ -1271,7 +1301,10 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 					if err:=sourceMap.record(rustPath,fid,fn,code.Len(),x);err!=nil{return err}
 				}
 				if ordinaryResource!=nil{if err:=ordinaryResource.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}}
+				if err:=e.projectedArrayReads.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}
+				if err:=e.directUnsignedPrintf.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}
 				if err:=e.identityPaths.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}
+				if err:=e.byteSkip.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}
 				code.WriteString(x)
 				fmt.Fprintf(&module,"pub use self::%s::%s;\n",moduleName,e.unqualified(fn.Symbol))
 			}
@@ -1417,6 +1450,9 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if err:=e.immediateFieldStores.finish(out);err!=nil{return err}
 	if err:=e.byteRegion.finish(e,out);err!=nil{return err}
 	if err:=e.identityPaths.finish(e,out);err!=nil{return err}
+	if err:=e.projectedArrayReads.finish(e,out);err!=nil{return err}
+	if err:=e.byteSkip.finish(e,out);err!=nil{return err}
+	if err:=e.directUnsignedPrintf.finish(e,out);err!=nil{return err}
 	if sourceMap!=nil{
 		// Maintenance and authenticated archive source append their
 		// exact ownership receipts after ordinary emission. Finish the
