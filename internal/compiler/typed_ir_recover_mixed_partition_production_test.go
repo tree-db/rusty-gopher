@@ -266,6 +266,47 @@ func TestTypedIRCompleteMixedPartitionCentralSource(t *testing.T){
      if !plan.formals.current(p,q)||!plan.transparent.current(p,q)||verifyTypedIR(p)!=nil{t.Fatal("mixed typednil source identity restore")}
     }
     t.Log("EXACT_CENTRAL_MIXED_CURRENT_COPIES_RESTORED")
+    // The shared leaf is also the independent current source/type gate
+    // for both ordinary assigned proof entry points and the whole owner.
+    var leaf *typedIRRecoverTransparentLeaf
+    var assignedAt typedIRRecoverSite
+    for _,value:=range plan.transparent.leaves{leaf=value}
+    for at:=range plan.formals.mixedAssigned{assignedAt=at}
+    if leaf==nil||assignedAt.owner==nil||leaf.owner.Decl.Type.TypeParams==nil{t.Fatal("actual mixed leaf/ordinary witness")}
+    ret,ok:=leaf.owner.Body.List[0].(*ast.ReturnStmt)
+    if !ok||len(ret.Results)!=1{t.Fatal("actual mixed assertion return")}
+    assertion,ok:=ast.Unparen(ret.Results[0]).(*ast.TypeAssertExpr)
+    if !ok{t.Fatal("actual mixed assertion")}
+    operand,ok:=ast.Unparen(assertion.X).(*ast.Ident)
+    constraint,ck:=ast.Unparen(leaf.owner.Decl.Type.TypeParams.List[0].Type).(*ast.Ident)
+    if !ok||!ck||operand.Name!="v"||constraint.Name!="any"{t.Fatal("actual mixed operand and constraint")}
+    matched:=func(want bool){
+     t.Helper()
+     direct,dok:=typedIRRecoverTransparentLeafProof(p,q,leaf.owner)
+     assigned,aok:=typedIRRecoverMixedAssignedOccurrence(p,q,assignedAt)
+     explicit,_,_,eok:=typedIRRecoverMixedPartitionExplicitLeaf(p,q,assignedAt)
+     if verifyTypedIR(p)!=nil||dok!=want||(direct!=nil)!=want||aok!=want||(assigned!=nil)!=want||
+        eok!=want||(explicit!=nil)!=want||plan.formals.current(p,q)!=want||plan.transparent.current(p,q)!=want||
+        (prepareTypedIRRecover(p,q)!=nil)!=want{t.Fatal("different current mixed leaf/ordinary/whole proof",want)}
+    }
+    matched(true)
+    for _,row:=range []struct{id *ast.Ident;copy string}{{operand,"x"},{constraint,"int"}}{
+     original:=row.id.Name;if len(original)!=len(row.copy){t.Fatal("different same-span source control")}
+     row.id.Name=row.copy;matched(false);row.id.Name=original;matched(true)
+    }
+    var incoming *ast.Ident
+    for at,op:=range plan.formals.incoming{
+     call:=typedIRRecoverSourceCall(p,at.owner,op,false)
+     if call==nil{t.Fatal("actual mixed incoming source")}
+     id,ok:=ast.Unparen(call.Fun).(*ast.Ident)
+     if !ok||id.Name!="invoke"{t.Fatal("actual mixed incoming helper")}
+     incoming=id;break
+    }
+    if incoming==nil{t.Fatal("missing actual mixed incoming helper")}
+    incoming.Name="ignore"
+    if verifyTypedIR(p)!=nil||plan.formals.current(p,q)||plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("same-span stale mixed incoming helper admitted")}
+    incoming.Name="invoke";matched(true)
+    t.Log("EXACT_CENTRAL_MIXED_INCOMING_OPERAND_CONSTRAINT_RESTORED")
     // The captured closure's own source print is independently current,
     // not just checker and physical copies with an unchanged span.
     var before *ast.BasicLit

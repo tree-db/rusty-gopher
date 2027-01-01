@@ -258,6 +258,12 @@ func TestCUninstalledNonemptyIdentity(t *testing.T){
   targetID,ok:=ast.Unparen(assertion.Type).(*ast.Ident);if !ok||pkg.Info.Uses[targetID]==nil{t.Fatal("actual assertion type-name binding")}
   use:=pkg.Info.Uses[targetID];delete(pkg.Info.Uses,targetID);reject("current-assertion-type-use-delete",func(){pkg.Info.Uses[targetID]=use})
   pkg.Info.Uses[targetID]=targetNamed.Obj();reject("current-assertion-type-use-retarget",func(){pkg.Info.Uses[targetID]=use})
+  constraint,ck:=ast.Unparen(r.leaf.Decl.Type.TypeParams.List[0].Type).(*ast.Ident)
+  if !ck||constraint.Name!="I"{t.Fatal("actual named interface constraint")}
+  constraint.Name="N";reject("current-named-interface-constraint",func(){constraint.Name="I"})
+  operand,ck:=ast.Unparen(assertion.X).(*ast.Ident)
+  if !ck||operand.Name!="v"{t.Fatal("actual named interface operand")}
+  operand.Name="x";reject("current-named-interface-operand",func(){operand.Name="v"})
   resultTV,known:=pkg.Info.Types[assertion]
   if !known||!resultTV.IsValue()||!types.Identical(resultTV.Type,pkg.Info.Types[targetID].Type)||types.Identical(resultTV.Type,res.Go){t.Fatal("actual distinct pre-specialization assertion result")}
   copiedResult:=resultTV;copiedResult.Type=res.Go;pkg.Info.Types[assertion]=copiedResult
@@ -356,6 +362,17 @@ func TestCNonemptyCapturedInterfaceComposition(t *testing.T){
     if !ok||len(leafReturn.Results)!=1{t.Fatal("actual composed assertion return")}
     assertion,ok:=ast.Unparen(leafReturn.Results[0]).(*ast.TypeAssertExpr)
     if !ok||assertion.Type==nil{t.Fatal("actual composed assertion")}
+    constraint,ck:=ast.Unparen(fresh.leaf.Decl.Type.TypeParams.List[0].Type).(*ast.Ident)
+    operand,opOK:=ast.Unparen(assertion.X).(*ast.Ident)
+    if !ck||!opOK||constraint.Name!="I"||operand.Name!="v"{t.Fatal("actual composed lexical constraint/operand")}
+    for _,row:=range []struct{id *ast.Ident;copy string}{{constraint,"N"},{operand,"x"}}{
+     original:=row.id.Name;row.id.Name=row.copy
+     next,receiptOK:=typedIRRecoverNonemptyIdentity(p,q)
+     if receiptOK||next!=nil||plan.formals.current(p,q)||plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("same-span stale composed assertion source admitted")}
+     row.id.Name=original
+     if verifyTypedIR(p)!=nil||!plan.formals.current(p,q)||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual composed lexical constraint restored")}
+    }
+    t.Log("EXACT_COMPOSED_CURRENT_CONSTRAINT_AND_OPERAND_RESTORED")
     resultTV,known:=pkg.Info.Types[assertion]
     targetTV,targetKnown:=pkg.Info.Types[ast.Unparen(assertion.Type)]
     if !known||!targetKnown||!resultTV.IsValue()||!targetTV.IsType()||!types.Identical(resultTV.Type,targetTV.Type)||types.Identical(resultTV.Type,c.leaf.result){t.Fatal("actual distinct composed pre-specialization result")}

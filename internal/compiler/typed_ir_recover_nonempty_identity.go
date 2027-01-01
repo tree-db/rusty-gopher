@@ -238,18 +238,18 @@ func typedIRRecoverNonemptyIdentity(p *IRProgram,q *typedIRInterfacePlanner)(*ty
  // independently rejoined to the actual physical direct call.
  indexed,ok:=ast.Unparen(src.Fun).(*ast.IndexExpr);if !ok{return fail()}
  fnID,ok:=ast.Unparen(indexed.X).(*ast.Ident)
- if !ok||fnID.Name!=inst.Origin.Name()||pkg.Info.Uses[fnID]!=inst.Origin||leaf.Decl.Name.Name!=inst.Origin.Name()||
+ if !ok||!typedIRRecoverCurrentLexicalObjectUse(pkg,fnID,inst.Origin)||leaf.Decl.Name.Name!=inst.Origin.Name()||
     leaf.Decl.Name.Pos()!=inst.Origin.Pos()||pkg.Info.Defs[leaf.Decl.Name]!=inst.Origin||inst.Origin.Pkg()!=pkg.Type||inst.Origin.Parent()!=pkg.Type.Scope(){return fail()}
  if !typedIRRecoverCapturedCurrentType(result){return fail()}
  resultNamed,ok:=types.Unalias(result).(*types.Named);if !ok||resultNamed==nil||resultNamed.Obj()==nil{return fail()}
  typeID,ok:=ast.Unparen(indexed.Index).(*ast.Ident)
- if !ok||typeID.Name!=resultNamed.Obj().Name()||pkg.Info.Uses[typeID]!=resultNamed.Obj(){return fail()}
+ if !ok||!typedIRRecoverCurrentLexicalObjectUse(pkg,typeID,resultNamed.Obj()){return fail()}
  atv,has:=pkg.Info.Types[typeID];if !has||!atv.IsType()||!typedIRRecoverTransparentSame(atv.Type,result){return fail()}
  ci,has:=pkg.Info.Instances[fnID]
  if !has||ci.TypeArgs==nil||ci.TypeArgs.Len()!=1||!typedIRRecoverTransparentSame(ci.TypeArgs.At(0),result)||len(inst.Args)!=1||
     !typedIRRecoverTransparentSame(inst.Args[0],result)||!typedIRRecoverTransparentSame(ci.Type,inst.Signature){return fail()}
  signature,ok:=inst.Origin.Type().(*types.Signature)
- if !ok||signature==nil||signature.TypeParams().Len()!=1{return fail()}
+ if !ok||signature==nil||signature.TypeParams().Len()!=1||!typedIRRecoverCurrentTypeParamConstraints(p,pkg,leaf.Decl,signature){return fail()}
  rebuilt,e:=types.Instantiate(nil,signature,[]types.Type{result},true)
  fTV,has:=pkg.Info.Types[indexed]
  if e!=nil||!has||!fTV.IsValue()||!typedIRRecoverTransparentSame(fTV.Type,rebuilt)||!typedIRRecoverTransparentSame(rebuilt,inst.Signature){return fail()}
@@ -262,7 +262,7 @@ func typedIRRecoverNonemptyIdentity(p *IRProgram,q *typedIRInterfacePlanner)(*ty
  ftv,has:=pkg.Info.Types[formalTypeID];if !has||!ftv.IsType()||!typedIRRecoverTransparentSame(ftv.Type,n){return fail()}
  ret,ok:=leaf.Body.List[0].(*ast.ReturnStmt);if !ok||len(ret.Results)!=1{return fail()}
  exp,ok:=ast.Unparen(ret.Results[0]).(*ast.TypeAssertExpr);if !ok||exp.Type==nil{return fail()}
- fid,ok:=ast.Unparen(exp.X).(*ast.Ident);if !ok||pkg.Info.Uses[fid]!=formalObj||fid.Name!=formalObj.Name(){return fail()}
+ fid,ok:=ast.Unparen(exp.X).(*ast.Ident);if !ok||!typedIRRecoverCurrentLexicalObjectUse(pkg,fid,formalObj){return fail()}
  expTV,has:=pkg.Info.Types[ast.Unparen(exp.Type)];if !has||!expTV.IsType()||!typedIRRecoverCapturedAssertionTypeUse(pkg,inst,exp.Type,expTV.Type){return fail()}
  resultTV,resultKnown:=pkg.Info.Types[exp]
  if !resultKnown||!resultTV.IsValue()||!typedIRRecoverTransparentSame(expTV.Type,resultTV.Type){return fail()}

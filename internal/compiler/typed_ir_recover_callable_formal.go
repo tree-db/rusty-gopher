@@ -557,7 +557,7 @@ func prepareTypedIRRecoverFormalWithCapturedMode(p *IRProgram,q *typedIRInterfac
              call:=typedIRRecoverSourceCall(p,f,i,false)
              if call==nil||!typedIRRecoverFormalStandalone(f,call)||!typedIRRecoverFormalOrder(k,i)||call.Ellipsis.IsValid()||len(call.Args)!=len(target.Params)||len(i.Inputs)!=len(call.Args)||len(s.calls)+len(s.incoming)>=128{return nil,false}
              name,ok:=ast.Unparen(call.Fun).(*ast.Ident)
-             if !ok||pkg.Info.Uses[name]!=targetFormal.origin||seenOwner[name]{return nil,false}
+             if !ok||!typedIRRecoverCurrentLexicalObjectUse(pkg,name,targetFormal.origin)||seenOwner[name]{return nil,false}
              if lit,ok:=ast.Unparen(call.Args[targetFormal.ordinal]).(*ast.FuncLit);ok&&allowCaptured{
                 multi:=f.Symbol==p.Entry&&len(f.CapturedCells)>1
                 if targetFormal.ordinal!=0||len(call.Args)!=1||
@@ -592,7 +592,7 @@ func prepareTypedIRRecoverFormalWithCapturedMode(p *IRProgram,q *typedIRInterfac
              arg,ok:=ast.Unparen(call.Args[targetFormal.ordinal]).(*ast.Ident)
              if !ok{return nil,false}
              ref,ok:=b.Graph.Resolve(f.Instance,arg)
-             if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin==nil||pkg.Info.Uses[arg]!=ref.Origin||ref.Origin.Pkg()!=pkg.Type||
+             if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin==nil||!typedIRRecoverCurrentLexicalObjectUse(pkg,arg,ref.Origin)||ref.Origin.Pkg()!=pkg.Type||
                 ref.Signature==nil||!typedIRRecoverCallable(ref.Signature){return nil,false}
              v:=i.Inputs[targetFormal.ordinal]
              if !typedIRRecoverCallable(typedIRRecoverFormalValue(p,f,v)){return nil,false}

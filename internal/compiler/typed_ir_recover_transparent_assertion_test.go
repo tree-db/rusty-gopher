@@ -2,6 +2,7 @@ package compiler
 
 import (
     "bytes"
+    "go/ast"
     "go/constant"
     "strings"
     "testing"
@@ -203,7 +204,23 @@ func TestTypedIRRecoveryTransparentScalarAssertionCopied(t *testing.T){
     assertion:=&leaf.owner.Blocks[1].Instrs[1]
     oldSpan:=assertion.Span
     assertion.Span=leaf.load.Span;check();assertion.Span=oldSpan
-    if verifyTypedIR(p)!=nil||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual original recovery proof did not restore")}
+    restore:=func(){t.Helper();if verifyTypedIR(p)!=nil||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual original recovery proof did not restore")}}
+    ret,ok:=leaf.owner.Body.List[0].(*ast.ReturnStmt)
+    if !ok||len(ret.Results)!=1{t.Fatal("actual generic return")}
+    exp,ok:=ast.Unparen(ret.Results[0]).(*ast.TypeAssertExpr)
+    if !ok{t.Fatal("actual generic assertion")}
+    operand,ok:=ast.Unparen(exp.X).(*ast.Ident)
+    term,termOK:=ast.Unparen(leaf.owner.Decl.Type.TypeParams.List[0].Type).(*ast.UnaryExpr)
+    if !ok||!termOK||operand.Name!="v"{t.Fatal("actual ~int source constraint/operand")}
+    constraint,ck:=ast.Unparen(term.X).(*ast.Ident)
+    if !ck||constraint.Name!="int"{t.Fatal("actual ~int type term")}
+    for _,row:=range []struct{id *ast.Ident;copy string}{{operand,"x"},{constraint,"any"}}{
+     original:=row.id.Name;row.id.Name=row.copy;check()
+     if copied,yes:=typedIRRecoverTransparentLeafProof(p,q,leaf.owner);yes||copied!=nil{t.Fatal("same-span stale shared leaf admitted")}
+     row.id.Name=original;restore()
+     if actual,yes:=typedIRRecoverTransparentLeafProof(p,q,leaf.owner);!yes||actual==nil{t.Fatal("actual shared leaf did not restore")}
+    }
+    t.Log("EXACT_SHARED_TRANSPARENT_OPERAND_AND_TILDE_CONSTRAINT_RESTORED")
 }
 func TestTypedIRRecoveryTransparentScalarAssertionAdjacent(t *testing.T){
     typedIRErrorsJoinRequireOrdinaryProfile(t,false)

@@ -1,6 +1,10 @@
 package compiler
 
-import "testing"
+import (
+ "go/ast"
+ "os"
+ "testing"
+)
 
 // Distinct neutral: ordinary nonnil callable values passed by checked
 // direct calls, with the existing literal defer observing only the
@@ -116,6 +120,48 @@ func main(){run(alpha)}`,
        }
     }
  }
+}
+
+// Independent source-only current lexical proof, with a real same-type
+// alternate callback rather than changing the cached checker/IR rows.
+func TestTypedIRRecoverFormalCurrentIncomingSource(t *testing.T){
+ t.Setenv("CGO_ENABLED","0")
+ typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
+ const source=`package main
+func observe(task func()){
+ spare:=quiet
+ if spare!=nil{println("ready")}
+ defer func(){if recover()==nil{println("normal")}else{println("caught")}}()
+ task()
+}
+func alpha(){panic("alpha")}
+func beta(){panic("beta")}
+func quiet(){println("quiet")}
+func main(){observe(alpha);observe(beta);observe(quiet);println("done")}
+`
+ p:=readableStraightActualSource(t,source)
+ q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
+ if err!=nil||q==nil||verifyTypedIR(p)!=nil{t.Fatal("actual direct callable source",err)}
+ receipt,ok:=prepareTypedIRRecoverFormal(p,q)
+ if !ok||receipt==nil||len(receipt.incoming)!=3||!receipt.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual direct callable receipt")}
+ var callee,arg *ast.Ident
+ for at,op:=range receipt.incoming{
+  call:=typedIRRecoverSourceCall(p,at.owner,op,false)
+  if call==nil||len(call.Args)!=1{t.Fatal("actual direct callable transfer")}
+  fn,fo:=ast.Unparen(call.Fun).(*ast.Ident);value,vo:=ast.Unparen(call.Args[0]).(*ast.Ident)
+  if !fo||!vo||fn.Name!="observe"{t.Fatal("actual direct callable identity")}
+  if value.Name=="alpha"{callee,arg=fn,value}
+ }
+ if callee==nil||arg==nil{t.Fatal("missing exact direct callable source")}
+ for _,row:=range []struct{id *ast.Ident;copy string}{{callee,"ignored"},{arg,"quiet"}}{
+  original:=row.id.Name;if len(original)!=len(row.copy){t.Fatal("different copied lexical span")}
+  row.id.Name=row.copy
+  next,admitted:=prepareTypedIRRecoverFormal(p,q)
+  if verifyTypedIR(p)!=nil||admitted||next!=nil||receipt.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("same-span stale direct incoming callable admitted")}
+  row.id.Name=original
+  if verifyTypedIR(p)!=nil||!receipt.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual direct callable restored")}
+ }
+ t.Log("EXACT_CURRENT_DIRECT_INCOMING_AND_CALLBACK_RESTORED")
 }
 
 func TestTypedIRRecoverFormalCheckedScalarAndConditionalTransfers(t *testing.T){

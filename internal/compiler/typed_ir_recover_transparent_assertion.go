@@ -83,7 +83,7 @@ func typedIRRecoverTransparentSourceCallCarrierMode(p *IRProgram,q *typedIRInter
     if !ok{return fail()}
     origin,ok:=source.Info.Uses[id].(*types.Func)
     inst:=q.familyBindings.Graph.Instance(target.Instance)
-    if !ok||inst==nil||inst.Origin!=origin||inst.Signature==nil||
+    if !ok||!typedIRRecoverCurrentLexicalObjectUse(source,id,origin)||inst==nil||inst.Origin!=origin||inst.Signature==nil||
         inst.Signature.Variadic()||inst.Signature.Params().Len()!=1||inst.Signature.Results().Len()!=1||
         (!typedIRRecoveryObservationType(inst.Signature.Params().At(0).Type())&&nonempty==nil)||
         !typedIRRecoverTransparentScalar(inst.Signature.Results().At(0).Type())&&
@@ -124,6 +124,8 @@ func typedIRRecoverTransparentLeafProofNominalMode(p *IRProgram,q *typedIRInterf
         (!typedIRRecoveryObservationType(inst.Signature.Params().At(0).Type())&&nonempty==nil)||
         !typedIRRecoverTransparentScalar(inst.Signature.Results().At(0).Type())&&
         (!captured||!typedIRRecoverCapturedScalar(p,q,f,inst.Signature.Results().At(0).Type(),false)){return fail()}
+    originSig,ok:=inst.Origin.Type().(*types.Signature)
+    if !ok||!typedIRRecoverCurrentTypeParamConstraints(p,source,f.Decl,originSig){return fail()}
     formal,result:=inst.Signature.Params().At(0).Type(),inst.Signature.Results().At(0).Type()
     if nonempty!=nil&&(!captured||f!=nonempty.leaf||f.Params[0]!=nonempty.formal||
        !typedIRRecoverTransparentSame(formal,nonempty.carrier)||
@@ -133,7 +135,7 @@ func typedIRRecoverTransparentLeafProofNominalMode(p *IRProgram,q *typedIRInterf
         len(f.Decl.Type.Results.List)!=1||len(f.Decl.Type.Results.List[0].Names)!=0{return fail()}
     id:=f.Decl.Type.Params.List[0].Names[0]
     obj,ok:=source.Info.Defs[id].(*types.Var)
-    if !ok||obj==nil||!typedIRRecoverTransparentSame(obj.Type(),formal)||b.locals[f.Instance][obj]!=f.Params[0]{return fail()}
+    if !ok||obj==nil||id.Name!=obj.Name()||id.Pos()!=obj.Pos()||!typedIRRecoverTransparentSame(obj.Type(),formal)||b.locals[f.Instance][obj]!=f.Params[0]{return fail()}
     slot:=f.Params[0]
     if slot==0||int(slot)>=len(p.Symbols){return fail()}
     row:=p.Symbols[slot]
@@ -144,7 +146,7 @@ func typedIRRecoverTransparentLeafProofNominalMode(p *IRProgram,q *typedIRInterf
     expr,ok:=ast.Unparen(ret.Results[0]).(*ast.TypeAssertExpr)
     if !ok||expr.Type==nil{return fail()}
     base,ok:=ast.Unparen(expr.X).(*ast.Ident)
-    if !ok||source.Info.Uses[base]!=obj||!source.Info.Types[ast.Unparen(expr.Type)].IsType(){return fail()}
+    if !ok||!typedIRRecoverCurrentLexicalObjectUse(source,base,obj)||!source.Info.Types[ast.Unparen(expr.Type)].IsType(){return fail()}
     count:=0
     ast.Inspect(f.Body,func(n ast.Node)bool{
         if x,ok:=n.(*ast.Ident);ok&&source.Info.Uses[x]==obj{count++}
@@ -157,9 +159,8 @@ func typedIRRecoverTransparentLeafProofNominalMode(p *IRProgram,q *typedIRInterf
     if !targetOK||!targetRecord.IsType()||!resultOK||!resultRecord.IsValue()||
         !typedIRRecoverTransparentSame(targetRecord.Type,resultRecord.Type){return fail()}
     checkedTarget,checkedResult:=targetRecord.Type,resultRecord.Type
-    if nominalBox||!typedIRRecoverTransparentScalar(result){
-        if !captured||!typedIRRecoverCapturedAssertionTypeUse(source,inst,expr.Type,checkedTarget){return fail()}
-    }
+    if (nominalBox||!typedIRRecoverTransparentScalar(result))&&!captured{return fail()}
+    if !typedIRRecoverCapturedAssertionTypeUse(source,inst,expr.Type,checkedTarget){return fail()}
     target,err:=b.Graph.ActualType(f.Instance,checkedTarget)
     actual,err2:=b.Graph.ActualType(f.Instance,checkedResult)
     if count!=1||err!=nil||err2!=nil||!typedIRRecoverTransparentSame(target,result)||!typedIRRecoverTransparentSame(actual,result){return fail()}

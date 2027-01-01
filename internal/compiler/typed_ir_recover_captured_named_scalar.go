@@ -86,6 +86,60 @@ func typedIRRecoverCapturedCurrentType(t types.Type)bool{
  v:=reflect.ValueOf(t)
  return v.Kind()==reflect.Ptr&&!v.IsNil()
 }
+// Recheck the current declared constraint syntax in its original lexical
+// context. A shorthand type term (~T, A|B, or T) is Go's implicit
+// interface constraint, not an ordinary expression; use precisely that
+// context for the fresh checker without mutating the original AST, cached
+// Info, or physical graph. Named interface constraints also retain the
+// original checked nominal identity, not just their type set.
+func typedIRRecoverCurrentTypeParamConstraints(p *IRProgram,pkg *Package,decl *ast.FuncDecl,sig *types.Signature)bool{
+ if p==nil||p.Compiler==nil||p.Compiler.fs==nil||pkg==nil||pkg.Type==nil||pkg.Info==nil||decl==nil||decl.Type==nil||sig==nil{return false}
+ fields:=decl.Type.TypeParams
+ count:=typedIRParamLen(sig.TypeParams())
+ if fields==nil{return count==0}
+ if count==0{return false}
+ ordinal:=0
+ for _,field:=range fields.List{
+  if field==nil||field.Type==nil||len(field.Names)==0{return false}
+  expr:=field.Type
+  if !expr.Pos().IsValid()||expr.End()<=expr.Pos()||p.Compiler.fs.File(expr.Pos())==nil{return false}
+  // This synthetic outer context has no authority of its own: its
+  // embedded expression is the exact current source AST instance.
+  context:=&ast.InterfaceType{Interface:expr.Pos(),Methods:&ast.FieldList{
+   Opening:expr.Pos(),List:[]*ast.Field{{Type:expr}},Closing:expr.End(),
+  }}
+  fresh:=&types.Info{Types:map[ast.Expr]types.TypeAndValue{},Uses:map[*ast.Ident]types.Object{}}
+  if err:=types.CheckExpr(p.Compiler.fs,pkg.Type,expr.Pos(),context,fresh);err!=nil{return false}
+  actual,has:=fresh.Types[context]
+  if !has||!actual.IsType()||!typedIRRecoverCapturedCurrentType(actual.Type){return false}
+  // Bind every checked identifier to its original object, including
+  // all local term names and names inside explicit interface syntax.
+  sameUses:=true
+  ast.Inspect(expr,func(node ast.Node)bool{
+   if id,ok:=node.(*ast.Ident);ok&&fresh.Uses[id]!=pkg.Info.Uses[id]{sameUses=false}
+   return sameUses
+  })
+  if !sameUses{return false}
+  // Direct interface constraints keep nominal identity. Shorthand
+  // type terms are compared through their Go-checker implicit interface.
+  checkedExpr,checkedKnown:=pkg.Info.Types[expr]
+  freshExpr,freshKnown:=fresh.Types[expr]
+  if checkedKnown!=freshKnown{return false}
+  if checkedKnown&&(!checkedExpr.IsType()||!freshExpr.IsType()||!typedIRRecoverTransparentSame(checkedExpr.Type,freshExpr.Type)){return false}
+  for _,name:=range field.Names{
+   if name==nil||ordinal>=count{return false}
+   tp:=sig.TypeParams().At(ordinal);ordinal++
+   if tp==nil||tp.Obj()==nil||pkg.Info.Defs[name]!=tp.Obj()||name.Name!=tp.Obj().Name()||name.Pos()!=tp.Obj().Pos()||
+      !typedIRRecoverCapturedCurrentType(tp.Constraint())||!typedIRRecoverTransparentSame(actual.Type,tp.Constraint().Underlying()){return false}
+   if freshKnown{
+    if _,directInterface:=freshExpr.Type.Underlying().(*types.Interface);directInterface&&
+       !typedIRRecoverTransparentSame(freshExpr.Type,tp.Constraint()){return false}
+   }
+  }
+ }
+ return ordinal==count
+}
+
 // A copied TypeAndValue is not lexical type identity.
 func typedIRRecoverCapturedTypeUse(source *Package,id *ast.Ident,want types.Type)bool{
  if source==nil||source.Info==nil||source.Type==nil||id==nil||!typedIRRecoverCapturedCurrentType(want){return false}
