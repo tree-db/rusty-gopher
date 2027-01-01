@@ -23,7 +23,7 @@ import (
 )
 
 type typedIRLoader struct {
-	pureSDK *typedIRPureSDKDiagnosticSource // private exact selected source adoption experiment only
+	pureSDK *typedIRPureSDKDiagnosticSource // explicit exact selected SDK source owner; never default adoption
 	c *Compiler
 	external types.Importer
 	externalSource *typedIRExternalSourceOwner // actual explicit source-only canonical checker package
@@ -403,11 +403,14 @@ func loadTypedIRWithPrivateSDKSourceSpecDiagnostic(src,selector,tests,externalMa
 	envArgs:=[]string{"env","-json","GOOS","GOARCH","GOFLAGS","GOVERSION","GOROOT","GOPROXY","GONOPROXY","GOSUMDB","GOVCS","GOAMD64","GOEXPERIMENT"}
 	fixedExternalProfile:=externalPlan!=nil||capsulePlan!=nil
 	fixedSourceProfile:=fixedExternalProfile||maintenanceProfile||selectedSourceProfile||ordinaryProfile||owned!=nil||ownedArchive
-	if fixedSourceProfile||allowArchives{
+	// The explicit SDK source receipt and actual source selection must
+	// share a frozen Go launcher, without inheriting the external,
+	// maintenance or archive authority of fixedSourceProfile.
+	freezeSourceProfile:=fixedSourceProfile||pureSDK
+	if freezeSourceProfile||allowArchives{
 		envArgs=append(envArgs,"CGO_ENABLED","GOENV","GOPATH","GOMODCACHE","GOCACHE","GO111MODULE","GOFIPS140","GOCACHEPROG")
 	}
-	if pureSDK{envArgs=append(envArgs,"CGO_ENABLED")}
-	if capsulePlan!=nil||maintenanceProfile||selectedSourceProfile||ordinaryProfile||allowArchives||owned!=nil{envArgs=append(envArgs,"GODEBUG")}
+	if capsulePlan!=nil||maintenanceProfile||selectedSourceProfile||ordinaryProfile||allowArchives||owned!=nil||pureSDK{envArgs=append(envArgs,"GODEBUG")}
 	probe:=typedIRGoCommand(root,envArgs...)
 	raw,err:=typedIRGoCommandOutput(probe,"env")
 	if err!=nil{return nil,err}
@@ -439,7 +442,7 @@ func loadTypedIRWithPrivateSDKSourceSpecDiagnostic(src,selector,tests,externalMa
 	if (owned!=nil||ownedArchive)&&!typedIRDependencyCapsuleProfile(environment){return nil,fmt.Errorf("v7 owned resources require the fixed ordinary cache-only non-FIPS launch profile")}
 	var frozenExternalEnv []string
 	var releaseExternalEnv func()error
-	if fixedSourceProfile{
+	if freezeSourceProfile{
 		var frozenFile string
 		frozenExternalEnv,frozenFile,releaseExternalEnv,err=typedIRFreezeExternalGoEnvironment(probe,environment)
 		if err!=nil{return nil,err}
@@ -476,7 +479,7 @@ func loadTypedIRWithPrivateSDKSourceSpecDiagnostic(src,selector,tests,externalMa
 	if controlledArchiveDiscovery&&len(archiveDiagnostics)==1&&archiveDiagnostics[0]!=nil{
 		if err=archiveDiagnostics[0].bindArchiveCache(environment.GOMODCACHE);err!=nil{return nil,err}
 	}
-	if fixedSourceProfile{
+	if freezeSourceProfile{
 		raw,err=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,frozenExternalEnv,listArgs...),"list")
 	}else if controlledArchiveDiscovery{
 		// No archive candidate can start from legacy ambient selection.

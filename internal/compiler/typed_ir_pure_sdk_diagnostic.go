@@ -13,8 +13,9 @@ import (
  "strings"
 )
 
-// Private diagnostic only. There is no ordinary loader caller, CLI flag,
-// stock provider, reused second checker identity, or generated Rust helper.
+// Exact selected SDK source owner for the explicit versioned opt-in and
+// private diagnostic callers. The default stock route is unchanged; this
+// is not a stock provider, imported export-owner substitution, or generated helper.
 type typedIRPureSDKDiagnosticSource struct {
  compiler *Compiler
  spec typedIRPureSDKSpec

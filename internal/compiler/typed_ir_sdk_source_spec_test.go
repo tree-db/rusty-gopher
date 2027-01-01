@@ -89,7 +89,7 @@ func TestTypedIRSDKSourceSpecCLIChild(t *testing.T){
 
 func TestTypedIRSDKSourceSpecCLI(t *testing.T){
  t.Setenv("CGO_ENABLED","0")
- typedIRErrorsJoinRequireOrdinaryProfile(t,true)
+ typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
  binary,e:=os.Executable();if e!=nil{t.Fatal(e)}
  type corpus struct{key,module,source,digest string;sourceBytes int}
  cases:=[]corpus{
@@ -160,6 +160,73 @@ func TestTypedIRSDKSourceSpecCLI(t *testing.T){
    }else{requireRefusal(t,old,status,stdout,stderr,"typed-ir-unsupported","typed-ir external package initialization not yet lowered: unicode/utf16")}
   })}
  })}
+
+ t.Run("frozen-persisted-profile",func(t *testing.T){
+  root,err:=filepath.EvalSymlinks(t.TempDir());if err!=nil||!filepath.IsAbs(root){t.Fatal("canonical synthetic GOENV root",err)}
+  realGo,err:=exec.LookPath("go");if err!=nil{t.Fatal(err)}
+  realGo,err=filepath.Abs(realGo);if err!=nil{t.Fatal(err)}
+  dir:=writeInput(t,root,"example.test/sdk-frozen-goenv","package main\nimport \"cmp\"\nfunc main(){println(cmp.Less(selectedProfile(),2))}\n")
+  const v1Source="//go:build amd64.v1 && !amd64.v2 && !cgo\n\npackage main\nfunc selectedProfile() int {return 1}\n"
+  const changedSource="//go:build amd64.v2 || cgo\n\npackage main\nfunc selectedProfile() int {return 2}\n"
+  variants:=map[string]string{"profile_v1.go":v1Source,"profile_changed.go":changedSource}
+  for name,source:=range variants{if err=os.WriteFile(filepath.Join(dir,name),[]byte(source),0600);err!=nil{t.Fatal(err)}}
+  // Only this synthetic configuration is changed; never the user's
+  // ambient persisted Go configuration or SDK files.
+  config:=filepath.Join(root,"goenv")
+  marker:=filepath.Join(root,"probe-changed")
+  listReceipt:=filepath.Join(root,"list-profile")
+  const original="GOAMD64=v1\nCGO_ENABLED=0\n"
+  const changed="GOAMD64=v2\nCGO_ENABLED=1\n"
+  if err=os.WriteFile(config,[]byte(original),0600);err!=nil{t.Fatal(err)}
+  t.Setenv("GOENV",config)
+  t.Setenv("GOAMD64","")
+  t.Setenv("CGO_ENABLED","")
+  // Explicitly prove the intended persisted values are effective before
+  // introducing the wrapper that changes them after the actual probe.
+  probe:=exec.Command(realGo,"env","GOAMD64","CGO_ENABLED");probe.Dir=dir
+  initial,err:=probe.Output();if err!=nil||string(initial)!="v1\n0\n"{t.Fatal("different synthetic persisted profile before probe",string(initial),err)}
+  wrapperDir:=filepath.Join(root,"bin");if err=os.Mkdir(wrapperDir,0700);err!=nil{t.Fatal(err)}
+  const script=`#!/bin/sh
+set -eu
+umask 077
+if [ "${1-}" = env ] && [ "${2-}" = -json ] && [ ! -e "$RG_SDK_FREEZE_MARKER" ]; then
+    "$RG_SDK_FREEZE_REAL_GO" "$@"
+    printf 'GOAMD64=v2\nCGO_ENABLED=1\n' > "$RG_SDK_FREEZE_CONFIG"
+    printf 'after-probe\n' > "$RG_SDK_FREEZE_MARKER"
+    exit 0
+fi
+if [ "${1-}" = list ] && [ ! -e "$RG_SDK_FREEZE_LIST_RECEIPT" ]; then
+    printf '%s\n%s\n%s\n' "${GOENV-}" "${GOAMD64-}" "${CGO_ENABLED-}" > "$RG_SDK_FREEZE_LIST_RECEIPT"
+fi
+exec "$RG_SDK_FREEZE_REAL_GO" "$@"
+`
+  if err=os.WriteFile(filepath.Join(wrapperDir,"go"),[]byte(script),0700);err!=nil{t.Fatal(err)}
+  t.Setenv("RG_SDK_FREEZE_REAL_GO",realGo)
+  t.Setenv("RG_SDK_FREEZE_CONFIG",config)
+  t.Setenv("RG_SDK_FREEZE_MARKER",marker)
+  t.Setenv("RG_SDK_FREEZE_LIST_RECEIPT",listReceipt)
+  t.Setenv("PATH",wrapperDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+  p,err:=loadTypedIRWithPrivateSDKSourceSpecDiagnostic(dir,".","omit","","","",false,nil,"","",false,nil,false,nil,"cmp")
+  if err!=nil||p==nil||p.pureSDKDiagnostic==nil||p.StockProfile==nil{t.Fatal("actual selected SDK loader after synthetic persisted profile change",err)}
+  if p.StockProfile.GoAMD64!="v1"||p.pureSDKDiagnostic.checkedCGO!="0"||p.pureSDKDiagnostic.checkProgram(p)!=nil{t.Fatal("different actual SDK profile receipt after source selection")}
+  read:=func(path string)string{t.Helper();info,e:=os.Lstat(path);if e!=nil||!info.Mode().IsRegular(){t.Fatal("different synthetic GOENV observation file",path,e)};raw,e:=os.ReadFile(path);if e!=nil{t.Fatal(e)};return string(raw)}
+  if read(marker)!="after-probe\n"||read(config)!=changed{t.Fatal("synthetic persisted change not actually observed")}
+  receipt:=strings.Split(strings.TrimSuffix(read(listReceipt),"\n"),"\n")
+  if len(receipt)!=3||receipt[0]==config||!filepath.IsAbs(receipt[0])||receipt[1]!="v1"||receipt[2]!="0"{t.Fatal("actual go list did not use the frozen probed profile",receipt)}
+  if _,e:=os.Lstat(receipt[0]);!os.IsNotExist(e){t.Fatal("frozen GOENV copy not removed",e)}
+  versionFiles:=0
+  for _,file:=range p.Files[1:]{
+   switch file.Path{
+   case "profile_v1.go":
+    if file.Physical!=filepath.Join(dir,"profile_v1.go")||string(file.Source)!=v1Source{t.Fatal("different actual selected v1/cgo-off source")}
+    versionFiles++
+   case "profile_changed.go":t.Fatal("actual source list selected changed v2/cgo-on file")
+   }
+  }
+  if versionFiles!=1{t.Fatal("missing actual selected v1/cgo-off variant")}
+  for name,source:=range variants{if read(filepath.Join(dir,name))!=source{t.Fatal("different synthetic variant input inverse",name)}}
+  t.Log("actual synthetic GOENV changed after probe; frozen list selected only original amd64.v1/cgo-off source; frozen config removed")
+ })
  t.Run("refusals",func(t *testing.T){
   root:=t.TempDir();dir:=writeInput(t,root,"example.test/private-sdk-cmp",typedIRSDKSourceSpecCmpScalar)
   const key="go1.26.3-linux-amd64-v1/cmp"
