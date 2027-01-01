@@ -1,0 +1,376 @@
+{
+  "schema": "rusty-gopher-official-whole-program-historical-parity/v1",
+  "scope": "Historical pristine typed-IR source, native Go, and retained four-mode Rust qualification, not a claim of fresh CI or broader Go support.",
+  "compiler_source": {
+    "commit": "424e7b179d0492187a51b1890f81f48a16120a80",
+    "tree": "a182cb7827ecf07da7213d652715a1c9acf906d3"
+  },
+  "tools": {
+    "go": "go1.26.3 linux/amd64",
+    "rustc": "1.93.1 x86_64-unknown-linux-gnu",
+    "cargo": "1.93.1"
+  },
+  "programs": [
+    {
+      "official_source": {
+        "repository": "golang/go",
+        "ref": "go1.26.3",
+        "path": "test/typeparam/typeswitch1.go",
+        "git": "a0468d378fba709d3b4da82b361c9589cb7af22d",
+        "bytes": 648,
+        "sha256": "1eecf9a8f84b51651cd9707f348057638910d0d42838dfd22186076b9a98755c"
+      },
+      "module": "example.test/typeswitch1",
+      "source": {
+        "default": {
+          "files": 19,
+          "roles": {
+            "typeswitch1.go": "src/go/typeswitch1.rs"
+          },
+          "status": 0,
+          "typed_ir": {
+            "backend": "typed-ir",
+            "blocks": 61,
+            "closure_bodies": 0,
+            "concrete_instances": 6,
+            "declared_functions": 2,
+            "files": 1,
+            "functions": 6,
+            "legacy_fallback": false,
+            "operations": 109,
+            "original_test_roots": 0,
+            "package_initializers": 0,
+            "packages": 1,
+            "schema": "go2rust-typed-ir/v1"
+          }
+        },
+        "readable": {
+          "files": 19,
+          "roles": {
+            "typeswitch1.go": "src/go/typeswitch1.rs"
+          },
+          "status": 0,
+          "typed_ir": {
+            "backend": "typed-ir",
+            "blocks": 61,
+            "closure_bodies": 0,
+            "concrete_instances": 6,
+            "declared_functions": 2,
+            "files": 1,
+            "functions": 6,
+            "legacy_fallback": false,
+            "operations": 109,
+            "original_test_roots": 0,
+            "package_initializers": 0,
+            "packages": 1,
+            "schema": "go2rust-typed-ir/v1"
+          }
+        }
+      },
+      "native": {
+        "status": 0,
+        "stdout": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderr": {
+          "bytes": 56,
+          "sha256": "b9ff2d43943bc820f1def22e7d220571bb7a80fa037693f953dbae3be5d7b51d"
+        }
+      },
+      "retained_archive": {
+        "bytes": 129055,
+        "sha256": "a3836edf7b35a908addb5b8267b2e37bd4179af118c4eb6829a2b7d1e792654b",
+        "regular": 45,
+        "members": 53
+      },
+      "modes": [
+        {
+          "layout": "default",
+          "profile": "debug",
+          "binary_sha256": "ba42658434bf194037ad6a5c07e23dcf5bdb5dd22f13ca9f2e571f00bc2ac5b5",
+          "dep_info_bytes": 1157,
+          "dep_info_sha256": "54f8ce59b8333924edb669e4496768a9e7ac06425668bc566cf57ca9a10c042d",
+          "counterpart_sha256": "67a85fa7eef797eaf0bbace6187bf57d4b13f655344c9bb318248e0bdbc95b00",
+          "exact_rust_prerequisites": 13,
+          "needed": [
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "status": 0,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "stderr": {
+            "bytes": 56,
+            "sha256": "b9ff2d43943bc820f1def22e7d220571bb7a80fa037693f953dbae3be5d7b51d"
+          }
+        },
+        {
+          "layout": "default",
+          "profile": "release",
+          "binary_sha256": "e55b0fa1ed7be874a6bbc6ea9788b4528734a07221c7369d12b178c24121f62f",
+          "dep_info_bytes": 1161,
+          "dep_info_sha256": "87ed5775896a53b4006bf32b397ffdbf252f643cdf02d0dec70b032d7c92f87e",
+          "counterpart_sha256": "67a85fa7eef797eaf0bbace6187bf57d4b13f655344c9bb318248e0bdbc95b00",
+          "exact_rust_prerequisites": 13,
+          "needed": [
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "status": 0,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "stderr": {
+            "bytes": 56,
+            "sha256": "b9ff2d43943bc820f1def22e7d220571bb7a80fa037693f953dbae3be5d7b51d"
+          }
+        },
+        {
+          "layout": "readable",
+          "profile": "debug",
+          "binary_sha256": "6873f194001092204fe16d234dbc276d7838a037443f4b5d6ced61317281a93d",
+          "dep_info_bytes": 1167,
+          "dep_info_sha256": "91ed400cb1251eefc19f083e0c1123a92cdf87ee6e66b1d271f05dd3c4720170",
+          "counterpart_sha256": "9912567b494d7dcd11766e7248fffa1656246a0e6dbaaee82dba3dac26c882b6",
+          "exact_rust_prerequisites": 13,
+          "needed": [
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "status": 0,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "stderr": {
+            "bytes": 56,
+            "sha256": "b9ff2d43943bc820f1def22e7d220571bb7a80fa037693f953dbae3be5d7b51d"
+          }
+        },
+        {
+          "layout": "readable",
+          "profile": "release",
+          "binary_sha256": "28ee7dadeeefa3dc0138a2abe1c53e68f7078d7f5fa0cffff6b710b89d0634c9",
+          "dep_info_bytes": 1171,
+          "dep_info_sha256": "9a2ef29edda06cc207eca7d766a526224d0144519fec3869e09abaf50a4b23d6",
+          "counterpart_sha256": "9912567b494d7dcd11766e7248fffa1656246a0e6dbaaee82dba3dac26c882b6",
+          "exact_rust_prerequisites": 13,
+          "needed": [
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "status": 0,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "stderr": {
+            "bytes": 56,
+            "sha256": "b9ff2d43943bc820f1def22e7d220571bb7a80fa037693f953dbae3be5d7b51d"
+          }
+        }
+      ],
+      "qualification": {
+        "fresh_cargo": 4,
+        "linked": 4,
+        "source_inverse": true,
+        "tool_inverse": true,
+        "owned_cleanup": true,
+        "no_go_runtime": true
+      },
+      "official_output": {
+        "path": "test/typeparam/typeswitch1.out",
+        "git": "6b8a33c34575374933aa8d3970f9536a18f152ad",
+        "bytes": 56,
+        "sha256": "b9ff2d43943bc820f1def22e7d220571bb7a80fa037693f953dbae3be5d7b51d"
+      }
+    },
+    {
+      "official_source": {
+        "repository": "golang/go",
+        "ref": "go1.26.3",
+        "path": "test/closure4.go",
+        "git": "ec4e0a18ebec8391787ed9d05224527d7c92d10e",
+        "bytes": 364,
+        "sha256": "f36b1a13e0d534e5acd4a7c2a47d6c9b90ea99d9854538fcab24008adc98a087"
+      },
+      "module": "example.test/closure4",
+      "source": {
+        "default": {
+          "files": 20,
+          "roles": {
+            "closure4.go": "src/go/closure4.rs"
+          },
+          "rust": 14,
+          "status": 0,
+          "typed_ir": {
+            "backend": "typed-ir",
+            "blocks": 5,
+            "closure_bodies": 1,
+            "concrete_instances": 1,
+            "declared_functions": 1,
+            "files": 1,
+            "functions": 2,
+            "legacy_fallback": false,
+            "operations": 14,
+            "original_test_roots": 0,
+            "package_initializers": 0,
+            "packages": 1,
+            "schema": "go2rust-typed-ir/v1"
+          }
+        },
+        "readable": {
+          "files": 20,
+          "roles": {
+            "closure4.go": "src/go/closure4.rs"
+          },
+          "rust": 14,
+          "status": 0,
+          "typed_ir": {
+            "backend": "typed-ir",
+            "blocks": 5,
+            "closure_bodies": 1,
+            "concrete_instances": 1,
+            "declared_functions": 1,
+            "files": 1,
+            "functions": 2,
+            "legacy_fallback": false,
+            "operations": 14,
+            "original_test_roots": 0,
+            "package_initializers": 0,
+            "packages": 1,
+            "schema": "go2rust-typed-ir/v1"
+          }
+        }
+      },
+      "native": {
+        "status": 0,
+        "stdout": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "retained_archive": {
+        "bytes": 131735,
+        "sha256": "f406b75bfd2ae7f154e267cb607195f90a76de20e140d8046baa6257b65c732f",
+        "regular": 47,
+        "members": 55
+      },
+      "modes": [
+        {
+          "layout": "default",
+          "profile": "debug",
+          "binary_sha256": "6fca98c2bb7d4778be96d890fe2d5aaa2db249b57631562e55f31aec5b6a0ebe",
+          "dep_info_bytes": 1190,
+          "dep_info_sha256": "59a316fadb2402beac5bd3e9d52be0a470913abde1b71e1dc6876453c8be67c6",
+          "counterpart_sha256": "c32532c7598c0ffe4111709f1cdf5ecce428656cc17a1387dcfa9e86170716bf",
+          "exact_rust_prerequisites": 14,
+          "needed": [
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "status": 0,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "stderr": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "layout": "default",
+          "profile": "release",
+          "binary_sha256": "9f577f970284faac42c624ea0809a794b34cee8b7bea5bc5234e0f367a68cd62",
+          "dep_info_bytes": 1194,
+          "dep_info_sha256": "91a3ced63fc977d4f4562e85d3aba106e3ad874d3c2ae40fc669dd947bf37173",
+          "counterpart_sha256": "c32532c7598c0ffe4111709f1cdf5ecce428656cc17a1387dcfa9e86170716bf",
+          "exact_rust_prerequisites": 14,
+          "needed": [
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "status": 0,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "stderr": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "layout": "readable",
+          "profile": "debug",
+          "binary_sha256": "3ea53d90a06a70d6ebb34fcafa365e6558e7a4a5521fc5f03c5ba7d9d1dd3f9e",
+          "dep_info_bytes": 1198,
+          "dep_info_sha256": "a20ebea94e550d1b8b7ed5c8b9ade1af27cb5a992d35f2bdf6caf5358a345669",
+          "counterpart_sha256": "8a3bddcfe5121c64b936af0656c434e896a3b54116fd518d9d28ad5a7b6543a5",
+          "exact_rust_prerequisites": 14,
+          "needed": [
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "status": 0,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "stderr": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "layout": "readable",
+          "profile": "release",
+          "binary_sha256": "53e54d10057fa29b62001a0d86f55b921fb671db69d4dcb64a4f108e35810b13",
+          "dep_info_bytes": 1202,
+          "dep_info_sha256": "f1bb4423f3f00f738a66c2e956eff3e2cc1598d916c45de3cdeb01ac501543b6",
+          "counterpart_sha256": "8a3bddcfe5121c64b936af0656c434e896a3b54116fd518d9d28ad5a7b6543a5",
+          "exact_rust_prerequisites": 14,
+          "needed": [
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "status": 0,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "stderr": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      ],
+      "qualification": {
+        "fresh_cargo": 4,
+        "linked": 4,
+        "source_inverse": true,
+        "tool_inverse": true,
+        "owned_cleanup": true,
+        "no_go_runtime": true
+      }
+    }
+  ],
+  "current_policy": "Fresh hosted current ordinary parity regression required; prior measurement not a merge qualification."
+}
