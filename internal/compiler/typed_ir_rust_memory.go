@@ -1080,6 +1080,10 @@ func (e irRustEmitter) memoryInstruction(i IRInstr) (string, bool, error) {
 			expr = fast
 		} else if fast, ok := e.memoryImmediateFieldRead(i, expr); ok {
 			expr = fast
+		} else if fast, ok, err := e.memoryImmediateProjectedArrayRead(i, expr); err != nil {
+			return "", true, err
+		} else if ok {
+			expr = fast
 		}
 		return bind(expr)
 	case IRStore:
