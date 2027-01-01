@@ -239,6 +239,14 @@ func TestCUninstalledNonemptyIdentity(t *testing.T){
   var nilLiteralNamed *types.Named
   copiedLiteralTV.Type=nilLiteralNamed
   pkg.Info.Types[lit]=copiedLiteralTV;reject("copied-literal-typed-nil",func(){pkg.Info.Types[lit]=literalTV})
+  var nilConversionAlias *types.Alias
+  for _,row:=range []struct{expr ast.Expr;bad types.Type}{
+   {conversion,nilLiteralNamed},{conversion,nilConversionAlias},{convID,nilLiteralNamed},{rhs,(*types.Interface)(nil)},
+  }{
+   tv,ok:=pkg.Info.Types[row.expr];if !ok||tv.Type==nil{t.Fatal("actual checked nonempty source")}
+   copied:=tv;copied.Type=row.bad;pkg.Info.Types[row.expr]=copied
+   reject("copied-nonempty-checked-typed-nil",func(){pkg.Info.Types[row.expr]=tv})
+  }
   indexed:=ast.Unparen(src.Fun).(*ast.IndexExpr);fnID:=ast.Unparen(indexed.X).(*ast.Ident);typeID:=ast.Unparen(indexed.Index).(*ast.Ident)
   instMeta:=pkg.Info.Instances[fnID];delete(pkg.Info.Instances,fnID);reject("explicit-current-instance-delete",func(){pkg.Info.Instances[fnID]=instMeta})
   typeUse:=pkg.Info.Uses[typeID];typeTV:=pkg.Info.Types[typeID];copiedTV:=typeTV;copiedTV.Type=dyn.Go
@@ -304,12 +312,14 @@ func TestCNonemptyCapturedInterfaceComposition(t *testing.T){
     pkg:=p.SourcePackage(fresh.owner.Package)
     cellObj:=p.Symbols[fresh.cell].Object
     var lit *ast.BasicLit
+    var concreteCall *ast.CallExpr
     ast.Inspect(fresh.owner.Body,func(node ast.Node)bool{
      if _,ok:=node.(*ast.FuncLit);ok{return false}
      v,ok:=node.(*ast.ValueSpec);if !ok||len(v.Names)!=1||pkg.Info.Defs[v.Names[0]]!=cellObj{return true}
      if len(v.Values)!=1{t.Fatal("actual carrier value")}
      conversion,ok:=ast.Unparen(v.Values[0]).(*ast.CallExpr);if !ok||len(conversion.Args)!=1{t.Fatal("actual carrier conversion")}
      if lit!=nil{t.Fatal("duplicate actual carrier literal")}
+     concreteCall=conversion
      lit,ok=ast.Unparen(conversion.Args[0]).(*ast.BasicLit);if !ok{t.Fatal("actual carrier literal")}
      return true
     })
@@ -324,6 +334,19 @@ func TestCNonemptyCapturedInterfaceComposition(t *testing.T){
      pkg.Info.Types[lit]=literalTV
      if receiptOK||refusedReceipt!=nil||formalOK||transparentOK{t.Fatal("copied composed literal type admitted")}
      if !plan.formals.current(p,q)||!plan.transparent.current(p,q)||verifyTypedIR(p)!=nil{t.Fatal("copied composed literal type restore")}
+    }
+    var nilConversionAlias *types.Alias
+    if concreteCall==nil{t.Fatal("actual composed conversion")}
+    for _,row:=range []struct{expr ast.Expr;bad types.Type}{
+     {concreteCall,nilLiteralNamed},{concreteCall,nilConversionAlias},{ast.Unparen(concreteCall.Fun),nilLiteralNamed},
+    }{
+     tv,ok:=pkg.Info.Types[row.expr];if !ok||tv.Type==nil{t.Fatal("actual composed checked conversion")}
+     copied:=tv;copied.Type=row.bad;pkg.Info.Types[row.expr]=copied
+     next,receiptOK:=typedIRRecoverNonemptyIdentity(p,q)
+     formalOK,transparentOK:=plan.formals.current(p,q),plan.transparent.current(p,q)
+     pkg.Info.Types[row.expr]=tv
+     if receiptOK||next!=nil||formalOK||transparentOK{t.Fatal("copied composed conversion type admitted")}
+     if !plan.formals.current(p,q)||!plan.transparent.current(p,q)||verifyTypedIR(p)!=nil{t.Fatal("copied composed conversion type restore")}
     }
     t.Log("EXACT_COMPOSED_CURRENT_COPIES_RESTORED")
    }

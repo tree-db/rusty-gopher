@@ -81,6 +81,7 @@ func typedIRRecoverNonemptyRequired(p *IRProgram,q *typedIRInterfacePlanner,pkg 
 // interface set can be a strict subset. No method body becomes executable.
 func typedIRRecoverNonemptyConcrete(p *IRProgram,q *typedIRInterfacePlanner,pkg *Package,carrier *types.Named,required map[typedIRMethodID]bool,t types.Type,boxed bool)(IRTypeID,bool){
  fail:=func()(IRTypeID,bool){return 0,false}
+ if !typedIRRecoverCapturedCurrentType(t){return fail()}
  n,ok:=types.Unalias(t).(*types.Named)
  if !ok||n==nil||n.Obj()==nil||n.Obj().Pkg()!=pkg.Type||n.Obj().Parent()!=pkg.Type.Scope()||
     n.TypeParams().Len()!=0||n.TypeArgs().Len()!=0||n.Obj().IsAlias()||pkg.Type.Scope().Lookup(n.Obj().Name())!=n.Obj()||!typedIRRecoverTransparentScalar(n.Underlying()){return fail()}
@@ -142,6 +143,7 @@ func typedIRRecoverNonemptyIdentity(p *IRProgram,q *typedIRInterfacePlanner)(*ty
  }
  cell:=owner.CapturedCells[0];if cell==0||int(cell)>=len(p.Symbols){return fail()}
  r:=p.Symbols[cell];obj,ok:=r.Object.(*types.Var);if !ok||obj==nil||r.ID!=cell||r.Global||r.External||r.Kind!=IRSymbolVar||b.locals[owner.Instance][obj]!=cell{return fail()}
+ if !typedIRRecoverCapturedCurrentType(obj.Type()){return fail()}
  n,ok:=types.Unalias(obj.Type()).(*types.Named);if !ok||n==nil{return fail()}
  id,required,ok:=typedIRRecoverNonemptyRequired(p,q,pkg,n);if !ok||id!=r.Type{return fail()}
  var binding *ast.ValueSpec
@@ -151,7 +153,7 @@ func typedIRRecoverNonemptyIdentity(p *IRProgram,q *typedIRInterfacePlanner)(*ty
  tv,has:=pkg.Info.Types[name];if !has||!tv.IsType()||!typedIRRecoverTransparentSame(tv.Type,n){return fail()}
  conversion,ok:=ast.Unparen(binding.Values[0]).(*ast.CallExpr)
  if !ok||len(conversion.Args)!=1||conversion.Ellipsis.IsValid(){return fail()}
- vtv,has:=pkg.Info.Types[conversion];if !has||vtv.Type==nil||!vtv.IsValue()||vtv.Value==nil{return fail()}
+ vtv,has:=pkg.Info.Types[conversion];if !has||!typedIRRecoverCapturedCurrentType(vtv.Type)||!vtv.IsValue()||vtv.Value==nil{return fail()}
  concrete,ok:=types.Unalias(vtv.Type).(*types.Named);if !ok||concrete==nil||concrete.Obj()==nil{return fail()}
  conversionID,ok:=ast.Unparen(conversion.Fun).(*ast.Ident);if !ok||conversionID.Name!=concrete.Obj().Name()||pkg.Info.Uses[conversionID]!=concrete.Obj(){return fail()}
  cv,has:=pkg.Info.Types[conversionID];if !has||!cv.IsType()||!typedIRRecoverTransparentSame(cv.Type,concrete){return fail()}
@@ -238,6 +240,7 @@ func typedIRRecoverNonemptyIdentity(p *IRProgram,q *typedIRInterfacePlanner)(*ty
  fnID,ok:=ast.Unparen(indexed.X).(*ast.Ident)
  if !ok||fnID.Name!=inst.Origin.Name()||pkg.Info.Uses[fnID]!=inst.Origin||leaf.Decl.Name.Name!=inst.Origin.Name()||
     leaf.Decl.Name.Pos()!=inst.Origin.Pos()||pkg.Info.Defs[leaf.Decl.Name]!=inst.Origin||inst.Origin.Pkg()!=pkg.Type||inst.Origin.Parent()!=pkg.Type.Scope(){return fail()}
+ if !typedIRRecoverCapturedCurrentType(result){return fail()}
  resultNamed,ok:=types.Unalias(result).(*types.Named);if !ok||resultNamed==nil||resultNamed.Obj()==nil{return fail()}
  typeID,ok:=ast.Unparen(indexed.Index).(*ast.Ident)
  if !ok||typeID.Name!=resultNamed.Obj().Name()||pkg.Info.Uses[typeID]!=resultNamed.Obj(){return fail()}

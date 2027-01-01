@@ -166,7 +166,7 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
     if isDecl{if owner!=f||id!=declaration||x.End()>direct.Pos(){return fail()};declarations++}
     rhs:=x.Rhs[0];tv,ok:=pkg.Info.Types[rhs]
     span:=p.SpanNode(x)
-    if !ok||tv.Value==nil||tv.Type==nil||!types.AssignableTo(tv.Type,obj.Type())||span.File==0||
+    if !ok||tv.Value==nil||!typedIRRecoverCapturedCurrentType(tv.Type)||!typedIRRecoverCapturedCurrentType(obj.Type())||!types.AssignableTo(tv.Type,obj.Type())||span.File==0||
        writes[span].source!=nil||sourceSeen[id]{return fail()}
     writes[span]=typedIRRecoverCapturedFormalWrite{owner,x,id,rhs,isDecl}
     if !isDecl{sourceSeen[id]=true}

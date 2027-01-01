@@ -39,7 +39,7 @@ type typedIRRecoverInterfaceFrame struct{
 }
 
 func typedIRRecoverInterfaceTypeName(t types.Type)(string,bool){
- if t==nil{return "",false}
+ if !typedIRRecoverCapturedCurrentType(t){return "",false}
  t=types.Unalias(t)
  switch a:=t.(type){
  case *types.Basic:
@@ -73,8 +73,9 @@ func typedIRRecoverInterfaceFrameOperation(p *IRProgram,f *typedIRRecoverInterfa
 // zero-initialized local. The ordinary data renderer owns the actual
 // record layout; no pointer, method, alias or slice mutation is added.
 func typedIRRecoverInterfaceZeroRecord(t types.Type,owner *types.Package)bool{
+ if !typedIRRecoverCapturedCurrentType(t){return false}
  n,ok:=types.Unalias(t).(*types.Named)
- if !ok||n.Obj()==nil||n.Obj().Pkg()!=owner||n.Origin()!=n||n.TypeParams().Len()!=0||n.TypeArgs().Len()!=0||
+ if !ok||n==nil||n.Obj()==nil||n.Obj().Pkg()!=owner||n.Origin()!=n||n.TypeParams().Len()!=0||n.TypeArgs().Len()!=0||
     types.Comparable(n)||types.NewMethodSet(n).Len()!=0{return false}
  st,ok:=n.Underlying().(*types.Struct)
  if !ok||st.NumFields()==0{return false}
@@ -129,7 +130,7 @@ func typedIRRecoverInterfaceDataFrameWithCarrier(p *IRProgram,q *typedIRInterfac
      !typedIRRecoverTransparentSame(nonempty.carrier,capture.object.Type()){return fail()}
   boxType=nonempty.carrier
  }
- same:=func(a,b types.Type)bool{return a!=nil&&b!=nil&&types.Identical(a,b)}
+ same:=typedIRRecoverTransparentSame
  typ:=func(id IRTypeID)types.Type{
   if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil};return p.Types[id].Go
  }
@@ -313,9 +314,9 @@ func typedIRRecoverInterfaceDataFrameWithCarrier(p *IRProgram,q *typedIRInterfac
  }
  if boxed.node==nil||boxExpr==nil||concreteSource==nil||boxNode==nil{return fail()}
  checked:=source.Info.TypeOf(concreteSource)
- if checked==nil{return fail()}
+ if !typedIRRecoverCapturedCurrentType(checked)||!typedIRRecoverCapturedCurrentType(boxType){return fail()}
  dynamicType:=types.Default(checked)
- if dynamicType==nil||!types.AssignableTo(checked,boxType)||same(dynamicType,boxType){return fail()}
+ if !typedIRRecoverCapturedCurrentType(dynamicType)||!types.AssignableTo(checked,boxType)||same(dynamicType,boxType){return fail()}
  if !typedIRRecoverScalar(dynamicType)&&!typedIRRecoverInterfaceZeroRecord(dynamicType,source.Type){return fail()}
  if transfers!=nil&&!typedIRRecoverTransparentScalar(dynamicType){return fail()}
  if capture!=nil&&!typedIRRecoverCapturedScalar(p,q,f,dynamicType,true){return fail()}
@@ -335,17 +336,17 @@ func typedIRRecoverInterfaceDataFrameWithCarrier(p *IRProgram,q *typedIRInterfac
  boxAt,box,ok:=exact(IRBox,boxNode)
  if nonempty!=nil&&(!ok||site(boxAt)!=nonempty.box||dynamic.ID!=nonempty.dynamic||box.Type!=nonempty.interfaceID||!types.Implements(dynamicType,nonempty.carrier.Underlying().(*types.Interface))){return fail()}
  if !ok||box.Symbol!=0||len(box.Inputs)!=1||len(box.Results)!=1||len(box.Places)!=0||!same(typ(box.Type),boxType)||
-    !same(valueType(box.Results[0]),boxType)||valueType(box.Inputs[0])==nil||!same(types.Default(valueType(box.Inputs[0])),dynamicType){return fail()}
+    !same(valueType(box.Results[0]),boxType)||!typedIRRecoverCapturedCurrentType(valueType(box.Inputs[0]))||!same(types.Default(valueType(box.Inputs[0])),dynamicType){return fail()}
  sampleAt,sample,ok:=produce(box.Inputs[0])
  if !ok||sampleAt+1!=boxAt||len(sample.Results)!=1||sample.Results[0]!=box.Inputs[0]||
     sample.Span!=p.SpanNode(ast.Unparen(concreteSource))||!directUse(box.Inputs[0],boxAt){return fail()}
  if typedIRRecoverScalar(dynamicType){
   tv,known:=source.Info.Types[ast.Unparen(concreteSource)]
-  if !known||tv.Type==nil{return fail()}
+  if !known||!typedIRRecoverCapturedCurrentType(tv.Type){return fail()}
   if tv.Value!=nil{
    if sample.Op!=IRConst||sample.Symbol!=0||sample.Callee!=0||len(sample.Inputs)+len(sample.Places)!=0||
       sample.Constant==nil||sample.Constant.Kind()!=tv.Value.Kind()||!constant.Compare(sample.Constant,token.EQL,tv.Value)||
-      !same(types.Default(tv.Type),dynamicType)||!same(types.Default(typ(sample.Type)),dynamicType){return fail()}
+      !same(types.Default(tv.Type),dynamicType)||!typedIRRecoverCapturedCurrentType(typ(sample.Type))||!same(types.Default(typ(sample.Type)),dynamicType){return fail()}
   }else if !typedIRRecoverSampledScalarValues(p,f,site(boxAt),box.Inputs,[]ast.Expr{concreteSource},[]types.Type{dynamicType}){return fail()}
  }else{
   id,o:=object(concreteSource);b:=bindings[o]
@@ -438,7 +439,7 @@ func typedIRRecoverInterfaceDataFrameWithCarrier(p *IRProgram,q *typedIRInterfac
  for _,expr:=range assertions{
   if expr.Type==nil||!source.Info.Types[ast.Unparen(expr.Type)].IsType(){return fail()}
   target:=source.Info.TypeOf(expr.Type)
-  if target==nil||!same(source.Info.TypeOf(expr),target){return fail()}
+  if !typedIRRecoverCapturedCurrentType(target)||!same(source.Info.TypeOf(expr),target){return fail()}
   iface,ok:=typedIRRuntimeInterface(anyType)
   if !ok||!types.AssertableTo(iface,target){return fail()}
   if _,interfaceTarget:=typedIRRuntimeInterface(target);interfaceTarget{return fail()}

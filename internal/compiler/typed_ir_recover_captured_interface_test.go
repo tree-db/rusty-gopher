@@ -135,6 +135,22 @@ func TestTypedIRCapturedInterfaceCopiedCarrier(t *testing.T){
  span=op.Span;op.Span=p.SpanNode(call.owner.Body);check();op.Span=span;restore()
  leaf:=proof.carrier.leaf.site
  op=&leaf.owner.Blocks[leaf.block].Instrs[leaf.index];span=op.Span;op.Span=p.SpanNode(leaf.owner.Body);check();op.Span=span;restore()
+ // The original predeclared result branch uses Graph.ActualType as well.
+ // A copied typed-nil checked target/result is a refusal, never a panic.
+ ret,ok:=leaf.owner.Body.List[0].(*ast.ReturnStmt);if !ok||len(ret.Results)!=1{t.Fatal("actual basic leaf")}
+ assertion,ok:=ast.Unparen(ret.Results[0]).(*ast.TypeAssertExpr);if !ok||assertion.Type==nil{t.Fatal("actual basic assertion")}
+ pkg:=p.SourcePackage(leaf.owner.Package)
+ var nilParam *types.TypeParam
+ for _,expr:=range []ast.Expr{ast.Unparen(assertion.Type),assertion}{
+  tv,ok:=pkg.Info.Types[expr];if !ok||tv.Type==nil{t.Fatal("actual basic checked source")}
+  copied:=tv;copied.Type=nilParam;pkg.Info.Types[expr]=copied
+  fresh,yes:=prepareTypedIRRecoverFormalWithCaptured(p,q,true)
+  formalOK,transparentOK:=plan.formals.current(p,q),plan.transparent.current(p,q)
+  current:=prepareTypedIRRecover(p,q)
+  pkg.Info.Types[expr]=tv
+  if yes||fresh!=nil||formalOK||transparentOK||current!=nil{t.Fatal("copied typednil basic assertion retained recovery authority")}
+  restore()
+ }
 }
 func TestTypedIRCapturedInterfaceCopiedTrapOrder(t *testing.T){
  typedIRErrorsJoinRequireOrdinaryProfile(t,false)
@@ -479,6 +495,27 @@ func TestTypedIRCapturedNamedScalarCopiedIdentity(t *testing.T){
  lexical:=literal.Value;literal.Value="18";reject();literal.Value=lexical;restore()
  outerTV,has:=pkg.Info.Types[conversion]
  if !has||outerTV.Value==nil{t.Fatal("missing current conversion value")}
+ var nilNamed *types.Named
+ var nilAlias *types.Alias
+ var nilBasic *types.Basic
+ for _,row:=range []struct{expr ast.Expr;bad types.Type}{
+  {conversion,nilNamed},{conversion,nilAlias},{conversionID,nilNamed},{literal,nilNamed},{underlying,nilBasic},
+ }{
+  original,ok:=pkg.Info.Types[row.expr];if !ok||original.Type==nil{t.Fatal("actual checked named source")}
+  copied:=original;copied.Type=row.bad;pkg.Info.Types[row.expr]=copied
+  reject();pkg.Info.Types[row.expr]=original;restore()
+ }
+ // The complete captured frame includes actual independent scalar print
+ // samples, not only the nominal box. Guard their shared checked source.
+ var printed *ast.BasicLit
+ ast.Inspect(c.transfer.site.owner.Body,func(node ast.Node)bool{
+  call,ok:=node.(*ast.CallExpr);if !ok||len(call.Args)!=1{return true}
+  id,ok:=ast.Unparen(call.Fun).(*ast.Ident);if !ok||pkg.Info.Uses[id]!=types.Universe.Lookup("println"){return true}
+  lit,ok:=ast.Unparen(call.Args[0]).(*ast.BasicLit);if ok&&lit.Kind==token.STRING&&printed==nil{printed=lit};return true
+ })
+ if printed==nil{t.Fatal("actual captured scalar print sample")}
+ printTV,ok:=pkg.Info.Types[printed];if !ok||printTV.Value==nil{t.Fatal("actual current scalar print type")}
+ badPrintTV:=printTV;badPrintTV.Type=nilBasic;pkg.Info.Types[printed]=badPrintTV;reject();pkg.Info.Types[printed]=printTV;restore()
  var sample *IRInstr
  for at,op:=range c.ownerData.operations{
   if op.Op==IRConst&&op.Span==p.SpanNode(conversion){sample=&at.owner.Blocks[at.block].Instrs[at.index]}

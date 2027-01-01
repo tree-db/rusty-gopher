@@ -38,12 +38,12 @@ type typedIRRecoverTransparentPlan struct {
     carrier *typedIRRecoverCapturedInterfaceReceipt
 }
 func typedIRRecoverTransparentScalar(t types.Type) bool {
-    if t==nil{return false}
+    if !typedIRRecoverCapturedCurrentType(t){return false}
     b,ok:=types.Unalias(t).(*types.Basic)
-    return ok&&b.Info()&types.IsUntyped==0&&typedIRRecoverScalar(b)
+    return ok&&b!=nil&&b.Info()&types.IsUntyped==0&&typedIRRecoverScalar(b)
 }
 func typedIRRecoverTransparentSame(a,b types.Type) bool {
-    return a!=nil&&b!=nil&&types.Identical(a,b)
+    return typedIRRecoverCapturedCurrentType(a)&&typedIRRecoverCapturedCurrentType(b)&&types.Identical(a,b)
 }
 
 // Only ordinary local statements are considered. A result discarded
@@ -154,11 +154,11 @@ func typedIRRecoverTransparentLeafProofNominalMode(p *IRProgram,q *typedIRInterf
         targetRecord,targetOK:=source.Info.Types[ast.Unparen(expr.Type)]
         resultRecord,resultOK:=source.Info.Types[expr]
         if !captured||!targetOK||!targetRecord.IsType()||!resultOK||!resultRecord.IsValue()||
-            targetRecord.Type==nil||resultRecord.Type==nil{return fail()}
+            !typedIRRecoverCapturedCurrentType(targetRecord.Type)||!typedIRRecoverCapturedCurrentType(resultRecord.Type){return fail()}
         checkedTarget,checkedResult=targetRecord.Type,resultRecord.Type
         if !typedIRRecoverCapturedCurrentType(checkedResult)||!typedIRRecoverCapturedAssertionTypeUse(source,inst,expr.Type,checkedTarget){return fail()}
     }
-    if checkedTarget==nil||checkedResult==nil{return fail()}
+    if !typedIRRecoverCapturedCurrentType(checkedTarget)||!typedIRRecoverCapturedCurrentType(checkedResult){return fail()}
     target,err:=b.Graph.ActualType(f.Instance,checkedTarget)
     actual,err2:=b.Graph.ActualType(f.Instance,checkedResult)
     if count!=1||err!=nil||err2!=nil||!typedIRRecoverTransparentSame(target,result)||!typedIRRecoverTransparentSame(actual,result){return fail()}

@@ -171,7 +171,7 @@ func(s *typedIRRecoverFormalPlan) condition(p *IRProgram,pkg *Package,f *IRFunct
  tv,ok:=pkg.Info.Types[expr]
  id:=term.Inputs[0]
  actual:=typedIRRecoverFormalValue(p,f,id)
- if !ok||tv.Type==nil||actual==nil||!types.Identical(tv.Type,actual)||!types.AssignableTo(actual,types.Typ[types.Bool]){return false}
+ if !ok||!typedIRRecoverTransparentSame(tv.Type,actual)||!types.AssignableTo(actual,types.Typ[types.Bool]){return false}
  def,ok:=typedIRRecoverFormalUniqueDef(f,id)
  if !ok||def.block!=block||def.index!=len(f.Blocks[block].Instrs)-1{return false}
  op:=typedIRRecoverFormalAt(f,def)
@@ -353,7 +353,7 @@ func(s *typedIRRecoverFormalPlan) scalarChronology(p *IRProgram,pkg *Package,f *
     if form||!top[x]||len(x.Lhs)!=1||len(x.Rhs)!=1||x.Tok!=token.DEFINE&&x.Tok!=token.ASSIGN{valid=false;return false}
     rhs:=ast.Unparen(x.Rhs[0]);tv,ok:=pkg.Info.Types[rhs]
     span:=p.SpanNode(x);isDecl:=pkg.Info.Defs[id]==obj
-    if !ok||tv.Value==nil||tv.Type==nil||!types.AssignableTo(tv.Type,obj.Type())||span.File==0||
+    if !ok||tv.Value==nil||!typedIRRecoverCapturedCurrentType(tv.Type)||!typedIRRecoverCapturedCurrentType(obj.Type())||!types.AssignableTo(tv.Type,obj.Type())||span.File==0||
        wanted[span].stmt!=nil||isDecl!=(x.Tok==token.DEFINE){valid=false;return false}
     wanted[span]=write{x,id,rhs,isDecl}
     if isDecl{declared[span]=true}

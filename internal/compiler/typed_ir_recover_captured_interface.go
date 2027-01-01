@@ -204,7 +204,7 @@ func typedIRRecoverCapturedInterfaceFrameEffects(p *IRProgram,q *typedIRInterfac
    if !ok||def.block!=1||def.index!=j-len(i.Inputs)+n||!typedIRRecoverFormalSoleUse(f,v,at)||!mark(def){return false}
    op:=typedIRRecoverFormalAt(f,def)
    tv,known:=pkg.Info.Types[arg]
-   if !known{return false}
+   if !known||!typedIRRecoverCapturedCurrentType(tv.Type){return false}
    if tv.Value!=nil{
     if op.Op!=IRConst||op.Constant==nil||op.Constant.Kind()!=tv.Value.Kind()||!constant.Compare(op.Constant,token.EQL,tv.Value){return false}
    }else{

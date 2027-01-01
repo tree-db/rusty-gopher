@@ -15,7 +15,7 @@ import (
 func typedIRRecoverCapturedScalar(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,t types.Type,boxed bool)bool{
  if typedIRRecoverTransparentScalar(t){return true}
  if p==nil||q==nil||q.program!=p||q.inventoryPending||q.familyBindings==nil||q.familyBindings.Program!=p||
-    f==nil||p.Function(f.Symbol)!=f||t==nil||len(q.demanded)!=0{return false}
+    f==nil||p.Function(f.Symbol)!=f||!typedIRRecoverCapturedCurrentType(t)||len(q.demanded)!=0{return false}
  n,ok:=types.Unalias(t).(*types.Named)
  if !ok||n==nil||n.Origin()!=n||n.TypeParams().Len()!=0||n.TypeArgs().Len()!=0{return false}
  methodless:=n.NumMethods()==0&&types.NewMethodSet(n).Len()==0&&types.NewMethodSet(types.NewPointer(n)).Len()==0
@@ -77,13 +77,16 @@ func typedIRRecoverCapturedScalar(p *IRProgram,q *typedIRInterfacePlanner,f *IRF
 }
 
 
-// Fresh source type-name occurrences are required only by the added
-// nominal carrier. A copied TypeAndValue is not lexical type identity.
+// Recovery type comparisons and checked source conversions must reject
+// a nil concrete go/types pointer carried in a nonnil interface before
+// calling Identical, Default, AssignableTo, or Unalias. This is not used
+// to reinterpret an actual resultless call's valid empty tuple.
 func typedIRRecoverCapturedCurrentType(t types.Type)bool{
  if t==nil{return false}
  v:=reflect.ValueOf(t)
  return v.Kind()==reflect.Ptr&&!v.IsNil()
 }
+// A copied TypeAndValue is not lexical type identity.
 func typedIRRecoverCapturedTypeUse(source *Package,id *ast.Ident,want types.Type)bool{
  if source==nil||source.Info==nil||source.Type==nil||id==nil||!typedIRRecoverCapturedCurrentType(want){return false}
  obj,ok:=source.Info.Uses[id].(*types.TypeName)
