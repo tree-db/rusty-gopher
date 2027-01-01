@@ -330,6 +330,10 @@ type Compiler struct {
 	legacyRandSourceFunctions map[*types.Func]*legacyRandSourceFormal
 	legacyRandSourceDecls     map[*ast.AssignStmt]*legacyRandSourceFormal
 	legacyRandSourceCalls     map[*ast.CallExpr]legacyRandSourceCall
+	legacyRandBorrowFunctions map[*types.Func]*legacyRandBorrowFormal
+	legacyRandBorrowFormals   map[*types.Var]*legacyRandBorrowFormal
+	legacyRandBorrowCalls     map[*ast.CallExpr]legacyRandBorrowCall
+	usedLegacyRandBorrow      bool
 	sharpDiagnosticOrder     bool
 	literalTestByteOrder     bool
 	standardMathPredicates   bool
@@ -5152,6 +5156,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = legacyRandInt31Feature
 		case len(e.c.legacyRandSourceCalls) != 0:
 			guardedBuiltinGraph = legacyRandOwnedSourceFeature
+		case len(e.c.legacyRandBorrowCalls) != 0:
+			guardedBuiltinGraph = legacyRandBorrowFeature
 		case e.c.branchGenericOrder:
 			guardedBuiltinGraph = "parametric selectors"
 		case e.c.nativeByteTrimOrder:
@@ -5344,6 +5350,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			}
 			if source := e.emitLegacyRandSourceArgument(n, i); source != "" {
 				args = append(args, source)
+				continue
+			}
+			if borrow := e.emitLegacyRandBorrowArgument(n, i); borrow != "" {
+				args = append(args, borrow)
 				continue
 			}
 			if i == 0 {
@@ -7056,6 +7066,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 				args = append(args, e.c.readableName(v,v.Name())+": crate::go_legacy_rand::Seeded")
 				continue
 			}
+			if formal := e.emitLegacyRandBorrowFormal(fn, v, f); formal != "" {
+				args = append(args, formal)
+				continue
+			}
 			if q := e.c.fixedFloatRowFuncs[fn]; q != nil && q.param == v {
 				e.c.usesSlice, e.c.usesArrayFields, e.c.usesFixedFloatRows = true, true, true
 				args = append(args, fmt.Sprintf("%s: crate::go_slice::FloatArrayRow<%d>", e.c.readableName(v,v.Name()), q.width))
@@ -7115,7 +7129,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		prefix = "pub(crate) fn "
 	}
 	if e.c.rustLayout != nil && !fn.Exported() && !(e.p.Name == "main" && f.Name.Name == "main") { prefix = "pub(super) fn " }
-	if e.c.legacyRandSourceFunctions[fn] != nil || e.c.fixedFloatRowFuncs[fn] != nil {
+	if e.c.legacyRandSourceFunctions[fn] != nil || e.c.legacyRandBorrowFunctions[fn] != nil || e.c.fixedFloatRowFuncs[fn] != nil {
 		prefix = "pub(crate) fn "
 	}
 	if e.mutableScalarFieldEmission && f.Doc != nil {
@@ -7887,6 +7901,7 @@ func (c *Compiler) emit() {
 						} else if c.testHelpers[p.Info.Defs[d.Name].(*types.Func)] != nil || e.c.privateRecordSignature(p.Info.Defs[d.Name].Type().(*types.Signature)) ||
 						c.statefulCounterGraph() && c.counterFactories.factories[d] != nil ||
 							c.legacyRandSourceFunctions[p.Info.Defs[d.Name].(*types.Func)] != nil ||
+							c.legacyRandBorrowFunctions[p.Info.Defs[d.Name].(*types.Func)] != nil ||
 							c.fixedFloatRowFuncs[p.Info.Defs[d.Name].(*types.Func)] != nil {
 							internalNames = append(internalNames, symbol)
 						} else {
