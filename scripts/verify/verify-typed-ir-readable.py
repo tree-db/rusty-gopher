@@ -741,6 +741,49 @@ def require_no_cargo_config(generated, clean):
             raise RuntimeError("unexpected Cargo configuration in isolated readable replay")
 
 
+def physical_generated_snapshot(root):
+    """Exact generated artifact input custody, including empty directories."""
+    if root.is_symlink() or root.resolve(strict=True) != root or not root.is_dir():
+        raise RuntimeError("noncanonical generated artifact root")
+    snapshot = {"directories": {}, "files": {}}
+
+    def walk_error(error):
+        raise error
+
+    for directory, subdirs, files in os.walk(root, topdown=True, followlinks=False,
+                                             onerror=walk_error):
+        subdirs.sort()
+        for name in subdirs:
+            path = Path(directory) / name
+            meta = path.lstat()
+            if path.is_symlink() or not stat.S_ISDIR(meta.st_mode):
+                raise RuntimeError("noncanonical generated artifact directory")
+            relative = path.relative_to(root).as_posix()
+            snapshot["directories"][relative] = stat.S_IMODE(meta.st_mode)
+        for name in sorted(files):
+            path = Path(directory) / name
+            meta = path.lstat()
+            if not stat.S_ISREG(meta.st_mode):
+                raise RuntimeError("nonregular generated artifact file")
+            data = path.read_bytes()
+            if len(data) != meta.st_size:
+                raise RuntimeError("generated artifact file changed during snapshot")
+            relative = path.relative_to(root).as_posix()
+            snapshot["files"][relative] = {"sha256": hashlib.sha256(data).hexdigest(),
+                                           "bytes": len(data), "mode": stat.S_IMODE(meta.st_mode)}
+    if not snapshot["files"] or "go2rust-manifest.json" not in snapshot["files"]:
+        raise RuntimeError("missing generated canonical source inventory")
+    return snapshot
+
+
+def require_generated_snapshot(root, expected, manifest_bytes):
+    path = root / "go2rust-manifest.json"
+    if path.is_symlink() or not path.is_file() or path.read_bytes() != manifest_bytes:
+        raise RuntimeError("generated common manifest changed during qualification")
+    if physical_generated_snapshot(root) != expected:
+        raise RuntimeError("generated artifact inputs changed during qualification")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
@@ -844,7 +887,14 @@ def main():
             raise RuntimeError("heap profile and actual native oracle disagree")
     require_source_snapshot(source, expected_source)
     receipt = json.loads((generated / "go2rust-typed-ir.json").read_text())
-    manifest = json.loads((generated / "go2rust-manifest.json").read_text())
+    manifest_path = generated / "go2rust-manifest.json"
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise RuntimeError("missing actual canonical source manifest")
+    manifest_bytes = manifest_path.read_bytes()
+    manifest = json.loads(manifest_bytes)
+    expected_generated = physical_generated_snapshot(generated)
+    require_generated_snapshot(generated, expected_generated, manifest_bytes)
+    (proof / "GENERATED-SNAPSHOT.json").write_text(json.dumps(expected_generated, indent=2, sort_keys=True) + "\n")
     if (receipt["backend"] != "typed-ir" or receipt["legacy_fallback"] is not False
             or any(type(receipt[k]) is not int or receipt[k] < 1 for k in ("packages", "files", "functions", "blocks"))
             or type(receipt["operations"]) is not int or receipt["operations"] < 0
@@ -904,8 +954,10 @@ def main():
         if mode == "release":
             build.append("--release")
         require_no_cargo_config(generated, clean)
+        require_generated_snapshot(generated, expected_generated, manifest_bytes)
         compiled = successful(mode + "-build", build, generated, clean, proof)
         require_no_cargo_config(generated, clean)
+        require_generated_snapshot(generated, expected_generated, manifest_bytes)
         if is_test:
             exe = test_executable(compiled.stdout, target, mode, harness)
             dependency = exe.with_suffix(".d")
@@ -930,6 +982,7 @@ def main():
             if Path(os.path.normpath(generated / relative)) not in linked:
                 raise RuntimeError(f"{mode}: source counterpart not linked: {relative}")
         require_source_snapshot(source, expected_source)
+        require_generated_snapshot(generated, expected_generated, manifest_bytes)
         if is_test:
             result_path = proof / (mode + "-original-tests.json")
             test_env = clean_run | {"GO2RUST_TEST_RECEIPT": str(result_path)}
@@ -946,6 +999,7 @@ def main():
             if (result.returncode, result.stdout, result.stderr) != (
                     original.returncode, original.stdout, original.stderr):
                 raise RuntimeError(f"{mode}: native and Rust process results differ")
+        require_generated_snapshot(generated, expected_generated, manifest_bytes)
     # Keep raw process/compiler outputs and all generated source, not the
     # large ephemeral Cargo target directories.
     shutil.rmtree(target)
@@ -957,6 +1011,7 @@ def main():
         raise RuntimeError("native production selection changed during qualification")
     require_production_counterparts(manifest, selected)
     require_no_cargo_config(generated, clean)
+    require_generated_snapshot(generated, expected_generated, manifest_bytes)
     if verify_readable_layout(generated, manifest) != verified_layout:
         raise RuntimeError("actual readable layout receipt changed during qualification")
     (proof / "RESULT.json").write_text(json.dumps({

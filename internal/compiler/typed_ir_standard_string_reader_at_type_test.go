@@ -1,6 +1,7 @@
 package compiler
 
 import (
+    "fmt"
     "go/ast"
     "go/token"
     "go/types"
@@ -588,4 +589,102 @@ func main(){
             t.Fatal("canonical main witness incorrectly owns a different importing package, or unexpected first refusal",e)
         }
     })
+}
+
+func TestTypedIRReaderAtTupleOnlyImporterWitness(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
+    p:=typedIRStringIndexTestProgram(t,`package main
+import "io"
+type reader struct{}
+func (*reader) ReadAt(p []byte,off int64)(int,error){
+    if len(p)==0{return 0,nil};p[0]=byte(off);return 1,nil
+}
+func args(p []byte,off int64)([]byte,int64){return p,off}
+func main(){
+    var at io.ReaderAt=&reader{}
+    p:=[]byte{9}
+    n,e:=at.ReadAt(args(p,31))
+    println(n,e==nil,p[0])
+}
+`)
+    q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
+    if e!=nil||q==nil||stock==nil||stock.ioStartup==nil||stock.readerAtPending!=nil{t.Fatal("actual tuple-only importer witness",e)}
+    var f *IRFunction;var i IRInstr;var method *types.Func
+    count:=0
+    for _,fn:=range p.Functions{for _,block:=range fn.Blocks{for _,op:=range block.Instrs{
+        if op.Op!=IRCallInterface||op.Symbol==0||int(op.Symbol)>=len(p.Symbols){continue}
+        m,_:=p.Symbols[op.Symbol].Object.(*types.Func)
+        if m==nil||m.Pkg()==nil||m.Pkg().Path()!="io"||m.Name()!="ReadAt"{continue}
+        f,i,method=fn,op,m;count++
+    }}}
+    if count!=1||method==nil{t.Fatal("missing actual sole tuple ReadAt",count)}
+    obj,_:=method.Pkg().Scope().Lookup("ReaderAt").(*types.TypeName)
+    if obj==nil{t.Fatal("missing actual canonical tuple ReaderAt")}
+    named,_:=obj.Type().(*types.Named)
+    sig:=typedIRSignatureWithoutReceiver(method.Type())
+    call,e:=typedIRReaderAtDynamicPrecheck(q,q.familyBindings,f,i,method,named,sig)
+    if e!=nil||call==nil||len(call.Args)!=1{t.Fatal("different actual checked tuple occurrence",e)}
+    for j:=range f.Blocks{for k,op:=range f.Blocks[j].Instrs{
+        if op.Op!=IRCall||len(op.Results)!=2||op.Results[0]!=i.Inputs[1]||op.Results[1]!=i.Inputs[2]{continue}
+        copied:=op;copied.Results=[]IRValueID{op.Results[1],op.Results[0]};f.Blocks[j].Instrs[k]=copied
+        bad,refusal:=typedIRReaderAtDynamicPrecheck(q,q.familyBindings,f,i,method,named,sig)
+        f.Blocks[j].Instrs[k]=op
+        restored,restoreErr:=typedIRReaderAtDynamicPrecheck(q,q.familyBindings,f,i,method,named,sig)
+        if bad!=nil||refusal==nil||restored!=call||restoreErr!=nil{t.Fatal("actual tuple producer order copy/refusal/restore",refusal,restoreErr)}
+        if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual tuple-only ordinary source emission",e)}
+        return
+    }}
+    t.Fatal("missing actual direct ordered tuple producer")
+}
+
+func TestTypedIRReaderAtDeferredWitnessGraphGrowth(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
+    p:=typedIRStringIndexTestProgram(t,`package main
+import ("io";"errors")
+type reader struct{}
+func (*reader) ReadAt(p []byte,off int64)(int,error){
+    if len(p)==0{return 0,nil};p[0]=byte(off);return 1,nil
+}
+type embedded interface{io.ReaderAt}
+type localCause struct{ inner error }
+func (e localCause) Error() string { return "local" }
+func (e localCause) Unwrap() error {
+    var at io.ReaderAt=&reader{}
+    p:=[]byte{9}
+    n,err:=at.ReadAt(p,31)
+    if n!=1||err!=nil||p[0]!=31{return nil}
+    return e.inner
+}
+func main(){
+    var at embedded=&reader{}
+    p:=[]byte{9}
+    n,e:=at.ReadAt(p,23)
+    println(n,e==nil,p[0])
+    cause:=errors.New("root")
+    var wrapped error=localCause{inner:cause}
+    println(errors.Unwrap(wrapped)==cause)
+}
+`)
+    var first *typedIRInterfacePlanner
+    var pending *typedIRReaderAtUnprovedImport
+    pendingSeen:=0
+    q,stock,e:=typedIRErrorsJoinPrepareOrdinaryObserved(p,func(q *typedIRInterfacePlanner,s *preparedTypedIRStock)error{
+        if s.readerAtPending!=nil{
+            first=q;pending=s.readerAtPending;pendingSeen++
+            if s.requireReaderAtConverged(p,q)==nil{return fmt.Errorf("actual provisional transaction acquired final authority")}
+        }
+        return nil
+    })
+    if e!=nil||q==nil||stock==nil||pendingSeen==0||first==nil||pending==nil||first==q||stock.readerAtPending!=nil||stock.ioStartup==nil{
+        t.Fatal("canonical ReaderAt witness must first arrive through actual graph growth",pendingSeen,e)
+    }
+    // The common emitter must refuse a stale provisional receipt even
+    // when the ordinary final transaction and its real witness are bound.
+    stock.readerAtPending=pending
+    err:=emitTypedIR(p,q)
+    stock.readerAtPending=nil
+    if err==nil||!strings.Contains(err.Error(),"unproved")||len(p.Compiler.files)!=0||p.readableModulePlan!=nil{
+        t.Fatal("copied unresolved final import receipt reached emission",err)
+    }
+    if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual converged source emission",e)}
 }

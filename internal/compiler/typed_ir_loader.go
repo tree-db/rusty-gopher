@@ -1159,6 +1159,7 @@ func runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appen
 		if err=bindings.AddConcreteBodies();err!=nil{typedIRReport(program,err)}
 		if diagnosticTxn!=nil{diagnosticTxn.graphReady(bindings);diagnosticTxn.stage="interface"}
 		if len(bindings.Graph.Instances())==beforeInstances&&len(bindings.Graph.Closures())==beforeClosures{
+			if err=interfaces.stock.requireReaderAtConverged(program,interfaces);err!=nil{typedIRReport(program,err)}
 			if err=interfaces.bindDynamicMethods(bindings);err!=nil{typedIRReport(program,err)}
 			break
 		}

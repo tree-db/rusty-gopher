@@ -75,6 +75,7 @@ type irRustEmitter struct {
 	focusedRootCutFragment *typedIRFocusedRootCutFragment // explicit disposable root and independently typed cut trait only
 	plainScalarEnabled bool // actual serial ordinary whole-command scope
 	plainScalarSlots *typedIRPlainScalarSlots // one checked function frame only
+	plainByteHeaderSlots *typedIRPlainByteHeaderSlots // separately checked private by-value byte header formals
 	plainScalarBoolTemps *typedIRPlainScalarBoolTemps // exact private source/physical untyped boolean certificate
 	block IRBlockID
 	instructionIndex int
@@ -706,6 +707,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	if e.recoverInterfaceEmission!=nil{return "",fmt.Errorf("different nested finite interface recovery emission")}
 	e.fn=fn
 	e.plainScalarSlots=prepareTypedIRPlainScalarSlots(e)
+	e.plainByteHeaderSlots=prepareTypedIRPlainByteHeaderSlots(e)
 	var err error
 	e.recoverInterfaceEmission,err=beginTypedIRRecoverInterfaceEmission(e.p,e.interfaces,e.recoverPlan,fn,e.recoverInterfaceBuilds)
 	if err!=nil{return "",err}
@@ -990,6 +992,9 @@ func emitTypedIRInitializedLibrary(p *IRProgram,interfaces *typedIRInterfacePlan
 
 func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterfacePlanner,diagnostics *typedIRDiagnosticTxn,library *typedIRInitializedLibraryPlan,maps ...*typedIRRustSourceMapCapture)error{
 	if p==nil||p.Compiler==nil{return fmt.Errorf("missing typed IR source")}
+	if interfaces!=nil&&interfaces.stock!=nil{
+		if err:=interfaces.stock.requireReaderAtConverged(p,interfaces);err!=nil{return err}
+	}
 	if p.exampleSourceProofMode||p.exampleSourceRoot!=nil{
 		if p.exampleCapture==nil||diagnostics!=nil||library!=nil||len(maps)!=0{return fmt.Errorf("private Example source proof cannot emit ordinary Rust")}
 		if err:=p.exampleCapture.start(p,interfaces);err!=nil{return err}

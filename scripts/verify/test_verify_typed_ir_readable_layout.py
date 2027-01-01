@@ -158,5 +158,51 @@ class ReadableReceiptTest(unittest.TestCase):
             config(generated, clean)
 
 
+
+    def test_generated_manifest_and_source_custody(self):
+        snapshot = helpers["physical_generated_snapshot"]
+        require = helpers["require_generated_snapshot"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "src/go").mkdir(parents=True)
+            manifest = root / "go2rust-manifest.json"
+            manifest_data = b'{"files":[]}\n'
+            manifest.write_bytes(manifest_data)
+            rust = root / "src/go/main.rs"
+            rust_data = b"fn main() {}\n"
+            rust.write_bytes(rust_data)
+            original = snapshot(root)
+            require(root, original, manifest_data)
+            for path, before, changed in ((manifest, manifest_data, b'{"files":[{}]}\n'),
+                                          (rust, rust_data, b"fn main() { loop {} }\n")):
+                path.write_bytes(changed)
+                with self.assertRaises(RuntimeError):
+                    require(root, original, manifest_data)
+                path.write_bytes(before)
+                require(root, original, manifest_data)
+                path.unlink()
+                with self.assertRaises(RuntimeError):
+                    require(root, original, manifest_data)
+                path.write_bytes(before)
+                require(root, original, manifest_data)
+            extra = root / "src/go/extra.rs"
+            extra.write_bytes(rust_data)
+            with self.assertRaises(RuntimeError):
+                require(root, original, manifest_data)
+            extra.unlink()
+            require(root, original, manifest_data)
+            empty = root / "src/empty"
+            empty.mkdir()
+            with self.assertRaises(RuntimeError):
+                require(root, original, manifest_data)
+            empty.rmdir()
+            require(root, original, manifest_data)
+            link = root / "src/go/aliased.rs"
+            link.symlink_to(rust)
+            with self.assertRaises(RuntimeError):
+                require(root, original, manifest_data)
+            link.unlink()
+            require(root, original, manifest_data)
+
 if __name__ == "__main__":
     unittest.main()

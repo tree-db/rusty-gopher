@@ -277,6 +277,42 @@ func typedIRReaderAtReceiverSample(b *typedIRInstanceBindings,f *IRFunction,sour
 // Prevalidate the exact new dynamic source edge and its current local
 // sample before entering the shared dynamic-family routine. That older
 // routine is unchanged and is safe only on live checked type rows.
+// A sole tuple-expanded argument can own the same ordinary interface
+// call only when its actual checked direct producer creates both physical
+// results in the exact lowered order. The shared invocation proof still
+// checks unique definitions and receiver-before-argument/call dominance.
+func typedIRReaderAtTupleArgument(b *typedIRInstanceBindings,f *IRFunction,source *Package,call *ast.CallExpr,i IRInstr,sig *types.Signature)bool{
+    if b==nil||b.Program==nil||b.Graph==nil||f==nil||source==nil||source.Info==nil||call==nil||len(call.Args)!=1||
+        len(i.Inputs)!=3||sig==nil||sig.Params().Len()!=2||call.Ellipsis.IsValid(){return false}
+    arg,_:=ast.Unparen(call.Args[0]).(*ast.CallExpr)
+    if arg==nil||arg.Ellipsis.IsValid(){return false}
+    owner,_:=typedIRMethodSiteSourceOwner(b,f,arg)
+    if owner!=source{return false}
+    tv,ok:=source.Info.Types[arg]
+    tuple,typed:=tv.Type.(*types.Tuple)
+    if !ok||!typed||tuple==nil||!tv.IsValue()||tuple.Len()!=2{return false}
+    for j:=0;j<2;j++{
+        v:=tuple.At(j)
+        if v==nil||!typedIRReaderAtIdentical(v.Type(),sig.Params().At(j).Type()){return false}
+    }
+    ref,ok:=b.Graph.Resolve(f.Instance,arg.Fun)
+    if !ok||ref.Kind!=typedIRDirectFunction||ref.Instance==0||ref.Origin==nil||
+        !typedIRReaderAtTypeOK(ref.Signature,0)||ref.Signature.Recv()!=nil||ref.Signature.Results().Len()!=2{return false}
+    target:=b.Graph.Instance(ref.Instance)
+    symbol:=b.functions[ref.Instance]
+    if target==nil||target.External||target.Origin!=ref.Origin.Origin()||symbol==0||b.Program.Function(symbol)==nil{return false}
+    for j:=0;j<2;j++{if !typedIRReaderAtIdentical(ref.Signature.Results().At(j).Type(),tuple.At(j).Type()){return false}}
+    count:=0
+    for _,block:=range f.Blocks{for _,op:=range block.Instrs{
+        if op.Op!=IRCall||op.Span!=b.Program.SpanNode(arg){continue}
+        if op.Symbol!=symbol||op.Instance!=ref.Instance||op.Callee!=0||op.Ellipsis||
+            len(op.Results)!=2||op.Results[0]!=i.Inputs[1]||op.Results[1]!=i.Inputs[2]||
+            !typedIRReaderAtIdentical(typedIRMethodSiteType(b.Program,op.Type),ref.Signature){return false}
+        count++
+    }}
+    return count==1
+}
+
 func typedIRReaderAtDynamicPrecheck(q *typedIRInterfacePlanner,b *typedIRInstanceBindings,f *IRFunction,i IRInstr,method *types.Func,named *types.Named,sig *types.Signature)(*ast.CallExpr,error){
     fail:=func()(*ast.CallExpr,error){return nil,fmt.Errorf("unproved current ordinary io.ReaderAt dynamic source edge")}
     if q==nil||!typedIRStringReaderAtOrdinary(q.program)||b==nil||b.Program!=q.program||b.Graph==nil||
@@ -299,7 +335,8 @@ func typedIRReaderAtDynamicPrecheck(q *typedIRInterfacePlanner,b *typedIRInstanc
     })
     if n!=1||call==nil||source==nil||source.Info==nil||source!=p.SourcePackage(f.Package){return fail()}
     selector,_:=ast.Unparen(call.Fun).(*ast.SelectorExpr)
-    if selector==nil||len(call.Args)!=2||call.Ellipsis.IsValid(){return fail()}
+    if selector==nil||call.Ellipsis.IsValid()||
+        (len(call.Args)!=2&&!typedIRReaderAtTupleArgument(b,f,source,call,i,sig)){return fail()}
     selection:=source.Info.Selections[selector]
     if selection==nil||selection.Kind()!=types.MethodVal||selection.Obj()!=method||
         source.Info.Uses[selector.Sel]!=method||selector.Sel.Name!=method.Name()||
@@ -356,6 +393,11 @@ func typedIRReaderAtDemandedKey(q *typedIRInterfacePlanner,i IRInstr,method *typ
     if key==0||!q.demanded[key]{return 0}
     return key
 }
+
+// Only an unresolved per-package witness may be provisional during the
+// ordinary discovery loop. Malformed package/type ownership is still fatal.
+type typedIRReaderAtUnprovedImport struct{ refusal error }
+func(e *typedIRReaderAtUnprovedImport) Error()string{return e.refusal.Error()}
 
 // A directly imported io.ReaderAt is accepted for an actual reached
 // canonical interface invocation, not for an import or type mention.
@@ -434,7 +476,7 @@ func (q *typedIRInterfacePlanner) prepareStockIOReaderAtContract(b *typedIRInsta
         }
     }
     for _,owner:=range refusalOrder{
-        if !verified[owner]{return firstRefusal[owner]}
+        if !verified[owner]{return &typedIRReaderAtUnprovedImport{refusal:firstRefusal[owner]}}
     }
     return nil
 }
