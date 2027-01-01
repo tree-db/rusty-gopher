@@ -241,6 +241,7 @@ func (e irRustEmitter) memoryPlace(id IRPlaceID) (string, bool, error) {
 			}
 			return e.symbol(place.Symbol) + ".with(|slot| slot.clone())", true, nil
 		}
+		if e.readonlyPointerFormals.raw(e,place.Symbol)!=nil{return "",true,fmt.Errorf("sealed readonly pointer formal has no addressable Place")}
 		if e.plainScalarSlots.owns(e.p,e.fn,place.Symbol)||e.plainByteHeaderSlots.owns(e.p,e.fn,place.Symbol) {
 			return "", false, nil
 		}
@@ -359,6 +360,7 @@ func (e irRustEmitter) memoryReadOnlyPlace(id IRPlaceID) bool {
 }
 
 func (e irRustEmitter) memoryPlaceLoad(id IRPlaceID) (string, bool, error) {
+	if code,handled,err:=e.readonlyPointerFormals.sample(e,id);handled||err!=nil{return code,handled,err}
 	if code,handled,err:=e.sharedScalarArrays.rustAccess(e,id,false,"");handled||err!=nil{return code,handled,err}
 	if shared,ok:=typedIRSharedChannelGlobalPlace(e.p,e.fn,id);ok{
 		return e.symbol(shared.symbol)+".get().cloned().unwrap_or_default()",true,nil
