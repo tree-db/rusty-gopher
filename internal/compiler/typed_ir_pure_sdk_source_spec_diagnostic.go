@@ -12,12 +12,13 @@ import (
 type typedIRPureSDKSpec struct{
  path,name,file,digest string
  bytes int
- constraints bool
+ constraints,nominalRecords bool
 }
 func typedIRPureSDKSpecForKey(key string)(typedIRPureSDKSpec,bool){
  switch key{
- case "unicode/utf16":return typedIRPureSDKSpec{"unicode/utf16","utf16","utf16.go","6b8b3037015f41351d4a323513b57b8ac90caa69f69be31eaf02ca2a4632d0cd",4027,false},true
- case "cmp":return typedIRPureSDKSpec{"cmp","cmp","cmp.go","9d8e18366a1a20d2a1981b7f6a0fe53362e801d9ca20eeee56d65536124dd91b",2063,true},true
+ case "unicode/utf16":return typedIRPureSDKSpec{"unicode/utf16","utf16","utf16.go","6b8b3037015f41351d4a323513b57b8ac90caa69f69be31eaf02ca2a4632d0cd",4027,false,false},true
+ case "container/list":return typedIRPureSDKSpec{"container/list","list","list.go","88d1eadd6ac199fe42872bf52ff71264235fa51b0c5034be3d099fcfddcf640e",6428,false,true},true
+ case "cmp":return typedIRPureSDKSpec{"cmp","cmp","cmp.go","9d8e18366a1a20d2a1981b7f6a0fe53362e801d9ca20eeee56d65536124dd91b",2063,true,false},true
  }
  return typedIRPureSDKSpec{},false
 }

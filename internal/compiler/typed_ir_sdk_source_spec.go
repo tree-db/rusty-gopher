@@ -17,7 +17,7 @@ func typedIRSDKSourceSelectionKey(selection string)string{
  if !strings.HasPrefix(selection,prefix){return ""}
  key:=strings.TrimPrefix(selection,prefix)
  // Public availability is deliberate and independent of private corpus registration.
- switch key{case "cmp","unicode/utf16":default:return ""}
+ switch key{case "cmp","unicode/utf16","container/list":default:return ""}
  if _,ok:=typedIRPureSDKSpecForKey(key);!ok{return ""}
  return key
 }
