@@ -158,10 +158,10 @@ func TestTypedIRIdentityPathRuntimeDerivations(t *testing.T){
   for _,before:=range []string{base,field,store,both}{
    key:=typedIRManualDigest([]byte(before))
    after,ok:=typedIRIdentityPathRuntime(before)
-   if !ok||seen[key]||len(after)!=len(before)+1903||
+   if !ok||seen[key]||len(after)!=len(before)+2429||
     typedIRManualDigest([]byte(before[1053:2307]))!="dd691cd3f46bf93bd8317066659d68b3d5c825d23724fdf7c2d30dab3724f0be"||
-    typedIRManualDigest([]byte(after[1053:4210]))!="63ca47377e0809c252799482db88a50273fbd79daac81fe5044d0369e65210fc"||
-    before[:1053]!=after[:1053]||before[2307:]!=after[4210:]{t.Fatal("different exact one-block Identity derivation")}
+    typedIRManualDigest([]byte(after[1053:4736]))!="90f156dd037d6999fd9d52c3ebe95d0310ef43418ce809938ae2e7af5b4adc53"||
+    before[:1053]!=after[:1053]||before[2307:]!=after[4736:]{t.Fatal("different exact one-block Identity derivation")}
    if _,ok:=typedIRIdentityPathRuntime(before+"\n");ok{t.Fatal("modified old asset admitted")}
    if _,ok:=typedIRIdentityPathRuntime(after);ok{t.Fatal("double Identity derivation admitted")}
    seen[key]=true
@@ -172,8 +172,8 @@ func TestTypedIRIdentityPathRuntimeDerivations(t *testing.T){
 
 func TestTypedIRIdentityPathOrdinarySourceScope(t *testing.T){
  for _,row:=range []struct{name,source,wantSHA string;active bool}{
-  {"measured-shallow",typedIRIdentityPathMethodSource,"df0edabaced931f07fe0442d8e0a3e1865f3782bd8636d70b62e06626d7d0a5d",true},
-  {"nested-array-window",typedIRIdentityPathNestedSource,"1613404501c05e63b321bcee37d5021eeae404f3d33f1ec639aec5d19829a170",true},
+  {"measured-shallow",typedIRIdentityPathMethodSource,"93fe7dd13ecb9bc96624eda27d5ddb5eb9b77ee86498b363c62e838a39a4a816",true},
+  {"nested-array-window",typedIRIdentityPathNestedSource,"bbca6cf30267dc169171cf37f7a39e3e709f97ec155b9467be231e9cab972c10",true},
   {"no-identity-field-demand",`package main
 func main(){x:=7;println(x)}
 `,"5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523",false},
@@ -229,8 +229,8 @@ func main(){println(get(&N{})==nil)}
 // Actual two activated shapes and a no-demand source must have exact inverse.
 func TestTypedIRIdentityPathMappedOrdinaryInverse(t *testing.T){
  for _,row:=range []struct{name,source,wantSHA string}{
-  {"measured-shallow",typedIRIdentityPathMethodSource,"df0edabaced931f07fe0442d8e0a3e1865f3782bd8636d70b62e06626d7d0a5d"},
-  {"nested-array-window",typedIRIdentityPathNestedSource,"1613404501c05e63b321bcee37d5021eeae404f3d33f1ec639aec5d19829a170"},
+  {"measured-shallow",typedIRIdentityPathMethodSource,"93fe7dd13ecb9bc96624eda27d5ddb5eb9b77ee86498b363c62e838a39a4a816"},
+  {"nested-array-window",typedIRIdentityPathNestedSource,"bbca6cf30267dc169171cf37f7a39e3e709f97ec155b9467be231e9cab972c10"},
   {"no-demand",`package main
 func main(){x:=7;println(x)}
 `,"5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"},
@@ -355,7 +355,7 @@ func main(){p:=&N{Count:9};println(get(p))}
  if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual ordinary combined source emission",err)}
  plain:=p.Compiler.files
  if strings.Count(string(plain["src/go/main.rs"]),body)!=1||
-  typedIRManualDigest(plain["src/go_memory.rs"])!="1613404501c05e63b321bcee37d5021eeae404f3d33f1ec639aec5d19829a170"{
+  typedIRManualDigest(plain["src/go_memory.rs"])!="bbca6cf30267dc169171cf37f7a39e3e709f97ec155b9467be231e9cab972c10"{
   t.Fatal("different actual combined source or exact Identity asset")
  }
  mp,mq,_,_:=typedIRReadonlyPointerTestPlan(t,source)
@@ -464,6 +464,124 @@ func TestTypedIRIdentityPathOrdinaryPointerKeyParity(t *testing.T){
  if err!=nil||q==nil{t.Fatal("actual ordinary pointer-key source",err)}
  if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual ordinary pointer-key emission",err)}
  runtime:=p.Compiler.files["src/go_memory.rs"]
- if typedIRManualDigest(runtime)!="1613404501c05e63b321bcee37d5021eeae404f3d33f1ec639aec5d19829a170"||
+ if typedIRManualDigest(runtime)!="bbca6cf30267dc169171cf37f7a39e3e709f97ec155b9467be231e9cab972c10"||
   !strings.Contains(string(runtime),"enum IdentityPath {"){t.Fatal("actual pointer-key source did not select exact Identity runtime")}
+}
+
+
+// The prior V5 source-selected runtime is not a fresh predecessor. The
+// exact inverse removes only the two new short-path branches; longer
+// path fallback, checked Window normalization, Eq/Hash and Step stay exact.
+func TestTypedIRIdentityPathShortSharedProofSpecificRefusals(t *testing.T){
+ const merge=`                match steps {
+                    [first, _] => return Self::Shared(Rc::new([first.clone(), merged])),
+                    [first, second, _] => return Self::Shared(Rc::new([first.clone(), second.clone(), merged])),
+                    _ => {}
+                }
+`
+ const appendShort=`            match steps {
+                [first] => return Self::Shared(Rc::new([first.clone(), step])),
+                [first, second] => return Self::Shared(Rc::new([first.clone(), second.clone(), step])),
+                _ => {}
+            }
+`
+ prior:=map[string]string{
+  "375ad39fc1059fea7076ba17b669177f4b64c0b7c032e718cf86a11d00eb098f":"af7946723948cd02d1c4993282b2dbb373045b5407ff370b17943f75fc0abcec", // direct
+  "cfd74297e7117220c3ee2141bf98e6a69381eacae9b98de3b983c8bef6a35322":"f77376c3e1b370b95d931e47891e7e9501f237ce01dd15ab2f6bcc239478bc18", // direct+field
+  "209316fc2186b4799cbba089821f2802368d069fe1682df19f8ae618e67457e3":"08ab40c6c1181289ad41cf324426d3a2151544ba364ba46b4d8c349d5ac02fc3", // direct+field+store
+  "c169614665a3780234fa337e1d16b24c201943ba8da8ee5c71b2435a83c21356":"54b39e2c8da4b0a878b3b0853253756cae6259408f3030219e41ef0d26f70b57", // direct+store
+  "0d8042aa61cf2f64632301854bef36851dc1b5e7db12ef0bfec7a55bfe1bea11":"6e8d3a7062639d49b5f3b54ad79e4090866ca7d0ef94f2112439938925161e57", // range
+  "622c967312b0c9bcce006f24d877206c59720cee508aa8e73e33664cbe2d0e55":"397e70a36516e81a59cce1730479f01d8ee2c1cd4b24a0400c1ae37e08ea9d7e", // range+field
+  "7d4531051f67dae6d9b7d4a20bca220f4d39c9f97cb275ca9cd9d83c3b4f8e4f":"efbeca119d3244826b818a910a3c32364e29cc63b5cdd69743728c749335a4ce", // range+field+store
+  "7b91923bc8ccff9a3728f854e03c2b2b80406c84f8623b93048eee6a52b2883e":"b5b343eab05df2d97c4678cc87142a8c38d93d518b3b05af5702bc5b05fa6b3f", // range+store
+  "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523":"1613404501c05e63b321bcee37d5021eeae404f3d33f1ec639aec5d19829a170", // raw
+  "2c712e64a4d58f2cd38e69ba3466bb80bd92bde65593bb0acc88c805d4afb681":"d7ed66382ac2d9b8c7c559fe16bf05b51061735ccbf72e645ccb8810ab985484", // raw+field
+  "be1c7c2bc49d8604a409d366ad358df943175a12e508c5b3d1267818fe80b456":"c80ae641d151f0290ba09b1dcc75729fc19c5138ad7473920c34fa0750c6072b", // raw+field+store
+  "42366c0c59579eb94971b14eff0b958c1e9bf41855b99c782b0562e39e81a2e3":"df0edabaced931f07fe0442d8e0a3e1865f3782bd8636d70b62e06626d7d0a5d", // raw+store
+ }
+ direct,ok:=typedIRImmediateSliceReadRuntime(genericMemoryRuntime);if !ok{t.Fatal("missing actual direct predecessor")}
+ ranged,ok:=typedIRImmediateSliceRangeReadRuntime(direct);if !ok{t.Fatal("missing actual range predecessor")}
+ for _,base:=range []string{genericMemoryRuntime,direct,ranged}{
+  field,ok:=typedIRImmediateFieldReadRuntime(base);if !ok{t.Fatal("missing actual field predecessor")}
+  store,ok:=typedIRImmediateFieldStoreRuntime(base);if !ok{t.Fatal("missing actual Store predecessor")}
+  both,ok:=typedIRImmediateFieldStoreRuntime(field);if !ok{t.Fatal("missing actual combined predecessor")}
+  for _,before:=range []string{base,field,store,both}{
+   key:=typedIRManualDigest([]byte(before))
+   want:=prior[key];if want==""{t.Fatal("different actual prior V5 predecessor")}
+   delete(prior,key)
+   after,ok:=typedIRIdentityPathRuntime(before)
+   if !ok||strings.Count(after,merge)!=1||strings.Count(after,appendShort)!=1{t.Fatal("different exact two-branch short Shared runtime")}
+   old:=strings.Replace(strings.Replace(after,merge,"",1),appendShort,"",1)
+   if len(old)!=len(before)+1903||typedIRManualDigest([]byte(old))!=want||
+    typedIRManualDigest([]byte(old[1053:4210]))!="63ca47377e0809c252799482db88a50273fbd79daac81fe5044d0369e65210fc"||
+    old[:1053]!=before[:1053]||old[4210:]!=before[2307:]{t.Fatal("different exact prior V5 runtime inverse")}
+   if got,ok:=typedIRIdentityPathRuntime(old);ok||got!=""{t.Fatal("prior V5 output accepted as fresh predecessor")}
+   if strings.Count(before,"    Field(u32),\n")!=1{t.Fatal("missing exact trivial Step field")}
+   changed:=strings.Replace(before,"    Field(u32),\n","    Field(u64),\n",1)
+   if len(changed)!=len(before){t.Fatal("different same-size Step representation adverse")}
+   if got,ok:=typedIRIdentityPathRuntime(changed);ok||got!=""{t.Fatal("different Step representation admitted")}
+   if got,ok:=typedIRIdentityPathRuntime(before);!ok||got!=after{t.Fatal("actual source derivation not restored")}
+  }
+ }
+ if len(prior)!=0{t.Fatal("incomplete prior V5 predecessor inverse")}
+}
+
+// Neutral deeper-than-short path control. It must first pass unchanged on
+// the protected V5 baseline before this conditional follow-up can qualify.
+const typedIRIdentityPathShortSharedDeepSource=`package main
+type Inner struct{ values [4]int; sentinel int }
+type Mid struct{ inner Inner }
+type Outer struct{ mid Mid }
+func main(){
+ p:=&Outer{mid:Mid{inner:Inner{values:[4]int{4,8,12,16},sentinel:99}}}
+ q:=&Outer{mid:Mid{inner:Inner{values:[4]int{4,8,12,16},sentinel:99}}}
+ a:=&p.mid.inner.values[2]
+ first:=(*[3]int)(p.mid.inner.values[1:4])
+ second:=(*[2]int)(first[1:3])
+ b:=&second[0]
+ c:=&p.mid.inner.values[1]
+ d:=&q.mid.inner.values[2]
+ println(a==b,a==c,a==d,*a,*c,*d,p.mid.inner.sentinel)
+ *b=23
+ *c=19
+ println(*a,p.mid.inner.values[1],*d)
+ old:=p
+ p=&Outer{}
+ *a=31
+ println(old.mid.inner.values[2],p.mid.inner.values[2],*b,a==&old.mid.inner.values[2],a==&p.mid.inner.values[2])
+ copied:=old.mid
+ copied.inner.values[2]=41
+ println(copied.inner.values[2],*a,old.mid.inner.sentinel)
+}
+`
+const typedIRIdentityPathShortSharedDeepTape=`true false false 12 8 12 99
+23 19 12
+31 0 31 true false
+41 31 99
+`
+
+func TestTypedIRIdentityPathShortSharedDeepParity(t *testing.T){
+ typedIRNumericProductionParityExactSourceFirst(t,"example.invalid/ordinary-identity-short-shared-deep",
+  func(*testing.T)string{return typedIRIdentityPathShortSharedDeepSource},"",typedIRIdentityPathShortSharedDeepTape)
+ p:=typedIRStringIndexTestProgram(t,typedIRIdentityPathShortSharedDeepSource)
+ q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
+ if err!=nil||q==nil{t.Fatal("actual ordinary deeper identity source",err)}
+ if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual ordinary deeper identity emission",err)}
+ runtime:=p.Compiler.files["src/go_memory.rs"]
+ if typedIRManualDigest(runtime)!="bbca6cf30267dc169171cf37f7a39e3e709f97ec155b9467be231e9cab972c10"||
+  !strings.Contains(string(runtime),"enum IdentityPath {"){t.Fatal("actual deeper identity source did not select short Shared runtime")}
+ // A directly nested physical Index under three field nodes must remain
+ // present. Its length-four fallback is not counted as a new short branch.
+ found:=false
+ for _,fn:=range p.Functions{
+  for _,pl:=range fn.Places[1:]{
+   if pl.Kind!=IRPlaceIndex{continue}
+   chain,ok:=typedIRIdentityPathChain(p,fn,pl.ID)
+   if !ok||len(chain)<4{continue}
+   fields:=0
+   for _,part:=range chain{if part.place.Kind==IRPlaceField{fields++}}
+   if fields>=3{found=true}
+  }
+ }
+ if !found{t.Fatal("missing actual deeper-than-short place chain")}
 }
