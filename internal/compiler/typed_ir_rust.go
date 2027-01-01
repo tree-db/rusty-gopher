@@ -75,6 +75,7 @@ type irRustEmitter struct {
 	focusedRootCutFragment *typedIRFocusedRootCutFragment // explicit disposable root and independently typed cut trait only
 	plainScalarEnabled bool // actual serial ordinary whole-command scope
 	plainScalarSlots *typedIRPlainScalarSlots // one checked function frame only
+	plainByteHeaderSlots *typedIRPlainByteHeaderSlots // separately checked private by-value byte header formals
 	plainScalarBoolTemps *typedIRPlainScalarBoolTemps // exact private source/physical untyped boolean certificate
 	block IRBlockID
 	instructionIndex int
@@ -706,6 +707,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	if e.recoverInterfaceEmission!=nil{return "",fmt.Errorf("different nested finite interface recovery emission")}
 	e.fn=fn
 	e.plainScalarSlots=prepareTypedIRPlainScalarSlots(e)
+	e.plainByteHeaderSlots=prepareTypedIRPlainByteHeaderSlots(e)
 	var err error
 	e.recoverInterfaceEmission,err=beginTypedIRRecoverInterfaceEmission(e.p,e.interfaces,e.recoverPlan,fn,e.recoverInterfaceBuilds)
 	if err!=nil{return "",err}
