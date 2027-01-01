@@ -112,7 +112,7 @@ func TestTypedIRPrivateNumErrorPrintfSourceComposition(t *testing.T){
    tuple,err:=rgPrivateDirectNumErrorTupleSource(q,at.f,load.op,load.op.Results[0])
    if err!=nil||tuple==nil||!reflect.DeepEqual(tuple,r.tuple)||tuple.base!=7||tuple.bitSize!=64||
     tuple.outer.op.Results[1]!=tuple.write.Value||!reflect.DeepEqual(tuple.inner.op.Results,tuple.returned.Inputs){
-    t.Fatal("actual selected %v load/physical tuple identity",err)
+    t.Fatal("actual selected percent-v load/physical tuple identity",err)
    }
   }
   if r.revalidatePrepared(nil)==nil{t.Fatal("provisional source receipt claims an unprepared final stock owner")}
@@ -164,16 +164,16 @@ func main(){ err:=errors.New("plain");fmt.Printf("failure:%v\n",err) }
  if e!=nil||plan==nil||plan.kind!=typedIRStdPrintf||!fq.ownsStandardImport(formatted.SourcePackage(site.f.Package).Type,formatted.Symbols[site.op.Symbol].Object.Pkg()){t.Fatal("existing actual final fmt owner",e)}
  key:=typedIRFmtSite{fn:site.f,format:site.op.Inputs[0],pack:site.op.Inputs[1],symbol:site.op.Symbol}
  pieces,yes:=fq.fmtPieces[key]
- if !yes||!reflect.DeepEqual(pieces,rgPrivatePrintfPiece(t,"failure:%v\n",'v')){t.Fatal("existing actual final %v domain row")}
+ if !yes||!reflect.DeepEqual(pieces,rgPrivatePrintfPiece(t,"failure:%v\n",'v')){t.Fatal("existing actual final percent-v domain row")}
  domain,e:=fq.nativeFmtDomainCensus(site.f)
  if e!=nil{t.Fatal(e)}
  domain.plan=plan
  args,e:=domain.packedValues(site.op.Inputs[1])
  if e!=nil||len(args)!=1{t.Fatal("existing actual final packed error operand",e)}
  for _,piece:=range pieces{if piece.index>=0{spec:=piece.spec;domain.spec=&spec
-  if e:=domain.value(args[piece.index]);e!=nil{t.Fatal("existing actual final %v operand",e)}
+  if e:=domain.value(args[piece.index]);e!=nil{t.Fatal("existing actual final percent-v operand",e)}
  }}
- if fq.nativeReturned!=nil||len(formatted.Compiler.files)!=0{t.Fatal("existing final %v acquired unrelated returned family or emission")}
+ if fq.nativeReturned!=nil||len(formatted.Compiler.files)!=0{t.Fatal("existing final percent-v acquired unrelated returned family or emission")}
  for _,r:=range receipts{
   if r.revalidatePrepared(ns)==nil||r.revalidatePrepared(fs)==nil||r.revalidateSource()!=nil{
    t.Fatal("provisional receipt borrowed a different final transaction")
