@@ -302,9 +302,14 @@ func typedIRRecoverInterfaceDataFrameWithCarrier(p *IRProgram,q *typedIRInterfac
  for o,b:=range bindings{
   if !same(o.Type(),boxType)||b.rhs==nil{continue}
   if boxed.node!=nil{return fail()}
+  // The carrier's declaration/explicit conversion is an actual current
+  // source receipt, not merely a cached TypeOf of the original box.
+  if capture!=nil&&(!typedIRRecoverCurrentLexicalObjectDef(source,b.ident,o)||
+     b.explicitType!=nil&&!typedIRRecoverCurrentTypeExpression(p,source,b.explicitType,boxType)){return fail()}
   rhs:=ast.Unparen(b.rhs)
   if call,ok:=rhs.(*ast.CallExpr);ok&&source.Info.Types[call.Fun].IsType()&&same(source.Info.TypeOf(call),boxType){
-   if len(call.Args)!=1||call.Ellipsis.IsValid(){return fail()}
+   if len(call.Args)!=1||call.Ellipsis.IsValid()||
+      capture!=nil&&!typedIRRecoverCurrentTypeExpression(p,source,call.Fun,boxType){return fail()}
    concreteSource=call.Args[0];boxExpr=call;boxNode=call
   }else{
    if _,ok:=b.node.(*ast.ValueSpec);!ok||b.explicitType==nil||!same(source.Info.TypeOf(b.explicitType),boxType){return fail()}

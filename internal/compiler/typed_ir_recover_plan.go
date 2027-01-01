@@ -150,6 +150,18 @@ func typedIRRecoverBuiltinSource(p *IRProgram,f *IRFunction,i IRInstr,obj types.
 // A zero-capture literal may use a specialized formation token only
 // when its unique actual source and IR value are consumed by its own
 // zero-argument direct defer. No normal callable value escapes.
+// A recovery transfer and a deferred observer share the same exact
+// zero-argument ordinary literal signature source, independently of
+// capture/effect ownership. The cached closure graph is not source.
+func typedIRRecoverCurrentZeroCallbackSource(p *IRProgram,pkg *Package,literal *ast.FuncLit,sig types.Type)bool{
+ if p==nil||pkg==nil||pkg.Info==nil||literal==nil||literal.Type==nil||literal.Type.Params==nil||
+    !typedIRRecoverCallable(sig)||len(literal.Type.Params.List)!=0||
+    (literal.Type.Results!=nil&&len(literal.Type.Results.List)!=0)||
+    !typedIRRecoverCurrentSourceRole(p,pkg,literal.Type){return false}
+ current,known:=pkg.Info.Types[literal]
+ return known&&current.IsValue()&&typedIRRecoverTransparentSame(current.Type,sig)
+}
+
 func typedIRRecoverLiteralBinding(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,form,reg typedIRRecoverSite,i,d IRInstr)(typedIRRecoverLiteral,bool){
  bad:=typedIRRecoverLiteral{}
  if q==nil||q.familyBindings==nil||q.familyBindings.Program!=p||q.familyBindings.Graph==nil||
@@ -162,7 +174,7 @@ func typedIRRecoverLiteralBinding(p *IRProgram,q *typedIRInterfacePlanner,f *IRF
     c.Instance!=f.Instance||i.Instance!=f.Instance||target.Instance!=f.Instance||target.Closure!=c.ID||
     target.Decl!=nil||target.Body!=c.Literal.Body||len(c.Captures)!=0||len(target.Captures)!=0||
     len(target.Params)!=0||len(target.Results)!=0||target.Receiver!=0||target.RangeDeferOwner!=0||
-    !typedIRRecoverCallable(c.Signature){return bad,false}
+    !typedIRRecoverCurrentZeroCallbackSource(p,c.Package,c.Literal,c.Signature){return bad,false}
  actual,err:=q.familyBindings.ClosureSymbol(c.ID);if err!=nil||actual!=target.Symbol{return bad,false}
  count:=0
  ast.Inspect(f.Body,func(n ast.Node)bool{
@@ -490,7 +502,13 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
     // nonnil captured ordinary literal is admitted only by its own
     // checked complete private cell/formal receipt.
     formals,formalOK=prepareTypedIRRecoverFormalWithCaptured(p,q,true)
-    if !formalOK||formals==nil||len(formals.captured)+len(formals.ordinaryLiterals)==0{return nil}
+    if !formalOK||formals==nil||len(formals.captured)+len(formals.ordinaryLiterals)==0{
+       // A distinct complete mixed partition is selected only after the old
+       // named and captured routes fail. Its two roles remain independent.
+       partition,yes:=typedIRRecoverMixedPartition(p,q,nil)
+       if !yes||partition==nil||partition.formal==nil{return nil}
+       formals=partition.formal
+    }
  }
  if formals!=nil&&(combined!=nil||sliceIndexes!=nil||dataMakes!=nil||len(indexSites)!=0){return nil}
  s:=&typedIRRecoverPlan{program:p,formals:formals,constantReceivers:map[*IRFunction]*typedIRRecoverConstantReceiver{},combinedInit:combined,sliceIndexes:sliceIndexes,literals:map[*IRFunction]typedIRRecoverLiteral{},formations:map[typedIRRecoverSite]typedIRRecoverLiteral{},registrations:map[typedIRRecoverSite]typedIRRecoverLiteral{},literalValues:map[*IRFunction]map[IRValueID]bool{},recoverCalls:map[typedIRRecoverSite]IRInstr{},panicCalls:map[typedIRRecoverSite]IRInstr{},defers:map[typedIRRecoverSite]IRInstr{},nilCalls:map[typedIRRecoverSite]IRInstr{},divisions:map[typedIRRecoverSite]IRInstr{},shifts:map[typedIRRecoverSite]IRInstr{},named:map[*IRFunction]bool{},namedRegistrations:map[typedIRRecoverSite]*IRFunction{},errorProjections:map[*IRFunction]*typedIRRecoverErrorProjection{},errorProjectionSites:map[typedIRRecoverSite]*typedIRRecoverErrorProjection{},interfaceFrames:map[*IRFunction]*typedIRRecoverInterfaceFrame{},interfaceTrapSites:map[typedIRRecoverSite]*typedIRRecoverInterfaceTrap{}}

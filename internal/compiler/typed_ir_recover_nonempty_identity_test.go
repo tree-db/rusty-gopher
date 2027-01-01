@@ -204,6 +204,18 @@ func TestCUninstalledNonemptyIdentity(t *testing.T){
   var ts *ast.TypeSpec
   for _,f:=range pkg.Files{ast.Inspect(f,func(n ast.Node)bool{x,ok:=n.(*ast.TypeSpec);if ok&&pkg.Info.Defs[x.Name]==r.carrier.Obj(){ts=x};return true})}
   if ts==nil{t.Fatal("actual carrier declaration")}
+  var methodDecl *ast.FuncDecl
+  for _,file:=range pkg.Files{for _,raw:=range file.Decls{if fd,ok:=raw.(*ast.FuncDecl);ok&&fd.Recv!=nil&&fd.Name.Name=="Tag"{
+   if recv,ok:=ast.Unparen(fd.Recv.List[0].Type).(*ast.Ident);ok&&recv.Name=="M"{methodDecl=fd}
+  }}}
+  if methodDecl==nil||methodDecl.Type==nil||len(methodDecl.Type.Params.List)!=1{t.Fatal("actual concrete dormant method signature")}
+  methodArg,ok:=ast.Unparen(methodDecl.Type.Params.List[0].Type).(*ast.Ident)
+  if !ok||methodArg.Name!="int"{t.Fatal("actual concrete dormant method parameter")}
+  methodArg.Name="any";reject("current-dormant-method-signature",func(){methodArg.Name="int"})
+  closure:=q.familyBindings.Graph.Closure(r.target.Closure)
+  if closure==nil||closure.Literal==nil||closure.Literal.Type==nil{t.Fatal("actual nonempty transferred callback signature")}
+  callbackType:=closure.Literal.Type;borrowedCallbackType:=*callbackType;closure.Literal.Type=&borrowedCallbackType
+  reject("current-transferred-callback-signature",func(){closure.Literal.Type=callbackType})
   rhs:=ast.Unparen(ts.Type)
   oldTV:=pkg.Info.Types[rhs];delete(pkg.Info.Types,rhs);reject("checked-interface-type",func(){pkg.Info.Types[rhs]=oldTV})
   decl:=rhs.(*ast.InterfaceType);a,b:=decl.Methods.List[0].Names[0],decl.Methods.List[1].Names[0]
@@ -258,6 +270,19 @@ func TestCUninstalledNonemptyIdentity(t *testing.T){
   targetID,ok:=ast.Unparen(assertion.Type).(*ast.Ident);if !ok||pkg.Info.Uses[targetID]==nil{t.Fatal("actual assertion type-name binding")}
   use:=pkg.Info.Uses[targetID];delete(pkg.Info.Uses,targetID);reject("current-assertion-type-use-delete",func(){pkg.Info.Uses[targetID]=use})
   pkg.Info.Uses[targetID]=targetNamed.Obj();reject("current-assertion-type-use-retarget",func(){pkg.Info.Uses[targetID]=use})
+  constraint,ck:=ast.Unparen(r.leaf.Decl.Type.TypeParams.List[0].Type).(*ast.Ident)
+  if !ck||constraint.Name!="I"{t.Fatal("actual named interface constraint")}
+  constraint.Name="N";reject("current-named-interface-constraint",func(){constraint.Name="I"})
+  operand,ck:=ast.Unparen(assertion.X).(*ast.Ident)
+  if !ck||operand.Name!="v"{t.Fatal("actual named interface operand")}
+  operand.Name="x";reject("current-named-interface-operand",func(){operand.Name="v"})
+  restoreOperand:=typedIRRecoverMixedCloneIdent(t,pkg,&assertion.X)
+  reject("current-original-assertion-operand",restoreOperand)
+  formalType,fo:=ast.Unparen(r.leaf.Decl.Type.Params.List[0].Type).(*ast.Ident)
+  resultType,ro:=ast.Unparen(r.leaf.Decl.Type.Results.List[0].Type).(*ast.Ident)
+  if !fo||!ro||formalType.Name!="I"||resultType.Name!="T"{t.Fatal("actual nonempty raw signature")}
+  formalType.Name="N";reject("current-named-interface-formal-type",func(){formalType.Name="I"})
+  resultType.Name="N";reject("current-named-interface-result-type",func(){resultType.Name="T"})
   resultTV,known:=pkg.Info.Types[assertion]
   if !known||!resultTV.IsValue()||!types.Identical(resultTV.Type,pkg.Info.Types[targetID].Type)||types.Identical(resultTV.Type,res.Go){t.Fatal("actual distinct pre-specialization assertion result")}
   copiedResult:=resultTV;copiedResult.Type=res.Go;pkg.Info.Types[assertion]=copiedResult
@@ -314,6 +339,21 @@ func TestCNonemptyCapturedInterfaceComposition(t *testing.T){
     p.Types[fresh.interfaceID]=physical
     if !plan.formals.current(p,q)||!plan.transparent.current(p,q){t.Fatal("current carrier identity restore")}
     pkg:=p.SourcePackage(fresh.owner.Package)
+    originalRejected:=func(){t.Helper();r,ok:=typedIRRecoverNonemptyIdentity(p,q);if ok||r!=nil||plan.formals.current(p,q)||plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("stale original nonempty method/callback source admitted")}}
+    originalRestored:=func(){t.Helper();if !plan.formals.current(p,q)||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil||verifyTypedIR(p)!=nil{t.Fatal("original nonempty source role did not restore")}}
+    var methodDecl *ast.FuncDecl
+    for _,file:=range pkg.Files{for _,raw:=range file.Decls{if fd,ok:=raw.(*ast.FuncDecl);ok&&fd.Recv!=nil&&fd.Name.Name=="Tag"{
+     if recv,ok:=ast.Unparen(fd.Recv.List[0].Type).(*ast.Ident);ok&&recv.Name=="M"{methodDecl=fd}
+    }}}
+    if methodDecl==nil||methodDecl.Type==nil||len(methodDecl.Type.Params.List)!=1{t.Fatal("actual composed dormant method signature")}
+    methodArg,ok:=ast.Unparen(methodDecl.Type.Params.List[0].Type).(*ast.Ident)
+    if !ok||methodArg.Name!="int"{t.Fatal("actual composed dormant method parameter")}
+    methodArg.Name="any";originalRejected();methodArg.Name="int";originalRestored()
+    closure:=q.familyBindings.Graph.Closure(fresh.target.Closure)
+    if closure==nil||closure.Literal==nil||closure.Literal.Type==nil{t.Fatal("actual composed transferred callback signature")}
+    callbackType:=closure.Literal.Type;borrowedCallbackType:=*callbackType;closure.Literal.Type=&borrowedCallbackType
+    originalRejected();closure.Literal.Type=callbackType;originalRestored()
+    t.Log("EXACT_COMPOSED_DORMANT_METHOD_AND_TRANSFERRED_CALLBACK_SOURCE_RESTORED")
     cellObj:=p.Symbols[fresh.cell].Object
     var lit *ast.BasicLit
     var concreteCall *ast.CallExpr
@@ -356,6 +396,24 @@ func TestCNonemptyCapturedInterfaceComposition(t *testing.T){
     if !ok||len(leafReturn.Results)!=1{t.Fatal("actual composed assertion return")}
     assertion,ok:=ast.Unparen(leafReturn.Results[0]).(*ast.TypeAssertExpr)
     if !ok||assertion.Type==nil{t.Fatal("actual composed assertion")}
+    constraint,ck:=ast.Unparen(fresh.leaf.Decl.Type.TypeParams.List[0].Type).(*ast.Ident)
+    operand,opOK:=ast.Unparen(assertion.X).(*ast.Ident)
+    if !ck||!opOK||constraint.Name!="I"||operand.Name!="v"{t.Fatal("actual composed lexical constraint/operand")}
+    formalType,fo:=ast.Unparen(fresh.leaf.Decl.Type.Params.List[0].Type).(*ast.Ident)
+    resultType,ro:=ast.Unparen(fresh.leaf.Decl.Type.Results.List[0].Type).(*ast.Ident)
+    if !fo||!ro||formalType.Name!="I"||resultType.Name!="T"{t.Fatal("actual composed raw signature declaration")}
+    for _,row:=range []struct{id *ast.Ident;copy string}{{constraint,"N"},{operand,"x"},{formalType,"N"},{resultType,"N"}}{
+     original:=row.id.Name;row.id.Name=row.copy
+     next,receiptOK:=typedIRRecoverNonemptyIdentity(p,q)
+     if receiptOK||next!=nil||plan.formals.current(p,q)||plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("same-span stale composed assertion source admitted")}
+     row.id.Name=original
+     if verifyTypedIR(p)!=nil||!plan.formals.current(p,q)||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual composed lexical constraint restored")}
+    }
+    restoreOperand:=typedIRRecoverMixedCloneIdent(t,pkg,&assertion.X)
+    originalRejected();restoreOperand();originalRestored()
+    t.Log("EXACT_COMPOSED_ORIGINAL_ASSERTION_OPERAND_RESTORED")
+    t.Log("EXACT_COMPOSED_CURRENT_CONSTRAINT_AND_OPERAND_RESTORED")
+    t.Log("EXACT_COMPOSED_CURRENT_SIGNATURE_SOURCE_RESTORED")
     resultTV,known:=pkg.Info.Types[assertion]
     targetTV,targetKnown:=pkg.Info.Types[ast.Unparen(assertion.Type)]
     if !known||!targetKnown||!resultTV.IsValue()||!targetTV.IsType()||!types.Identical(resultTV.Type,targetTV.Type)||types.Identical(resultTV.Type,c.leaf.result){t.Fatal("actual distinct composed pre-specialization result")}

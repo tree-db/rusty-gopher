@@ -1,6 +1,12 @@
 package compiler
 
-import "testing"
+import (
+ "bytes"
+ "go/ast"
+ "go/types"
+ "os"
+ "testing"
+)
 
 // Distinct neutral: ordinary nonnil callable values passed by checked
 // direct calls, with the existing literal defer observing only the
@@ -116,6 +122,117 @@ func main(){run(alpha)}`,
        }
     }
  }
+}
+
+// Independent source-only current lexical proof, with a real same-type
+// alternate callback rather than changing the cached checker/IR rows.
+func TestTypedIRRecoverFormalCurrentIncomingSource(t *testing.T){
+ t.Setenv("CGO_ENABLED","0")
+ typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
+ const source=`package main
+func observe(task func()){
+ spare:=quiet
+ if spare!=nil{println("ready")}
+ defer func(){if recover()==nil{println("normal")}else{println("caught")}}()
+ task()
+}
+func alpha(){panic("alpha")}
+func beta(){panic("beta")}
+func quiet(){println("quiet")}
+func main(){observe(alpha);observe(beta);observe(quiet);println("done")}
+`
+ p:=readableStraightActualSource(t,source)
+ q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
+ if err!=nil||q==nil||verifyTypedIR(p)!=nil{t.Fatal("actual direct callable source",err)}
+ receipt,ok:=prepareTypedIRRecoverFormal(p,q)
+ if !ok||receipt==nil||len(receipt.incoming)!=3||!receipt.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual direct callable receipt")}
+ var callee,arg *ast.Ident
+ for at,op:=range receipt.incoming{
+  call:=typedIRRecoverSourceCall(p,at.owner,op,false)
+  if call==nil||len(call.Args)!=1{t.Fatal("actual direct callable transfer")}
+  fn,fo:=ast.Unparen(call.Fun).(*ast.Ident);value,vo:=ast.Unparen(call.Args[0]).(*ast.Ident)
+  if !fo||!vo||fn.Name!="observe"{t.Fatal("actual direct callable identity")}
+  if value.Name=="alpha"{callee,arg=fn,value}
+ }
+ if callee==nil||arg==nil{t.Fatal("missing exact direct callable source")}
+ for _,row:=range []struct{id *ast.Ident;copy string}{{callee,"ignored"},{arg,"quiet"}}{
+  original:=row.id.Name;if len(original)!=len(row.copy){t.Fatal("different copied lexical span")}
+  row.id.Name=row.copy
+  next,admitted:=prepareTypedIRRecoverFormal(p,q)
+  if verifyTypedIR(p)!=nil||admitted||next!=nil||receipt.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("same-span stale direct incoming callable admitted")}
+  row.id.Name=original
+  if verifyTypedIR(p)!=nil||!receipt.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual direct callable restored")}
+ }
+ t.Log("EXACT_CURRENT_DIRECT_INCOMING_AND_CALLBACK_RESTORED")
+}
+
+// The blank scalar signature ordinal still owns the actual checked tuple
+// Var and physical slot, but Go intentionally does not insert "_" in scope.
+// Independent whole source, not a special compiler branch or source rewrite.
+const typedIRRecoverBlankScalarFormalSource=`package main
+func observe(task func(), _ int){
+ defer func(){if recover()==nil{println("normal")}else{println("caught")}}()
+ task()
+}
+func alpha(){panic("alpha")}
+func quiet(){println("quiet")}
+func main(){observe(alpha,7);observe(quiet,11);println("done")}
+`
+// Both source-only focus and fresh hosted ordinary execution use the
+// exact same generated recovery source contract. The parity fixture
+// must not omit its mandatory source verifier.
+func typedIRRecoverBlankScalarFormalCheckMapped(t *testing.T,body []byte){
+ t.Helper()
+ for _,want:=range []string{
+  "crate::go_recover::RecoveryLiteral::formed()",
+  "crate::go_recover::observe_recovery(go_recovery)",
+  "crate::go_recover::recover_string_panic(",
+ }{if bytes.Count(body,[]byte(want))!=1{t.Fatal("different actual blank formal recovery source",want)}}
+ if bytes.Contains(body,[]byte("recover_nil_call")){t.Fatal("unexpected blank formal nil-call recovery")}
+}
+func TestTypedIRRecoverBlankScalarFormalSource(t *testing.T){
+ t.Setenv("CGO_ENABLED","0")
+ typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
+ for _,layout:=range []string{"default","readable"}{t.Run(layout,func(t *testing.T){
+  p:=readableStraightActualSource(t,typedIRRecoverBlankScalarFormalSource)
+  p.Compiler.typedIRReadableModules=layout=="readable";p.Compiler.typedIRReadableLocals=layout=="readable"
+  q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
+  if err!=nil||q==nil||verifyTypedIR(p)!=nil{t.Fatal("actual ordinary blank scalar formal source",err)}
+  receipt,ok:=prepareTypedIRRecoverFormal(p,q)
+  if !ok||receipt==nil||len(receipt.incoming)!=2||!receipt.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("ordinary checked blank formal refused")}
+  helper:=readableStraightActualFunction(t,p,"observe")
+  pkg:=p.SourcePackage(helper.Package)
+  origin,ok:=pkg.Type.Scope().Lookup("observe").(*types.Func)
+  if !ok||origin==nil||helper.Decl==nil||len(helper.Decl.Type.Params.List)!=2{t.Fatal("actual checked helper signature")}
+  sig,ok:=origin.Type().(*types.Signature)
+  id:=helper.Decl.Type.Params.List[1].Names[0]
+  if !ok||sig==nil||sig.Params().Len()!=2||id.Name!="_"||pkg.Info.Defs[id]!=sig.Params().At(1)||!typedIRRecoverCurrentSignatureSource(p,pkg,helper.Decl,origin,sig){t.Fatal("actual blank tuple Def identity")}
+  if layout=="default"{
+   variable:=sig.Params().At(1)
+   refuse:=func(){t.Helper();if verifyTypedIR(p)!=nil||typedIRRecoverCurrentSignatureSource(p,pkg,helper.Decl,origin,sig)||receipt.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("copied blank scalar declaration admitted")}}
+   restore:=func(){t.Helper();if verifyTypedIR(p)!=nil||!typedIRRecoverCurrentSignatureSource(p,pkg,helper.Decl,origin,sig)||!receipt.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual blank scalar declaration inverse failed")}}
+   pkg.Info.Defs[id]=types.NewVar(id.Pos(),pkg.Type,"_",variable.Type())
+   refuse();pkg.Info.Defs[id]=variable;restore()
+   id.Name="x";refuse();id.Name="_";restore()
+   t.Log("EXACT_CURRENT_BLANK_SCALAR_FORMAL_DEF_RESTORED")
+  }
+  if err=emitTypedIR(p,q);err!=nil{t.Fatal("ordinary blank scalar formal source emit",err)}
+  if len(p.Compiler.files["src/main.rs"])==0||len(p.Compiler.files["src/go_recover.rs"])==0{t.Fatal("actual ordinary blank formal source output missing")}
+  typedIRRecoverBlankScalarFormalCheckMapped(t,p.Compiler.files["src/go/main.rs"])
+  t.Log("EXACT_CURRENT_BLANK_SCALAR_FORMAL_SOURCE",layout)
+ })}
+}
+func TestTypedIRRecoverBlankScalarFormalProductionParity(t *testing.T){
+ const module="example.test/blank-scalar-formal"
+ typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+  layout:"readable",canonicalRecover:true,
+  source:map[string]string{"go.mod":"module "+module+"\n\ngo 1.23\n","main.go":typedIRRecoverBlankScalarFormalSource},
+  aliases:map[string]string{module:"blank_scalar_formal"},packages:map[string]string{"main.go":module},
+  expectedExit:0,expectedStderr:"caught\nquiet\nnormal\ndone\n",
+  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+   for _,dir:=range []string{plain,readable}{typedIRRecoverBlankScalarFormalCheckMapped(t,readFile(dir,"src/go/main.rs"))}
+  },
+ })
 }
 
 func TestTypedIRRecoverFormalCheckedScalarAndConditionalTransfers(t *testing.T){

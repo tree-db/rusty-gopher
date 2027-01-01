@@ -116,7 +116,8 @@ func typedIRRecoverNonemptyConcrete(p *IRProgram,q *typedIRInterfacePlanner,pkg 
   count=0
   for _,f:=range pkg.Files{for _,raw:=range f.Decls{
    fd,ok:=raw.(*ast.FuncDecl);if !ok||pkg.Info.Defs[fd.Name]!=m.Method{continue}
-   if fd.Name.Name!=m.Method.Name()||fd.Name.Pos()!=m.Method.Pos()||fd.Recv==nil||len(fd.Recv.List)!=1{return fail()}
+   if fd.Name.Name!=m.Method.Name()||fd.Name.Pos()!=m.Method.Pos()||fd.Recv==nil||len(fd.Recv.List)!=1||
+      !typedIRRecoverCurrentMethodSource(p,pkg,fd,m.Method,sig){return fail()}
    id,ok:=ast.Unparen(fd.Recv.List[0].Type).(*ast.Ident);if !ok||id.Name!=n.Obj().Name()||pkg.Info.Uses[id]!=n.Obj(){return fail()}
    tv,has:=pkg.Info.Types[id];if !has||!tv.IsType()||!typedIRRecoverTransparentSame(tv.Type,n){return fail()}
    count++
@@ -148,7 +149,7 @@ func typedIRRecoverNonemptyIdentity(p *IRProgram,q *typedIRInterfacePlanner)(*ty
  id,required,ok:=typedIRRecoverNonemptyRequired(p,q,pkg,n);if !ok||id!=r.Type{return fail()}
  var binding *ast.ValueSpec
  for _,st:=range owner.Body.List{ds,ok:=st.(*ast.DeclStmt);if !ok{continue};gd,ok:=ds.Decl.(*ast.GenDecl);if !ok{continue};for _,s:=range gd.Specs{vs,ok:=s.(*ast.ValueSpec);if ok&&len(vs.Names)==1&&pkg.Info.Defs[vs.Names[0]]==obj{if binding!=nil{return fail()};binding=vs}}}
- if binding==nil||binding.Type==nil||len(binding.Values)!=1||binding.Names[0].Pos()!=obj.Pos()||binding.Names[0].Name!=obj.Name(){return fail()}
+ if binding==nil||binding.Type==nil||len(binding.Values)!=1||!typedIRRecoverCurrentLexicalObjectDef(pkg,binding.Names[0],obj)||!typedIRRecoverCurrentTypeExpression(p,pkg,binding.Type,n){return fail()}
  name,ok:=ast.Unparen(binding.Type).(*ast.Ident);if !ok||name.Name!=n.Obj().Name()||pkg.Info.Uses[name]!=n.Obj(){return fail()}
  tv,has:=pkg.Info.Types[name];if !has||!tv.IsType()||!typedIRRecoverTransparentSame(tv.Type,n){return fail()}
  conversion,ok:=ast.Unparen(binding.Values[0]).(*ast.CallExpr)
@@ -177,14 +178,15 @@ func typedIRRecoverNonemptyIdentity(p *IRProgram,q *typedIRInterfacePlanner)(*ty
  def,ok:=typedIRRecoverFormalUniqueDef(owner,box.Inputs[0]);if !ok||def.block!=1||def.index!=bpos-1||
     !typedIRRecoverFormalSoleUse(owner,box.Inputs[0],typedIRRecoverSite{owner,1,bpos}){return fail()}
  sample:=ops[bpos-1];if sample.Op!=IRConst||sample.Constant==nil||sample.Constant.Kind()!=constant.Int||!constant.Compare(parsed,token.EQL,sample.Constant)||sample.Type!=dynamic||sample.Span!=p.SpanNode(conversion)||len(sample.Results)!=1||sample.Results[0]!=box.Inputs[0]||len(sample.Inputs)+len(sample.Places)!=0||sample.Symbol!=0||sample.Callee!=0{return fail()}
- target,_,err:=typedIRWorkerLocalClosure(b,owner,ctor)
+ target,sig,err:=typedIRWorkerLocalClosure(b,owner,ctor)
  if err!=nil||!typedIRRecoverCapturedFormalFrame(target)||len(target.Captures)!=1||target.Captures[0]!=cell||target.Closure==0||
     len(ctor.Places)!=1||!typedIRRecoverCapturedInterfaceWhole(p,owner,ctor.Places[0],cell,n)||
     len(ctor.Results)!=1||send.Op!=IRCall||len(send.Inputs)!=1||send.Inputs[0]!=ctor.Results[0]||
     !typedIRRecoverFormalSoleUse(owner,ctor.Results[0],typedIRRecoverSite{owner,1,form+1}){return fail()}
  closure:=b.Graph.Closure(target.Closure)
  if closure==nil||closure.Literal==nil||closure.Literal.Body!=target.Body||len(closure.Captures)!=1||closure.Captures[0].Var!=obj||
-    !closure.Captures[0].SharedCell||closure.Captures[0].Owner!=owner.Decl{return fail()}
+    !closure.Captures[0].SharedCell||closure.Captures[0].Owner!=owner.Decl||
+    !typedIRRecoverCurrentZeroCallbackSource(p,pkg,closure.Literal,sig){return fail()}
  sourceSend:=typedIRRecoverSourceCall(p,owner,send,false);if sourceSend==nil||len(sourceSend.Args)!=1||ast.Unparen(sourceSend.Args[0])!=closure.Literal{return fail()}
  calls:=0;var leaf *IRFunction;var at typedIRRecoverSite;var load IRInstr;var call IRInstr
  for j,i:=range target.Blocks[1].Instrs{
@@ -238,18 +240,18 @@ func typedIRRecoverNonemptyIdentity(p *IRProgram,q *typedIRInterfacePlanner)(*ty
  // independently rejoined to the actual physical direct call.
  indexed,ok:=ast.Unparen(src.Fun).(*ast.IndexExpr);if !ok{return fail()}
  fnID,ok:=ast.Unparen(indexed.X).(*ast.Ident)
- if !ok||fnID.Name!=inst.Origin.Name()||pkg.Info.Uses[fnID]!=inst.Origin||leaf.Decl.Name.Name!=inst.Origin.Name()||
+ if !ok||!typedIRRecoverCurrentLexicalObjectUse(pkg,fnID,inst.Origin)||leaf.Decl.Name.Name!=inst.Origin.Name()||
     leaf.Decl.Name.Pos()!=inst.Origin.Pos()||pkg.Info.Defs[leaf.Decl.Name]!=inst.Origin||inst.Origin.Pkg()!=pkg.Type||inst.Origin.Parent()!=pkg.Type.Scope(){return fail()}
  if !typedIRRecoverCapturedCurrentType(result){return fail()}
  resultNamed,ok:=types.Unalias(result).(*types.Named);if !ok||resultNamed==nil||resultNamed.Obj()==nil{return fail()}
  typeID,ok:=ast.Unparen(indexed.Index).(*ast.Ident)
- if !ok||typeID.Name!=resultNamed.Obj().Name()||pkg.Info.Uses[typeID]!=resultNamed.Obj(){return fail()}
+ if !ok||!typedIRRecoverCurrentLexicalObjectUse(pkg,typeID,resultNamed.Obj()){return fail()}
  atv,has:=pkg.Info.Types[typeID];if !has||!atv.IsType()||!typedIRRecoverTransparentSame(atv.Type,result){return fail()}
  ci,has:=pkg.Info.Instances[fnID]
  if !has||ci.TypeArgs==nil||ci.TypeArgs.Len()!=1||!typedIRRecoverTransparentSame(ci.TypeArgs.At(0),result)||len(inst.Args)!=1||
     !typedIRRecoverTransparentSame(inst.Args[0],result)||!typedIRRecoverTransparentSame(ci.Type,inst.Signature){return fail()}
  signature,ok:=inst.Origin.Type().(*types.Signature)
- if !ok||signature==nil||signature.TypeParams().Len()!=1{return fail()}
+ if !ok||signature==nil||signature.TypeParams().Len()!=1||!typedIRRecoverCurrentTypeParamConstraints(p,pkg,leaf.Decl,signature)||!typedIRRecoverCurrentSignatureSource(p,pkg,leaf.Decl,inst.Origin,signature){return fail()}
  rebuilt,e:=types.Instantiate(nil,signature,[]types.Type{result},true)
  fTV,has:=pkg.Info.Types[indexed]
  if e!=nil||!has||!fTV.IsValue()||!typedIRRecoverTransparentSame(fTV.Type,rebuilt)||!typedIRRecoverTransparentSame(rebuilt,inst.Signature){return fail()}
@@ -260,9 +262,9 @@ func typedIRRecoverNonemptyIdentity(p *IRProgram,q *typedIRInterfacePlanner)(*ty
  if formalID.Name!=formalObj.Name()||formalID.Pos()!=formalObj.Pos()||pkg.Info.Defs[formalID]!=formalObj||!typedIRRecoverTransparentSame(formalObj.Type(),n)||b.locals[leaf.Instance][formalObj]!=formal{return fail()}
  formalTypeID,ok:=ast.Unparen(field.Type).(*ast.Ident);if !ok||formalTypeID.Name!=n.Obj().Name()||pkg.Info.Uses[formalTypeID]!=n.Obj(){return fail()}
  ftv,has:=pkg.Info.Types[formalTypeID];if !has||!ftv.IsType()||!typedIRRecoverTransparentSame(ftv.Type,n){return fail()}
- ret,ok:=leaf.Body.List[0].(*ast.ReturnStmt);if !ok||len(ret.Results)!=1{return fail()}
+ ret,ok:=leaf.Body.List[0].(*ast.ReturnStmt);if !ok||len(ret.Results)!=1||!typedIRRecoverCurrentSourceRole(p,pkg,ret){return fail()}
  exp,ok:=ast.Unparen(ret.Results[0]).(*ast.TypeAssertExpr);if !ok||exp.Type==nil{return fail()}
- fid,ok:=ast.Unparen(exp.X).(*ast.Ident);if !ok||pkg.Info.Uses[fid]!=formalObj||fid.Name!=formalObj.Name(){return fail()}
+ fid,ok:=ast.Unparen(exp.X).(*ast.Ident);if !ok||!typedIRRecoverCurrentLexicalObjectUse(pkg,fid,formalObj){return fail()}
  expTV,has:=pkg.Info.Types[ast.Unparen(exp.Type)];if !has||!expTV.IsType()||!typedIRRecoverCapturedAssertionTypeUse(pkg,inst,exp.Type,expTV.Type){return fail()}
  resultTV,resultKnown:=pkg.Info.Types[exp]
  if !resultKnown||!resultTV.IsValue()||!typedIRRecoverTransparentSame(expTV.Type,resultTV.Type){return fail()}

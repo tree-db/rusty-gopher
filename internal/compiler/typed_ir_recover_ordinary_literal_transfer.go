@@ -38,7 +38,8 @@ func typedIRRecoverOrdinaryLiteralProof(p *IRProgram,q *typedIRInterfacePlanner,
     target.Package!=owner.Package||target.Closure==0||len(target.Captures)+len(target.CapturedCells)!=0||
     !typedIRWorkerLocalCells(b,owner)||!typedIRWorkerLocalCells(b,target){return fail()}
  closure:=b.Graph.Closure(target.Closure)
- if closure==nil||closure.Literal!=literal||closure.Range!=nil||closure.Parent!=0||len(closure.Captures)!=0{return fail()}
+ if closure==nil||closure.Literal!=literal||closure.Range!=nil||closure.Parent!=0||len(closure.Captures)!=0||
+    !typedIRRecoverCurrentZeroCallbackSource(p,p.SourcePackage(owner.Package),literal,sig){return fail()}
  // The actual zero-capture expression is the sole formation and direct
  // transfer already independently checked by the formal census.
  count:=0

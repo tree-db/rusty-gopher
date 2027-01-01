@@ -160,6 +160,21 @@ func TestTypedIRCapturedInterfaceCopiedCarrier(t *testing.T){
  pkg.Info.Types[assertion]=tv
  if yes||fresh!=nil||formalOK||transparentOK||current!=nil{t.Fatal("copied ordinary pre-specialized result admitted")}
  restore()
+ binding,ok:=proof.carrier.binding.(*ast.ValueSpec)
+ if !ok||binding==nil||len(binding.Names)!=1||binding.Names[0].Name!="v"{t.Fatal("actual single captured declaration")}
+ cellType,ok:=ast.Unparen(binding.Type).(*ast.Ident)
+ if !ok||cellType.Name!="any"{t.Fatal("actual single carrier source type")}
+ var resultDef *ast.Ident
+ for _,stmt:=range proof.target.Body.List{
+  assign,ok:=stmt.(*ast.AssignStmt);if !ok||assign.Tok!=token.DEFINE||len(assign.Lhs)!=1{continue}
+  id,ok:=ast.Unparen(assign.Lhs[0]).(*ast.Ident);if !ok||id.Name!="x"||resultDef!=nil{t.Fatal("actual single captured result definition")}
+  resultDef=id
+ }
+ if resultDef==nil{t.Fatal("missing actual single result declaration")}
+ for _,row:=range []struct{id *ast.Ident;copy string}{{binding.Names[0],"x"},{cellType,"int"},{resultDef,"y"}}{
+  original:=row.id.Name;row.id.Name=row.copy;check();row.id.Name=original;restore()
+ }
+ t.Log("EXACT_SINGLE_CAPTURED_CELL_AND_RESULT_DECLARATION_RESTORED")
 }
 func TestTypedIRCapturedInterfaceCopiedTrapOrder(t *testing.T){
  typedIRErrorsJoinRequireOrdinaryProfile(t,false)
@@ -841,6 +856,11 @@ func TestTypedIRCapturedDormantMethodCopiedIdentity(t *testing.T){
  source.Info.Uses[recv]=otherNamed.Obj();reject();source.Info.Uses[recv]=oldUse;restore()
  tv,ok:=source.Info.Types[recv];if !ok||!tv.IsType(){t.Fatal("missing actual receiver type")}
  delete(source.Info.Types,recv);reject();source.Info.Types[recv]=tv;restore()
+ if decl.Type==nil||decl.Type.Params==nil||len(decl.Type.Params.List)!=1{t.Fatal("actual dormant method parameter")}
+ parameter,ok:=ast.Unparen(decl.Type.Params.List[0].Type).(*ast.Ident)
+ if !ok||parameter.Name!="int"{t.Fatal("actual dormant scalar method signature")}
+ parameter.Name="any";reject();parameter.Name="int";restore()
+ t.Log("EXACT_CAPTURED_DORMANT_METHOD_SIGNATURE_SOURCE_RESTORED")
  // Complete paired checked metadata retarget: two actual methods on
  // the same receiver, or the same-name/signature on different receivers.
  var sibling *types.Func
@@ -926,4 +946,193 @@ func TestTypedIRCapturedDormantMethodCarrierProductionParity(t *testing.T){
   })
  }
  if count!=3{t.Fatal("different exact matched dormant method production fixture roster",count)}
+}
+
+const typedIRMultiCapturedInterfaceForward=`package main
+func invoke(f func()) {
+    defer func(){ println("caught",recover()!=nil) }()
+    f()
+}
+func read[T any](v any) T { return v.(T) }
+func main() {
+    var a any = 17
+    invoke(func(){ x:=read[int](a); println(x) })
+    var b any = 17
+    invoke(func(){ read[bool](b) })
+    println("after")
+}
+`
+const typedIRMultiCapturedInterfaceReverse=`package main
+func invoke(f func()) {
+    defer func(){ println("caught",recover()!=nil) }()
+    f()
+}
+func read[T any](v any) T { return v.(T) }
+func main() {
+    var b any = 17
+    invoke(func(){ read[bool](b) })
+    var a any = 17
+    invoke(func(){ x:=read[int](a); println(x) })
+    println("after")
+}
+`
+
+// This was already an admissible captured-only constant expression family;
+// the fresh expression checker must retain it, not replace it by a
+// literal-only grammar.
+const typedIRMultiCapturedInterfaceFolded=`package main
+func invoke(f func()) {
+    defer func(){ println("caught",recover()!=nil) }()
+    f()
+}
+func read[T any](v any) T { return v.(T) }
+func main() {
+    var a any = 8 + 9
+    invoke(func(){ println("be"+"fore"); x:=read[int](a); println(x) })
+    var b any = 16 + 1
+    invoke(func(){ read[bool](b) })
+    println("after")
+}
+`
+
+func TestTypedIRMultiCapturedInterfaceSource(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,row:=range []struct{name,source string}{
+  {"forward",typedIRMultiCapturedInterfaceForward},
+  {"reverse",typedIRMultiCapturedInterfaceReverse},
+  {"folded",typedIRMultiCapturedInterfaceFolded},
+ }{for _,layout:=range []string{"default","readable"}{t.Run(row.name+"-"+layout,func(t *testing.T){
+  p:=readableStraightActualSource(t,row.source)
+  p.Compiler.typedIRReadableModules=layout=="readable";p.Compiler.typedIRReadableLocals=layout=="readable"
+  q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
+  if err!=nil||q==nil||verifyTypedIR(p)!=nil{t.Fatal("actual ordinary checked multi source",err)}
+  var stage string
+  plan:=prepareTypedIRRecoverObserved(p,q,func(s string){stage=s})
+  if plan==nil||plan.formals==nil||plan.transparent==nil||len(plan.formals.captured)!=2||
+     len(plan.formals.capturedOwners)!=1||len(plan.transparent.callers)!=3||len(plan.transparent.leaves)!=2||
+     len(plan.transparent.transfers)!=2||len(plan.literals)!=1||!plan.formals.current(p,q)||!plan.transparent.current(p,q){
+   t.Fatal("actual finite multi capture receipt",stage)
+  }
+  cells:=map[IRSymbolID]bool{}
+  owner:=p.Function(p.Entry)
+  for _,proof:=range plan.formals.captured{
+   if proof==nil||proof.owner!=owner||proof.carrier==nil||cells[proof.slot]{t.Fatal("actual distinct captured owner cells")}
+   cells[proof.slot]=true
+  }
+  for _,id:=range owner.CapturedCells{if !cells[id]{t.Fatal("unowned actual capture")}}
+  if err:=emitTypedIR(p,q);err!=nil{t.Fatal("actual finite multi capture emission",err)}
+  if len(p.Files)!=2||!bytes.Equal(p.Files[1].Source,[]byte(row.source)){t.Fatal("actual source custody")}
+ })}}
+}
+
+func TestTypedIRMultiCapturedInterfaceCopiedCustody(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,typedIRMultiCapturedInterfaceForward)
+ q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
+ if err!=nil||q==nil||verifyTypedIR(p)!=nil{t.Fatal("actual ordinary multi source",err)}
+ plan:=prepareTypedIRRecover(p,q)
+ if plan==nil||plan.formals==nil||plan.transparent==nil||len(plan.formals.captured)!=2{t.Fatal("actual multi receipt")}
+ var a,b *typedIRRecoverCapturedFormalReceipt
+ for _,proof:=range plan.formals.captured{
+  if a==nil{a=proof}else{b=proof}
+ }
+ if a.formation.index>b.formation.index{a,b=b,a}
+ check:=func(){
+  t.Helper()
+  if verifyTypedIR(p)!=nil{t.Fatal("copied ordinary-valid multi mutation invalid")}
+  if fresh,yes:=prepareTypedIRRecoverFormalWithCaptured(p,q,true);yes||fresh!=nil||plan.formals.current(p,q)||plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("copied multi source/physical receipt retained")}
+  e:=irRustEmitter{p:p,fn:a.owner,interfaces:q,recoverPlan:plan,block:a.formation.block,instructionIndex:a.formation.index}
+  if _,handled,err:=e.recoverInstruction(typedIRRecoverFormalAt(a.owner,a.formation));!handled||err==nil{t.Fatal("stale multi renderer accepted copied receipt")}
+ }
+ restore:=func(){t.Helper();if verifyTypedIR(p)!=nil||!plan.formals.current(p,q)||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual multi receipt not restored")}}
+ pkg:=p.SourcePackage(a.owner.Package)
+ arg,ok:=a.carrier.transfer.source.Args[0].(*ast.Ident)
+ if !ok||pkg.Info.Uses[arg]!=a.object||a.object==b.object{t.Fatal("actual source capture identities")}
+ // Equal typed but different original cell: the ordinary physical IR
+ // is unchanged and the old proof may not reuse stale checked source.
+ pkg.Info.Uses[arg]=b.object;check();pkg.Info.Uses[arg]=a.object;restore()
+ // Preserve actual lexical identity even when the checker Use and
+ // physical load remain unchanged after a same-width source rename.
+ oldArgName:=arg.Name
+ if len(oldArgName)!=len(b.object.Name())||oldArgName==b.object.Name(){t.Fatal("actual adjacent source capture names")}
+ arg.Name=b.object.Name();check();arg.Name=oldArgName;restore()
+ var resultPrint *ast.Ident
+ for _,stmt:=range a.target.Body.List{
+  expr,ok:=stmt.(*ast.ExprStmt);if !ok{continue}
+  call,ok:=ast.Unparen(expr.X).(*ast.CallExpr);if !ok||len(call.Args)!=1{continue}
+  fun,ok:=ast.Unparen(call.Fun).(*ast.Ident);if !ok||pkg.Info.Uses[fun]!=types.Universe.Lookup("println"){continue}
+  id,ok:=ast.Unparen(call.Args[0]).(*ast.Ident)
+  if !ok||resultPrint!=nil||id.Name!="x"||pkg.Info.Uses[id]==nil{t.Fatal("actual captured scalar result print")}
+  resultPrint=id
+ }
+ if resultPrint==nil||len(resultPrint.Name)!=len(oldArgName){t.Fatal("actual captured result print identity")}
+ oldResultName:=resultPrint.Name;resultPrint.Name=oldArgName;check();resultPrint.Name=oldResultName;restore()
+ t.Log("EXACT_CAPTURED_ONLY_ARGUMENT_AND_RESULT_LEXICAL_RESTORED")
+ var sample *IRInstr
+ for at,op:=range a.carrier.ownerData.operations{if op.Op==IRConst{if sample!=nil{t.Fatal("duplicate box sample")};sample=&at.owner.Blocks[at.block].Instrs[at.index]}}
+ if sample==nil||sample.Constant==nil{t.Fatal("missing actual box sample")}
+ oldConst:=sample.Constant;sample.Constant=constant.MakeInt64(19);check();sample.Constant=oldConst;restore()
+ // The live lexical initializer can change without changing the checked
+ // record, IR constant, span or any copied snapshot.
+ binding,ok:=a.carrier.binding.(*ast.ValueSpec)
+ if !ok||binding==nil||len(binding.Values)!=1{t.Fatal("actual captured-only initializer")}
+ literal,ok:=ast.Unparen(binding.Values[0]).(*ast.BasicLit)
+ if !ok||literal.Value!="17"{t.Fatal("actual captured-only direct literal")}
+ literal.Value="19";check();literal.Value="17";restore()
+ cellType,ok:=ast.Unparen(binding.Type).(*ast.Ident)
+ if !ok||cellType.Name!="any"||len(binding.Names)!=1||binding.Names[0].Name!=oldArgName{t.Fatal("actual multi captured source declaration")}
+ var resultDef *ast.Ident
+ for _,stmt:=range a.target.Body.List{
+  assign,ok:=stmt.(*ast.AssignStmt);if !ok||assign.Tok!=token.DEFINE||len(assign.Lhs)!=1{continue}
+  id,ok:=ast.Unparen(assign.Lhs[0]).(*ast.Ident);if !ok||id.Name!="x"||resultDef!=nil{t.Fatal("actual multi captured result definition")}
+  resultDef=id
+ }
+ if resultDef==nil{t.Fatal("missing actual multi result definition")}
+ for _,row:=range []struct{id *ast.Ident;copy string}{{binding.Names[0],b.object.Name()},{cellType,"int"},{resultDef,"y"}}{
+  original:=row.id.Name;if len(original)!=len(row.copy){t.Fatal("different copied live declaration span")}
+  row.id.Name=row.copy;check();row.id.Name=original;restore()
+ }
+ t.Log("EXACT_MULTI_CAPTURED_CELL_AND_RESULT_DECLARATION_RESTORED")
+ // A same-width spelling change must not borrow the cached explicit
+ // instantiated function reference or unchanged physical callee.
+ indexed,ok:=ast.Unparen(b.carrier.transfer.source.Fun).(*ast.IndexExpr)
+ if !ok{t.Fatal("actual captured-only explicit specialization")}
+ typeID,ok:=ast.Unparen(indexed.Index).(*ast.Ident)
+ if !ok||typeID.Name!="bool"{t.Fatal("actual captured-only bool specialization")}
+ typeID.Name="byte";check();typeID.Name="bool";restore()
+ t.Log("EXACT_CAPTURED_ONLY_LEXICAL_INITIALIZER_AND_TYPEARG_RESTORED")
+ ops:=a.owner.Blocks[1].Instrs
+ ai,az,bi,bz:=a.formation.index-4,a.transfer.index+1,b.formation.index-4,b.transfer.index+1
+ if ai<0||az!=bi||bz>len(ops)||ai>=az||bi>=bz{t.Fatal("actual adjacent independent binding/transfer groups")}
+ // Swap both complete physically independent groups without changing
+ // their individual producers/consumers. Source order must still hold.
+ copied:=append([]IRInstr(nil),ops[:ai]...)
+ copied=append(copied,ops[bi:bz]...)
+ copied=append(copied,ops[ai:az]...)
+ copied=append(copied,ops[bz:]...)
+ a.owner.Blocks[1].Instrs=copied;check();a.owner.Blocks[1].Instrs=ops;restore()
+}
+
+func TestTypedIRMultiCapturedInterfaceProductionParity(t *testing.T){
+ for _,row:=range []struct{name,source,stderr string}{
+  {"forward",typedIRMultiCapturedInterfaceForward,"17\ncaught false\ncaught true\nafter\n"},
+  {"reverse",typedIRMultiCapturedInterfaceReverse,"caught true\n17\ncaught false\nafter\n"},
+  {"folded",typedIRMultiCapturedInterfaceFolded,"before\n17\ncaught false\ncaught true\nafter\n"},
+ }{t.Run(row.name,func(t *testing.T){
+  module:="example.test/multi-captured-interface-"+row.name
+  alias:="multi_captured_interface_"+row.name
+  typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+   layout:"readable",canonicalRecover:true,
+   source:map[string]string{"go.mod":"module "+module+"\n\ngo 1.26.3\n","main.go":row.source},
+   aliases:map[string]string{module:alias},packages:map[string]string{"main.go":module},expectedExit:0,expectedStderr:row.stderr,
+   verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+    for _,dir:=range []string{plain,readable}{
+     body:=readFile(dir,"src/go/main.rs")
+     if bytes.Count(body,[]byte("crate::go_callable::Func::new(move"))!=2||
+        bytes.Count(body,[]byte("crate::go_recover::recover_interface_assertion("))!=2||
+        bytes.Count(body,[]byte("crate::go_recover::RecoveryLiteral::formed()"))!=1{t.Fatal("actual exact finite captured and deferred source roster")}
+    }
+   },
+  })
+ })}
 }
