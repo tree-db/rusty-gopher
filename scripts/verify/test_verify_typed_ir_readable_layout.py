@@ -99,6 +99,61 @@ class ReadableReceiptTest(unittest.TestCase):
                     path.write_text(json.dumps(receipt))
                     self.assertEqual(verify(root, manifest), original)
 
+    def test_readable_module_outer_attribute_edges(self):
+        manifest = {"files": [
+            {"go": "a/f.go", "rust": "src/go/a/f.rs", "package": "example.test/a"},
+            {"go": "b/f.go", "rust": "src/go/b/f.rs", "package": "example.test/b"}]}
+        receipt = {"schema": "go2rust-rust-layout/v1", "layout": "readable",
+                   "packages": [{"go_package": "example.test/a", "rust_module": "a"},
+                                {"go_package": "example.test/b", "rust_module": "b"}],
+                   "files": [{"go": row["go"], "rust": row["rust"],
+                              "go_package": row["package"], "rust_module": alias + "::leaf"}
+                             for row, alias in zip(manifest["files"], ("a", "b"))]}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            root_path = root / "src/main.rs"
+            original_root = "#![allow(dead_code)]\npub mod a;\npub mod b;\n"
+            linked = {root_path}
+            for alias in ("a", "b"):
+                counterpart = root / ("src/go/" + alias + "/f.rs")
+                counterpart.parent.mkdir(parents=True)
+                counterpart.write_text("// actual source counterpart\n")
+                wrapper = root / ("src/" + alias + ".rs")
+                wrapper.write_text('#[path = "go/' + alias + '/f.rs"]\nmod leaf;\n')
+                linked.update((wrapper, counterpart))
+            root_path.write_text(original_root)
+            (root / "go2rust-rust-layout.json").write_text(json.dumps(receipt))
+            original = verify(root, manifest)
+            require_linked(root, original, linked)
+            # Both wrappers remain linked, but root alias a loads b's
+            # physical wrapper and alias b loads a's.
+            for copied in ('#[path = "b.rs"]\npub mod a;\n#[path = "a.rs"]\npub mod b;\n',
+                           '#[cfg(any())]\npub mod a;\n#[path = "a.rs"]\npub mod replacement;\npub mod b;\n',
+                           original_root + '#[cfg(any())]\npub mod r#a;\n'):
+                root_path.write_text(copied)
+                require_linked(root, original, linked)
+                with self.assertRaises(RuntimeError):
+                    verify(root, manifest)
+                root_path.write_text(original_root)
+                self.assertEqual(verify(root, manifest), original)
+            wrapper = root / "src/a.rs"
+            original_wrapper = wrapper.read_text()
+            # Same counterpart is still linked under a replacement alias,
+            # not under the claimed a::leaf. Also refuse duplicates and
+            # alternate visibility/inline declarations of the alias.
+            for copied in ('#[cfg(any())]\n' + original_wrapper
+                           + '#[path = "go/a/f.rs"]\nmod replacement;\n',
+                           original_wrapper + '#[cfg(any())]\nmod r#leaf;\n',
+                           original_wrapper.replace("mod leaf;", "pub(crate) mod leaf;"),
+                           original_wrapper.replace("mod leaf;", "mod leaf {}")):
+                wrapper.write_text(copied)
+                require_linked(root, original, linked)
+                with self.assertRaises(RuntimeError):
+                    verify(root, manifest)
+                wrapper.write_text(original_wrapper)
+                self.assertEqual(verify(root, manifest), original)
+            require_linked(root, original, linked)
+
     def test_independent_native_source_and_cargo_custody(self):
         select = helpers["selected_production_sources"]
         check = helpers["require_production_counterparts"]

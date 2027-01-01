@@ -25,6 +25,7 @@ type irRustEmitter struct {
 	immediateSliceReads *typedIRImmediateSliceReadPlan // one actual ordinary emission; nil preserves old runtime
 	immediateFieldReads *typedIRImmediateFieldReadPlan // actual serial direct pointer-field value rows only
 	immediateFieldStores *typedIRImmediateFieldStorePlan // actual serial immediate discarded pointer-field Stores
+	identityPaths *typedIRIdentityPathPlan // exact surviving ordinary projected-place asset demand
 	byteRegion *typedIRByteRegionEmission // one optional checked ordinary source/IR region transaction
 	readableLocals bool
 	readableStatics *typedIRReadableStaticNames // one immutable actual package census per emission
@@ -77,6 +78,7 @@ type irRustEmitter struct {
 	plainScalarEnabled bool // actual serial ordinary whole-command scope
 	plainScalarSlots *typedIRPlainScalarSlots // one checked function frame only
 	plainByteHeaderSlots *typedIRPlainByteHeaderSlots // separately checked private by-value byte header formals
+	readonlyPointerFormals *typedIRReadonlyPointerFormalPlan // actual ordinary readonly by-value pointer carriers only
 	plainScalarBoolTemps *typedIRPlainScalarBoolTemps // exact private source/physical untyped boolean certificate
 	block IRBlockID
 	instructionIndex int
@@ -784,6 +786,10 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		// The ordinary non-Place branch would discard the argument text.
 		// Do not issue a symbolic occurrence for a non-emitted expression.
 		if e.localTemplate!=nil&&!e.memoryUsesPlaces(){continue}
+		if e.readonlyPointerFormals.raw(e,id)!=nil{
+			if e.readonlyPointerFormals.formal(e,id)==nil{return "",fmt.Errorf("different sealed readonly pointer formal identity")}
+			fmt.Fprintf(&b,"let mut %s = %s;\n",e.local(id),e.local(id));continue
+		}
 		init,handled,err:=e.memorySlotInit(id,e.local(id));if err!=nil{return "",err}
 		if handled{fmt.Fprintf(&b,"let mut %s = %s;\n",e.local(id),init)}
 	}
@@ -907,6 +913,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
             }
 			if e.readableSSA!=nil{x=e.readableSSA.finish(fn,block.ID,index,i,x)}
 			if e.readableSlots!=nil{x=e.readableSlots.finish(fn,block.ID,index,i,x)}
+			if err:=e.identityPaths.record(local,block.ID,index,i,start,x);err!=nil{return "",err}
 			b.WriteString(x)
 			if e.privateAppend!=nil{
 				if err:=e.privateAppend.record(e,block.ID,index,i,start,x);err!=nil{return "",err}
@@ -1130,6 +1137,10 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		e.plainScalarEnabled=typedIRPlainScalarCommand(e)
 		e.plainScalarBoolTemps=prepareTypedIRPlainScalarBoolTemps(e)
 		if diagnostics==nil{e.byteRegion=prepareTypedIRByteRegionEmission(e)}
+		e.readonlyPointerFormals=prepareTypedIRReadonlyPointerFormals(e)
+		// Region owns first refusal; pointer carriers retain their prior independent plan.
+		// Optional source-map capture is only a receipt, not an asset-selection condition.
+		if diagnostics==nil&&e.byteRegion==nil{e.identityPaths=newTypedIRIdentityPathPlan(e)}
 	}
 	if e.recoverPlan!=nil||e.fmtRecovery!=nil{root.WriteString("mod go_recover;\n");out["src/go_recover.rs"]=[]byte(typedIRRecoverRuntime)}
 	testMode:=len(p.TestRoots)!=0
@@ -1261,6 +1272,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 					if err:=sourceMap.record(rustPath,fid,fn,code.Len(),x);err!=nil{return err}
 				}
 				if ordinaryResource!=nil{if err:=ordinaryResource.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}}
+				if err:=e.identityPaths.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}
 				code.WriteString(x)
 				fmt.Fprintf(&module,"pub use self::%s::%s;\n",moduleName,e.unqualified(fn.Symbol))
 			}
@@ -1405,6 +1417,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if err:=e.immediateFieldReads.finish(out);err!=nil{return err}
 	if err:=e.immediateFieldStores.finish(out);err!=nil{return err}
 	if err:=e.byteRegion.finish(e,out);err!=nil{return err}
+	if err:=e.identityPaths.finish(e,out);err!=nil{return err}
 	if sourceMap!=nil{
 		// Maintenance and authenticated archive source append their
 		// exact ownership receipts after ordinary emission. Finish the

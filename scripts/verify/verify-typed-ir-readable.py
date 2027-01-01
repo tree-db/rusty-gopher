@@ -589,16 +589,49 @@ def readable_top_level_rust_tokens(raw):
 
 
 def readable_module_items(raw, *, public, path=None):
+    """Return only unique, unconditional emitted out-of-line modules.
+
+    Track the complete outer attribute list on each declaration, including
+    rejected declarations of the same alias. A flat dependency set cannot
+    prove which module alias loads a file. Rust tokens within comments,
+    literals, inner attributes or nested groups are already opaque.
+    """
     tokens = readable_top_level_rust_tokens(raw)
-    prefix = ["pub", "mod"] if public else ["mod"]
-    if path is not None:
-        prefix = ["#", ("[", ("path", "=", readable_rust_path_literal(path))), *prefix]
-    return [tokens[index + len(prefix)]
-            for index in range(len(tokens) - len(prefix) - 1)
-            if tokens[index:index + len(prefix)] == prefix
-            and isinstance(tokens[index + len(prefix)], str)
-            and re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", tokens[index + len(prefix)])
-            and tokens[index + len(prefix) + 1] == ";"]
+    declarations = {}
+    for index, token in enumerate(tokens):
+        if token != "mod" or index + 2 >= len(tokens):
+            continue
+        spelling, ending = tokens[index + 1:index + 3]
+        if (not isinstance(spelling, str)
+                or not re.fullmatch(r"(?:r#)?[A-Za-z_][A-Za-z_0-9]*", spelling)
+                or ending not in (";", ("{",))):
+            continue
+        # A raw identifier names the same alias as its plain counterpart,
+        # but the compiler emits only plain identifiers. Any alternate
+        # spelling or inline/restricted declaration still counts against
+        # the alias's uniqueness.
+        name = spelling.removeprefix("r#")
+        first = index
+        visibility = "private"
+        if first and tokens[first - 1] == "pub":
+            first -= 1
+            visibility = "public"
+        elif first >= 2 and tokens[first - 2:first] == ["pub", ("(",)]:
+            first -= 2
+            visibility = "restricted"
+        outer = []
+        while (first >= 2 and tokens[first - 2] == "#"
+               and isinstance(tokens[first - 1], tuple)
+               and tokens[first - 1][0] == "["):
+            outer.insert(0, tokens[first - 1])
+            first -= 2
+        declarations.setdefault(name, []).append(
+            (spelling, visibility, outer, ending))
+    expected_visibility = "public" if public else "private"
+    expected_outer = [] if path is None else [
+        ("[", ("path", "=", readable_rust_path_literal(path)))]
+    return [name for name, rows in declarations.items()
+            if rows == [(name, expected_visibility, expected_outer, ";")]]
 
 
 def verify_readable_layout(generated, manifest):
