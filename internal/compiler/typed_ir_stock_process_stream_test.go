@@ -131,10 +131,11 @@ func TestTypedIRInheritedProcessSourceQualification(t *testing.T){
     typedIRProcessProductControls(t,p,q,s)
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual inherited process source emission",err)}
     out:=p.Compiler.files
-    var receipt struct{Schema,Startup string;Operations []string;Independent []string `json:"independent_os_owners"`;Inherited []string `json:"inherited_stream_owners"`;Sites int `json:"stream_sites"`;Scope string `json:"supported_process_scope"`}
+    var receipt struct{Schema,Startup string;Operations []string;Independent []string `json:"independent_os_owners"`;Inherited []string `json:"inherited_stream_owners"`;Sites int `json:"stream_sites"`;Scope string `json:"supported_process_scope"`;Pins []string `json:"pinned_operation_source"`;Descriptors []string `json:"stream_descriptor_source_pins"`}
     if err=json.Unmarshal(out["go2rust-stock-process-exit.json"],&receipt);err!=nil||receipt.Schema!="go2rust-ordinary-process/v3"||receipt.Scope==""||receipt.Sites!=fixture.streams{t.Fatal("missing actual inherited process receipt",err)}
     if fixture.independent!=(len(receipt.Independent)==1)||fixture.independent!=strings.HasPrefix(receipt.Startup,"checked_direct_os_process_owner"){t.Fatal("different independent startup receipt")}
     if (fixture.streams>0)!=(len(receipt.Inherited)==1){t.Fatal("different actual inherited stream import owner")}
+    typedIRCheckInheritedDescriptorReceiptPins(t,receipt.Pins,receipt.Descriptors,fixture.streams>0)
     want:=0;if fixture.exit{want++};if fixture.streams>0{want++};if len(receipt.Operations)!=want{t.Fatal("different actual process operations",receipt.Operations)}
     rs:=out["src/go/main.rs"];if len(rs)==0||!bytes.HasPrefix(rs,[]byte("// Typed Go source counterpart: main.go\n")){t.Fatal("missing original caller Rust counterpart")}
     if fixture.exit!=bytes.Contains(rs,[]byte("::std::process::exit(__rg_exit_status)")){t.Fatal("different actual direct process exit renderer")}
@@ -253,6 +254,8 @@ func Say(){fmt.Println("other")}
         Scope string `json:"supported_process_scope"`
         Exit *string `json:"exit_status"`
         Hooks string `json:"test_coverage_and_race_hooks"`
+        Pins []string `json:"pinned_operation_source"`
+        Descriptors []string `json:"stream_descriptor_source_pins"`
        }
        if e!=nil||json.Unmarshal(raw,&receipt)!=nil{t.Fatal("missing actual inherited process receipt",e)}
        operations:=[]string{}
@@ -264,6 +267,7 @@ func Say(){fmt.Println("other")}
        if fixture.independent{if !reflect.DeepEqual(receipt.Independent,[]string{module}){t.Fatal("different independent process owner",receipt.Independent)}}else if len(receipt.Independent)!=0{t.Fatal("unexpected independent process owner",receipt.Independent)}
        if fixture.streams!=0{if receipt.Sites==nil||*receipt.Sites!=fixture.streams||!reflect.DeepEqual(receipt.Inherited,[]string{module}){t.Fatal("different inherited stream owner",receipt)}}else if receipt.Sites!=nil||len(receipt.Inherited)!=0{t.Fatal("unexpected inherited stream owner",receipt)}
        if fixture.status!=0{if receipt.Exit==nil||*receipt.Exit!="linux_amd64_int32_process_exit"{t.Fatal("different actual exit ABI",receipt.Exit)}}else if receipt.Exit!=nil{t.Fatal("unexpected actual exit ABI",receipt.Exit)}
+       typedIRCheckInheritedDescriptorReceiptPins(t,receipt.Pins,receipt.Descriptors,fixture.streams>0)
       }}
      },"",readable)
     })
@@ -295,4 +299,18 @@ func TestTypedIRImportOnlyProcessStreamsMustBeInactive(t *testing.T){
  }
  q.processStreams=nil
  inactive()
+}
+
+func typedIRCheckInheritedDescriptorReceiptPins(t *testing.T,pins,descriptors []string,active bool){
+ t.Helper()
+ if !active{if len(descriptors)!=0{t.Fatal("unexpected inherited stream descriptor source receipt",descriptors)};return}
+ want:=[]string{
+  "os/file.go=85a4adcd383c9947d6133b65ccd01e95b68ce1d07b8474b7b7aad8ca9f3b8139",
+  "os/file_unix.go=877dd004355c475e8805b5700061604558422da057037556e0cf6edeb36ab7ec",
+  "syscall/syscall_unix.go=31fd5823803feb47f4ea0f13d3e0db5bd3cc6e37467bbebd8abbba8467cb20a7",
+ }
+ if !reflect.DeepEqual(descriptors,want){t.Fatal("different exact inherited stream descriptor binding source receipt",descriptors)}
+ for _,pin:=range want{
+  if !typedIRProcessExitContainsOnce(pins,pin){t.Fatal("missing or duplicate exact inherited stream operation source binding",pin)}
+ }
 }

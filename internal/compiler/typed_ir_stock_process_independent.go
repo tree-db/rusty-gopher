@@ -17,8 +17,8 @@ import (
 )
 
 var typedIRIndependentProcessStartupPins=[]typedIRProcessExitSourcePin{
- {"os","os","file.go","85a4adcd383c9947d6133b65ccd01e95b68ce1d07b8474b7b7aad8ca9f3b8139",false},
- {"os","os","file_unix.go","877dd004355c475e8805b5700061604558422da057037556e0cf6edeb36ab7ec",false},
+ {"os","os","file.go",typedIRProcessDescriptorFileGoSHA,false},
+ {"os","os","file_unix.go",typedIRProcessDescriptorFileUnixSHA,false},
  {"os","os","dir_unix.go","0de1bd5b40affb85fb104b4f04589fcaad093cd4b8165f6b2161427f7935bad0",false},
  {"os","os","pidfd_linux.go","f2a7c0e31bda943d4e2151a61f6a9eb2084815ed5c887cc8aa4fd7506805de33",false},
  {"os","os","zero_copy_linux.go","6cada0ec33a15bc5be2710cf5404977d774525dc5150071d08f1e05f104c5e61",false},

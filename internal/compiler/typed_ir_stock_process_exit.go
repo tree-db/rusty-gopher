@@ -40,6 +40,33 @@ var typedIRProcessExitPins = []typedIRProcessExitSourcePin{
 	{"runtime", "runtime", "sys_linux_amd64.s", "98ec6f0afedcc07d64f94c299c201b1ca5e7d52f7ed284bf6782c5ca7b9760f2", true},
 }
 
+const (
+ typedIRProcessDescriptorFileGoSHA="85a4adcd383c9947d6133b65ccd01e95b68ce1d07b8474b7b7aad8ca9f3b8139"
+ typedIRProcessDescriptorFileUnixSHA="877dd004355c475e8805b5700061604558422da057037556e0cf6edeb36ab7ec"
+ typedIRProcessDescriptorSyscallUnixSHA="31fd5823803feb47f4ea0f13d3e0db5bd3cc6e37467bbebd8abbba8467cb20a7"
+)
+
+// The exact selected standard stream binding is independent of any
+// direct Exit operation. os/file.go initializes the canonical handles
+// from syscall descriptor constants; file_unix.go implements the actual
+// inherited NewFile binding, and syscall_unix.go defines 0/1/2.
+var typedIRProcessStreamDescriptorPins=[]typedIRProcessExitSourcePin{
+ {"os","os","file.go",typedIRProcessDescriptorFileGoSHA,false},
+ {"os","os","file_unix.go",typedIRProcessDescriptorFileUnixSHA,false},
+ {"syscall","syscall","syscall_unix.go",typedIRProcessDescriptorSyscallUnixSHA,false},
+}
+func authenticateTypedIRProcessStreamDescriptorBindings(profile *typedIRStockProfile)error{
+ for _,pin:=range typedIRProcessStreamDescriptorPins{
+  if _,err:=typedIRProcessExitPinned(profile,pin);err!=nil{return err}
+ }
+ return nil
+}
+func typedIRProcessStreamDescriptorReceiptPins()[]string{
+ pins:=make([]string,0,len(typedIRProcessStreamDescriptorPins))
+ for _,pin:=range typedIRProcessStreamDescriptorPins{pins=append(pins,pin.pkg+"/"+pin.file+"="+pin.digest)}
+ return pins
+}
+
 func typedIRProcessExitReadFile(dir, name string) ([]byte, error) {
 	if name == "" || name != filepath.Base(name) || strings.ContainsAny(name, "/\\\r\n\x00") {
 		return nil, fmt.Errorf("invalid selected process-exit source member")
@@ -600,6 +627,7 @@ func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProv
 	if err != nil {
 		return nil, err
 	}
+    if u.streams!=nil{if err=authenticateTypedIRProcessStreamDescriptorBindings(s.profile);err!=nil{return nil,err}}
     u.foldedOwners,err=u.prepareFoldedImportOwners()
     if err!=nil{return nil,err}
     if !u.exit&&u.args==nil&&len(u.foldedOwners)==0&&u.streams==nil{return nil,fmt.Errorf("missing actual source-only os.Args import owner")}
@@ -659,6 +687,7 @@ func (u *typedIRProcessExitProvider) revalidate(s *preparedTypedIRStock) error {
     for source,count:=range current{if u.foldedOwners[source]!=count{return fmt.Errorf("different actual final folded-only os.Args import owner")}}
     independent,err:=u.prepareIndependentStartup();if err!=nil||!u.independent.same(independent){return fmt.Errorf("different actual final independent process startup owner: %v",err)}
     if u.streams!=s.owner.processStreams{return fmt.Errorf("different actual final inherited process stream owner")}
+    if u.streams!=nil{if err:=authenticateTypedIRProcessStreamDescriptorBindings(s.profile);err!=nil{return err}}
     if err:=u.streams.revalidate(s);err!=nil{return err}
 	return u.checkedSourceCensus()
 }
@@ -697,13 +726,18 @@ func (u *typedIRProcessExitProvider) receipt(s *preparedTypedIRStock) ([]byte, e
    startup="checked_direct_os_process_owner_with_existing_iter_due_and_bounded_observable_startup"
    for _,pin:=range typedIRIndependentProcessStartupPins{pins=append(pins,pin.pkg+"/"+pin.file+"="+pin.digest)}
   }
+  var descriptorPins []string
+  if u.streams!=nil{
+   descriptorPins=typedIRProcessStreamDescriptorReceiptPins()
+   for _,pin:=range descriptorPins{if !typedIRProcessExitContainsOnce(pins,pin){pins=append(pins,pin)}}
+  }
   receipt:=map[string]any{"schema":"go2rust-ordinary-process/v3","operations":operation,"startup":startup,"owners":owners,
     "selected_source_hook_census_sha256":u.sourceProof,"pinned_operation_source":pins,
     "independent_os_owners":u.independent.ownerNames(),"inherited_stream_owners":u.streams.ownerNames(),
     "supported_process_scope":"ordinary inherited valid blocking standard descriptors; no observable descriptor manipulation, resource-limit or poller interactions, subprocess or runtime hook observation; not universal OS startup equivalence",
     "test_coverage_and_race_hooks":"absent_in_selected_ordinary_profile"}
   if u.exit{receipt["exit_status"]="linux_amd64_int32_process_exit"}
-  if u.streams!=nil{receipt["stream_sites"]=len(u.streams.sites)}
+  if u.streams!=nil{receipt["stream_sites"]=len(u.streams.sites);receipt["stream_descriptor_source_pins"]=descriptorPins}
   return json.MarshalIndent(receipt,"","  ")
  }
     if u.args!=nil{
