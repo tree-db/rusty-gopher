@@ -730,6 +730,7 @@ func loadTypedIRWithPrivateSDKSourceIntentDiagnostic(src,selector,tests,external
             l.pureSDK,err=prepareTypedIRInitializedSDKSource(l,environment,list,stockMetadata,stockCompiled,sdkIntent)
         }else{l.pureSDK,err=prepareTypedIRPureSDKDiagnosticSource(l,environment,list,stockMetadata,stockCompiled,sdkKey)}
         if err!=nil{return nil,err}
+        if sdkRequested!=""{if err=l.pureSDK.bindInitializedPublicSelection(probe,frozenExternalEnv,envArgs,listArgs,environment);err!=nil{return nil,err}}
         // Check and corroborate the canonical real source before any user
         // package can obtain an import object.
         if _,err=l.check(l.pureSDK.path);err!=nil{return nil,err}
@@ -1388,8 +1389,8 @@ func runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appen
 	if sdkRequested!=""{
 		sdk:=program.pureSDKDiagnostic
 		if err=sdk.addInitializedPublicReceipt(program,sdkRequested);err!=nil{fail("typed-ir-sdk-source-package",err.Error())}
-		if err=program.Compiler.publishFilesChecked(out,mode,func()error{
-			return sdk.validateInitializedPublicPublication(program,sdkRequested,out)
+		if err=program.Compiler.publishFilesCheckedStage(out,mode,func(stage string)error{
+			return sdk.validateInitializedStagedPublication(program,sdkRequested,out,stage)
 		});err!=nil{fail("typed-ir-publication",err.Error())}
 	}else if sdkKey!=""{
 		sdk:=program.pureSDKDiagnostic

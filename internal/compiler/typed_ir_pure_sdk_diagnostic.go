@@ -35,6 +35,7 @@ type typedIRPureSDKDiagnosticSource struct {
  initProof *typedIRSDKInitSourceProof // independent checked source and export receipt
  initializedPrepared *typedIRSDKInitPreparedOwner // exact privately committed ordinary phase
  initializedPublication *typedIRSDKInitializedOutputOwner // exact successful common emitter output, explicit product only
+ initializedSelection *typedIRSDKInitializedSelectionOwner // actual frozen public Go driver selection
  initializedIntent *typedIRSDKInitializedSourceIntent // immutable input provenance, not legacy package key
  initializedIntentDigest, initializedExportDigest string
 }
@@ -137,7 +138,7 @@ func typedIRPureSDKDiagnosticType(t types.Type)bool{
 }
 func (s *typedIRPureSDKDiagnosticSource)checkChecked(l *typedIRLoader)error{
  if s!=nil&&s.initializedIntent!=nil{return s.checkInitialized(l)}
- if s!=nil&&(len(s.initializedFiles)!=0||s.initProof!=nil||s.initializedPrepared!=nil||s.initializedPublication!=nil||s.initializedIntentDigest!=""||s.initializedExportDigest!=""){return fmt.Errorf("unexpected initialized SDK source class")}
+ if s!=nil&&(len(s.initializedFiles)!=0||s.initProof!=nil||s.initializedPrepared!=nil||s.initializedPublication!=nil||s.initializedSelection!=nil||s.initializedIntentDigest!=""||s.initializedExportDigest!=""){return fmt.Errorf("unexpected initialized SDK source class")}
  if s==nil||l==nil||l.pureSDK!=s||s.compiler!=l.c||l.c.pkgs[s.path]!=s.owner||s.owner.Type==nil||s.owner.Info==nil||s.owner.State!=2||s.owner.Module!=nil||s.owner.Type==s.exported||s.owner.Type.Path()!=s.path||!s.owner.Type.Complete()||len(s.owner.Type.Imports())!=0||len(s.owner.Info.InitOrder)!=0||len(s.owner.Files)!=1||s.owner.Files[0]!=s.file||!bytes.Equal(l.captured[s.file],s.raw){
   return fmt.Errorf("different actual checked pure SDK source")
  }
@@ -174,7 +175,7 @@ func (s *typedIRPureSDKDiagnosticSource)checkProgram(p *IRProgram)error{
   if s.initializedPrepared!=nil{return s.revalidateInitializedPrepared(p)}
   return s.checkInitializedProgram(p)
  }
- if s!=nil&&(len(s.initializedFiles)!=0||s.initProof!=nil||s.initializedPrepared!=nil||s.initializedPublication!=nil||s.initializedIntentDigest!=""||s.initializedExportDigest!=""){return fmt.Errorf("unexpected initialized SDK source class")}
+ if s!=nil&&(len(s.initializedFiles)!=0||s.initProof!=nil||s.initializedPrepared!=nil||s.initializedPublication!=nil||s.initializedSelection!=nil||s.initializedIntentDigest!=""||s.initializedExportDigest!=""){return fmt.Errorf("unexpected initialized SDK source class")}
  if s==nil||p==nil||p.pureSDKDiagnostic!=s||p.Compiler!=s.compiler||s.compiler.pkgs[s.path]!=s.owner||s.owner.Type!=s.checked||s.checked==nil||s.owner.Info==nil||s.owner.State!=2||s.checked==s.exported||p.StockPaths[s.path]||p.packageIDs[s.exported]!=0||len(s.owner.Info.InitOrder)!=0{
   return fmt.Errorf("different actual SDK program owner")
  }

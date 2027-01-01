@@ -8973,6 +8973,13 @@ func (c *Compiler) publishFiles(out, mode string) error {
 // path with no callback; this is not atomic protection against an
 // unrelated external mutation after validation.
 func (c *Compiler) publishFilesChecked(out, mode string, beforeRename func() error) error {
+	if beforeRename==nil{return c.publishFilesCheckedStage(out,mode,nil)}
+	return c.publishFilesCheckedStage(out,mode,func(string)error{return beforeRename()})
+}
+
+// The explicit SDK owner validates the actual private staging tree before
+// rename. Other publishers retain the existing callback and behavior.
+func (c *Compiler) publishFilesCheckedStage(out, mode string, beforeRename func(string) error) error {
 	dst, e := filepath.Abs(out)
 	if e != nil {
 		return e
@@ -9000,7 +9007,7 @@ func (c *Compiler) publishFilesChecked(out, mode string, beforeRename func() err
 		}
 	}
 	if beforeRename != nil {
-		if e = beforeRename(); e != nil {
+		if e = beforeRename(tmp); e != nil {
 			return e
 		}
 	}

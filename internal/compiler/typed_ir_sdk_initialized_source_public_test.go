@@ -221,5 +221,53 @@ func TestTypedIRSDKSourcePackagePublicationFreshness(t *testing.T){
  if s.validateInitializedPublicPublication(p,s.path,filepath.Join(dir,"inside"))==nil{t.Fatal("source-inside publication accepted")}
  if !reflect.DeepEqual(p.Compiler.files,baseline)||s.validateInitializedPublicPublication(p,s.path,out)!=nil{t.Fatal("actual selected SDK publication inverse")}
  if _,err:=os.Lstat(out);!os.IsNotExist(err){t.Fatal("read-only publication controls wrote output",err)}
+ // The output map and receipt are deliberately unchanged; mutate only
+ // actual private staged files after the initial positive stage check.
+ for _,fixture:=range []struct{name string;mutate func(string)error}{
+  {"body",func(stage string)error{path:=filepath.Join(stage,"src","main.rs");raw,e:=os.ReadFile(path);if e!=nil{return e};raw[len(raw)-1]^=1;return os.WriteFile(path,raw,0644)}},
+  {"extra",func(stage string)error{return os.WriteFile(filepath.Join(stage,"unexpected.rs"),[]byte("unexpected"),0644)}},
+  {"missing",func(stage string)error{return os.Remove(filepath.Join(stage,"src","main.rs"))}},
+  {"symlink",func(stage string)error{path:=filepath.Join(stage,"src","main.rs");if e:=os.Remove(path);e!=nil{return e};return os.Symlink(filepath.Join(stage,"Cargo.toml"),path)}},
+  {"extra-dir",func(stage string)error{return os.Mkdir(filepath.Join(stage,"unexpected-dir"),0700)}},
+ }{
+  dst:=filepath.Join(t.TempDir(),"out");reached:=false
+  err:=p.Compiler.publishFilesCheckedStage(dst,"none",func(stage string)error{
+   if e:=typedIRSDKInitializedStageFiles(stage,owner.final);e!=nil{return e}
+   if e:=fixture.mutate(stage);e!=nil{t.Fatal("could not mutate actual staged fixture",fixture.name,e)}
+   reached=true
+   return typedIRSDKInitializedStageFiles(stage,owner.final)
+  })
+  if !reached||err==nil||!reflect.DeepEqual(p.Compiler.files,baseline){t.Fatal("accepted different actual staged output",fixture.name,err)}
+  if _,e:=os.Lstat(dst);!os.IsNotExist(e){t.Fatal("refused staged output published",fixture.name,e)}
+ }
+ // A copied driver owner or mutated saved selected source order cannot
+ // authorize a new command, regardless of current physical SDK bytes.
+ selection:=s.initializedSelection
+ if selection==nil{t.Fatal("missing actual selected driver receipt")}
+ selectionCopy:=*selection;s.initializedSelection=&selectionCopy
+ if s.recheckInitializedPublicSelection()==nil{t.Fatal("accepted copied driver owner")}
+ s.initializedSelection=selection
+ savedCompiled:=selection.compiled
+ selection.compiled=append(append([]string(nil),savedCompiled...), "copied-sibling.go")
+ if s.recheckInitializedPublicSelection()==nil{t.Fatal("accepted different frozen driver roster")}
+ selection.compiled=savedCompiled
+ // New build-eligible sibling in an owned neutral module: actual Go driver
+ // selection first, copied test source only, then true fresh selection.
+ // No modification of the real SDK or private initial graph.
+ neutral:=typedIRSDKPackageTestSource(t,"package main\nfunc main(){}\n")
+ raw,e:=typedIRGoOutput(neutral,"list","-mod=readonly","-deps","-export","-compiled","-json",".");if e!=nil{t.Fatal(e)}
+ const neutralPath="example.test/selectedsdkproduct"
+ initialMeta,initialCompiled,e:=typedIRSDKInitializedSelectionRow(raw,neutralPath)
+ if e!=nil||len(initialCompiled)!=1||typedIRSDKInitializedCompareSelection(raw,neutralPath,initialMeta,initialCompiled)!=nil{t.Fatal("different initial neutral real Go selection",e)}
+ sibling:=filepath.Join(neutral,"sibling.go")
+ if e=os.WriteFile(sibling,[]byte("package main\nvar Added=1\n"),0600);e!=nil{t.Fatal(e)}
+ defer os.Remove(sibling)
+ changedRaw,e:=typedIRGoOutput(neutral,"list","-mod=readonly","-deps","-export","-compiled","-json",".");if e!=nil{t.Fatal(e)}
+ _,changedCompiled,e:=typedIRSDKInitializedSelectionRow(changedRaw,neutralPath)
+ if e!=nil||len(changedCompiled)!=2||typedIRSDKInitializedCompareSelection(changedRaw,neutralPath,initialMeta,initialCompiled)==nil{t.Fatal("accepted actual added build-eligible source sibling",e)}
+ if e=os.Remove(sibling);e!=nil{t.Fatal(e)}
+ restoredRaw,e:=typedIRGoOutput(neutral,"list","-mod=readonly","-deps","-export","-compiled","-json",".");if e!=nil||typedIRSDKInitializedCompareSelection(restoredRaw,neutralPath,initialMeta,initialCompiled)!=nil{t.Fatal("different actual restored neutral driver source selection",e)}
+ if s.validateInitializedPublicPublication(p,s.path,out)!=nil||!reflect.DeepEqual(p.Compiler.files,baseline){t.Fatal("different physical/driver controls inverse")}
+ t.Log("SDK_SOURCE_PACKAGE_STAGED_COPIED restored=5 DRIVER_COPIED restored=2 SIBLING restored=1")
  t.Log("SDK_SOURCE_PACKAGE_EMISSION_COPIED restored=5 PUBLICATION_COPIED restored=13")
 }
