@@ -848,6 +848,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	var valuePrelude []string
 	if e.readableSSA!=nil{valuePrelude=make([]string,len(fn.Values))}
 	for _,v:=range fn.Values[1:]{
+		if e.interfaces!=nil&&e.interfaces.processStreams.ownsValue(fn,v.ID){fmt.Fprintf(&b,"let mut %s: Option<crate::go_process_stream::InheritedStream> = None;\n",e.value(v.ID));continue}
 		if e.atomicInt32Owner().globalValue(fn,v.ID){fmt.Fprintf(&b,"let mut %s: Option<&'static std::sync::atomic::AtomicI32> = None;\n",e.value(v.ID));continue}
         if e.recoverPlan.literalValue(fn,v.ID){fmt.Fprintf(&b,"let mut %s: crate::go_recover::RecoveryLiteral = crate::go_recover::RecoveryLiteral::default();\n",e.value(v.ID));continue}
 		local:=e;local.parentHeader=e.sharedPointers.headers().value(fn,v.ID)
@@ -1168,8 +1169,8 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		groups:=[][]IRSymbolID{fn.Params,fn.Results,fn.Locals,fn.Captures,fn.CapturedCells}
 		if fn.Receiver!=0{groups=append(groups,[]IRSymbolID{fn.Receiver})}
 		for _,group:=range groups{for _,s:=range group{roots=append(roots,p.Symbols[s].Type)}}
-		for _,v:=range fn.Values[1:]{roots=append(roots,v.Type)}
-		for _,v:=range fn.Places[1:]{roots=append(roots,v.Type)}
+		for _,v:=range fn.Values[1:]{if !interfaces.processStreams.ownsValue(fn,v.ID){roots=append(roots,v.Type)}}
+		for _,v:=range fn.Places[1:]{if !interfaces.processStreams.ownsPlace(fn,v.ID){roots=append(roots,v.Type)}}
 	}
 	for _,pkg:=range p.Packages[1:]{
 		// Even a type-only/blank import initializes the imported package.
