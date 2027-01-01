@@ -1,0 +1,53 @@
+{
+  "schema": "rusty-gopher/selected-ordinary-parity/v1",
+  "scope": "Historical measured neutral authored fixture, independently verified retained-source qualification. Not a current hosted CI or untouched upstream program claim. No allocator growth admission.",
+  "source": {
+    "module": "example.invalid/ordinary-local-descriptor",
+    "mainGo": {
+      "bytes": 904,
+      "sha256": "2f5298fc96222611172ccd53b74e5c7126e3c0b47aa9e9b9dcfa03d84766957d"
+    },
+    "goMod": {
+      "bytes": 60,
+      "sha256": "fc407108dd526a0d258f5a38f2c598ed5f9a7c87d1d92dfaf51e90eb02d0e293"
+    }
+  },
+  "native": {
+    "protected": "986264d371e35302f1fed0cd83dd93aef86d8cee",
+    "status": 0,
+    "stdoutBytes": 0,
+    "stderrBytes": 99,
+    "stderrSHA256": "2cdf494ef7c22cd2178a2c030d2fbaa3b7eeaeb39acf3363ee9aa70f31820f0e",
+    "rows": 6
+  },
+  "candidate": {
+    "protected": "b14e9a2e83ede19fcf6dcb1a51dd6a0200373f17",
+    "tree": "3ae3068aa5cf08c6b5ccd286ba05460b6617fb8b",
+    "focusedGoRoots": 7,
+    "focusedGoChildren": 44,
+    "focusedGoPassed": 51,
+    "sourceDefault": 0,
+    "sourceReadable": 0,
+    "sourceFilesPerLayout": 19,
+    "actualNoGrowthAppendValueCalls": 2,
+    "actualNoGrowthAppendSliceCalls": 1,
+    "heapGrowthProfileAbsent": true
+  },
+  "retainedRust": {
+    "archiveBytes": 178707,
+    "archiveSHA256": "8f5b9855f87369232938359827f0e3a66362d01656a32d12df3529e512328597",
+    "archiveMembers": 61,
+    "actualRust": "1.93.1-x86_64-unknown-linux-gnu",
+    "modes": [
+      "default/debug",
+      "default/release",
+      "readable/debug",
+      "readable/release"
+    ],
+    "linkedRustPathsPerMode": 13,
+    "sameNativeStatusAndStreamsAllFour": true,
+    "goRuntimeNotLinked": true,
+    "sourceNativeReplay": false
+  },
+  "futureBoundary": "Unknown geometry, escaped headers and known growth are not admitted by this proof. Untouched Go bug428 additionally requires actual sampled reaching definition and checked len-derived bounds."
+}
