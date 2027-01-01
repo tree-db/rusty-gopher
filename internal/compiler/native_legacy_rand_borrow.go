@@ -120,6 +120,16 @@ func inspectLegacyRandBorrowFormal(p *Package, file *ast.File, d *ast.FuncDecl) 
 		switch n := node.(type) {
 		case *ast.FuncLit, *ast.GoStmt, *ast.DeferStmt:
 			return nil
+		case *ast.RangeStmt:
+			// Function-valued range implicitly invokes an iterator even
+			// when the source expression contains no explicit CallExpr.
+			t := p.Info.TypeOf(n.X)
+			if t == nil {
+				return nil
+			}
+			if _, callable := t.Underlying().(*types.Signature); callable {
+				return nil
+			}
 		case *ast.CallExpr:
 			if id := legacyRandBorrowIntn(p, n, q.formal); id != nil {
 				q.calls[n], allowed[id] = id, true

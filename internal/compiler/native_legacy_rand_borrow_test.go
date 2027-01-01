@@ -142,6 +142,8 @@ func TestNativeLegacyRandBorrowedFormalRefusesUnclosedUses(t *testing.T) {
 		{"self recursion with fresh owner", rewrite(body, "if n<0 { own:=rand.New(rand.NewSource(5)); return take(own,n+1) }; "+body)},
 		{"mutual recursion with fresh owner", rewrite(body, "if n<0 { return hop(n+1) }; "+body) + "\nfunc hop(n int) int64 { own:=rand.New(rand.NewSource(5)); return take(own,n) }\n"},
 		{"indirect local call", rewrite(body, "f:=hop; if n<0 { return f(n+1) }; "+body) + "\nfunc hop(n int) int64 { own:=rand.New(rand.NewSource(5)); return take(own,n) }\n"},
+		{"implicit bare function range", rewrite(body, "for v:=range each { _=v }; "+body) + "\nfunc each(yield func(int) bool){ _=yield(1) }\n"},
+		{"implicit named function range", rewrite(body, "for v:=range iterator { _=v }; "+body) + "\ntype sourceFn func(func(int) bool)\nfunc each(yield func(int) bool){ _=yield(1) }\nvar iterator sourceFn=each\n"},
 		{"aliased actual", rewrite(caller, "alias:=r; first:=take(alias,3)")},
 		{"nil actual site", rewrite(caller, "_=take(nil,1); "+caller)},
 		{"effectful sibling", rewrite(caller, "first:=take(r,extra())") + "\nfunc extra() int { return 3 }\n"},
@@ -157,6 +159,20 @@ func TestNativeLegacyRandBorrowedFormalRefusesUnclosedUses(t *testing.T) {
 				t.Fatalf("unclosed use must not obtain partial private borrow authority: %#v", reject)
 			}
 		})
+	}
+}
+
+func TestNativeLegacyRandBorrowedFormalOrdinaryRangesRemainLeaves(t *testing.T) {
+	for _, body := range []string{
+		"for i:=range 3 { _=i }; var acc int64",
+		"for _,v:=range []int{0,1} { _=v }; var acc int64",
+	} {
+		src := strings.Replace(borrowedRandFixture, "var acc int64", body, 1)
+		c, _ := borrowedRandCompiler(t, src)
+		if got := borrowedRandCollect(c); got != nil || len(c.legacyRandBorrowFunctions) != 1 ||
+			len(c.legacyRandBorrowCalls) != 4 {
+			t.Fatalf("ordinary noncallable range must preserve the exact borrow owner: %s: %#v", body, got)
+		}
 	}
 }
 
