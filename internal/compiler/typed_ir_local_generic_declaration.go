@@ -20,6 +20,7 @@ type typedIRLocalGenericRHSSource struct{
  path []typedIRLocalGenericASTSourceNode // exact function body through TypeSpec
  subtree []typedIRLocalGenericASTSourceNode
  bindings []typedIRLocalGenericASTBinding
+ bodyReceipt *typedIRLocalGenericBodyReceipt
 }
 type typedIRLocalGenericASTSourceNode struct {
  node ast.Node
@@ -218,6 +219,7 @@ func typedIRCaptureLocalGenericSources(files []*ast.File,info *types.Info)map[*a
    return true
   })
  }
+ typedIRCaptureLocalGenericBodies(out,info)
  return out
 }
 

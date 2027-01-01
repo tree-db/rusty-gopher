@@ -228,9 +228,8 @@ func TestTypedIRRangePhysicalComplexStorageOriginalNextGate(t *testing.T){
   if typ==nil||!types.Identical(raw,typ)||!typedIRContainsComplex(typ,map[types.Type]bool{})||typedIRRangePhysicalContainsComplex(typ){t.Fatal("actual original range metadata/storage classification")}
  }
  t.Log("RANGE_PHYSICAL_ORIGINAL_METADATA_ACTUAL ranges=2 latent-method=1 old=true physical=false")
- // The source graph lowers concrete instances in dependency/discovery
- // order, not textual file order. Bind the independently observed
- // next source refusal to the original live local generic type-use site.
+ // Preserve the original checked local family source ownership as the
+ // formerly refused demand now lowers through the ordinary graph.
  fOrigin,ok:=pkg.Type.Scope().Lookup("F").(*types.Func)
  if !ok||fOrigin==nil{t.Fatal("actual original generic function owner")}
  var fDecl *ast.FuncDecl
@@ -263,11 +262,18 @@ func TestTypedIRRangePhysicalComplexStorageOriginalNextGate(t *testing.T){
  prior:=p.Compiler.fs.PositionFor(first.Pos(),false)
  demand:=p.Compiler.fs.PositionFor(site.Pos(),false)
  if !prior.IsValid()||prior.Line!=113||!demand.IsValid()||demand.Line!=73||demand.Column!=14||demand.Filename!=prior.Filename{t.Fatal("different original source gate positions")}
- if err=lowerTypedIRInstances(p,b);err==nil{t.Fatal("expected separately unsupported concrete local generic family pending its own ordinary feature")}
- failure,ok:=err.(irLowerFailure)
- if !ok||!failure.source.IsValid()||failure.source.Filename!=demand.Filename||failure.source.Offset!=demand.Offset||
-    failure.reason!="generic local type with its own type parameters is not yet lowered: T"{t.Fatal("different actual original next concrete family gate",err)}
- t.Log("RANGE_PHYSICAL_ORIGINAL_NEXT_LOWER_STOP",err)
+ if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal("actual original graph lower",err)}
+ if err=verifyTypedIR(p);err!=nil{t.Fatal("actual original physical graph verify",err)}
+ concrete:=0
+ for _,inst:=range b.Graph.Instances(){
+  if inst.Origin!=fOrigin{continue}
+  if inst.Decl!=fDecl||inst.Package!=pkg{t.Fatal("different actual original concrete owner")}
+  actual,e:=b.Graph.ActualType(inst.ID,use.Type)
+  if e!=nil||actual==nil{t.Fatal("actual original concrete type demand",e)}
+  concrete++
+ }
+ if concrete!=11{t.Fatal("different original concrete F type count",concrete)}
+ t.Log("RANGE_PHYSICAL_ORIGINAL_GRAPH_VERIFIED concrete=11")
 }
 
 // Independent checked-source storage classifier roster, not a claim that

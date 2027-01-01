@@ -1,0 +1,152 @@
+{
+  "schema": "rusty-gopher-ordinary-concrete-generic-local-family-qualification/v1",
+  "scope": "Independent complete neutral ordinary program; no reflect or fmt dependency. Measured on the same seven implementation/test leaves before adding this durable regression. Required hosted CI remains separate for the final tree.",
+  "base": "b14e9a2e83ede19fcf6dcb1a51dd6a0200373f17",
+  "measuredCandidateTree": "9a240faa860c448adad2665b04a3e0cd84b9a772",
+  "source": {
+    "path": "testdata/typed_ir/concrete_local_generic_family/neutral.go",
+    "bytes": 600,
+    "sha256": "ffba080c10abaaabcd6d043a57fd4515af705fa759c2594add436d118db08d0a",
+    "moduleBytes": 64,
+    "moduleSha256": "7aecd35469e0cf53b54704de20380cb29b5f584daae128b569288b5c1a0223a1"
+  },
+  "native": {
+    "binary": [
+      1822375,
+      "aef47685a757e56a2a34597c7e98ff36ec6d182ae2f76a597e1fa184a1b940cb"
+    ],
+    "predicted_match": true,
+    "status": 0,
+    "stderr": "11 23 37 41 43\n11 23 37 41 43\n11 23 37 41 43\n",
+    "stdout": [
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ]
+  },
+  "sourceLayouts": {
+    "default": {
+      "status": 0,
+      "files": 19,
+      "rustFiles": 13,
+      "counterpart": "src/go/neutral.rs",
+      "counterpartSha256": "a518ca1114f23bb0806c87316418d404ec7a377e8fb04c8992018c57c59e4f01",
+      "typedIR": {
+        "backend": "typed-ir",
+        "blocks": 9,
+        "closure_bodies": 0,
+        "concrete_instances": 9,
+        "declared_functions": 3,
+        "files": 1,
+        "functions": 9,
+        "legacy_fallback": false,
+        "operations": 112,
+        "original_test_roots": 0,
+        "package_initializers": 0,
+        "packages": 1,
+        "schema": "go2rust-typed-ir/v1"
+      }
+    },
+    "readable": {
+      "status": 0,
+      "files": 19,
+      "rustFiles": 13,
+      "counterpart": "src/go/neutral.rs",
+      "counterpartSha256": "b9f6c4227461932b4015b9c9438e766882921bc70349c72018f4b97e2183cf55",
+      "typedIR": {
+        "backend": "typed-ir",
+        "blocks": 9,
+        "closure_bodies": 0,
+        "concrete_instances": 9,
+        "declared_functions": 3,
+        "files": 1,
+        "functions": 9,
+        "legacy_fallback": false,
+        "operations": 112,
+        "original_test_roots": 0,
+        "package_initializers": 0,
+        "packages": 1,
+        "schema": "go2rust-typed-ir/v1"
+      }
+    }
+  },
+  "retainedArchive": {
+    "bytes": 128086,
+    "sha256": "1272b490a5e614d4fbfae3b698ca208c64df52489e96144f5c6186d4ee75fc1f",
+    "regular": 45,
+    "dirs": 9,
+    "members": 54
+  },
+  "linkedModes": [
+    {
+      "layout": "default",
+      "profile": "debug",
+      "buildStatus": 0,
+      "runStatus": 0,
+      "binarySha256": "85f19bfa75dc50a2a3ba46cade07650343b9e9d003f5fdcdc7889cbd2029f352",
+      "depInfoBytes": 1335,
+      "depInfoSha256": "8f7056f827ed615f4489f8f9fa2e22e63cc4c9feb43084c285a7a1bccd5f9e28",
+      "linkedGoCounterpartSha256": "a518ca1114f23bb0806c87316418d404ec7a377e8fb04c8992018c57c59e4f01",
+      "linkedRustFiles": 13,
+      "stderrSha256": "60800fbb951f3c73ac69a5acff75caecfd595df348760726d24ea9662979652c",
+      "stdoutBytes": 0,
+      "stderrBytes": 45,
+      "noGoELF": true
+    },
+    {
+      "layout": "default",
+      "profile": "release",
+      "buildStatus": 0,
+      "runStatus": 0,
+      "binarySha256": "9b245db1497c81d996c419f1dcde489f5c1c80596b8b6936dbf566c4512ba58f",
+      "depInfoBytes": 1339,
+      "depInfoSha256": "47e10191e8bee9d9e6521534f2f5659e2443b826e164d86cff618926a205cad5",
+      "linkedGoCounterpartSha256": "a518ca1114f23bb0806c87316418d404ec7a377e8fb04c8992018c57c59e4f01",
+      "linkedRustFiles": 13,
+      "stderrSha256": "60800fbb951f3c73ac69a5acff75caecfd595df348760726d24ea9662979652c",
+      "stdoutBytes": 0,
+      "stderrBytes": 45,
+      "noGoELF": true
+    },
+    {
+      "layout": "readable",
+      "profile": "debug",
+      "buildStatus": 0,
+      "runStatus": 0,
+      "binarySha256": "275c0bba5ebd074af8d21bdfddb5490b1b53621f7f5da5b65c36128878cb9534",
+      "depInfoBytes": 1363,
+      "depInfoSha256": "f12608cbf4fa153b6cb003cf05e453742409caac9f2d124460478bf0c3570a58",
+      "linkedGoCounterpartSha256": "b9f6c4227461932b4015b9c9438e766882921bc70349c72018f4b97e2183cf55",
+      "linkedRustFiles": 13,
+      "stderrSha256": "60800fbb951f3c73ac69a5acff75caecfd595df348760726d24ea9662979652c",
+      "stdoutBytes": 0,
+      "stderrBytes": 45,
+      "noGoELF": true
+    },
+    {
+      "layout": "readable",
+      "profile": "release",
+      "buildStatus": 0,
+      "runStatus": 0,
+      "binarySha256": "6f560426815b434ff863e507b8814fdc5b7de9ec2b5c4adbc4ab6274d0b36b09",
+      "depInfoBytes": 1367,
+      "depInfoSha256": "daf2ea3396e44a5fb7303f8cfff177423e15eaeefebc9522dbddebdaf91ceb3c",
+      "linkedGoCounterpartSha256": "b9f6c4227461932b4015b9c9438e766882921bc70349c72018f4b97e2183cf55",
+      "linkedRustFiles": 13,
+      "stderrSha256": "60800fbb951f3c73ac69a5acff75caecfd595df348760726d24ea9662979652c",
+      "stdoutBytes": 0,
+      "stderrBytes": 45,
+      "noGoELF": true
+    }
+  ],
+  "originalBoundary": {
+    "source": "Go1.26.3 test/typeparam/nested.go (unchanged)",
+    "sourceSha256": "d5877d1c406147c4e9a7b549acc5e17daea98b4858322998e5f176d1cf584113",
+    "nativeStatus": 0,
+    "nativeStdoutBytes": 143,
+    "nativeStdoutSha256": "f6d328baf71a86d094c1c6df940d2b49ad55ac26677bca503b1d20523784803e",
+    "actualOrdinaryDefaultStatus": 2,
+    "actualOrdinaryReadableStatus": 2,
+    "diagnostic": "native fmt dynamic nonlocal storage is not yet proved: native fmt immutable range field: different selected interface place",
+    "noOriginalRustClaim": true
+  }
+}
