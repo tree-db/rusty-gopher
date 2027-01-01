@@ -308,6 +308,27 @@ func TestTypedIRSDKSourcePackagePublicationFreshness(t *testing.T){
   if !reached||err==nil||!strings.Contains(err.Error(),fixture.reason)||!reflect.DeepEqual(p.Compiler.files,baseline){t.Fatal("accepted different actual caller/module",fixture.name,err)}
   if _,e:=os.Lstat(dst);!os.IsNotExist(e){t.Fatal("refused caller/module output published",fixture.name,e)}
  }
+ // The same real frozen Go driver has already returned when the owned caller
+ // changes. Driver row names and the immutable staged bytes alone cannot
+ // detect a body edit; exercise the exact final publication phase.
+ callerFile:=filepath.Join(dir,"main.go")
+ callerRaw,e:=os.ReadFile(callerFile);if e!=nil{t.Fatal(e)}
+ postDriverCaller:=bytes.Replace(callerRaw,[]byte("aλ"),[]byte("bλ"),1)
+ if bytes.Equal(postDriverCaller,callerRaw)||len(postDriverCaller)!=len(callerRaw){t.Fatal("missing owned caller body edit")}
+ postDriverDst:=filepath.Join(t.TempDir(),"out");postDriverReached:=false
+ e=p.Compiler.publishFilesCheckedStage(postDriverDst,"none",func(stage string)error{
+  if err:=s.validateInitializedPublicPublication(p,s.path,postDriverDst);err!=nil{return err}
+  if err:=s.recheckInitializedPublicSelection();err!=nil{return err}
+  if err:=os.WriteFile(callerFile,postDriverCaller,0600);err!=nil{t.Fatal(err)}
+  defer func(){if err:=os.WriteFile(callerFile,callerRaw,0600);err!=nil{t.Fatal("could not restore actual caller after driver return",err)}}()
+  postDriverReached=true
+  if err:=typedIRSDKInitializedStageFiles(stage,owner.final);err!=nil{t.Fatal("unexpected staged output change",err)}
+  return s.validateInitializedStagedSnapshot(p,stage)
+ })
+ if !postDriverReached||e==nil||!strings.Contains(e.Error(),"source changed during translation")||!reflect.DeepEqual(p.Compiler.files,baseline){t.Fatal("accepted caller body changed after driver return",e)}
+ if _,err:=os.Lstat(postDriverDst);!os.IsNotExist(err){t.Fatal("refused post-driver caller output published",err)}
+ if p.checkSourceSnapshot()!=nil{t.Fatal("actual post-driver caller body inverse")}
+ t.Log("SDK_SOURCE_PACKAGE_POST_DRIVER_CALLER restored=1")
  if s.recheckInitializedPublicSelection()!=nil||s.validateInitializedPublicPublication(p,s.path,out)!=nil||!reflect.DeepEqual(p.Compiler.files,baseline){t.Fatal("actual caller selection/module inverse")}
  t.Log("SDK_SOURCE_PACKAGE_STAGED_COPIED restored=5 DRIVER_COPIED restored=2 SIBLING restored=1")
  t.Log("SDK_SOURCE_PACKAGE_CALLER_COPIED restored=2 CALLER_ACTUAL restored=3")

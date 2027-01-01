@@ -285,6 +285,12 @@ func typedIRSDKInitializedStageFiles(stage string,expected map[string]typedIRSDK
 func(s *typedIRPureSDKDiagnosticSource)validateInitializedStagedPublication(p *IRProgram,path,out,stage string)error{
  if e:=s.validateInitializedPublicPublication(p,path,out);e!=nil{return e}
  if e:=s.recheckInitializedPublicSelection();e!=nil{return e}
+ return s.validateInitializedStagedSnapshot(p,stage)
+}
+// The external driver can take time. Check the original physical source
+// snapshot again after it returns, before the final staged output validation.
+func(s *typedIRPureSDKDiagnosticSource)validateInitializedStagedSnapshot(p *IRProgram,stage string)error{
+ if e:=p.checkSourceSnapshot();e!=nil{return e}
  return typedIRSDKInitializedStageFiles(stage,s.initializedPublication.final)
 }
 
