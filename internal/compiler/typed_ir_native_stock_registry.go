@@ -83,6 +83,7 @@ type preparedTypedIRStock struct {
     randUsed bool
     atomics *typedIRAtomicUint64Provider
     waitGroup *typedIRWaitGroupProvider
+    syncStartup *typedIRSyncStartup
 }
 
 // The registry supplies actual prepared stock actions in dependency
@@ -98,8 +99,11 @@ type typedIRStockStartupAction interface {
     revalidate()error
 }
 func(s *preparedTypedIRStock) initializationActions()[]typedIRStockStartupAction{
-    if s==nil||s.iterStartup==nil{return nil}
-    return []typedIRStockStartupAction{s.iterStartup}
+    if s==nil{return nil}
+    var actions []typedIRStockStartupAction
+    if s.iterStartup!=nil{actions=append(actions,s.iterStartup)}
+    if s.syncStartup!=nil{actions=append(actions,s.syncStartup)}
+    return actions
 }
 
 // Several actual native providers can use the same selected stock
@@ -203,6 +207,7 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     }
     s.atomics,err=prepareTypedIRAtomicUint64Provider(p,profile,b);if err!=nil{return nil,err}
     s.waitGroup,err=prepareTypedIRWaitGroup(s);if err!=nil{return nil,err}
+    s.syncStartup,err=prepareTypedIRSyncStartup(s);if err!=nil{return nil,err}
     s.bits,err=prepareTypedIRBitsProvider(p,bitsProfile);if err!=nil{return nil,err}
     s.mathPure,err=prepareTypedIRMathPureProvider(p,profile);if err!=nil{return nil,err}
     if directBytes{
@@ -467,6 +472,11 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         fmt.Fprintf(root,"mod %s;\n",module);out[path]=body
         return nil
     }
+    if s.waitGroup!=nil{
+        if s.syncStartup==nil{return fmt.Errorf("missing represented sync startup action")}
+        if err:=s.syncStartup.revalidate();err!=nil{return err}
+        if err:=add("go_sync_startup",typedIRSyncStartupRust);err!=nil{return err}
+    }else if s.syncStartup!=nil{return fmt.Errorf("unowned represented sync startup action")}
     if s.utf8!=nil{
         body,err:=s.utf8.asset();if err!=nil{return err}
         if err=add("go_native_utf8_string",body);err!=nil{return err}
