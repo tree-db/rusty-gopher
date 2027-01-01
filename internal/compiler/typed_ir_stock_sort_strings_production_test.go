@@ -158,7 +158,7 @@ func TestTypedIRStockSortStringsOrdinaryProductionParity(t *testing.T){
 // occurrence, not merely the same final []string argument descriptor.
 func TestTypedIRStockSortStringsActualSourceAndPhysicalReceipt(t *testing.T){
     for _,c:=range []struct{name,source string;ints,strs int}{
-        {"strings-only",typedIRSortStringsNeutralSource,0,5},
+        {"strings-only",strings.ReplaceAll(typedIRSortStringsNeutralSource,"alias","peer"),0,5},
         {"mixed",typedIRSortStringsMixedSource,1,1},
     }{t.Run(c.name,func(t *testing.T){
         typedIRSortStringsRequiredProfile(t)
@@ -214,7 +214,7 @@ func TestTypedIRStockSortStringsActualSourceAndPhysicalReceipt(t *testing.T){
         if id==nil||originalVar==nil{t.Fatal("missing actual view lexical variable")}
         var aliasVar *types.Var
         for ident,obj:=range view.source.Info.Uses{
-            if ident.Name=="alias"{if v,ok:=obj.(*types.Var);ok&&v!=nil{if aliasVar!=nil&&aliasVar!=v{t.Fatal("duplicate alias source owner")};aliasVar=v}}
+            if ident.Name=="peer"{if v,ok:=obj.(*types.Var);ok&&v!=nil{if aliasVar!=nil&&aliasVar!=v{t.Fatal("duplicate alias source owner")};aliasVar=v}}
         }
         if aliasVar==nil||aliasVar==originalVar||!types.Identical(aliasVar.Type(),originalVar.Type()){t.Fatal("missing actual alternate same-type variable")}
         var placeID IRPlaceID
@@ -228,6 +228,19 @@ func TestTypedIRStockSortStringsActualSourceAndPhysicalReceipt(t *testing.T){
         copied:=place;copied.Symbol=aliasSlot;f.Places[placeID]=copied;view.source.Info.Uses[id]=aliasVar
         // Both copied semantic ledgers agree, but neither is the live lexical view.
         refusal:=check(view);view.source.Info.Uses[id]=originalVar;f.Places[placeID]=place;restore(refusal)
+        // Same-width lexical rename, checked use and physical slot all drift
+        // together, preserving the original call pointer and instruction.
+        // The newly checked site itself is valid, but not the prepared one.
+        oldName:=id.Name
+        if len(oldName)!=len(aliasVar.Name()){t.Fatal("different coordinated copied operand width")}
+        id.Name=aliasVar.Name();view.source.Info.Uses[id]=aliasVar;f.Places[placeID]=copied
+        fresh,freshErr:=q.checkSite(f,view.block,view.index)
+        if freshErr!=nil||!view.same(fresh){t.Fatal("coordinated copied operand did not reach the original receipt boundary",freshErr)}
+        refusal=q.revalidate(stock)
+        id.Name=oldName;view.source.Info.Uses[id]=originalVar;f.Places[placeID]=place
+        if refusal==nil||!strings.Contains(refusal.Error(),"original ordered sort operand binding"){t.Fatal("coordinated copied sort operand escaped original binding seal",refusal)}
+        restore(refusal)
+        t.Log("EXACT_STOCK_SORT_COORDINATED_OPERAND_ORIGINAL_BINDING_RESTORED")
         tv,known:=view.source.Info.Types[view.expression.Args[0]]
         if !known{t.Fatal("missing actual current checked view descriptor")}
         var nilSlice *types.Slice

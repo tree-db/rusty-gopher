@@ -196,6 +196,34 @@ type typedIRStockSortIntsProvider struct{
     owners map[*types.Package]bool
     receipts []*typedIRStockInventoryReceipt
     sites map[*IRFunction][]*typedIRCheckedExternalFunctionSite
+    operands map[*IRFunction][]typedIRStockSortOperandReceipt
+}
+
+// A direct identifier's original checked variable and sampled physical symbol
+// must survive final validation independently of the mutable source and IR.
+// Contextual nil is separately sealed; legacy nonidentifier Ints stays outside
+// this identifier-specific receipt.
+type typedIRStockSortOperandReceipt struct {
+    identifier *ast.Ident
+    object types.Object
+    slot IRSymbolID
+}
+
+// Only call this after checkSite has proved the current operand's dominating
+// physical load (or contextual nil), lexical identity and descriptor ABI.
+func typedIRStockSortCheckedOperandReceipt(p *IRProgram,f *IRFunction,site *typedIRCheckedExternalFunctionSite)(typedIRStockSortOperandReceipt,error){
+    var seal typedIRStockSortOperandReceipt
+    id,ok:=ast.Unparen(site.expression.Args[0]).(*ast.Ident)
+    if !ok{return seal,nil}
+    obj:=site.source.Info.Uses[id]
+    seal.identifier,seal.object=id,obj
+    if obj==types.Universe.Lookup("nil"){return seal,nil}
+    variable,ok:=obj.(*types.Var)
+    if !ok||variable==nil||variable.Pkg()==nil{return seal,fmt.Errorf("missing checked sort operand owner")}
+    seal.slot=site.bindings.locals[f.Instance][variable]
+    if variable.Parent()==variable.Pkg().Scope(){seal.slot=p.symbolIDs[variable]}
+    if seal.slot==0||int(seal.slot)>=len(p.Symbols)||p.Symbols[seal.slot].Object!=variable{return seal,fmt.Errorf("missing checked sort operand physical symbol")}
+    return seal,nil
 }
 func(q *typedIRStockSortIntsProvider) symbol(id IRSymbolID)types.Object{
     if q==nil||q.stock==nil||id==0||int(id)>=len(q.stock.program.Symbols){return nil}
@@ -365,7 +393,7 @@ func typedIRStockSortIntsSample(p *IRProgram,f *IRFunction,site *typedIRCheckedE
 }
 
 func prepareTypedIRStockSortInts(s *preparedTypedIRStock)(*typedIRStockSortIntsProvider,error){
-    q:=&typedIRStockSortIntsProvider{stock:s,owners:map[*types.Package]bool{},sites:map[*IRFunction][]*typedIRCheckedExternalFunctionSite{}}
+    q:=&typedIRStockSortIntsProvider{stock:s,owners:map[*types.Package]bool{},sites:map[*IRFunction][]*typedIRCheckedExternalFunctionSite{},operands:map[*IRFunction][]typedIRStockSortOperandReceipt{}}
     p:=s.program
     if !p.StockPaths["sort"]{return q,nil}
     imported:=map[*types.Package]bool{}
@@ -403,7 +431,9 @@ func prepareTypedIRStockSortInts(s *preparedTypedIRStock)(*typedIRStockSortIntsP
                 site,err:=q.checkSite(f,b.ID,index);if err!=nil{return nil,err}
                 if !imported[site.source.Type]||s.iterStartup==nil||!s.iterStartup.dueFor(f.Package){return nil,fmt.Errorf("missing actual sort.Ints startup boundary")}
                 q.owners[site.source.Type]=true
+                operand,err:=typedIRStockSortCheckedOperandReceipt(p,f,site);if err!=nil{return nil,err}
                 q.sites[f]=append(q.sites[f],site)
+                q.operands[f]=append(q.operands[f],operand)
                 switch expr:=ast.Unparen(site.expression.Fun).(type){
                 case *ast.Ident:uses[expr]=true
                 case *ast.SelectorExpr:uses[expr.Sel]=true
@@ -432,15 +462,19 @@ func(q *typedIRStockSortIntsProvider) owns(source,dep *types.Package)bool{
 func(q *typedIRStockSortIntsProvider) revalidate(s *preparedTypedIRStock)error{
     if q==nil||q.stock!=s||!s.matches(s.program,s.owner){return fmt.Errorf("different prepared stock sort transaction")}
     now,err:=prepareTypedIRStockSortInts(s);if err!=nil{return err}
-    if now.origin!=q.origin||len(now.owners)!=len(q.owners)||len(now.receipts)!=len(q.receipts)||len(now.sites)!=len(q.sites){
+    if now.origin!=q.origin||len(now.owners)!=len(q.owners)||len(now.receipts)!=len(q.receipts)||len(now.sites)!=len(q.sites)||len(now.operands)!=len(q.operands){
         return fmt.Errorf("different final actual sort.Ints source and use receipt")
     }
     for owner:=range q.owners{if !now.owners[owner]{return fmt.Errorf("different final actual sort.Ints owner")}}
     for j,r:=range q.receipts{if !r.same(now.receipts[j]){return fmt.Errorf("different final stock sort source inventory")}}
     for f,sites:=range q.sites{
         current:=now.sites[f]
-        if len(current)!=len(sites){return fmt.Errorf("different final stock sort site roster")}
-        for j,site:=range sites{if !site.same(current[j]){return fmt.Errorf("different final actual sort.Ints site")}}
+        originalOperands,currentOperands:=q.operands[f],now.operands[f]
+        if len(current)!=len(sites)||len(originalOperands)!=len(sites)||len(currentOperands)!=len(sites){return fmt.Errorf("different final stock sort site roster")}
+        for j,site:=range sites{
+            if !site.same(current[j]){return fmt.Errorf("different final actual sort.Ints site")}
+            if originalOperands[j]!=currentOperands[j]{return fmt.Errorf("different final original ordered sort operand binding")}
+        }
     }
     return nil
 }
@@ -449,11 +483,16 @@ func(q *typedIRStockSortIntsProvider) instruction(e irRustEmitter,i IRInstr)(str
     origin,_:=q.operation(q.symbol(i.Symbol))
     if origin==nil{return "",false,nil}
     if !q.stock.matches(e.p,e.interfaces){return "",true,fmt.Errorf("different final stock sort graph")}
-    for _,site:=range q.sites[e.fn]{
+    operands:=q.operands[e.fn]
+    if len(operands)!=len(q.sites[e.fn]){return "",true,fmt.Errorf("different final stock sort operand roster")}
+    for j,site:=range q.sites[e.fn]{
         if !reflect.DeepEqual(site.instruction,i){continue}
         current,err:=q.checkSite(e.fn,site.block,site.index)
         if err!=nil{return "",true,err}
         if !site.same(current){return "",true,fmt.Errorf("different final emitted sort.Ints site")}
+        operand,err:=typedIRStockSortCheckedOperandReceipt(e.p,e.fn,current)
+        if err!=nil{return "",true,err}
+        if operand!=operands[j]{return "",true,fmt.Errorf("different emitted original ordered sort operand binding")}
         expr,err:=typedIRSlicesScalarSortExpr([]string{"("+e.value(i.Inputs[0])+").clone()"})
         if err!=nil{return "",true,err}
         code,err:=e.callableAssign(i,expr)
