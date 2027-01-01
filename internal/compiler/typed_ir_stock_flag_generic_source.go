@@ -70,6 +70,37 @@ func flagCommandEntryOnce(f *IRFunction)bool{
  for _,block:=range f.Blocks[1:]{for _,target:=range block.Term.Targets{if target==f.Entry{return false}}}
  return true
 }
+// A CFG entry without a back-edge is not a once-invoked Go function.
+// The generated startup call is outside ordinary Go IR. Refuse any
+// reachable checked direct invocation or callable formation of main,
+// including an init/helper calling it before or after flag registration.
+func flagCommandRejectRepeatedEntry(p *IRProgram,b *typedIRInstanceBindings,entry *IRFunction)error{
+ bad:=func(detail string)error{return fmt.Errorf("unproved generic ordinary canonical flag source/IR: "+detail)}
+ if p==nil||b==nil||b.Program!=p||b.Graph==nil||entry==nil||entry.Symbol!=p.Entry||entry.Symbol==0||
+  int(entry.Symbol)>=len(p.Symbols)||entry.Instance==0{return bad("actual once-only generated entry")}
+ origin,ok:=p.Symbols[entry.Symbol].Object.(*types.Func)
+ inst:=b.Graph.Instance(entry.Instance)
+ if !ok||origin==nil||inst==nil||inst.Origin!=origin||inst.External||inst.InitOwner||b.functions[entry.Instance]!=entry.Symbol{return bad("actual once-only generated entry identity")}
+ for _,f:=range p.Functions{
+  if f==nil{return bad("actual once-only physical frame")}
+  for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+   if i.Op!=IRCall&&i.Op!=IRFuncRef{continue}
+   targetObject:=false
+   if i.Symbol!=0&&int(i.Symbol)<len(p.Symbols){targetObject=p.Symbols[i.Symbol].Object==origin}
+   targetInstance:=i.Instance!=0&&i.Instance==entry.Instance
+   if !targetObject&&!targetInstance&&i.Symbol!=entry.Symbol{continue}
+   if !targetObject||!targetInstance||i.Symbol!=entry.Symbol||i.Callee!=0{return bad("different physical generated entry reference")}
+   expr,source,_,ok:=typedIRWorkerLocalSource(b,f,i.Span,func(expr ast.Expr)bool{
+    if i.Op==IRCall{call,ok:=ast.Unparen(expr).(*ast.CallExpr);if !ok{return false};expr=call.Fun}
+    ref,ok:=b.Graph.Resolve(f.Instance,expr)
+    return ok&&ref.Kind==typedIRDirectFunction&&ref.Instance==entry.Instance&&ref.Origin==origin
+   })
+   if !ok||expr==nil||source==nil||source.Info==nil{return bad("different checked source generated entry reference")}
+   return bad("reachable repeated or escaped flag-bearing generated entry invocation")
+  }}
+ }
+ return nil
+}
 func flagCommandDirectParent(parents map[ast.Node]ast.Node,n ast.Node)ast.Node{
  for {p:=parents[n];if x,ok:=p.(*ast.ParenExpr);ok&&x.X==n{n=x;continue};return p}
 }
@@ -160,6 +191,7 @@ func prepareFlagCommandSourcePlan(p *IRProgram,b *typedIRInstanceBindings,origin
  defer func(){if recover()!=nil{result,err=bad("invalid copied source/graph object")}}()
  if p==nil||b==nil||b.Program!=p||b.Graph==nil||p.Compiler==nil||p.StockProfile==nil||!typedIRMathPureOrdinaryCommand(p,p.StockProfile)||!typedIRProcessExitOrdinary(p)||typedIRHasGoSource(p)||!flagCommandSelectorSubset(expected)||!reflect.DeepEqual(expected,typedIRStockOriginalSelectors()){return bad("ordinary source profile")}
  entry:=p.Function(p.Entry);if entry==nil||entry.InitOwner||entry.Closure!=0||entry.Receiver!=0||entry.Decl==nil||entry.Body!=entry.Decl.Body||!flagCommandEntryOnce(entry)||entry.Package==0||int(entry.Package)>=len(p.Packages){return bad("actual entry frame")}
+ if err:=flagCommandRejectRepeatedEntry(p,b,entry);err!=nil{return nil,err}
  pkg:=&p.Packages[entry.Package];source:=pkg.Source
  if source==nil||source.Type==nil||source.Info==nil||p.SourcePackage(pkg.ID)!=source||original==nil||original!=source.typedIRStockOriginalCalls||!original.matches(source,source.Type,expected){return bad("actual eager original flag call custody")}
  r:=&flagCommandSourcePlan{p:p,b:b,source:source,original:original,selectors:append([]typedIRStockOriginalSelector(nil),expected...),entry:entry};r.self=r

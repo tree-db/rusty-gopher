@@ -169,6 +169,9 @@ func TestTypedIRGenericFlagCommandRefusals(t *testing.T){
   {"args-before-parse",`package main;import("flag";"fmt");func main(){p:=flag.String("g","Hello","greeting");args:=flag.Args();flag.Parse();fmt.Println(*p,len(args))}`,"actual Args after Parse"},
   {"custom-usage",`package main;import("flag";"fmt");func usage(){fmt.Println("usage")};func main(){p:=flag.String("g","Hello","greeting");flag.Usage=usage;flag.Parse();fmt.Println(*p)}`,"additional selected flag source observation"},
   {"print-defaults",`package main;import("flag";"fmt");func main(){p:=flag.String("g","Hello","greeting");flag.Parse();flag.PrintDefaults();fmt.Println(*p)}`,"additional selected flag source observation"},
+  {"init-entry-reentry",`package main;import("flag";"fmt");func init(){main()};func main(){p:=flag.String("g","Hello","greeting");flag.Parse();fmt.Println(*p)}`,"reachable repeated or escaped flag-bearing generated entry invocation"},
+  {"helper-entry-reentry",`package main;import("flag";"fmt");func helper(){main()};func main(){p:=flag.String("g","Hello","greeting");flag.Parse();fmt.Println(*p);if *p=="again"{helper()}}`,"reachable repeated or escaped flag-bearing generated entry invocation"},
+  {"entry-callable",`package main;import("flag";"fmt");func call(f func()){f()};func main(){p:=flag.String("g","Hello","greeting");flag.Parse();fmt.Println(*p);if *p=="again"{call(main)}}`,"reachable repeated or escaped flag-bearing generated entry invocation"},
  }{t.Run(fixture.name,func(t *testing.T){
   dir:=t.TempDir()
   if err:=os.WriteFile(filepath.Join(dir,"go.mod"),[]byte("module example.test/held_generic_flag\n\ngo 1.26.3\n"),0600);err!=nil{t.Fatal(err)}
