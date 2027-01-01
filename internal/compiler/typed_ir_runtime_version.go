@@ -1,6 +1,7 @@
 package compiler
 
 import (
+    "bytes"
     "crypto/sha256"
     "fmt"
     "go/ast"
@@ -20,6 +21,10 @@ import (
 type typedIRRuntimeVersionSource struct {
     value, linkerVersion, releaseDigest, bootstrapDigest string
     linkerDigest, cfgDigest, experimentsDigest, generatorDigest string
+    archive *typedIROrdinaryArchivedSource
+    archiveGraph *typedIRArchivedGraph
+    archiveMain *types.Package
+    archiveSourceDigest, archiveDefaultGODEBUG string
 }
 
 func typedIRRuntimeVersionFile(root,rel string,size int,want string)([]byte,string,error){
@@ -62,6 +67,75 @@ func typedIRRuntimeVersionBootstrap(raw []byte,version string)bool{
     return ok&&has&&len(values)==2&&a==version&&b==""
 }
 
+// Version is a checked link-time string, not an archive runtime or
+// initialization adapter. Reuse the existing plain-original-archive
+// command profile predicate only as a profile test, not its formatter
+// or startup authority. The actual archive source snapshot is reopened
+// for this provider; all final stock startup and historical compatibility
+// checks remain independent.
+func typedIRRuntimeVersionArchiveCommand(q *typedIRRuntimeTargetProvider)(*typedIROrdinaryArchivedSource,*types.Package,error){
+    bad:=func()(*typedIROrdinaryArchivedSource,*types.Package,error){
+        return nil,nil,fmt.Errorf("runtime.Version requires an actual plain archived ordinary generated command")
+    }
+    if q==nil||q.program==nil||q.profile==nil||q.stock==nil||q.source==nil||
+        q.bindings==nil||q.bindings.Program!=q.program||q.bindings.Graph==nil{return bad()}
+    p,b:=q.program,q.bindings
+    a:=p.archiveSource
+    if a==nil||p.Compiler==nil||p.StockProfile!=q.profile||!typedIRFmtRecoveryOrdinaryCommand(p)||
+        !typedIRProcessExitOrdinary(p)||p.pureSDKDiagnostic!=nil||p.exampleSourceProofMode||
+        p.exampleSourceRoot!=nil||p.exampleCapture!=nil||p.selectedSourceModules!=nil||
+        p.archiveDisposableTerminal!=nil||p.archiveStartupPreview!=nil||p.readableModulePlan!=nil||
+        p.constantEarlyReturnExplicitAppend||p.Compiler.typedIRReadableLocals||p.Compiler.typedIRReadableModules||
+        p.Compiler.heapProfileName!=""||p.Compiler.heapClasses!=""||
+        a.ownedAuthor||a.resourceForeignUse!=nil||a.graph==nil||a.graph.checker==nil||
+        a.graph.checker.c!=p.Compiler||a.graph.ownedSource!=nil||a.graph.resourceForeign!=nil||
+        a.moduleLimit!=0||a.graph.moduleLimit!=0||a.probe==nil||a.graph.runtimeRoots==nil||
+        len(a.pin.Modules)==0||len(a.origins)==0||a.root!=p.Compiler.root||a.cache!=a.env.GOMODCACHE||
+        !typedIROrdinaryArchiveEligible(a.root,a.probe,a.env)||a.env.GOROOT!=q.profile.GoRoot||
+        !p.StockPaths["runtime"]||p.packageIDs[q.stock]!=0||
+        a.env.GOVERSION!=q.profile.GoVersion||a.env.GOOS!=q.profile.GoOS||
+        a.env.GOARCH!=q.profile.GoArch||a.env.GOAMD64!=q.profile.GoAMD64||
+        a.env.GOFLAGS!=q.profile.GoFlags||a.env.GOEXPERIMENT!=q.profile.GoExperiment||
+        b.Graph.manualPlan!=nil||b.Graph.selectedSourceProgram!=nil||b.Graph.archiveCutObservation!=nil||
+        b.Graph.constantEarlyReturnProgram!=nil||len(b.Graph.order)!=len(p.InitPackages)||
+        len(b.Graph.localResourceCallbacks)!=0||b.Graph.expanded!=len(b.Graph.instances){return bad()}
+    for n,id:=range p.InitPackages{
+        if p.SourcePackage(id)==nil||b.Graph.order[n]!=p.SourcePackage(id){return bad()}
+    }
+    entry:=p.Function(p.Entry)
+    if entry==nil||entry.Symbol!=p.Entry||entry.Instance==0||entry.Entry==0||
+        entry.InitOwner||entry.Receiver!=0||entry.Closure!=0||len(entry.Params)!=0||len(entry.Results)!=0||
+        entry.Decl==nil||entry.Decl.Name==nil||entry.File==0||int(entry.File)>=len(p.Files)||
+        b.functions[entry.Instance]!=p.Entry{return bad()}
+    source:=p.SourcePackage(entry.Package)
+    origin,ok:=p.Symbols[p.Entry].Object.(*types.Func)
+    instance:=b.Graph.Instance(entry.Instance)
+    if source==nil||source.Type==nil||source.Info==nil||!ok||origin==nil||origin.Origin()!=origin||
+        source.Info.Defs[entry.Decl.Name]!=origin||instance==nil||instance.External||instance.InitOwner||
+        instance.Origin!=origin||instance.Package!=source||instance.Decl!=entry.Decl||
+        instance.Signature==nil||len(instance.Args)!=0||!types.Identical(instance.Signature,origin.Type())||
+        p.packageIDs[source.Type]!=entry.Package||p.Compiler.pkgs[a.graph.main]!=source||
+        b.Graph.packages[source.Type]!=source||source.Type.Path()!=a.graph.main||
+        a.graph.runtimeRoots.MainRoot!=a.graph.main||a.graph.runtimeRoots.RuntimeRoot!="runtime"{return bad()}
+    // The archive origin map is deliberately for external cached
+    // donors only. Main-module source has its original physical path.
+    file:=p.Files[entry.File]
+    if file.AST==nil||file.Package!=entry.Package||file.ID!=entry.File||
+        p.fileIDs[file.AST]!=entry.File||source.Module==nil||!source.Module.Main||
+        source.Module.Dir!=a.root||source.ImportPath!=a.graph.main{return bad()}
+    if _,archived:=a.origins[file.AST];archived{return bad()}
+    name:=p.Compiler.fs.PositionFor(file.AST.Pos(),false).Filename
+    rel,err:=filepath.Rel(a.root,name)
+    if err!=nil||!in(a.root,name)||file.Physical!=name||file.Path!=filepath.ToSlash(rel)||
+        !bytes.Equal(file.Source,a.graph.checker.captured[file.AST]){return bad()}
+    // This existing independent source-snapshot proof checks both
+    // archive.verify (including selected runtime roots and all donor
+    // bytes) and actual physical main-module source files. It does
+    // not invoke any stock provider or the final compatibility gate.
+    if err:=p.checkSourceSnapshot();err!=nil{return nil,nil,fmt.Errorf("runtime.Version archived source custody: %w",err)}
+    return a,source.Type,nil
+}
+
 func authenticateTypedIRRuntimeVersion(q *typedIRRuntimeTargetProvider)(*typedIRRuntimeVersionSource,error){
     if q==nil||q.program==nil||q.profile==nil||q.source==nil||q.stock==nil||
         q.bindings==nil||q.bindings.Program!=q.program||q.bindings.Graph==nil||
@@ -71,11 +145,23 @@ func authenticateTypedIRRuntimeVersion(q *typedIRRuntimeTargetProvider)(*typedIR
         return nil,fmt.Errorf("runtime.Version requires the actual ordinary Go1.26.3 linux/amd64/v1 normal build profile")
     }
     p:=q.program
-    // The common ordinary command identity checks actual main source
-    // and excludes manual/archive/test modes. typedIRHasGoSource is
-    // specifically a GoStmt/spawn census, not a source-presence test.
-    if !typedIRMathPureOrdinaryCommand(p,q.profile)||typedIRHasGoSource(p){
+    // Keep the common nonarchive command identity unchanged. Plain
+    // original archive commands need their own exact source transaction;
+    // a Version string receives no other archive operation or startup.
+    // typedIRHasGoSource is specifically a GoStmt/spawn census.
+    if typedIRHasGoSource(p){
         return nil,fmt.Errorf("runtime.Version requires an ordinary generated command")
+    }
+    var archive *typedIROrdinaryArchivedSource
+    var archiveMain *types.Package
+    if p.archiveSource==nil{
+        if !typedIRMathPureOrdinaryCommand(p,q.profile){
+            return nil,fmt.Errorf("runtime.Version requires an ordinary generated command")
+        }
+    }else{
+        var err error
+        archive,archiveMain,err=typedIRRuntimeVersionArchiveCommand(q)
+        if err!=nil{return nil,err}
     }
     // The existing target receipt already authenticates the actual
     // selected runtime extern.go declaration (Version returns
@@ -107,9 +193,17 @@ func authenticateTypedIRRuntimeVersion(q *typedIRRuntimeTargetProvider)(*typedIR
     if err!=nil{return nil,err}
     want:="link version "+q.profile.GoVersion
     if string(linker)!=want+"\n"{return nil,fmt.Errorf("runtime.Version actual normal linker version differs")}
-    return &typedIRRuntimeVersionSource{value:q.profile.GoVersion,linkerVersion:want,
+    receipt:=&typedIRRuntimeVersionSource{value:q.profile.GoVersion,linkerVersion:want,
         releaseDigest:releaseDigest,bootstrapDigest:bootstrapDigest,linkerDigest:digests[0],cfgDigest:digests[1],
-        experimentsDigest:digests[2],generatorDigest:digests[3]},nil
+        experimentsDigest:digests[2],generatorDigest:digests[3]}
+    if archive!=nil{
+        sourceReceipt,err:=archive.sourceReceipt(p)
+        if err!=nil{return nil,err}
+        receipt.archive,receipt.archiveGraph,receipt.archiveMain=archive,archive.graph,archiveMain
+        receipt.archiveSourceDigest=fmt.Sprintf("%x",sha256.Sum256(sourceReceipt))
+        receipt.archiveDefaultGODEBUG=archive.graph.defaultGODEBUG
+    }
+    return receipt,nil
 }
 
 func(q *typedIRRuntimeTargetProvider) versionObject(obj types.Object)bool{
@@ -191,13 +285,21 @@ func(q *typedIRRuntimeTargetProvider) versionSymbol(id IRSymbolID)bool{
 
 func(q *typedIRRuntimeTargetProvider) checkVersionCall(f *IRFunction,i IRInstr)(*ast.CallExpr,error){
     bad:=func()(*ast.CallExpr,error){return nil,irUnsupported(i.Span,"runtime.Version lacks its actual prepared direct checked value call")}
-    if q==nil||q.version==nil||q.bindings==nil||q.bindings.Program!=q.program||
+    if q==nil||q.program==nil||q.version==nil||q.version.archive!=q.program.archiveSource||
+        q.bindings==nil||q.bindings.Program!=q.program||
         f==nil||f.InitOwner||q.program.Function(f.Symbol)!=f||i.Op!=IRCall||
         i.Callee!=0||i.Closure!=0||i.Symbol==0||int(i.Symbol)>=len(q.program.Symbols)||i.Instance==0||
         i.Receiver!=IRReceiverNone||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||
         len(i.Inputs)!=0||len(i.Results)!=1||len(i.Places)!=0||i.Spread||i.Ellipsis||
         i.BoundMask!=0||len(i.CompositeKeys)!=0||i.Token!=0||i.Constant!=nil||i.Index!=0{return bad()}
     p,b:=q.program,q.bindings
+    if a:=p.archiveSource;a!=nil{
+        entry:=p.Function(p.Entry)
+        if entry==nil||q.version.archiveGraph!=a.graph||a.graph==nil||q.version.archiveSourceDigest==""||
+            q.version.archiveDefaultGODEBUG!=a.graph.defaultGODEBUG{return bad()}
+        source:=p.SourcePackage(entry.Package)
+        if source==nil||source.Type==nil||source.Type!=q.version.archiveMain||source.Type.Path()!=a.graph.main{return bad()}
+    }
     row:=p.Symbols[i.Symbol]
     fn,err:=q.checkedVersionFunction(row.Object);if err!=nil{return bad()}
     instance:=b.Graph.Instance(i.Instance)
