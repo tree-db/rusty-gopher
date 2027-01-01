@@ -66,6 +66,12 @@ func (e Emitter) legacyRandMethod(call *ast.CallExpr) (string, *ast.Ident) {
 	}
 	id, _ := ast.Unparen(sel.X).(*ast.Ident)
 	recv, _ := e.p.Info.Uses[id].(*types.Var)
+	if q := e.c.legacyRandBorrowFormals[recv]; q != nil {
+		if q.pkg == e.p && q.calls[call] == id && legacyRandBorrowIntn(e.p, call, q.formal) == id {
+			return "intn", id
+		}
+		return "", nil
+	}
 	if e.c.legacyRandLocals[recv] == nil {
 		return "", nil
 	}
@@ -144,6 +150,7 @@ func (c *Compiler) collectNativeLegacyRand() {
 	if len(c.legacyRandLocals) == 0 {
 		return
 	}
+	c.collectLegacyRandBorrowing()
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		e := Emitter{c: c, p: p}
@@ -151,6 +158,9 @@ func (c *Compiler) collectNativeLegacyRand() {
 			allowed := map[*ast.Ident]bool{}
 			ast.Inspect(f, func(n ast.Node) bool {
 				if call, ok := n.(*ast.CallExpr); ok {
+					if site, ok := c.legacyRandBorrowCalls[call]; ok {
+						allowed[site.arg] = true
+					}
 					if method, id := e.legacyRandMethod(call); id != nil {
 						allowed[id] = true
 						c.legacyRandReadOrder = c.legacyRandReadOrder || method == "read"
@@ -162,13 +172,24 @@ func (c *Compiler) collectNativeLegacyRand() {
 			})
 			ast.Inspect(f, func(n ast.Node) bool {
 				if id, ok := n.(*ast.Ident); ok {
-					if v, ok := p.Info.Uses[id].(*types.Var); ok && c.legacyRandLocals[v] != nil && !allowed[id] {
-						c.bad(id.Pos(), "unsupported", "native legacy Rand local cannot escape, rebind, or use unsupported methods")
+					if v, ok := p.Info.Uses[id].(*types.Var); ok {
+						if c.legacyRandLocals[v] != nil && !allowed[id] {
+							c.bad(id.Pos(), "unsupported", "native legacy Rand local cannot escape, rebind, or use unsupported methods")
+						}
+						if c.legacyRandBorrowFormals[v] != nil && !allowed[id] {
+							c.bad(id.Pos(), "unsupported", "private seeded Rand formal may only use its checked direct Intn receiver")
+						}
 					}
 				}
 				return true
 			})
 		}
+	}
+	// The owning-local use census above discovers Read. This first shared
+	// borrow cut only names the existing Seeded representation, not its
+	// separate buffered Read wrapper.
+	if len(c.legacyRandBorrowCalls) != 0 && c.legacyRandReadOrder {
+		fail("legacy-rand-borrow", "private seeded Rand borrowing does not admit the buffered Read graph")
 	}
 }
 
@@ -330,6 +351,9 @@ func (c *Compiler) emitNativeLegacyRand(top *strings.Builder) {
 	}
 	if c.usedLegacyRandInt31 {
 		scope = strings.Replace(scope, "; no global RNG", "; Int31 uses one seeded draw; no global RNG", 1)
+	}
+	if c.usedLegacyRandBorrow {
+		scope = strings.Replace(scope, "; no global RNG", "; direct private borrowed existing seeded Rand Intn; no global RNG", 1)
 	}
 	// Every generated seeded runtime copies Go's pinned seed table,
 	// regardless of whether its source was forwarded or constructed locally.
