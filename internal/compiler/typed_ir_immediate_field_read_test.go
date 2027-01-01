@@ -244,18 +244,22 @@ func main(){
    raw,err=os.ReadFile(filepath.Join(generated,"src/go/blackfriday/node.rs"));if err!=nil{t.Fatal(err)}
    body:=string(raw)
    if len(typedIRImmediateFieldReadRow.FindAllStringIndex(body,-1))!=15{t.Fatal("different real original Node 15 immediate field value sites")}
-   // The original methods still retain every field write, including
-   // late receiver/neighbor sampling and observable pointer identities.
-   if len(regexp.MustCompile(`(?m)^.*\.field\([^\n]+\)\.store\([^\n]+\);$`).FindAllStringIndex(body,-1))!=13{
-    t.Fatal("different actual original Node write roster")
+   // Retain every one of the original 13 writes, now through the
+   // separately checked immediate Store owner. The old 15 read rows
+   // and actual method source/alias oracle remain exact.
+   if len(typedIRImmediateFieldStoreRow.FindAllStringIndex(body,-1))!=13||
+    len(regexp.MustCompile(`(?m)^.*\.field\([^\n]+\)\.store\([^\n]+\);$`).FindAllStringIndex(body,-1))!=0{
+    t.Fatal("different actual original Node immediate Store roster")
    }
-   for name,want:=range map[string]int{"AppendChild":3,"Unlink":12}{
+   for name,want:=range map[string]struct{reads,stores int}{"AppendChild":{3,6},"Unlink":{12,7}}{
     row:=regexp.MustCompile(`(?m)^pub fn s_[0-9]+_g_`+name+`\(`).FindAllStringIndex(body,-1)
     if len(row)!=1{t.Fatal("missing unique original Node method",name)}
     frame:=body[row[0][0]:];if next:=strings.Index(frame[1:],"\npub fn ");next>=0{frame=frame[:next+1]}
-    if len(typedIRImmediateFieldReadRow.FindAllStringIndex(frame,-1))!=want{t.Fatal("different exact original method value field census",name)}
+    if len(typedIRImmediateFieldReadRow.FindAllStringIndex(frame,-1))!=want.reads||len(typedIRImmediateFieldStoreRow.FindAllStringIndex(frame,-1))!=want.stores{t.Fatal("different exact original method read/Store field census",name)}
    }
    runtime,ok:=typedIRImmediateFieldReadRuntime(genericMemoryRuntime)
+   if !ok{t.Fatal("different actual field-read predecessor")}
+   runtime,ok=typedIRImmediateFieldStoreRuntime(runtime)
    actual,err:=os.ReadFile(filepath.Join(generated,"src/go_memory.rs"))
    if !ok||err!=nil||string(actual)!=runtime{t.Fatal("different actual field-only runtime",err)}
   }}
@@ -263,47 +267,51 @@ func main(){
 }
 
 func TestTypedIRImmediateFieldReadSourceScope(t *testing.T){
- for _,tc:=range []struct{name,source string;field,direct int}{
+ for _,tc:=range []struct{name,source string;field,direct,stores int}{
   {"field-only",`package main
 type N struct{Next,Other *N}
 func get(p *N)*N{return p.Next}
 func main(){n:=&N{};println(get(n)==nil)}
-`,1,0},
+`,1,0,0},
   {"field-and-direct-slice",`package main
 type N struct{Next *N}
 func get(p *N,s []byte)*N{println(s[0]);return p.Next}
 func main(){println(get(&N{},[]byte{3})==nil)}
-`,1,1},
-  {"no-demand",`package main
+`,1,1,0},
+  {"no-read-one-store-demand",`package main
 type N struct{Next *N}
 func main(){p:=&N{};q:=&N{};p.Next=q;slot:=&p.Next;*slot=nil;println(*slot==nil)}
-`,0,0},
+`,0,0,1},
+  {"no-demand",`package main
+type N struct{Next *N}
+func main(){p:=&N{};q:=&N{};slot:=&p.Next;*slot=q;*slot=nil;println(*slot==nil)}
+`,0,0,0},
   {"generic-frame",`package main
 type N struct{Next *N}
 func get[T any](p *N,unused T)*N{return p.Next}
 func main(){p:=&N{};println(get(p,1)==nil,get(p,true)==nil)}
-`,0,0},
+`,0,0,0},
   {"value-struct",`package main
 type N struct{Next *N}
 func get(p N)*N{return p.Next}
 func main(){println(get(N{})==nil)}
-`,0,0},
+`,0,0,0},
   {"nonpointer-field",`package main
 type N struct{Count int}
 func get(p *N)int{return p.Count}
 func main(){println(get(&N{})==0)}
-`,0,0},
+`,0,0,0},
   {"promoted-field",`package main
 type N struct{Next *N}
 type Wrap struct{*N}
 func get(p *Wrap)*N{return p.Next}
 func main(){println(get(&Wrap{&N{}})==nil)}
-`,0,0},
+`,0,0,0},
   {"nested-field",`package main
 type N struct{Next *N}
 func get(p *N)*N{return p.Next.Next}
 func main(){println(get(&N{Next:&N{}})==nil)}
-`,1,0},
+`,1,0,0},
  }{t.Run(tc.name,func(t *testing.T){
   p:=typedIRStringIndexTestProgram(t,tc.source)
   q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
@@ -311,12 +319,13 @@ func main(){println(get(&N{Next:&N{}})==nil)}
   if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual ordinary field emission",err)}
   body:=string(p.Compiler.files["src/go/main.rs"])
   if len(typedIRImmediateFieldReadRow.FindAllStringIndex(body,-1))!=tc.field||
-   len(typedIRImmediateSliceReadRow.FindAllStringIndex(body,-1))!=tc.direct{
-   t.Fatal("different exact field/direct source census",tc.field,tc.direct)
+   len(typedIRImmediateSliceReadRow.FindAllStringIndex(body,-1))!=tc.direct||len(typedIRImmediateFieldStoreRow.FindAllStringIndex(body,-1))!=tc.stores{
+   t.Fatal("different exact field/direct/Store source census",tc.field,tc.direct,tc.stores)
   }
   want:=genericMemoryRuntime
   if tc.direct!=0{var ok bool;want,ok=typedIRImmediateSliceReadRuntime(want);if !ok{t.Fatal("missing exact previous direct asset")}}
   if tc.field!=0{var ok bool;want,ok=typedIRImmediateFieldReadRuntime(want);if !ok{t.Fatal("missing exact field-only composition")}}
+  if tc.stores!=0{var ok bool;want,ok=typedIRImmediateFieldStoreRuntime(want);if !ok{t.Fatal("missing exact field Store composition")}}
   if string(p.Compiler.files["src/go_memory.rs"])!=want{t.Fatal("different exact activated/old runtime")}
  })}
  if _,ok:=typedIRImmediateFieldReadRuntime(genericMemoryRuntime+"\n");ok{t.Fatal("different predecessor asset admitted")}
@@ -453,17 +462,17 @@ func main(){a,b:=&N{},&N{};a.Next=b;println(get(a,[]byte{2,3})==b)}
 // Composition with the independently selected range asset must not
 // change its predecessor when there is no actual immediate field read.
 func TestTypedIRImmediateFieldReadRangeAssetComposition(t *testing.T){
- for _,tc:=range []struct{name,source string;field,direct,steps int}{
+ for _,tc:=range []struct{name,source string;field,direct,steps,stores int}{
   {"range-only",`package main
 func count(s []byte)int{n:=0;for _,v:=range s{n+=int(v)};return n}
 func main(){println(count([]byte{3,4}))}
-`,0,0,1},
+`,0,0,1,0},
   {"field-range",`package main
 type N struct{Next *N}
 func get(p *N,s []byte)*N{for _,v:=range s{println(v)};return p.Next}
 func main(){println(get(&N{},[]byte{3})==nil)}
-`,1,0,1},
-  {"field-direct-range-live",typedIRImmediateFieldRangeLiveSource,2,1,1},
+`,1,0,1,0},
+  {"field-direct-range-live",typedIRImmediateFieldRangeLiveSource,2,1,1,2},
  }{t.Run(tc.name,func(t *testing.T){
   p:=typedIRStringIndexTestProgram(t,tc.source)
   q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
@@ -472,7 +481,7 @@ func main(){println(get(&N{},[]byte{3})==nil)}
   body:=string(p.Compiler.files["src/go/main.rs"])
   if len(typedIRImmediateFieldReadRow.FindAllStringIndex(body,-1))!=tc.field||
    len(typedIRImmediateSliceReadRow.FindAllStringIndex(body,-1))!=tc.direct||
-   len(typedIRImmediateSliceRangeReadRow.FindAllStringIndex(body,-1))!=tc.steps{
+   len(typedIRImmediateSliceRangeReadRow.FindAllStringIndex(body,-1))!=tc.steps||len(typedIRImmediateFieldStoreRow.FindAllStringIndex(body,-1))!=tc.stores{
    t.Fatal("different actual field/direct/range row census")
   }
   direct,ok:=typedIRImmediateSliceReadRuntime(genericMemoryRuntime)
@@ -482,6 +491,7 @@ func main(){println(get(&N{},[]byte{3})==nil)}
    t.Fatal("missing exact range predecessor")
   }
   if tc.field!=0{want,ok=typedIRImmediateFieldReadRuntime(want);if !ok{t.Fatal("missing exact field/range composition")}}
+  if tc.stores!=0{want,ok=typedIRImmediateFieldStoreRuntime(want);if !ok{t.Fatal("missing exact field/range/Store composition")}}
   if string(p.Compiler.files["src/go_memory.rs"])!=want{t.Fatal("different exact range/field runtime")}
  })}
 }
