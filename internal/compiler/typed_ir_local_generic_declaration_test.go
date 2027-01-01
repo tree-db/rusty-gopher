@@ -5,9 +5,11 @@ import (
  "crypto/sha256"
  "fmt"
  "go/ast"
+ "go/constant"
  "go/types"
  "os"
  "path/filepath"
+ "strings"
  "testing"
 )
 
@@ -295,12 +297,13 @@ func TestTypedIRLocalGenericDeclarationOrdinary(t *testing.T){
  })
  t.Run("untouched-original",func(t *testing.T){
   p,err:=typedIRLocalGenericDeclarationSource(t,typedIRLocalGenericDeclarationOriginalSource,"d5877d1c406147c4e9a7b549acc5e17daea98b4858322998e5f176d1cf584113")
-  if err!=nil{t.Log("LOCAL_GENERIC_DECLARATION_ORIGINAL_SOURCE_STOP",err);return}
+  if err!=nil{t.Fatal("untouched fixture source",err)}
   b,err:=prepareTypedIRReachableFunctions(p)
-  if err!=nil{t.Log("LOCAL_GENERIC_DECLARATION_ORIGINAL_GRAPH_STOP",err);return}
-  if err=lowerTypedIRInstances(p,b);err!=nil{t.Log("LOCAL_GENERIC_DECLARATION_ORIGINAL_LOWER_STOP",err);return}
-  if err=verifyTypedIR(p);err!=nil{t.Log("LOCAL_GENERIC_DECLARATION_ORIGINAL_VERIFY_STOP",err);return}
-  t.Log("LOCAL_GENERIC_DECLARATION_ORIGINAL_GRAPH_ONLY")
+  if err!=nil||b==nil{t.Fatal("untouched fixture graph",err)}
+  err=lowerTypedIRInstances(p,b)
+  const downstream="main.go:113:2: typed IR: typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"
+  if err==nil||!strings.HasSuffix(err.Error(),downstream){t.Fatal("different untouched fixture downstream lowering result",err)}
+  t.Log("LOCAL_GENERIC_DECLARATION_ORIGINAL_LOWER_STOP",err)
  })
 }
 
@@ -535,6 +538,14 @@ func main(){
  widthUse:=pkg.Info.Uses[width]
  delete(pkg.Info.Uses,width)
  reject("Array",func(){pkg.Info.Uses[width]=widthUse})
+ widthTV,ok:=pkg.Info.Types[width]
+ if !ok||!widthTV.IsValue()||widthTV.Value==nil||widthTV.Value.ExactString()!="2"{t.Fatal("actual array length constant")}
+ delete(pkg.Info.Types,width)
+ reject("Array",func(){pkg.Info.Types[width]=widthTV})
+ widthStale:=widthTV;widthStale.Value=constant.MakeInt64(3);pkg.Info.Types[width]=widthStale
+ reject("Array",func(){pkg.Info.Types[width]=widthTV})
+ widthStale=widthTV;widthStale.Type=types.Typ[types.Int64];pkg.Info.Types[width]=widthStale
+ reject("Array",func(){pkg.Info.Types[width]=widthTV})
  element:=occurrence("Array","Left")
  prior,ok:=pkg.Info.Types[element]
  if !ok||!prior.IsType(){t.Fatal("actual nested checked array element")}
@@ -708,4 +719,64 @@ func main(){
  if !unchanged||e1==nil||e2==nil{t.Fatal("intact moved declaration admitted",e1,e2)}
  restored()
  t.Log("LOCAL_GENERIC_ORIGINAL_OWNERSHIP_ACTUAL templates=9 functions=4 closure=1 range=1 copied=3 restored")
+}
+
+
+// All constraint-only templates below remain uninstantiated: the exact
+// checked interface constraints are source declarations, not storage.
+func TestTypedIRLocalGenericDeclarationInterfaceConstraints(t *testing.T){
+ t.Setenv("CGO_ENABLED","0")
+ typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
+ const source=`package main
+type Integral interface{~int}
+type Alias = Integral
+func main(){
+ type Inline[T interface{~int}] struct{ V T }
+ type Union[T interface{~int|~string}] struct{ V T }
+ type Named[T Integral] struct{ V T }
+ type Aliased[T Alias] struct{ V T }
+}
+`
+ p,err:=typedIRLocalGenericDeclarationSource(t,source,"8613a3381961aa12dfb0d008f48c12867a5f76533c62886cce103ae6cb8e84d3")
+ if err!=nil{t.Fatal(err)}
+ b,err:=prepareTypedIRReachableFunctions(p)
+ if err!=nil||b==nil{t.Fatal("actual checked interface constraint graph",err)}
+ if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal("actual declaration-only interface constraints",err)}
+ if err=verifyTypedIR(p);err!=nil{t.Fatal("actual constraint graph verifier",err)}
+ pkg:=p.SourcePackage(p.Symbols[p.Entry].Package)
+ if pkg==nil||pkg.Type==nil||pkg.Info==nil{t.Fatal("actual checked source")}
+ origin,ok:=pkg.Type.Scope().Lookup("main").(*types.Func)
+ if !ok||origin==nil{t.Fatal("actual main origin")}
+ var inst *typedIRInstance
+ for _,x:=range b.Graph.Instances(){if x.Origin==origin{if inst!=nil{t.Fatal("duplicate entry")};inst=x}}
+ if inst==nil||inst.Decl==nil||inst.Decl.Body==nil{t.Fatal("actual entry frame")}
+ specs:=map[string]*ast.TypeSpec{}
+ for node:=range ast.Preorder(inst.Decl.Body){
+  if spec,ok:=node.(*ast.TypeSpec);ok&&spec.TypeParams!=nil{
+   if specs[spec.Name.Name]!=nil||typedIRCheckedLocalGenericDeclaration(b,inst,spec)!=nil{t.Fatal("actual checked constraints",spec.Name.Name)}
+   specs[spec.Name.Name]=spec
+  }
+ }
+ if len(specs)!=4||specs["Inline"]==nil||specs["Union"]==nil||specs["Named"]==nil||specs["Aliased"]==nil{t.Fatal("actual interface constraint roster")}
+ copies:=0
+ reject:=func(name string,restore func()){
+  t.Helper()
+  e:=typedIRCheckedLocalGenericDeclaration(b,inst,specs[name])
+  restore()
+  if e==nil||typedIRCheckedLocalGenericDeclaration(b,inst,specs[name])!=nil||verifyTypedIR(p)!=nil{t.Fatal("copied interface constraint admitted or inverse failed",name,e)}
+  copies++
+ }
+ inline:=specs["Inline"].TypeParams.List[0].Type
+ var operand *ast.Ident
+ for node:=range ast.Preorder(inline){if id,ok:=node.(*ast.Ident);ok&&id.Name=="int"{if operand!=nil{t.Fatal("duplicate inline constraint operand")};operand=id}}
+ if operand==nil||pkg.Info.Uses[operand]!=types.Universe.Lookup("int"){t.Fatal("actual inline lexical operand")}
+ old:=pkg.Info.Uses[operand];delete(pkg.Info.Uses,operand);reject("Inline",func(){pkg.Info.Uses[operand]=old})
+ tv,ok:=pkg.Info.Types[inline]
+ if !ok||!tv.IsType(){t.Fatal("actual inline type metadata")}
+ delete(pkg.Info.Types,inline);reject("Inline",func(){pkg.Info.Types[inline]=tv})
+ alias:=specs["Aliased"].TypeParams.List[0].Type.(*ast.Ident)
+ use:=pkg.Info.Uses[alias];if use==nil{t.Fatal("actual alias lexical binding")}
+ pkg.Info.Uses[alias]=pkg.Type.Scope().Lookup("Integral")
+ reject("Aliased",func(){pkg.Info.Uses[alias]=use})
+ t.Logf("LOCAL_GENERIC_INTERFACE_CONSTRAINTS_ACTUAL templates=%d copied=%d restored",len(specs),copies)
 }

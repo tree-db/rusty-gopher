@@ -344,6 +344,13 @@ func typedIRLocalGenericDeclarationStructuralRHS(fset *token.FileSet,pkg *Packag
    if actualOK&&actual.IsType()||priorOK&&prior.IsType(){
     if !actualOK||!priorOK||!actual.IsType()||!prior.IsType()||!sameType(actual.Type,prior.Type){return false}
    }
+   // Type syntax can contain value operands (for example an array length).
+   // Rejoin exact checked constant presence, type, kind and value too.
+   if actualOK&&actual.Value!=nil||priorOK&&prior.Value!=nil{
+    if !actualOK||!priorOK||!actual.IsValue()||!prior.IsValue()||
+       actual.Value==nil||prior.Value==nil||!sameType(actual.Type,prior.Type)||
+       actual.Value.Kind()!=prior.Value.Kind()||actual.Value.ExactString()!=prior.Value.ExactString(){return false}
+   }
   }
  }
  return true
@@ -379,14 +386,15 @@ func typedIRCheckedLocalGenericDeclaration(b *typedIRInstanceBindings,inst *type
  j:=0
  for _,field:=range spec.TypeParams.List{
   if field==nil||len(field.Names)==0||field.Type==nil{return fail()}
-  constraint,ok:=ast.Unparen(field.Type).(*ast.Ident)
-  if !ok||constraint==nil{return fail()}
-  cobj,ok:=pkg.Info.Uses[constraint].(*types.TypeName)
+  constraint:=ast.Unparen(field.Type)
+  if constraint==nil{return fail()}
   tv,present:=pkg.Info.Types[constraint]
-  if !ok||cobj==nil||!present||!tv.IsType()||!typedIRLocalGenericDeclarationTypePresent(tv.Type)||
-     !typedIRLocalGenericDeclarationTypePresent(cobj.Type())||!types.Identical(tv.Type,cobj.Type()){return fail()}
-  _,bound:=scope.LookupParent(constraint.Name,constraint.Pos())
-  if bound!=cobj||cobj.Name()!=constraint.Name{return fail()}
+  if !present||!tv.IsType()||!typedIRLocalGenericDeclarationTypePresent(tv.Type){return fail()}
+  // Explicit checked interfaces, including constraint-only interfaces, have
+  // no physical storage demand here. Named/qualified aliases and inline
+  // expressions rejoin the same fresh lexical/type proof as a template RHS.
+  if _,ok:=tv.Type.Underlying().(*types.Interface);!ok{return fail()}
+  if !typedIRLocalGenericDeclarationRHS(b.Program.Compiler.fs,pkg,scope,constraint,tv.Type){return fail()}
   for _,id:=range field.Names{
    if id==nil||j>=named.TypeParams().Len(){return fail()}
    param:=named.TypeParams().At(j)
