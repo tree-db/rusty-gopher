@@ -26,6 +26,7 @@ type irRustEmitter struct {
 	immediateFieldReads *typedIRImmediateFieldReadPlan // actual serial direct pointer-field value rows only
 	immediateFieldStores *typedIRImmediateFieldStorePlan // actual serial immediate discarded pointer-field Stores
 	identityPaths *typedIRIdentityPathPlan // exact surviving ordinary projected-place asset demand
+	projectedArrayReads *typedIRProjectedArrayEmission // one actual terminal array-field value transaction
 	byteRegion *typedIRByteRegionEmission // one optional checked ordinary source/IR region transaction
 	readableLocals bool
 	readableStatics *typedIRReadableStaticNames // one immutable actual package census per emission
@@ -920,6 +921,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
             }
 			if e.readableSSA!=nil{x=e.readableSSA.finish(fn,block.ID,index,i,x)}
 			if e.readableSlots!=nil{x=e.readableSlots.finish(fn,block.ID,index,i,x)}
+			if err:=e.projectedArrayReads.record(local,block.ID,index,i,start,x);err!=nil{return "",err}
 			if err:=e.identityPaths.record(local,block.ID,index,i,start,x);err!=nil{return "",err}
 			b.WriteString(x)
 			if e.privateAppend!=nil{
@@ -1147,6 +1149,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		// Region owns first refusal; pointer carriers retain their prior independent plan.
 		// Optional source-map capture is only a receipt, not an asset-selection condition.
 		if diagnostics==nil&&e.byteRegion==nil{e.identityPaths=newTypedIRIdentityPathPlan(e)}
+		if diagnostics==nil&&e.byteRegion==nil{e.projectedArrayReads=prepareTypedIRProjectedArrayEmission(e)}
 	}
 	if e.recoverPlan!=nil||e.fmtRecovery!=nil{root.WriteString("mod go_recover;\n");out["src/go_recover.rs"]=[]byte(typedIRRecoverRuntime)}
 	testMode:=len(p.TestRoots)!=0
@@ -1278,6 +1281,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 					if err:=sourceMap.record(rustPath,fid,fn,code.Len(),x);err!=nil{return err}
 				}
 				if ordinaryResource!=nil{if err:=ordinaryResource.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}}
+				if err:=e.projectedArrayReads.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}
 				if err:=e.identityPaths.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}
 				code.WriteString(x)
 				fmt.Fprintf(&module,"pub use self::%s::%s;\n",moduleName,e.unqualified(fn.Symbol))
@@ -1424,6 +1428,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if err:=e.immediateFieldStores.finish(out);err!=nil{return err}
 	if err:=e.byteRegion.finish(e,out);err!=nil{return err}
 	if err:=e.identityPaths.finish(e,out);err!=nil{return err}
+	if err:=e.projectedArrayReads.finish(e,out);err!=nil{return err}
 	if sourceMap!=nil{
 		// Maintenance and authenticated archive source append their
 		// exact ownership receipts after ordinary emission. Finish the
