@@ -32,6 +32,83 @@ func typedIRLocalGenericDeclarationTypePresent(t types.Type)bool{
  return v.Kind()==reflect.Ptr&&!v.IsNil()
 }
 
+// Rejoin a direct type-name RHS before comparing its underlying layout.
+// For an indexed name, the actual checked instance and explicit source
+// argument occurrences must reproduce the same nominal type. Structural
+// type literals continue through the existing checked underlying proof.
+func typedIRLocalGenericDeclarationRHS(pkg *Package,scope *types.Scope,expr ast.Expr,want types.Type)bool{
+ if pkg==nil||pkg.Info==nil||pkg.Type==nil||scope==nil||expr==nil||!typedIRLocalGenericDeclarationTypePresent(want){return false}
+ expr=ast.Unparen(expr)
+ name:=func(base ast.Expr)(*ast.Ident,*types.TypeName){
+  switch x:=ast.Unparen(base).(type){
+  case *ast.Ident:
+   if x==nil{return nil,nil}
+   obj,_:=pkg.Info.Uses[x].(*types.TypeName)
+   _,live:=scope.LookupParent(x.Name,x.Pos())
+   if obj==nil||obj.Name()!=x.Name||live!=obj{return nil,nil}
+   return x,obj
+  case *ast.SelectorExpr:
+   if x==nil||x.Sel==nil{return nil,nil}
+   qualifier,_:=ast.Unparen(x.X).(*ast.Ident)
+   if qualifier==nil{return nil,nil}
+   imported,_:=pkg.Info.Uses[qualifier].(*types.PkgName)
+   _,live:=scope.LookupParent(qualifier.Name,qualifier.Pos())
+   if imported==nil||live!=imported||imported.Name()!=qualifier.Name||imported.Imported()==nil{return nil,nil}
+   obj,_:=pkg.Info.Uses[x.Sel].(*types.TypeName)
+   if obj==nil||obj.Name()!=x.Sel.Name||obj.Pkg()!=imported.Imported()||
+      imported.Imported().Scope().Lookup(x.Sel.Name)!=obj{return nil,nil}
+   return x.Sel,obj
+  default:return nil,nil
+  }
+ }
+ var base ast.Expr
+ var arguments []ast.Expr
+ switch x:=expr.(type){
+ case *ast.Ident,*ast.SelectorExpr:
+  id,obj:=name(expr)
+  if id==nil||obj==nil||!typedIRLocalGenericDeclarationTypePresent(obj.Type()){return false}
+  if _,instantiated:=pkg.Info.Instances[id];instantiated{return false}
+  return types.Identical(obj.Type(),want)
+ case *ast.IndexExpr:
+  if x==nil{return false}
+  base,arguments=x.X,[]ast.Expr{x.Index}
+ case *ast.IndexListExpr:
+  if x==nil{return false}
+  base,arguments=x.X,x.Indices
+ default:
+  // The existing exact checked underlying type is the structural
+  // receipt. This helper adds nominal/source-instance freshness only.
+  return true
+ }
+ id,obj:=name(base)
+ if id==nil||obj==nil||!typedIRLocalGenericDeclarationTypePresent(obj.Type())||len(arguments)==0{return false}
+ count:=0
+ switch origin:=obj.Type().(type){
+ case *types.Named:
+  if origin==nil||origin.Origin()!=origin{return false}
+  count=typedIRParamLen(origin.TypeParams())
+ case *types.Alias:
+  if origin==nil||origin.Origin()!=origin{return false}
+  count=typedIRParamLen(origin.TypeParams())
+ default:return false
+ }
+ checked,ok:=pkg.Info.Instances[id]
+ if !ok||count!=len(arguments)||typedIRArgLen(checked.TypeArgs)!=count||
+    !typedIRLocalGenericDeclarationTypePresent(checked.Type)||!types.Identical(checked.Type,want){return false}
+ args:=make([]types.Type,count)
+ for i,arg:=range arguments{
+  if arg==nil{return false}
+  tv,ok:=pkg.Info.Types[ast.Unparen(arg)]
+  actual:=checked.TypeArgs.At(i)
+  if !ok||!tv.IsType()||!typedIRLocalGenericDeclarationTypePresent(tv.Type)||
+     !typedIRLocalGenericDeclarationTypePresent(actual)||!types.Identical(tv.Type,actual)||
+     !typedIRLocalGenericDeclarationRHS(pkg,scope,arg,tv.Type){return false}
+  args[i]=tv.Type
+ }
+ actual,err:=types.Instantiate(nil,obj.Type(),args,true)
+ return err==nil&&typedIRLocalGenericDeclarationTypePresent(actual)&&types.Identical(actual,want)
+}
+
 func typedIRCheckedLocalGenericDeclaration(b *typedIRInstanceBindings,inst *typedIRInstance,spec *ast.TypeSpec)error{
  fail:=func()error{return fmt.Errorf("different current local generic type template")}
  if b==nil||!typedIRLocalGenericDeclarationOrdinary(b.Program)||b.Graph==nil||inst==nil||inst.Package==nil||inst.Decl==nil||inst.Decl.Body==nil||
@@ -58,7 +135,8 @@ func typedIRCheckedLocalGenericDeclaration(b *typedIRInstanceBindings,inst *type
  rhs,known:=pkg.Info.Types[ast.Unparen(spec.Type)]
  if !known||!rhs.IsType()||!typedIRLocalGenericDeclarationTypePresent(rhs.Type)||
     !typedIRLocalGenericDeclarationTypePresent(named.Underlying())||
-    !types.Identical(rhs.Type.Underlying(),named.Underlying()){return fail()}
+    !types.Identical(rhs.Type.Underlying(),named.Underlying())||
+    !typedIRLocalGenericDeclarationRHS(pkg,scope,spec.Type,rhs.Type){return fail()}
  j:=0
  for _,field:=range spec.TypeParams.List{
   if field==nil||len(field.Names)==0||field.Type==nil{return fail()}

@@ -303,3 +303,86 @@ func TestTypedIRLocalGenericDeclarationOrdinary(t *testing.T){
   t.Log("LOCAL_GENERIC_DECLARATION_ORIGINAL_GRAPH_ONLY")
  })
 }
+
+// Same-layout substitutions in a declaration-only RHS must never acquire
+// nominal authority from Underlying equality alone. The current template
+// proof must independently recover the lexical name and explicit instance.
+func TestTypedIRLocalGenericDeclarationNominalRHS(t *testing.T){
+ t.Setenv("CGO_ENABLED","0")
+ typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
+ const source=`package main
+func main(){
+ type Left int
+ type Right int
+ type Generic[T any] int
+ type Direct[T any] Left
+ type Other[T any] Right
+ type Indexed[T any] Generic[int]
+ type Alternative[T any] Generic[string]
+ var d Direct[int]
+ var i Indexed[int]
+ _=d
+ _=i
+}
+`
+ p,err:=typedIRLocalGenericDeclarationSource(t,source,"6ae72c640d0e065127098a710f83fb751b128aa243d7b37306b3b86ee8808ede")
+ if err!=nil{t.Fatal(err)}
+ b,err:=prepareTypedIRReachableFunctions(p)
+ if err!=nil||b==nil{t.Fatal("actual ordinary graph",err)}
+ if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal("actual nominal template lower",err)}
+ if err=verifyTypedIR(p);err!=nil{t.Fatal("actual physical verifier",err)}
+ pkg:=p.SourcePackage(p.Symbols[p.Entry].Package)
+ if pkg==nil||pkg.Info==nil||pkg.Type==nil{t.Fatal("actual checked source")}
+ origin,ok:=pkg.Type.Scope().Lookup("main").(*types.Func)
+ if !ok||origin==nil{t.Fatal("actual entry origin")}
+ var inst *typedIRInstance
+ for _,x:=range b.Graph.Instances(){if x.Origin==origin{if inst!=nil{t.Fatal("duplicate actual entry")};inst=x}}
+ if inst==nil||inst.Decl==nil||inst.Decl.Body==nil{t.Fatal("actual entry frame")}
+ specs:=map[string]*ast.TypeSpec{}
+ for node:=range ast.Preorder(inst.Decl.Body){
+  if spec,ok:=node.(*ast.TypeSpec);ok&&spec.TypeParams!=nil{
+   if typedIRCheckedLocalGenericDeclaration(b,inst,spec)!=nil||specs[spec.Name.Name]!=nil{t.Fatal("actual nominal RHS template")}
+   specs[spec.Name.Name]=spec
+  }
+ }
+ if len(specs)!=5{t.Fatal("actual nominal RHS roster",len(specs))}
+ direct,other:=specs["Direct"],specs["Other"]
+ indexed,alternative:=specs["Indexed"],specs["Alternative"]
+ if direct==nil||other==nil||indexed==nil||alternative==nil{t.Fatal("actual named RHS cases")}
+ d,dok:=ast.Unparen(direct.Type).(*ast.Ident)
+ o,ook:=ast.Unparen(other.Type).(*ast.Ident)
+ i,iok:=ast.Unparen(indexed.Type).(*ast.IndexExpr)
+ a,aok:=ast.Unparen(alternative.Type).(*ast.IndexExpr)
+ if !dok||!ook||!iok||!aok{t.Fatal("actual checked RHS source syntax")}
+ ib,ibok:=ast.Unparen(i.X).(*ast.Ident)
+ ab,abok:=ast.Unparen(a.X).(*ast.Ident)
+ if !ibok||!abok{t.Fatal("actual generic RHS origins")}
+ dt,ot:=pkg.Info.Types[d],pkg.Info.Types[o]
+ it,at:=pkg.Info.Types[i],pkg.Info.Types[a]
+ if !typedIRLocalGenericDeclarationTypePresent(dt.Type)||!typedIRLocalGenericDeclarationTypePresent(ot.Type)||
+    !typedIRLocalGenericDeclarationTypePresent(it.Type)||!typedIRLocalGenericDeclarationTypePresent(at.Type)||
+    types.Identical(dt.Type,ot.Type)||!types.Identical(dt.Type.Underlying(),ot.Type.Underlying())||
+    types.Identical(it.Type,at.Type)||!types.Identical(it.Type.Underlying(),at.Type.Underlying()){t.Fatal("different actual same-layout distinct nominal types")}
+ copies:=0
+ reject:=func(spec *ast.TypeSpec,restore func()){
+  t.Helper()
+  e:=typedIRCheckedLocalGenericDeclaration(b,inst,spec)
+  restore()
+  if e==nil||typedIRCheckedLocalGenericDeclaration(b,inst,spec)!=nil||verifyTypedIR(p)!=nil{t.Fatal("copied nominal RHS admitted or actual restore refused",e)}
+  copies++
+ }
+ pkg.Info.Types[d]=ot
+ reject(direct,func(){pkg.Info.Types[d]=dt})
+ oldUse:=pkg.Info.Uses[d]
+ pkg.Info.Uses[d]=pkg.Info.Uses[o];pkg.Info.Types[d]=ot
+ reject(direct,func(){pkg.Info.Uses[d]=oldUse;pkg.Info.Types[d]=dt})
+ pkg.Info.Types[i]=at
+ reject(indexed,func(){pkg.Info.Types[i]=it})
+ first,firstOK:=pkg.Info.Instances[ib];second,secondOK:=pkg.Info.Instances[ab]
+ if !firstOK||!secondOK{t.Fatal("actual explicit generic RHS instance metadata")}
+ pkg.Info.Instances[ib]=second;pkg.Info.Types[i]=at
+ reject(indexed,func(){pkg.Info.Instances[ib]=first;pkg.Info.Types[i]=it})
+ delete(pkg.Info.Instances,ib)
+ reject(indexed,func(){pkg.Info.Instances[ib]=first})
+ t.Logf("LOCAL_GENERIC_NOMINAL_RHS_ACTUAL templates=%d copied=%d restored",len(specs),copies)
+}
