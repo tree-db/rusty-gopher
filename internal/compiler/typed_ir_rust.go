@@ -773,6 +773,8 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	if capture==nil&&external==nil&&capsule==nil{scalarPrintf,err=e.directUnsignedPrintf.prepareFrame(e,ownedString);if err!=nil{return "",err}}
 	var callerRelay *typedIRCallerStringRelayEmission
 	if capture==nil&&external==nil&&capsule==nil{callerRelay=prepareTypedIRCallerStringRelayEmission(e,ownedString);if !callerRelay.disjointPrintf(scalarPrintf){callerRelay=nil}}
+	var nativeIndexedString *typedIRNativeIndexedStringEmission
+	if capture==nil&&external==nil&&capsule==nil{nativeIndexedString=prepareTypedIRNativeIndexedStringEmission(e,ownedString,callerRelay,scalarPrintf)}
 	var b strings.Builder
 	params,seen,err:=e.callableCaptureParams(fn)
 	if err!=nil{return "",err}
@@ -935,6 +937,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 			if err:=ownedString.record(local,i,start,x);err!=nil{return "",err}
 			if err:=callerRelay.record(local,i,start,x);err!=nil{return "",err}
 			if err:=scalarPrintf.record(local,i,start,x);err!=nil{return "",err}
+			if err:=nativeIndexedString.record(local,i,start,x);err!=nil{return "",err}
 			if err:=e.projectedArrayReads.record(local,block.ID,index,i,start,x);err!=nil{return "",err}
 			if err:=e.identityPaths.record(local,block.ID,index,i,start,x);err!=nil{return "",err}
 			b.WriteString(x)
@@ -993,6 +996,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	}
 	raw,err=ownedString.finish(e,raw);if err!=nil{return "",err}
 	raw,err=callerRelay.finishWithPrintf(e,scalarPrintf,raw);if err!=nil{return "",err}
+	raw,err=nativeIndexedString.finish(e,raw);if err!=nil{return "",err}
 	return e.finishOrdinaryFunctionEmission(fn,raw)
 }
 
