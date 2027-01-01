@@ -326,6 +326,9 @@ type Compiler struct {
 	usedLegacyRandUint64    bool
 	legacyRandInt31Order    bool
 	usedLegacyRandInt31       bool
+	legacyRandInt63nSites     map[*ast.CallExpr]*types.Var
+	legacyRandInt63nOrder     bool
+	usedLegacyRandInt63n       bool
 	usedLegacyRandSource      bool
 	legacyRandSourceFunctions map[*types.Func]*legacyRandSourceFormal
 	legacyRandSourceDecls     map[*ast.AssignStmt]*legacyRandSourceFormal
@@ -5154,6 +5157,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = legacyRandWideFeature
 		case e.c.legacyRandInt31Order:
 			guardedBuiltinGraph = legacyRandInt31Feature
+		case e.c.legacyRandInt63nOrder:
+			guardedBuiltinGraph = legacyRandInt63nFeature
 		case len(e.c.legacyRandSourceCalls) != 0:
 			guardedBuiltinGraph = legacyRandOwnedSourceFeature
 		case len(e.c.legacyRandBorrowCalls) != 0:

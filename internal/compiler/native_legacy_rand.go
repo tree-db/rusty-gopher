@@ -104,6 +104,10 @@ func (e Emitter) legacyRandMethod(call *ast.CallExpr) (string, *ast.Ident) {
 		if len(call.Args) == 1 {
 			return "intn", id
 		}
+	case "Int63n":
+		if e.c.legacyRandInt63nSites[call] == recv && e.legacyRandInt63nCandidate(call) == recv {
+			return "int63n", id
+		}
 	case "Uint64":
 		s := f.Type().(*types.Signature)
 		if len(call.Args) == 0 && !s.Variadic() && s.Params().Len() == 0 && s.Results().Len() == 1 &&
@@ -151,6 +155,7 @@ func (c *Compiler) collectNativeLegacyRand() {
 		return
 	}
 	c.collectLegacyRandBorrowing()
+	c.collectLegacyRandInt63nSites()
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		e := Emitter{c: c, p: p}
@@ -166,6 +171,7 @@ func (c *Compiler) collectNativeLegacyRand() {
 						c.legacyRandReadOrder = c.legacyRandReadOrder || method == "read"
 						c.legacyRandUint64Order = c.legacyRandUint64Order || method == "uint64"
 						c.legacyRandInt31Order = c.legacyRandInt31Order || method == "int31"
+						c.legacyRandInt63nOrder = c.legacyRandInt63nOrder || method == "int63n"
 					}
 				}
 				return true
@@ -190,6 +196,9 @@ func (c *Compiler) collectNativeLegacyRand() {
 	// separate buffered Read wrapper.
 	if len(c.legacyRandBorrowCalls) != 0 && c.legacyRandReadOrder {
 		fail("legacy-rand-borrow", "private seeded Rand borrowing does not admit the buffered Read graph")
+	}
+	if c.legacyRandInt63nOrder && c.legacyRandReadOrder {
+		fail("legacy-rand-int63n", "positive-constant owned Rand.Int63n does not admit the buffered Read graph")
 	}
 }
 
@@ -226,6 +235,9 @@ func (e Emitter) emitLegacyRandMethod(call *ast.CallExpr) string {
 	case "intn":
 		e.c.usedLegacyRandIntn = true
 		args = e.eval(call.Args[0], types.Typ[types.Int])
+	case "int63n":
+		e.c.usedLegacyRandInt63n = true
+		args = e.eval(call.Args[0], types.Typ[types.Int64])
 	case "uint64":
 		e.c.usedLegacyRandUint64 = true
 	case "int31":
@@ -324,7 +336,7 @@ func (c *Compiler) emitNativeLegacyRand(top *strings.Builder) {
 	}
 	top.WriteString("pub(crate) mod go_legacy_rand;\n")
 	runtime, scope := legacyRandUint32Body, "explicitly seeded local Uint32; no global RNG"
-	if c.usedLegacyRandIntn || c.legacyRandReadOrder || c.usedLegacyRandUint64 {
+	if c.usedLegacyRandIntn || c.legacyRandReadOrder || c.usedLegacyRandUint64 || c.usedLegacyRandInt63n {
 		runtime = legacyRandStateWordBody
 	}
 	if c.usedLegacyRandIntn || c.legacyRandReadOrder {
@@ -334,6 +346,10 @@ func (c *Compiler) emitNativeLegacyRand(top *strings.Builder) {
 	if c.usedLegacyRandUint64 || c.legacyRandReadOrder {
 		runtime += nativeLegacyRandUint64
 		scope = "explicitly seeded local Uint32, Uint64 and optionally Intn; no global RNG"
+	}
+	if c.usedLegacyRandInt63n {
+		runtime += nativeLegacyRandInt63n
+		scope = strings.Replace(scope, "; no global RNG", "; positive-constant direct owned Int63n; no global RNG", 1)
 	}
 	trailing := nativeLegacyRandRuntimeSuffix
 	if c.legacyRandReadOrder {
