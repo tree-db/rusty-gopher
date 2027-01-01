@@ -53,6 +53,7 @@ type Package struct {
 	Files             []*ast.File
 	State             int
 	typedIRLocalGenericRHS map[*ast.TypeSpec]typedIRLocalGenericRHSSource
+	typedIRProcessOriginal *typedIRProcessOriginalSources // exact checker-time process occurrences; custody only
 	rebuiltFmt        *rebuiltFmtEdge
 	externalOwner     *Package
 	externalTables    map[*types.Var]*externalTableInit

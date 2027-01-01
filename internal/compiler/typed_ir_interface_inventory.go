@@ -162,6 +162,7 @@ func(i *typedIRInterfaceInventory) finishWithDiagnostics(diagnostics *typedIRDia
         if err!=nil{return nil,err}
         if q.guardedResourceWrap==nil{return nil,fmt.Errorf("missing actual explicit guarded resource wrap proof")}
     }
+    if err:=q.processStreams.prepareFormats();err!=nil{return nil,err}
     sprintPhase:=newTypedIRDirectSprintPhase(q)
     for pendingIndex,pending:=range i.pending{
         f:=pending.function
@@ -221,6 +222,8 @@ func collectTypedIRInterfaceInventory(p *IRProgram,bindings ...*typedIRInstanceB
         q.familyBindings=b
     }
     q.inventoryPending=true
+    streams,err:=observeTypedIRProcessStreams(q);if err!=nil{return nil,err}
+    q.processStreams=streams
     inventory:=&typedIRInterfaceInventory{q:q,bindings:q.familyBindings,
         directKeys:map[typedIRMethodID]bool{}}
     for _,f:=range p.Functions{
@@ -240,6 +243,9 @@ func collectTypedIRInterfaceInventory(p *IRProgram,bindings ...*typedIRInstanceB
                     src,err:=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil{return nil,err}
                     dst:=p.Types[i.Type].Go
                     if i.Op==IRBox {
+                        // A proved nonescaping inherited writer has its own private
+                        // stock token, not a general dynamic io.Writer value.
+                        if q.processStreams.ownsInventoryBox(f,IRBlockID(bi),oi,i){continue}
                         if _,err=q.Box(src,dst);err!=nil{return nil,err}
                     }else{
                         if _,err=q.Assert(src,dst);err!=nil{return nil,err}
