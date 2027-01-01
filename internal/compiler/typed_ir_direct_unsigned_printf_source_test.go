@@ -66,6 +66,18 @@ func main(){
 		len(q.dynamic) != beforeDynamic || len(q.boxed) != beforeBoxes || len(q.fmtPieces) != beforePieces {
 		t.Fatal("different actual lexical/dynamic source roster")
 	}
+	// The inherited process-stream owner is deliberately outside this tier.
+	// Even copied owner presence disqualifies fresh and previously sealed rows.
+	if q.processStreams != nil {
+		t.Fatal("ordinary fixture unexpectedly owns inherited process streams")
+	}
+	q.processStreams = &typedIRProcessStreams{}
+	streamBad := typedIRDirectUnsignedPrintfSource(q, f, outer.call.op)
+	streamStale := outer.revalidate()
+	q.processStreams = nil
+	if streamBad != nil || streamStale || !outer.revalidate() {
+		t.Fatal("copied inherited stream owner gained scalar formatter authority")
+	}
 	site := typedIRFmtSite{fn: f, format: outer.call.op.Inputs[0], pack: outer.call.op.Inputs[1], symbol: outer.call.op.Symbol}
 	pieces := q.fmtPieces[site]
 	stale := append([]typedIRFmtPiece(nil), pieces...)

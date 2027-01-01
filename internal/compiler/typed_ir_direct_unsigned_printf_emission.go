@@ -70,7 +70,7 @@ type typedIRDirectUnsignedPrintfEmission struct {
 }
 
 func prepareTypedIRDirectUnsignedPrintfEmission(e irRustEmitter, stage typedIRDirectUnsignedPrintfStage, asset []byte) *typedIRDirectUnsignedPrintfEmission {
-	if e.p == nil || e.interfaces == nil || e.interfaces.program != e.p || e.interfaces.stock == nil ||
+	if e.p == nil || e.interfaces == nil || e.interfaces.program != e.p || e.interfaces.stock == nil || e.interfaces.processStreams != nil ||
 		e.p.Entry == 0 || e.p.Compiler == nil || e.p.pureSDKDiagnostic != nil || e.p.exampleCapture != nil ||
 		stage != typedIRDirectUnsignedPrintfPack && stage != typedIRDirectUnsignedPrintfDirect {
 		return nil
@@ -148,7 +148,7 @@ type typedIRDirectUnsignedPrintfFrame struct {
 }
 
 func (plan *typedIRDirectUnsignedPrintfEmission) frameProfile(e irRustEmitter) bool {
-	return plan != nil && e.directUnsignedPrintf == plan && plan.p == e.p && plan.q == e.interfaces && e.fn != nil &&
+	return plan != nil && e.directUnsignedPrintf == plan && plan.p == e.p && plan.q == e.interfaces && plan.q != nil && plan.q.processStreams == nil && e.fn != nil &&
 		e.identityPaths == nil && e.projectedArrayReads == nil && e.byteRegion == nil && e.readonlyPointerFormals == nil &&
 		e.privatePointerLocals == nil && e.privateCallableLocals == nil && e.sharedPointers == nil && e.regionProof == nil &&
 		!e.parentHeader && !e.ordinaryRegion && !e.compoundChannelBox && !e.complexScalars && len(e.complexFmtBoxes[e.fn]) == 0 &&

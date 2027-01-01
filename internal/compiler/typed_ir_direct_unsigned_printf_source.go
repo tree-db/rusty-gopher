@@ -60,7 +60,7 @@ func typedIRDirectUnsignedPrintfSource(q *typedIRInterfacePlanner, f *IRFunction
 		return nil
 	}
 	p, b, s := q.program, q.familyBindings, q.stock
-	if !typedIRLocalErrorOrdinaryProfile(p, b) || !typedIRMathPureOrdinaryCommand(p, p.StockProfile) ||
+	if q.processStreams != nil || !typedIRLocalErrorOrdinaryProfile(p, b) || !typedIRMathPureOrdinaryCommand(p, p.StockProfile) ||
 		p.pureSDKDiagnostic != nil || p.exampleSourceProofMode || p.exampleCapture != nil || p.exampleSourceRoot != nil ||
 		p.readableModulePlan != nil || q.inventoryPending || q.nativeReturnBuilding || s == nil ||
 		!s.matches(p, q) || s.bindings != b || b.Graph.constantEarlyReturnProgram != p ||

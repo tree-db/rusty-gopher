@@ -119,6 +119,78 @@ func TestTypedIRDirectUnsignedPrintfDefaultOrdinaryNativeParity(t *testing.T){
                 }
             }}
     })
+    t.Run("inherited-stream-fallback",typedIRDirectUnsignedPrintfInheritedStreamLinked)
+}
+
+
+const typedIRDirectUnsignedPrintfInheritedStreamSource = `package main
+import("fmt";"os")
+func main(){u:=uint64(7);fmt.Fprintf(os.Stderr,"e=%d\n",u);fmt.Printf("o=%d\n",u)}
+`
+
+func typedIRDirectUnsignedPrintfInheritedStreamRows(t *testing.T, body, asset, stream []byte) {
+    t.Helper()
+    if bytes.Count(body,[]byte("crate::go_process_stream::write_discard("))!=1||
+        bytes.Count(body,[]byte("crate::go_fmt_scalar::print_discard("))!=1||
+        bytes.Contains(body,[]byte("print_discard_unsigned_decimal("))||
+        len(stream)==0||len(asset)!=83176||typedIRManualDigest(asset)!=typedIRDirectUnsignedPrintfRuntimeBefore{
+        t.Fatal("inherited process stream changed or acquired private scalar formatter authority")
+    }
+}
+
+func typedIRDirectUnsignedPrintfInheritedStreamMapInverse(t *testing.T){
+    t.Helper()
+    emit:=func(mapped bool)map[string][]byte{
+        p:=readableStraightActualSource(t,typedIRDirectUnsignedPrintfInheritedStreamSource)
+        q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+        if err!=nil||q==nil||stock==nil||q.processStreams==nil||stock.processExit==nil||
+            stock.processExit.streams!=q.processStreams||len(q.processStreams.sites)!=1||!stock.matches(p,q){
+            t.Fatal("actual inherited stream owner before formatter fallback",err)
+        }
+        f:=readableStraightActualFunction(t,p,"main")
+        for _,block:=range f.Blocks[1:]{
+            for _,i:=range block.Instrs{
+                if typedIRDirectUnsignedPrintfSource(q,f,i)!=nil{t.Fatal("inherited stream acquired private scalar source authority")}
+            }
+        }
+        if mapped{
+            capture,e:=newTypedIRRustSourceMapCapture(p,q.familyBindings)
+            if e!=nil{t.Fatal(e)}
+            err=emitTypedIR(p,q,capture)
+        }else{err=emitTypedIR(p,q)}
+        if err!=nil{t.Fatal(err)}
+        out:=p.Compiler.files
+        typedIRDirectUnsignedPrintfInheritedStreamRows(t,out["src/go/main.rs"],out["src/go_fmt_scalar.rs"],out["src/go_process_stream.rs"])
+        if !bytes.Contains(out["src/main.rs"],[]byte("mod go_process_stream;"))||len(out["go2rust-stock-process-exit.json"])==0{
+            t.Fatal("missing actual inherited stream owner receipt")
+        }
+        return out
+    }
+    mapped,plain:=emit(true),emit(false)
+    if len(mapped)!=len(plain)+1||len(mapped[typedIRRustSourceMapPath])==0{t.Fatal("different inherited stream map roster")}
+    for path,want:=range plain{if !bytes.Equal(mapped[path],want){t.Fatal("different inherited stream mapped source or asset",path)}}
+}
+
+func typedIRDirectUnsignedPrintfInheritedStreamLinked(t *testing.T){
+    t.Helper()
+    const module="example.test/unsigned-printf-inherited-stream"
+    stderr:="e=7\n"
+    typedIRNumericProductionParityCheckedFixtureMode(t,"","",nil,1,"o=7\n",&stderr,true,func(t *testing.T)typedIRNumericParityArchiveFixture{
+        root,err:=filepath.EvalSymlinks(t.TempDir())
+        if err!=nil||!filepath.IsAbs(root){t.Fatal("actual inherited stream source root",root,err)}
+        inputs:=map[string][]byte{
+            filepath.Join(root,"go.mod"):[]byte("module "+module+"\n\ngo 1.26.0\n"),
+            filepath.Join(root,"main.go"):[]byte(typedIRDirectUnsignedPrintfInheritedStreamSource),
+        }
+        for path,raw:=range inputs{if err=os.WriteFile(path,raw,0600);err!=nil{t.Fatal(err)}}
+        return typedIRNumericParityArchiveFixture{root:root,inputs:inputs,mainRust:"src/go/main.rs",
+            linkedRust:[]string{"src/go/main.rs","src/go_fmt_scalar.rs","src/go_process_stream.rs"},verifyEmission:func(t *testing.T,gen string){
+                t.Helper()
+                read:=func(rel string)[]byte{t.Helper();b,e:=os.ReadFile(filepath.Join(gen,rel));if e!=nil{t.Fatal(rel,e)};return b}
+                typedIRDirectUnsignedPrintfInheritedStreamRows(t,read("src/go/main.rs"),read("src/go_fmt_scalar.rs"),read("src/go_process_stream.rs"))
+                if len(read("go2rust-stock-process-exit.json"))==0{t.Fatal("missing linked inherited stream receipt")}
+            }}
+    })
 }
 
 func typedIRDirectUnsignedPrintfOrdinaryMapFixture(t *testing.T,source string,mapped,active bool)(*IRProgram,map[string][]byte){
@@ -162,6 +234,7 @@ func typedIRDirectUnsignedPrintfOrdinaryMapFixture(t *testing.T,source string,ma
 
 func TestTypedIRDirectUnsignedPrintfDefaultMapAndNoDemand(t *testing.T){
     typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    t.Run("inherited-stream-fallback",typedIRDirectUnsignedPrintfInheritedStreamMapInverse)
     for _,row:=range []struct{name,source string;active bool}{{"active",typedIRDirectUnsignedPrintfProductSource,true},{"no-demand",typedIRDirectUnsignedPrintfNoDemandSource,false}}{
         t.Run(row.name,func(t *testing.T){
             p,mapped:=typedIRDirectUnsignedPrintfOrdinaryMapFixture(t,row.source,true,row.active)
