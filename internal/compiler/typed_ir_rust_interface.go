@@ -270,8 +270,14 @@ func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source 
         local:=e.interfaces.methodSymbols[m.Selection]
         native:=e.interfaces.nativeStringReaderMethods[m.Selection]
         num:=e.interfaces.nativeNumErrorMethods[m.Selection]
+        var file typedIRInheritedFileNativeMethod
+        if e.interfaces.inheritedFile!=nil{
+            file=e.interfaces.inheritedFile.native[m.Selection]
+            actual,err:=e.interfaces.inheritedFile.method(d,m,m.Receiver)
+            if err!=nil{return "",err};if actual!=file{return "",fmt.Errorf("different actual bound retained File method emission")}
+        }
         _,iface:=typedIRRuntimeInterface(m.Receiver)
-        if !iface&&native==nil&&num==0&&e.p.Function(local)==nil{
+        if !iface&&native==nil&&num==0&&file==0&&e.p.Function(local)==nil{
             return "",fmt.Errorf("demanded Go method %s needs a bound concrete emitted instance",m.Method.FullName())
         }
         arg,result,err:=e.interfaceMethodTypes(m.Signature);if err!=nil{return "",err}
@@ -281,6 +287,9 @@ func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source 
         var call string
         if iface{
             call=fmt.Sprintf("(%s).bind_method::<%s,%s>(crate::go_interface::MethodKey(%d)).expect(\"Go interface method dispatch\").call(arguments)",receiver,arg,result,m.ID)
+        }else if file!=0{
+            call,err=e.interfaces.inheritedFile.methodCall(e,file,receiver,args)
+            if err!=nil{return "",err}
         }else if num!=0{
             call,err=e.numErrorMethodCall(num,receiver)
             if err!=nil{return "",err}
@@ -294,7 +303,7 @@ func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source 
         if e.fmtRecovery!=nil{
             key:=typedIRFmtRecoveryKey{d.ID,m.ID}
             if target,ok:=e.fmtRecovery.methods[key];ok{
-                if target!=local||iface||num!=0||native!=nil{return "",fmt.Errorf("different sealed implicit fmt recovery concrete adapter")}
+                if target!=local||iface||num!=0||native!=nil||file!=0{return "",fmt.Errorf("different sealed implicit fmt recovery concrete adapter")}
                 e.fmtRecovery.registered[key]++
                 if e.fmtRecovery.pointerMethods[key]{
                     if _,_,ok:=typedIRFmtPointerReceiver(d.Go);!ok{return "",fmt.Errorf("different sealed implicit fmt recovery pointer adapter")}

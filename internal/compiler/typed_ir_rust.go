@@ -114,6 +114,7 @@ func(e irRustEmitter) valueType(id IRValueID)(IRTypeID,error){
 	return e.fn.Values[id].Type,nil
 }
 func (e irRustEmitter) rustType(id IRTypeID)(string,error){
+	if e.interfaces!=nil&&e.interfaces.inheritedFile!=nil{if err:=e.interfaces.inheritedFile.checkEmitter(&e);err!=nil{return "",err}}
 	if e.focusedRootCutFragment!=nil&&e.focusedRootCutFragment.errorType(e,id){
 		if e.focusedRootCutFragment.selectedMap!=nil{
 			if !e.focusedRootCutFragment.selectedMap.matches(e){return "",fmt.Errorf("different selected map canonical error frame")}
@@ -135,6 +136,10 @@ func (e irRustEmitter) rustType(id IRTypeID)(string,error){
 	if code,handled,err:=e.interfaceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.callableType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.seededRandType(id);handled||err!=nil{return code,err}
+	if e.interfaces!=nil&&e.interfaces.inheritedFile.ownsFileRecord(e.p,id){
+		if e.sharedPointers!=nil{return "",fmt.Errorf("unowned shared inherited File representation")}
+		return "crate::go_inherited_file::InheritedFile",nil
+	}
 	if code,handled,err:=e.memoryType(id);handled||err!=nil{return code,err}
 	if code,ok:=e.complexRustType(id);ok{return code,nil}
 	t,err:=e.base(id);if err!=nil{return "",err}
@@ -1198,6 +1203,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	// error. Include its exact checked ordinary record layout, even if no
 	// explicit source assertion/composite otherwise names it in the IR.
 	if n:=interfaces.nativeNumError;n!=nil&&n.box!=nil{roots=append(roots,n.recordID,n.pointerID)}
+	if r:=interfaces.inheritedFile;r!=nil{roots=append(roots,r.pathID,r.pathPointerID,r.errnoID)}
 	for _,fn:=range p.Functions{
 		roots=append(roots,fn.Signature)
 		groups:=[][]IRSymbolID{fn.Params,fn.Results,fn.Locals,fn.Captures,fn.CapturedCells}

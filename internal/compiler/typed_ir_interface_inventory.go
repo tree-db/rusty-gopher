@@ -222,8 +222,13 @@ func collectTypedIRInterfaceInventory(p *IRProgram,bindings ...*typedIRInstanceB
         q.familyBindings=b
     }
     q.inventoryPending=true
-    streams,err:=observeTypedIRProcessStreams(q);if err!=nil{return nil,err}
-    q.processStreams=streams
+    streams,err:=observeTypedIRProcessStreams(q)
+    if err!=nil{
+        retained,proofErr:=prepareTypedIRInheritedFileNeutral(q)
+        if proofErr!=nil{return nil,proofErr}
+        if retained==nil{return nil,err}
+        q.inheritedFile=retained
+    }else{q.processStreams=streams}
     inventory:=&typedIRInterfaceInventory{q:q,bindings:q.familyBindings,
         directKeys:map[typedIRMethodID]bool{}}
     for _,f:=range p.Functions{
