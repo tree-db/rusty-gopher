@@ -84,6 +84,7 @@ type preparedTypedIRStock struct {
     randUsed bool
     atomics *typedIRAtomicUint64Provider
     waitGroup *typedIRWaitGroupProvider
+    syncStartup *typedIRSyncStartup
 }
 
 // The registry supplies actual prepared stock actions in dependency
@@ -103,7 +104,16 @@ func(s *preparedTypedIRStock) initializationActions()[]typedIRStockStartupAction
     var actions []typedIRStockStartupAction
     if s.iterStartup!=nil{actions=append(actions,s.iterStartup)}
     if s.flagBool!=nil&&s.flagBool.ready{actions=append(actions,s.flagBool)}
+    if s.syncStartup!=nil{actions=append(actions,s.syncStartup)}
     return actions
+}
+
+// The represented sync caller owns a closed sole-importer profile.
+// Flag's separately authenticated startup requires exactly iter then flag;
+// neither proof authorizes a simultaneous independently prepared caller.
+func(s *preparedTypedIRStock) checkIndependentSyncFlagStartup()error{
+    if s!=nil&&s.flagBool!=nil&&s.syncStartup!=nil{return fmt.Errorf("combined represented sync and flag startup callers are outside the checked ordinary profiles")}
+    return nil
 }
 
 // Several actual native providers can use the same selected stock
@@ -207,6 +217,7 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     }
     s.atomics,err=prepareTypedIRAtomicUint64Provider(p,profile,b);if err!=nil{return nil,err}
     s.waitGroup,err=prepareTypedIRWaitGroup(s);if err!=nil{return nil,err}
+    s.syncStartup,err=prepareTypedIRSyncStartup(s);if err!=nil{return nil,err}
     s.bits,err=prepareTypedIRBitsProvider(p,bitsProfile);if err!=nil{return nil,err}
     s.mathPure,err=prepareTypedIRMathPureProvider(p,profile);if err!=nil{return nil,err}
     if directBytes{
@@ -334,6 +345,7 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     if err!=nil{return nil,err}
     s.flagBool,err=prepareTypedIRFlagBoolProvider(s)
     if err!=nil{return nil,err}
+    if err=s.checkIndependentSyncFlagStartup();err!=nil{return nil,err}
     s.processExit,err=prepareTypedIRProcessExit(s)
     if err!=nil{return nil,err}
     if err=q.nativeReturned.revalidate(s);err!=nil{return nil,err}
@@ -438,6 +450,7 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
 // their own exact selected-source rechecks.
 func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlanner,root *strings.Builder,out map[string][]byte)error{
     if !s.matches(p,q){return fmt.Errorf("stock runtime assets have different prepared owner")}
+    if err:=s.checkIndependentSyncFlagStartup();err!=nil{return err}
     // Recheck any indexed PutUvarint frames once at the final actual
     // stock emission boundary, not by scanning once per call site.
     if s.varints!=nil{if err:=s.varints.recheckPutIndexes();err!=nil{return err}}
@@ -478,6 +491,11 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         fmt.Fprintf(root,"mod %s;\n",module);out[path]=body
         return nil
     }
+    if s.waitGroup!=nil{
+        if s.syncStartup==nil{return fmt.Errorf("missing represented sync startup action")}
+        if err:=s.syncStartup.revalidate();err!=nil{return err}
+        if err:=add("go_sync_startup",typedIRSyncStartupRust);err!=nil{return err}
+    }else if s.syncStartup!=nil{return fmt.Errorf("unowned represented sync startup action")}
     if s.utf8!=nil{
         body,err:=s.utf8.asset();if err!=nil{return err}
         if err=add("go_native_utf8_string",body);err!=nil{return err}
