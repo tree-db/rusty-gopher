@@ -159,7 +159,7 @@ func(r *typedIRFlagBoolProvider) appendAssets(s *preparedTypedIRStock,root *stri
  // Private errors never escape as canonical Go error interface
  // values. This receipt describes only the bounded writable stream
  // profile, not general File/Writer or closed-pipe signal semantics.
- raw,err:=json.Marshal(map[string]any{
+ data:=map[string]any{
   "schema":"go2rust-stock-flag-bool/v1","profile":"ordinary-linux-amd64-v1-go1.26.3-writable-process-streams",
   "source_sha256":typedIRFlagBoolStockDigest,"runtime_sha256":typedIRFlagBoolRuntimeSHA,
   "stock":"flag","startup":"actual_command_line_before_entry_source_init","due_source":r.plan.registration.source.Type.Path(),
@@ -172,7 +172,13 @@ func(r *typedIRFlagBoolProvider) appendAssets(s *preparedTypedIRStock,root *stri
   "parse_symbol":r.plan.parse.instruction.Symbol,"parse_span":r.plan.parse.instruction.Span,
   "operations":[]string{"flag.Bool(string,bool,string)*bool","flag.Parse()"},
   "writable_stdout_stderr_only":true,"closed_pipe_signal_parity":false,"go_error_allocation_parity":false,
- })
+ }
+ if relative:=r.boundary.redundant;relative!=nil{
+  data["redundant_source_startup_edge"]=map[string]any{"source":relative.edge.source.Path(),"stock":"strconv","via":"fmt",
+   "active":relative.active.Path(),"relative_stock_closure_count":relative.closureCount,
+   "dormant_source_call_emitted":false,"stock_action_added":false}
+ }
+ raw,err:=json.Marshal(data)
  if err!=nil{return err}
  out[receipt]=append(raw,'\n')
  out[path]=append([]byte(nil),typedIRFlagBoolRuntime...)
