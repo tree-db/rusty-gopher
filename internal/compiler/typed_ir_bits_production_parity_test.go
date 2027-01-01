@@ -170,6 +170,7 @@ type typedIRNumericParityLinkedFixture struct{
     sdkSourceSelection string // explicit registered source-only fixture, never arbitrary flags
     ordinaryProcessStatus *int // exact ordinary process exit observation, including normal return
     ordinaryArgvMatrix *typedIRNumericParityArgvMatrix // exact ordinary finite argv/status/streams, no default change
+    ordinaryFileMatrix []typedIRRetainedFileCase // explicit native-first real child file descriptors, no default change
 }
 type typedIRNumericParityArchiveFixture = typedIRNumericParityLinkedFixture
 
@@ -331,6 +332,10 @@ func typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t *testing.T,
             if archive.sdkSourceSelection!=""||*archive.ordinaryProcessStatus<0||*archive.ordinaryProcessStatus>255{t.Fatal("different exact ordinary process observation contract")}
             expectedStatus=*archive.ordinaryProcessStatus
         }
+        if archive.ordinaryFileMatrix!=nil{
+            if archive.sdkSourceSelection!=""||archive.ordinaryProcessStatus!=nil||archive.ordinaryArgvMatrix!=nil||fatal||!sourceFirst||appendProfile!=""||readable{t.Fatal("different exact retained File neutral fixture contract")}
+            typedIRCheckRetainedFileMatrix(t,archive.ordinaryFileMatrix)
+        }
         if matrix:=archive.ordinaryArgvMatrix;matrix!=nil{
             if archive.sdkSourceSelection!=""||archive.ordinaryProcessStatus!=nil||fatal||!sourceFirst||appendProfile!=""||
                 matrix.argv0==""||strings.ContainsRune(matrix.argv0,0)||len(matrix.rows)==0||len(matrix.rows)>64{
@@ -349,7 +354,7 @@ func typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t *testing.T,
             got,err:=os.ReadFile(path);if err!=nil||!bytes.Equal(got,want){t.Fatal("different exact archive input",path,err)}
         }
     }
-    strictLinked:=archive.sdkSourceSelection!=""||archive.ordinaryProcessStatus!=nil||archive.ordinaryArgvMatrix!=nil
+    strictLinked:=archive.sdkSourceSelection!=""||archive.ordinaryProcessStatus!=nil||archive.ordinaryArgvMatrix!=nil||archive.ordinaryFileMatrix!=nil
     // For the explicitly scoped fatal command, prove actual ordinary
     // translation and the selected emitted source before any application
     // is executed. Normal-return callers keep their previous order
@@ -378,8 +383,8 @@ func typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t *testing.T,
             }
         }else if status:=runTypedIR(fixture,".",generated,"none",appendProfile,"omit");status!=0{t.Fatalf("actual production typed-ir route returned %d",status)}
     }
-    if fatal||sourceFirst{translate()}
-    if archiveFactory!=nil{archive.verifyEmission(t,generated)}
+    if fatal||sourceFirst&&archive.ordinaryFileMatrix==nil{translate()}
+    if archiveFactory!=nil&&archive.ordinaryFileMatrix==nil{archive.verifyEmission(t,generated)}
     if appendProfile!=""{
         classes,want,flag,_:=loadHeapProfile(fixture,heapMode)
         actual,err:=os.ReadFile(filepath.Join(generated,"go2rust-append-profile.json"))
@@ -457,14 +462,18 @@ func typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t *testing.T,
     }
     var nativeOut,nativeErr []byte
     var nativeMatrix []argvObservation
-    if archive.ordinaryArgvMatrix!=nil{
+    var nativeFileMatrix []typedIRRetainedFileObservation
+    if archive.ordinaryFileMatrix!=nil{
+        nativeFileMatrix=typedIRRunRetainedFileMatrix(t,native,runtimePath,archive.ordinaryFileMatrix)
+    }else if archive.ordinaryArgvMatrix!=nil{
         nativeMatrix=runMatrix(native)
     }else{
         nativeOut,nativeErr=run(native)
         if !bytes.Equal(nativeOut,[]byte(expectedStdout))||bytes.Count(nativeErr,[]byte{'\n'})!=rows{t.Fatalf("unexpected observed native streams: %q / %q",nativeOut,nativeErr)}
         if exactStderr!=nil&&!bytes.Equal(nativeErr,[]byte(*exactStderr)){t.Fatalf("different exact observed native stderr: %q",nativeErr)}
     }
-    if !fatal&&!sourceFirst{translate()}
+    if !fatal&&(!sourceFirst||archive.ordinaryFileMatrix!=nil){translate()}
+    if archive.ordinaryFileMatrix!=nil{archive.verifyEmission(t,generated)}
     manifest:=filepath.Join(generated,"Cargo.toml")
     generatedMain:=filepath.Join(generated,"src","go","main.rs")
     if archiveFactory!=nil{generatedMain=filepath.Join(generated,archive.mainRust)}
@@ -555,7 +564,12 @@ func typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t *testing.T,
                     if info,err:=os.Lstat(want);err!=nil||!info.Mode().IsRegular(){t.Fatal("missing regular archived counterpart",want,err)}
                 }
             }
-            if archive.ordinaryArgvMatrix!=nil{
+            if archive.ordinaryFileMatrix!=nil{
+                got:=typedIRRunRetainedFileMatrix(t,binary,runtimePath,archive.ordinaryFileMatrix)
+                if !reflect.DeepEqual(got,nativeFileMatrix){t.Fatalf("actual %s Rust retained File matrix differs from fresh native Go",mode)}
+                typedIRRetainedFileRejectPipe(t,binary,runtimePath)
+                later,e:=os.ReadFile(dep);if e!=nil||!bytes.Equal(later,data){t.Fatal("changed actual retained File matrix dep-info",e)}
+            }else if archive.ordinaryArgvMatrix!=nil{
                 got:=runMatrix(binary)
                 if !reflect.DeepEqual(got,nativeMatrix){t.Fatalf("actual %s Rust ordinary argv matrix differs from fresh native Go",mode)}
                 later,err:=os.ReadFile(dep);if err!=nil||!bytes.Equal(later,data){t.Fatal("changed actual ordinary argv matrix dep-info",err)}
@@ -577,7 +591,9 @@ func typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t *testing.T,
         }
         archive.verifyEmission(t,generated)
     }
-    if archive.ordinaryArgvMatrix!=nil{
+    if archive.ordinaryFileMatrix!=nil{
+        t.Logf("actual production CLI native/debug/release %d matching real file descriptor/status/stream rows; independent Rust unsupported pipe refusal, Go-free isolated Cargo/runtime and exact counterpart linkage",len(nativeFileMatrix))
+    }else if archive.ordinaryArgvMatrix!=nil{
         t.Logf("actual production CLI native/debug/release %d matching argv/status/stream rows; Go-free isolated Cargo/runtime and exact generated counterpart linkage",len(nativeMatrix))
     }else{t.Logf("actual production CLI native/debug/release exit %d and %d matching fresh rows; Go-free isolated Cargo/runtime paths and exact generated counterpart linkage",expectedStatus,rows)}
 }

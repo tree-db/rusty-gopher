@@ -585,7 +585,7 @@ func(f *typedIRDependencyCapsuleFinalEffects) verifyV2PreparedObserverScope()err
     numErrorUnexpected:=f.lexicalScope==nil&&(q.nativeNumError!=nil||len(q.nativeNumErrorMethods)!=0)
     if !s.matches(p,q)||s.bindings!=r.bindings||s.runtimeTarget==nil||s.iterStartup==nil||!s.endianUsed||
         s.ioStartup!=nil||s.randUsed||p.externalManualProvider!=nil||
-        q.nativeStringReader!=nil||len(q.nativeStringReaderMethods)!=0||numErrorUnexpected||
+        q.inheritedFile!=nil||q.nativeStringReader!=nil||len(q.nativeStringReaderMethods)!=0||numErrorUnexpected||
         len(q.fmtNestedMethods)!=0||len(q.fmtNestedRoots)!=0||len(q.deferredFmt)!=0||
         (!expanded&&(len(q.fmtPieces)!=0||len(q.errorfWraps)!=0))||
         (expanded&&(len(q.fmtPieces)==0||len(q.errorfWraps)==0))||

@@ -434,6 +434,10 @@ func (u *typedIRProcessExitProvider) checkedSourceCensus() error {
                 for id:=range u.foldedArgs.allowed{allowed[id]=true}
             }
             if u.streams!=nil{for id:=range u.streams.allowed{allowed[id]=true}}
+            if r:=u.transaction.owner.inheritedFile;r!=nil{
+                if r.source.os!=u.os||r.q!=u.transaction.owner||r.source.bindings!=u.transaction.bindings{return fmt.Errorf("different retained File process source owner")}
+                for id:=range r.allowed{allowed[id]=true}
+            }
 			var invalid bool
 			ast.Inspect(file, func(node ast.Node) bool {
 				if id, ok := node.(*ast.Ident); ok {
