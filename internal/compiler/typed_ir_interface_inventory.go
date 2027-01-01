@@ -201,6 +201,10 @@ func(i *typedIRInterfaceInventory) finishWithDiagnostics(diagnostics *typedIRDia
             return nil,fmt.Errorf("unexpected pending interface proof operation")
         }
     }
+    // Only an independently nominated canonical ParseUint original-unit
+    // effect transaction may contribute the existing testing Errorf
+    // formatter proof before native stock rejoin. Others keep old order.
+    if err:=typedIRNumErrorUnitInventoryFinish(q);err!=nil{return nil,err}
     q.inventoryPending=false
     return q,nil
 }
