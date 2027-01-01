@@ -29,6 +29,7 @@ type typedIRPureSDKDiagnosticSource struct {
  selectedMeta []byte
  selectedCompiled []string
  checkedCGO string
+ nominalProof *typedIRPrivateSDKNominalProof // authenticated nominal-source corpus only
 }
 
 func typedIRPureSDKDiagnosticFile(root,path,digest string)([]byte,error){
@@ -86,11 +87,18 @@ func prepareTypedIRPureSDKDiagnosticSource(l *typedIRLoader,env typedIRGoEnviron
  for _,d:=range f.Decls{
   switch x:=d.(type){
   case *ast.GenDecl:
-   if x.Tok!=token.CONST{
+   if spec.nominalRecords{
+    if x.Tok!=token.TYPE{return nil,fmt.Errorf("unsupported private SDK nominal declaration")}
+    for _,raw:=range x.Specs{t,ok:=raw.(*ast.TypeSpec);if !ok||t.Assign.IsValid()||t.TypeParams!=nil{return nil,fmt.Errorf("unsupported private SDK nominal type")};if _,ok:=t.Type.(*ast.StructType);!ok{return nil,fmt.Errorf("unsupported private SDK nominal record")}}
+   }else if x.Tok!=token.CONST{
     if !spec.constraints||x.Tok!=token.TYPE{return nil,fmt.Errorf("private SDK package contains nonconstant declaration")}
     for _,raw:=range x.Specs{t,ok:=raw.(*ast.TypeSpec);if !ok||t.Assign.IsValid()||t.TypeParams!=nil{return nil,fmt.Errorf("private SDK package contains unsupported constraint declaration")};if _,ok:=t.Type.(*ast.InterfaceType);!ok{return nil,fmt.Errorf("private SDK package contains unsupported runtime named type")}}
    }
-  case *ast.FuncDecl:if x.Body==nil||x.Recv!=nil||x.Name.Name=="init"||x.Type.TypeParams!=nil&&!spec.constraints{return nil,fmt.Errorf("private SDK source contains nonordinary body")}
+  case *ast.FuncDecl:
+   if spec.nominalRecords{
+    if x.Body==nil||x.Name.Name=="init"||x.Type.TypeParams!=nil{return nil,fmt.Errorf("unsupported private SDK nominal function")}
+    if x.Recv!=nil{if len(x.Recv.List)!=1{return nil,fmt.Errorf("unsupported private SDK nominal receiver")};if _,ok:=x.Recv.List[0].Type.(*ast.StarExpr);!ok{return nil,fmt.Errorf("unsupported private SDK nonpointer nominal receiver")}}
+   }else if x.Body==nil||x.Recv!=nil||x.Name.Name=="init"||x.Type.TypeParams!=nil&&!spec.constraints{return nil,fmt.Errorf("private SDK source contains nonordinary body")}
   default:return nil,fmt.Errorf("private SDK source contains unknown declaration")
   }
  }
@@ -119,12 +127,20 @@ func (s *typedIRPureSDKDiagnosticSource)checkChecked(l *typedIRLoader)error{
  if s==nil||l==nil||l.pureSDK!=s||s.compiler!=l.c||l.c.pkgs[s.path]!=s.owner||s.owner.Type==nil||s.owner.Info==nil||s.owner.State!=2||s.owner.Module!=nil||s.owner.Type==s.exported||s.owner.Type.Path()!=s.path||!s.owner.Type.Complete()||len(s.owner.Type.Imports())!=0||len(s.owner.Info.InitOrder)!=0||len(s.owner.Files)!=1||s.owner.Files[0]!=s.file||!bytes.Equal(l.captured[s.file],s.raw){
   return fmt.Errorf("different actual checked pure SDK source")
  }
+ if s.spec.nominalRecords{
+  proof,err:=s.buildNominalProof();if err!=nil{return err};s.nominalProof=proof
+ }else if s.nominalProof!=nil{return fmt.Errorf("unexpected nominal SDK source proof")}
  if err:=s.validateExportJoin(s.owner.Type);err!=nil{return err}
  s.checked=s.owner.Type
  return nil
 }
 func(s *typedIRPureSDKDiagnosticSource)validateExportJoin(checked *types.Package)error{
  if s==nil||checked==nil||s.owner==nil||s.owner.Type!=checked||s.exported==nil||s.exported==checked||!checked.Complete()||!s.exported.Complete()||checked.Path()!=s.path||s.exported.Path()!=s.path||len(checked.Imports())!=0||len(s.exported.Imports())!=0{return fmt.Errorf("different actual selected SDK checker/export identity")}
+ if s.spec.nominalRecords{
+  if s.spec.constraints{return fmt.Errorf("overlapping SDK source classes")}
+  return s.revalidateNominalProof()
+ }
+ if s.nominalProof!=nil{return fmt.Errorf("unexpected nominal SDK source proof")}
  if s.spec.constraints{return typedIRPureSDKCompareConstraintPackage(checked,s.exported)}
  for _,name:=range s.owner.Type.Scope().Names(){
   obj:=s.owner.Type.Scope().Lookup(name)
