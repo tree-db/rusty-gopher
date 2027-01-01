@@ -213,6 +213,31 @@ func main(){
  }
 }
 
+// Copy a source literal with its exact old span and checked TypeAndValue;
+// the actual original AST path, not lexical spelling or cached metadata,
+// must decide ownership after the program's source receipt is already warm.
+func typedIRRecoverMixedCloneLiteral(t *testing.T,pkg *Package,slot *ast.Expr)func(){
+ t.Helper()
+ if pkg==nil||pkg.Info==nil||slot==nil{t.Fatal("missing actual copied literal slot")}
+ original:=*slot
+ literal,ok:=original.(*ast.BasicLit)
+ tv,known:=pkg.Info.Types[original]
+ if !ok||literal==nil||!known||tv.Value==nil{t.Fatal("missing actual checked literal")}
+ borrowed:=*literal
+ pkg.Info.Types[&borrowed]=tv
+ *slot=&borrowed
+ return func(){*slot=original;delete(pkg.Info.Types,&borrowed)}
+}
+func typedIRRecoverMixedLiteralArgument(t *testing.T,body ast.Node,literal *ast.BasicLit)*ast.Expr{
+ t.Helper();var slot *ast.Expr
+ ast.Inspect(body,func(node ast.Node)bool{
+  if call,ok:=node.(*ast.CallExpr);ok{for j,arg:=range call.Args{if arg==literal{if slot!=nil{t.Fatal("duplicate actual literal argument slot")};slot=&call.Args[j]}}}
+  return true
+ })
+ if slot==nil{t.Fatal("missing actual literal argument slot")}
+ return slot
+}
+
 func TestTypedIRCompleteMixedPartitionCentralSource(t *testing.T){
  t.Setenv("CGO_ENABLED","0")
  typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
@@ -327,6 +352,27 @@ func TestTypedIRCompleteMixedPartitionCentralSource(t *testing.T){
         (prepareTypedIRRecover(p,q)!=nil)!=want{t.Fatal("different current mixed leaf/ordinary/whole proof",want)}
     }
     matched(true)
+    // The independent source receipt is already warm. A shallow copy
+    // preserving every checked child is not the original leaf signature.
+    originalSignature:=leaf.owner.Decl.Type
+    borrowedSignature:=*originalSignature;leaf.owner.Decl.Type=&borrowedSignature
+    matched(false);leaf.owner.Decl.Type=originalSignature;matched(true)
+    originalRestore:=func(){t.Helper();if verifyTypedIR(p)!=nil||!plan.formals.current(p,q)||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual original occurrence inverse failed")}}
+    originalRefused:=func(){t.Helper();if verifyTypedIR(p)!=nil||plan.formals.current(p,q)||plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("borrowed same-span original occurrence admitted")}}
+    restoreOrdinary:=typedIRRecoverMixedCloneLiteral(t,pkg,&ordinary.binding.Values[0])
+    if proof,ok:=typedIRRecoverMixedAssignedOccurrence(p,q,assignedAt);ok||proof!=nil{t.Fatal("borrowed ordinary initializer acquired independent witness")}
+    originalRefused();restoreOrdinary();originalRestore()
+    var capturedBinding *ast.ValueSpec
+    for _,captured:=range plan.formals.captured{
+     if at,ok:=captured.carrier.binding.(*ast.ValueSpec);ok&&len(at.Values)==1{
+      if _,literal:=at.Values[0].(*ast.BasicLit);literal{if capturedBinding!=nil{t.Fatal("duplicate actual captured literal initializer")};capturedBinding=at}
+     }
+    }
+    if capturedBinding==nil{t.Fatal("actual captured literal initializer")}
+    restoreCaptured:=typedIRRecoverMixedCloneLiteral(t,pkg,&capturedBinding.Values[0])
+    if typedIRRecoverCurrentScalarConstant(p,pkg,capturedBinding.Values[0]){t.Fatal("borrowed captured initializer acquired independent constant proof")}
+    originalRefused();restoreCaptured();originalRestore()
+    t.Log("EXACT_CENTRAL_MIXED_ORIGINAL_INITIALIZER_AND_LEAF_SIGNATURE_RESTORED")
     formalType,fo:=ast.Unparen(leaf.owner.Decl.Type.Params.List[0].Type).(*ast.Ident)
     resultType,ro:=ast.Unparen(leaf.owner.Decl.Type.Results.List[0].Type).(*ast.Ident)
     if !fo||!ro||formalType.Name!="any"||resultType.Name!="T"{t.Fatal("actual raw leaf signature declaration")}
@@ -365,6 +411,16 @@ func TestTypedIRCompleteMixedPartitionCentralSource(t *testing.T){
     if formalOK||transparentOK||fresh!=nil{t.Fatal("same-width stale captured closure print admitted")}
     if !plan.formals.current(p,q)||!plan.transparent.current(p,q)||verifyTypedIR(p)!=nil{t.Fatal("restored closure print refused")}
     t.Log("EXACT_CENTRAL_MIXED_CAPTURE_PRINT_LEXICAL_RESTORED")
+    var capturePrintBody ast.Node
+    for _,captured:=range plan.formals.captured{
+     ast.Inspect(captured.target.Body,func(node ast.Node)bool{if node==before{if capturePrintBody!=nil{t.Fatal("duplicate actual captured literal owner")};capturePrintBody=captured.target.Body};return true})
+    }
+    if capturePrintBody==nil{t.Fatal("actual captured print body")}
+    capturedPrintSlot:=typedIRRecoverMixedLiteralArgument(t,capturePrintBody,before)
+    restorePrint:=typedIRRecoverMixedCloneLiteral(t,pkg,capturedPrintSlot)
+    if typedIRRecoverCurrentScalarConstant(p,pkg,*capturedPrintSlot){t.Fatal("borrowed captured print acquired original constant proof")}
+    originalRefused();restorePrint();originalRestore()
+    t.Log("EXACT_CENTRAL_MIXED_ORIGINAL_CAPTURED_PRINT_RESTORED")
    }
    if c.name=="held-out-current-lexical"&&layout=="default"{
     pkg:=p.SourcePackage(owner.Package)
@@ -415,6 +471,10 @@ func TestTypedIRCompleteMixedPartitionCentralSource(t *testing.T){
      if verifyTypedIR(p)!=nil||!plan.formals.current(p,q)||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("restored exact lexical binding refused")}
     }
     originalLabel:=label.Value;label.Value="\"missed\"";refuse();label.Value=originalLabel;restore()
+    restoreLabel:=typedIRRecoverMixedCloneLiteral(t,pkg,&printCall.Args[0])
+    if typedIRRecoverCurrentScalarConstant(p,pkg,printCall.Args[0]){t.Fatal("borrowed observer label acquired original constant proof")}
+    refuse();restoreLabel();restore()
+    t.Log("EXACT_CENTRAL_MIXED_ORIGINAL_OBSERVER_LABEL_RESTORED")
     for _,copy:=range []struct{id *ast.Ident;name string}{
      {capturedPrint,"panic"},{callback,"main"},{observerPrint,"recover"},{recoverID,"println"},{nilID,"bad"},
     }{
@@ -507,6 +567,12 @@ func TestTypedIRCompleteMixedPartitionCentralSource(t *testing.T){
     if formalOK||transparentOK||fresh!=nil{t.Fatal("same-width stale checked/physical print literal admitted")}
     if !plan.formals.current(p,q)||!plan.transparent.current(p,q)||verifyTypedIR(p)!=nil{t.Fatal("restored owner lexical print refused")}
     t.Log("EXACT_CENTRAL_MIXED_SHADOW_AND_LEXICAL_PRINT_RESTORED")
+    ownerSlot:=typedIRRecoverMixedLiteralArgument(t,owner.Body,literal)
+    restoreOwner:=typedIRRecoverMixedCloneLiteral(t,pkg,ownerSlot)
+    if typedIRRecoverCurrentScalarConstant(p,pkg,*ownerSlot)||verifyTypedIR(p)!=nil||plan.formals.current(p,q)||plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("borrowed standalone print literal admitted")}
+    restoreOwner()
+    if verifyTypedIR(p)!=nil||!plan.formals.current(p,q)||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual standalone print original source inverse failed")}
+    t.Log("EXACT_CENTRAL_MIXED_ORIGINAL_OWNER_PRINT_RESTORED")
    }
    if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual central mixed ordinary source refused",e)}
    if len(p.Files)!=2||!bytes.Equal(p.Files[1].Source,data["main.go"]){t.Fatal("different actual emitted source identity")}

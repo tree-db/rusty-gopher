@@ -162,7 +162,8 @@ func typedIRRecoverMixedAssignedOccurrenceObserved(p *IRProgram,q *typedIRInterf
  if !has||!pv.IsValue()||!same(pv.Type,want){return fail()}
  // Exact original literal spelling and checker constant are both mandatory;
  // paired stale checked/physical metadata cannot change the original value.
- stage="independent literal and checker constant"
+ stage="independent original initializer occurrence, literal and checker constant"
+ if !typedIRRecoverCurrentSourceRole(p,pkg,binding){return fail()}
  sampleExpr:=ast.Unparen(binding.Values[0])
  var parsed constant.Value
  switch x:=sampleExpr.(type){

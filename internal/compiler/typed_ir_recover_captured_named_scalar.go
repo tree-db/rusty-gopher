@@ -138,7 +138,8 @@ func typedIRRecoverCurrentTypeExpression(p *IRProgram,pkg *Package,expr ast.Expr
 // named definition must still identify its actual original tuple Var.
 func typedIRRecoverCurrentSignatureSource(p *IRProgram,pkg *Package,decl *ast.FuncDecl,origin *types.Func,sig *types.Signature)bool{
  if decl==nil||decl.Type==nil||origin==nil||sig==nil||
-    !typedIRRecoverCurrentLexicalObjectDef(pkg,decl.Name,origin)||origin.Type()!=sig{return false}
+    !typedIRRecoverCurrentLexicalObjectDef(pkg,decl.Name,origin)||origin.Type()!=sig||
+    !typedIRRecoverCurrentSourceRole(p,pkg,decl.Name)||!typedIRRecoverCurrentSourceRole(p,pkg,decl.Type){return false}
  fields:=func(list *ast.FieldList,tuple *types.Tuple)bool{
   if list==nil{return tuple.Len()==0}
   ordinal:=0
@@ -151,7 +152,12 @@ func typedIRRecoverCurrentSignatureSource(p *IRProgram,pkg *Package,decl *ast.Fu
    for j:=0;j<width;j++{
     obj:=tuple.At(ordinal+j)
     if obj==nil||!typedIRRecoverTransparentSame(obj.Type(),want){return false}
-    if len(field.Names)==0{if obj.Name()!=""{return false}}else if !typedIRRecoverCurrentLexicalObjectDef(pkg,field.Names[j],obj){return false}
+    if len(field.Names)==0{if obj.Name()!=""{return false}}else if id:=field.Names[j];id!=nil&&id.Name=="_"{
+     // The actual blank signature tuple variable has a checked Def and
+     // original defining position but is intentionally not scope-bound.
+     if !id.Pos().IsValid()||obj.Name()!="_"||obj.Pos()!=id.Pos()||obj.Pkg()!=pkg.Type||
+        pkg.Info.Defs[id]!=obj||pkg.Info.Uses[id]!=nil{return false}
+    }else if !typedIRRecoverCurrentLexicalObjectDef(pkg,id,obj){return false}
    }
    ordinal+=width
   }

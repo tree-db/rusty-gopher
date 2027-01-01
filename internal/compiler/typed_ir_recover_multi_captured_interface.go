@@ -25,7 +25,8 @@ func typedIRRecoverMultiCapturedCellDataMode(p *IRProgram,q *typedIRInterfacePla
   vs,ok:=gd.Specs[0].(*ast.ValueSpec);if !ok||len(vs.Names)!=1||pkg.Info.Defs[vs.Names[0]]!=proof.object{continue}
   if binding!=nil{return fail()};binding=vs
  }
- if binding==nil||binding.Type==nil||len(binding.Values)!=1||!typedIRRecoverCurrentLexicalObjectDef(pkg,binding.Names[0],proof.object)||!typedIRRecoverCurrentTypeExpression(p,pkg,binding.Type,proof.object.Type()){return fail()}
+ if binding==nil||binding.Type==nil||len(binding.Values)!=1||!typedIRRecoverCurrentLexicalObjectDef(pkg,binding.Names[0],proof.object)||!typedIRRecoverCurrentTypeExpression(p,pkg,binding.Type,proof.object.Type())||
+    !typedIRRecoverCurrentSourceRole(p,pkg,binding){return fail()}
  if mixed{
   anyID,ok:=ast.Unparen(binding.Type).(*ast.Ident)
   if !ok||!typedIRRecoverCurrentLexicalObjectUse(pkg,anyID,types.Universe.Lookup("any")){return fail()}
@@ -102,7 +103,8 @@ func typedIRRecoverMultiCapturedCellDataMode(p *IRProgram,q *typedIRInterfacePla
 // an independent partial Go constant evaluator or a stale checker copy.
 func typedIRRecoverCurrentScalarConstant(p *IRProgram,pkg *Package,arg ast.Expr)bool{
  if p==nil||p.Compiler==nil||p.Compiler.fs==nil||pkg==nil||pkg.Type==nil||pkg.Info==nil||arg==nil||
-    !arg.Pos().IsValid()||arg.End()<=arg.Pos()||p.Compiler.fs.File(arg.Pos())==nil{return false}
+    !arg.Pos().IsValid()||arg.End()<=arg.Pos()||p.Compiler.fs.File(arg.Pos())==nil||
+    !typedIRRecoverCurrentSourceRole(p,pkg,arg){return false}
  tv,known:=pkg.Info.Types[arg]
  if !known||!tv.IsValue()||tv.Value==nil||tv.Value.Kind()==constant.Unknown||
     !typedIRRecoverCapturedCurrentType(tv.Type)||!typedIRRecoverScalar(tv.Type){return false}

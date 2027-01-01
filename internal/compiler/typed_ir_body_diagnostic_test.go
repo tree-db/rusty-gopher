@@ -17,7 +17,8 @@ func diagnosticCheckedCommand(t *testing.T,source string)*IRProgram{
 	t.Helper()
 	root:=t.TempDir()
 	fs:=token.NewFileSet()
-	file,err:=parser.ParseFile(fs,filepath.Join(root,"program.go"),source,parser.SkipObjectResolution)
+	// Match the production parser source receipt, including original comments.
+ file,err:=parser.ParseFile(fs,filepath.Join(root,"program.go"),source,parser.ParseComments|parser.SkipObjectResolution)
 	if err!=nil{t.Fatal(err)}
 	info:=&types.Info{
 		Types:map[ast.Expr]types.TypeAndValue{},Defs:map[*ast.Ident]types.Object{},

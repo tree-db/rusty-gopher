@@ -2,6 +2,7 @@ package compiler
 
 import (
  "go/ast"
+ "go/types"
  "os"
  "testing"
 )
@@ -162,6 +163,59 @@ func main(){observe(alpha);observe(beta);observe(quiet);println("done")}
   if verifyTypedIR(p)!=nil||!receipt.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual direct callable restored")}
  }
  t.Log("EXACT_CURRENT_DIRECT_INCOMING_AND_CALLBACK_RESTORED")
+}
+
+// The blank scalar signature ordinal still owns the actual checked tuple
+// Var and physical slot, but Go intentionally does not insert "_" in scope.
+// Independent whole source, not a special compiler branch or source rewrite.
+const typedIRRecoverBlankScalarFormalSource=`package main
+func observe(task func(), _ int){
+ defer func(){if recover()==nil{println("normal")}else{println("caught")}}()
+ task()
+}
+func alpha(){panic("alpha")}
+func quiet(){println("quiet")}
+func main(){observe(alpha,7);observe(quiet,11);println("done")}
+`
+func TestTypedIRRecoverBlankScalarFormalSource(t *testing.T){
+ t.Setenv("CGO_ENABLED","0")
+ typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
+ for _,layout:=range []string{"default","readable"}{t.Run(layout,func(t *testing.T){
+  p:=readableStraightActualSource(t,typedIRRecoverBlankScalarFormalSource)
+  p.Compiler.typedIRReadableModules=layout=="readable";p.Compiler.typedIRReadableLocals=layout=="readable"
+  q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
+  if err!=nil||q==nil||verifyTypedIR(p)!=nil{t.Fatal("actual ordinary blank scalar formal source",err)}
+  receipt,ok:=prepareTypedIRRecoverFormal(p,q)
+  if !ok||receipt==nil||len(receipt.incoming)!=2||!receipt.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("ordinary checked blank formal refused")}
+  helper:=readableStraightActualFunction(t,p,"observe")
+  pkg:=p.SourcePackage(helper.Package)
+  origin,ok:=pkg.Type.Scope().Lookup("observe").(*types.Func)
+  if !ok||origin==nil||helper.Decl==nil||len(helper.Decl.Type.Params.List)!=2{t.Fatal("actual checked helper signature")}
+  sig,ok:=origin.Type().(*types.Signature)
+  id:=helper.Decl.Type.Params.List[1].Names[0]
+  if !ok||sig==nil||sig.Params().Len()!=2||id.Name!="_"||pkg.Info.Defs[id]!=sig.Params().At(1)||!typedIRRecoverCurrentSignatureSource(p,pkg,helper.Decl,origin,sig){t.Fatal("actual blank tuple Def identity")}
+  if layout=="default"{
+   variable:=sig.Params().At(1)
+   refuse:=func(){t.Helper();if verifyTypedIR(p)!=nil||typedIRRecoverCurrentSignatureSource(p,pkg,helper.Decl,origin,sig)||receipt.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("copied blank scalar declaration admitted")}}
+   restore:=func(){t.Helper();if verifyTypedIR(p)!=nil||!typedIRRecoverCurrentSignatureSource(p,pkg,helper.Decl,origin,sig)||!receipt.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual blank scalar declaration inverse failed")}}
+   pkg.Info.Defs[id]=types.NewVar(id.Pos(),pkg.Type,"_",variable.Type())
+   refuse();pkg.Info.Defs[id]=variable;restore()
+   id.Name="x";refuse();id.Name="_";restore()
+   t.Log("EXACT_CURRENT_BLANK_SCALAR_FORMAL_DEF_RESTORED")
+  }
+  if err=emitTypedIR(p,q);err!=nil{t.Fatal("ordinary blank scalar formal source emit",err)}
+  if len(p.Compiler.files["src/main.rs"])==0||len(p.Compiler.files["src/go_recover.rs"])==0{t.Fatal("actual ordinary blank formal source output missing")}
+  t.Log("EXACT_CURRENT_BLANK_SCALAR_FORMAL_SOURCE",layout)
+ })}
+}
+func TestTypedIRRecoverBlankScalarFormalProductionParity(t *testing.T){
+ const module="example.test/blank-scalar-formal"
+ typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+  layout:"readable",canonicalRecover:true,
+  source:map[string]string{"go.mod":"module "+module+"\n\ngo 1.23\n","main.go":typedIRRecoverBlankScalarFormalSource},
+  aliases:map[string]string{module:"blank_scalar_formal"},packages:map[string]string{"main.go":module},
+  expectedExit:0,expectedStderr:"caught\nquiet\nnormal\ndone\n",
+ })
 }
 
 func TestTypedIRRecoverFormalCheckedScalarAndConditionalTransfers(t *testing.T){
