@@ -90,7 +90,7 @@ func typedIRRecoverCapturedInterfaceCarrierMode(p *IRProgram,q *typedIRInterface
  if c.nonempty!=nil&&(transferSite!=c.nonempty.transfer||leaf.owner!=c.nonempty.leaf||leaf.resultKey!=c.nonempty.result||
    !typedIRRecoverTransparentSame(c.dynamic,typedIRRecoverFormalType(p,c.nonempty.dynamic))){return false}
  id,ok:=ast.Unparen(transferCall.Args[0]).(*ast.Ident)
- if !ok||pkg.Info.Uses[id]!=proof.object{return false}
+ if !ok||!typedIRRecoverCurrentLexicalObjectUse(pkg,id,proof.object){return false}
  if mixed{argTV,known:=pkg.Info.Types[id];if id.Name!=proof.object.Name()||!known||!argTV.IsValue()||!typedIRRecoverTransparentSame(argTV.Type,proof.object.Type()){return false}}
  for source,obj:=range pkg.Info.Uses{if obj==proof.object&&source!=id{return false}}
  v:=transferOp.Inputs[0]
@@ -179,7 +179,7 @@ func typedIRRecoverCapturedInterfaceFrameEffects(p *IRProgram,q *typedIRInterfac
   if c==call{callCount++;continue}
   id,ok:=ast.Unparen(c.Fun).(*ast.Ident);if !ok{return false}
   builtin:=pkg.Info.Uses[id]
-  if builtin!=types.Universe.Lookup("print")&&builtin!=types.Universe.Lookup("println"){return false}
+  if (builtin!=types.Universe.Lookup("print")&&builtin!=types.Universe.Lookup("println"))||!typedIRRecoverCurrentLexicalObjectUse(pkg,id,builtin){return false}
   span:=p.SpanNode(c);if span.File==0||span.End<=span.Start||prints[span]!=nil||c.Ellipsis.IsValid(){return false}
   prints[span]=c
  }
@@ -226,7 +226,7 @@ func typedIRRecoverCapturedInterfaceFrameEffects(p *IRProgram,q *typedIRInterfac
     if !typedIRRecoverCurrentScalarConstant(p,pkg,arg)||op.Op!=IRConst||op.Constant==nil||op.Constant.Kind()!=tv.Value.Kind()||!constant.Compare(op.Constant,token.EQL,tv.Value){return false}
    }else{
     aid,ok:=ast.Unparen(arg).(*ast.Ident)
-    if !ok||result==nil||pkg.Info.Uses[aid]!=result||seenResult[aid]||op.Op!=IRLoad||len(op.Places)!=1||
+    if !ok||result==nil||!typedIRRecoverCurrentLexicalObjectUse(pkg,aid,result)||seenResult[aid]||op.Op!=IRLoad||len(op.Places)!=1||
        !typedIRRecoverCapturedInterfaceWhole(p,f,op.Places[0],resultSlot,result.Type()){return false}
     seenResult[aid]=true;proof.places[def]=f.Places[op.Places[0]]
    }

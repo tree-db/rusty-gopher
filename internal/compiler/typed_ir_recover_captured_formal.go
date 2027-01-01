@@ -371,6 +371,17 @@ func typedIRRecoverCapturedFormalObserver(p *IRProgram,q *typedIRInterfacePlanne
 
 // Exact observation print is independent of how this frame was entered.
 // Its direct or ordinary/nonactive role is authenticated by the caller.
+// Independent live source identity for ordinary lexical uses. Cached
+// Uses alone does not prove the current spelling or innermost binding.
+func typedIRRecoverCurrentLexicalObjectUse(pkg *Package,id *ast.Ident,object types.Object)bool{
+ if pkg==nil||pkg.Type==nil||pkg.Info==nil||id==nil||!id.Pos().IsValid()||object==nil{return false}
+ v:=reflect.ValueOf(object)
+ if v.Kind()!=reflect.Ptr||v.IsNil()||id.Name!=object.Name()||pkg.Info.Uses[id]!=object||pkg.Info.Defs[id]!=nil{return false}
+ scope:=pkg.Type.Scope().Innermost(id.Pos());if scope==nil{return false}
+ _,live:=scope.LookupParent(id.Name,id.Pos())
+ return live==object
+}
+
 func typedIRRecoverObservationPrint(p *IRProgram,f *IRFunction,mark func(typedIRRecoverSite)bool)bool{
  if !typedIRRecoverCapturedFormalFrame(f)||len(f.Body.List)!=1{return false}
  pkg:=p.SourcePackage(f.Package)
@@ -379,16 +390,16 @@ func typedIRRecoverObservationPrint(p *IRProgram,f *IRFunction,mark func(typedIR
  print,ok:=ast.Unparen(stmt.X).(*ast.CallExpr)
  if !ok||len(print.Args)!=2||print.Ellipsis.IsValid(){return false}
  printID,ok:=ast.Unparen(print.Fun).(*ast.Ident)
- if !ok||pkg.Info.Uses[printID]!=types.Universe.Lookup("println"){return false}
+ if !ok||!typedIRRecoverCurrentLexicalObjectUse(pkg,printID,types.Universe.Lookup("println")){return false}
  label:=pkg.Info.Types[print.Args[0]]
- if label.Value==nil||label.Value.Kind()!=constant.String{return false}
+ if label.Value==nil||label.Value.Kind()!=constant.String||!typedIRRecoverCurrentScalarConstant(p,pkg,print.Args[0]){return false}
  comparison,ok:=ast.Unparen(print.Args[1]).(*ast.BinaryExpr)
  if !ok||comparison.Op!=token.NEQ&&comparison.Op!=token.EQL{return false}
  sourceRecover,ok:=ast.Unparen(comparison.X).(*ast.CallExpr)
  nilID,nilOK:=ast.Unparen(comparison.Y).(*ast.Ident)
- if !ok||!nilOK||pkg.Info.Uses[nilID]!=types.Universe.Lookup("nil")||len(sourceRecover.Args)!=0||sourceRecover.Ellipsis.IsValid(){return false}
+ if !ok||!nilOK||!typedIRRecoverCurrentLexicalObjectUse(pkg,nilID,types.Universe.Lookup("nil"))||len(sourceRecover.Args)!=0||sourceRecover.Ellipsis.IsValid(){return false}
  recoverID,ok:=ast.Unparen(sourceRecover.Fun).(*ast.Ident)
- if !ok||pkg.Info.Uses[recoverID]!=types.Universe.Lookup("recover"){return false}
+ if !ok||!typedIRRecoverCurrentLexicalObjectUse(pkg,recoverID,types.Universe.Lookup("recover")){return false}
  ops:=f.Blocks[1].Instrs
  if len(ops)!=4{return false}
  c,r,n,out:=ops[0],ops[1],ops[2],ops[3]

@@ -1031,6 +1031,23 @@ func TestTypedIRMultiCapturedInterfaceCopiedCustody(t *testing.T){
  // Equal typed but different original cell: the ordinary physical IR
  // is unchanged and the old proof may not reuse stale checked source.
  pkg.Info.Uses[arg]=b.object;check();pkg.Info.Uses[arg]=a.object;restore()
+ // Preserve actual lexical identity even when the checker Use and
+ // physical load remain unchanged after a same-width source rename.
+ oldArgName:=arg.Name
+ if len(oldArgName)!=len(b.object.Name())||oldArgName==b.object.Name(){t.Fatal("actual adjacent source capture names")}
+ arg.Name=b.object.Name();check();arg.Name=oldArgName;restore()
+ var resultPrint *ast.Ident
+ for _,stmt:=range a.target.Body.List{
+  expr,ok:=stmt.(*ast.ExprStmt);if !ok{continue}
+  call,ok:=ast.Unparen(expr.X).(*ast.CallExpr);if !ok||len(call.Args)!=1{continue}
+  fun,ok:=ast.Unparen(call.Fun).(*ast.Ident);if !ok||pkg.Info.Uses[fun]!=types.Universe.Lookup("println"){continue}
+  id,ok:=ast.Unparen(call.Args[0]).(*ast.Ident)
+  if !ok||resultPrint!=nil||id.Name!="x"||pkg.Info.Uses[id]==nil{t.Fatal("actual captured scalar result print")}
+  resultPrint=id
+ }
+ if resultPrint==nil||len(resultPrint.Name)!=len(oldArgName){t.Fatal("actual captured result print identity")}
+ oldResultName:=resultPrint.Name;resultPrint.Name=oldArgName;check();resultPrint.Name=oldResultName;restore()
+ t.Log("EXACT_CAPTURED_ONLY_ARGUMENT_AND_RESULT_LEXICAL_RESTORED")
  var sample *IRInstr
  for at,op:=range a.carrier.ownerData.operations{if op.Op==IRConst{if sample!=nil{t.Fatal("duplicate box sample")};sample=&at.owner.Blocks[at.block].Instrs[at.index]}}
  if sample==nil||sample.Constant==nil{t.Fatal("missing actual box sample")}

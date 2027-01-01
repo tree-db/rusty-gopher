@@ -37,6 +37,18 @@ func main(){
  println(1, "owner", true)
 }
 `,true,"caught true\nbefore\nafter leaf\ncaught false\n31\n1 owner true\n"},
+  {"held-out-current-lexical",`package main
+func invoke(work func()) { defer func(){println("caught",recover()!=nil)}(); work() }
+func read[T any](v any) T { return v.(T) }
+func main(){
+ var a any = true
+ var b any = 17
+ var c any = 31
+ invoke(func(){read[int](a)})
+ invoke(func(){print("before\n"); read[int](b); println("after leaf")})
+ n:=read[int](c); println(n)
+}
+`,true,"caught true\nbefore\nafter leaf\ncaught false\n31\n"},
   {"mixed-nested",`package main
 func invoke(f func()) { defer func(){println("caught",recover()!=nil)}(); f() }
 func read[T any](v any) T { return v.(T) }
@@ -272,6 +284,64 @@ func TestTypedIRCompleteMixedPartitionCentralSource(t *testing.T){
     if !plan.formals.current(p,q)||!plan.transparent.current(p,q)||verifyTypedIR(p)!=nil{t.Fatal("restored closure print refused")}
     t.Log("EXACT_CENTRAL_MIXED_CAPTURE_PRINT_LEXICAL_RESTORED")
    }
+   if c.name=="held-out-current-lexical"&&layout=="default"{
+    pkg:=p.SourcePackage(owner.Package)
+    var observer *IRFunction
+    for _,literal:=range plan.literals{observer=literal.target}
+    if pkg==nil||pkg.Info==nil||observer==nil||observer.Body==nil||len(observer.Body.List)!=1{t.Fatal("actual shared observer")}
+    stmt,ok:=observer.Body.List[0].(*ast.ExprStmt);if !ok{t.Fatal("actual observer statement")}
+    printCall,ok:=ast.Unparen(stmt.X).(*ast.CallExpr);if !ok||len(printCall.Args)!=2{t.Fatal("actual observer print")}
+    label,ok:=ast.Unparen(printCall.Args[0]).(*ast.BasicLit)
+    observerPrint,po:=ast.Unparen(printCall.Fun).(*ast.Ident)
+    compare,co:=ast.Unparen(printCall.Args[1]).(*ast.BinaryExpr)
+    if !ok||!po||!co||label.Value!="\"caught\""||observerPrint.Name!="println"{t.Fatal("actual observer source roles")}
+    recoverCall,ro:=ast.Unparen(compare.X).(*ast.CallExpr)
+    nilID,no:=ast.Unparen(compare.Y).(*ast.Ident)
+    if !ro||!no||nilID.Name!="nil"{t.Fatal("actual observer recover/nil")}
+    recoverID,ok:=ast.Unparen(recoverCall.Fun).(*ast.Ident)
+    if !ok||recoverID.Name!="recover"{t.Fatal("actual observer recover builtin")}
+    var callback *ast.Ident
+    for at,op:=range plan.formals.calls{
+     call:=typedIRRecoverSourceCall(p,at.owner,op,false)
+     if call==nil{t.Fatal("actual helper callback call")}
+     id,ok:=ast.Unparen(call.Fun).(*ast.Ident)
+     formal,known:=plan.formals.owners[at.owner]
+     if !ok||!known||formal.variable==nil||pkg.Info.Uses[id]!=formal.variable||id.Name!="work"||callback!=nil{t.Fatal("actual helper callback lexical binding")}
+     callback=id
+    }
+    var capturedPrint *ast.Ident
+    for _,captured:=range plan.formals.captured{
+     ast.Inspect(captured.target.Body,func(node ast.Node)bool{
+      if _,nested:=node.(*ast.FuncLit);nested{return false}
+      x,ok:=node.(*ast.CallExpr);if !ok{return true}
+      id,ok:=ast.Unparen(x.Fun).(*ast.Ident)
+      if ok&&pkg.Info.Uses[id]==types.Universe.Lookup("print") {
+       if capturedPrint!=nil||id.Name!="print"{t.Fatal("actual unique captured print")}
+       capturedPrint=id
+      }
+      return true
+     })
+    }
+    if callback==nil||capturedPrint==nil{t.Fatal("actual helper/captured current identities")}
+    refuse:=func(){
+     t.Helper()
+     if verifyTypedIR(p)!=nil{t.Fatal("copied lexical mutation changed ordinary physical validity")}
+     if plan.formals.current(p,q)||plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("same-span stale lexical binding admitted")}
+    }
+    restore:=func(){
+     t.Helper()
+     if verifyTypedIR(p)!=nil||!plan.formals.current(p,q)||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("restored exact lexical binding refused")}
+    }
+    originalLabel:=label.Value;label.Value="\"missed\"";refuse();label.Value=originalLabel;restore()
+    for _,copy:=range []struct{id *ast.Ident;name string}{
+     {capturedPrint,"panic"},{callback,"main"},{observerPrint,"recover"},{recoverID,"println"},{nilID,"bad"},
+    }{
+     before:=copy.id.Name
+     if len(before)!=len(copy.name){t.Fatal("different copied source span")}
+     copy.id.Name=copy.name;refuse();copy.id.Name=before;restore()
+    }
+    t.Log("EXACT_CENTRAL_MIXED_OBSERVER_AND_CALLBACK_LEXICAL_RESTORED")
+   }
    if c.name=="mixed-shadowed-owner-print"&&layout=="default"{
     var ordinary *typedIRRecoverMixedAssignedReceipt
     for _,r:=range plan.formals.mixedAssigned{ordinary=r}
@@ -348,5 +418,5 @@ func TestTypedIRCompleteMixedPartitionProductionParity(t *testing.T){
    })
   })
  }
- if count!=5{t.Fatal("different complete mixed parity fixture roster",count)}
+ if count!=6{t.Fatal("different complete mixed parity fixture roster",count)}
 }

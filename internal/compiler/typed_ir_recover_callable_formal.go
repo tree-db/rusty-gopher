@@ -615,7 +615,7 @@ func prepareTypedIRRecoverFormalWithCapturedMode(p *IRProgram,q *typedIRInterfac
        if source==nil{continue}
        name,ok:=ast.Unparen(source.Fun).(*ast.Ident)
        if !ok||pkg.Info.Uses[name]!=formal.variable{continue}
-       if seenFormal[name]||!typedIRRecoverOrdinaryIndirectSource(p,q,f,i)||!typedIRRecoverFormalOrder(k,i)||len(s.calls)+len(s.incoming)>=128||!s.path(p,q,pkg,f,k,source){return nil,false}
+       if !typedIRRecoverCurrentLexicalObjectUse(pkg,name,formal.variable)||seenFormal[name]||!typedIRRecoverOrdinaryIndirectSource(p,q,f,i)||!typedIRRecoverFormalOrder(k,i)||len(s.calls)+len(s.incoming)>=128||!s.path(p,q,pkg,f,k,source){return nil,false}
        v:=i.Callee;if !typedIRRecoverCallable(typedIRRecoverFormalValue(p,f,v)){return nil,false}
        def,ok:=typedIRRecoverFormalUniqueDef(f,v)
        if !ok||def.block!=k.block||def.index>=n||!typedIRRecoverFormalSoleUse(f,v,k){return nil,false}
