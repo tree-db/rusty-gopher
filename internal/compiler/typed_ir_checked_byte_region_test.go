@@ -9,6 +9,7 @@ import (
  "crypto/sha256"
  "encoding/json"
  "fmt"
+ "go/token"
  "os"
  "path/filepath"
  "regexp"
@@ -1168,4 +1169,99 @@ func TestTypedIRCheckedByteRegionSourceMapFallbackInverse(t *testing.T){
   copied:=*bad.immediateSliceReads;copied.runtime+="\n";bad.immediateSliceReads=&copied
   if prepareTypedIRByteRegionEmission(bad)!=nil{t.Fatal("changed ordinary runtime acquired region transaction")}
  })}
+}
+
+// A small arithmetic-only budget test: no large source, no stress
+ // construction, and no runtime or optimizer performance measurement.
+func TestTypedIRCheckedByteRegionExpressionBudget(t *testing.T){
+ reserve:=func(limit int,sizes ...int)(refused bool){
+  defer func(){if v:=recover();v!=nil{
+   reason,ok:=v.(typedIRByteRegionRefusal)
+   if !ok||string(reason)!="excessive symbolic scalar expression"{panic(v)}
+   refused=true
+  }}()
+  typedIRByteRegionReserveExpr(limit,sizes...)
+  return false
+ }
+ for _,row:=range []struct{name string;limit int;sizes []int;refused bool}{
+  {"under",8,[]int{2,3,2},false},
+  {"exact",8,[]int{2,3,3},false},
+  {"over",8,[]int{2,3,4},true},
+  {"empty",0,[]int{0},false},
+  {"invalid",8,[]int{-1},true},
+  {"invalid-limit",-1,nil,true},
+  {"large-count-only",8,[]int{int(^uint(0)>>1),1},true},
+ }{t.Run(row.name,func(t *testing.T){
+  if reserve(row.limit,row.sizes...)!=row.refused{t.Fatal("different symbolic expression budget")}
+ })}
+ // Exercise the production constructor byte limit with two bounded
+ // diagnostic strings, not recursively expanded terms. The scalar type
+ // and term are ordinary supported constants; only the diagnostic text
+ // is synthetic to isolate the constructors' byte accounting.
+ limit:=typedIRByteRegionExprByteLimit
+ checkBoundary:=func(name string, overhead int, build func(typedIRByteRegionValue)typedIRByteRegionValue, check func(typedIRByteRegionValue,typedIRByteRegionValue)){
+  t.Run(name,func(t *testing.T){
+   input:=typedIRByteRegionConst("u32",3)
+   input.expr=strings.Repeat("x",limit-overhead)
+   out:=build(input)
+   if len(out.expr)!=limit{t.Fatalf("constructor expression size %d, want %d",len(out.expr),limit)}
+   check(input,out)
+   input.expr+="x"
+   refused:=false
+   func(){
+    defer func(){if v:=recover();v!=nil{
+     reason,ok:=v.(typedIRByteRegionRefusal)
+     if !ok||string(reason)!="excessive symbolic scalar expression"{panic(v)}
+     refused=true
+    }}()
+    _=build(input)
+   }()
+   if !refused{t.Fatal("constructor accepted one byte over the expression budget")}
+  })
+ }
+ checkBoundary("conversion-production-limit",len("byte()"),
+  func(in typedIRByteRegionValue)typedIRByteRegionValue{return typedIRByteRegionConvert(in,"byte",&typedIRByteRegionExprBudget{remaining:typedIRByteRegionProofExprByteLimit})},
+  func(in,out typedIRByteRegionValue){
+   if out.expr!="byte("+in.expr+")"||out.term==nil||out.term.left!=in.term{t.Fatal("different conversion diagnostic or term")}
+  })
+ rhs:=typedIRByteRegionConst("u32",4)
+ checkBoundary("binary-production-limit",len("(+c4:u32)"),
+  func(in typedIRByteRegionValue)typedIRByteRegionValue{return typedIRByteRegionBin(token.ADD,in,rhs,"u32",&typedIRByteRegionExprBudget{remaining:typedIRByteRegionProofExprByteLimit})},
+  func(in,out typedIRByteRegionValue){
+   if out.expr!="("+in.expr+"+c4:u32)"||out.term==nil||out.term.left!=in.term||out.term.right!=rhs.term{t.Fatal("different binary diagnostic or term")}
+  })
+ // Existing supported constructor semantics and exact canonical
+ // diagnostics stay unchanged for tiny actual typed operands.
+ a:=typedIRByteRegionConst("int",3)
+ budget:=&typedIRByteRegionExprBudget{remaining:typedIRByteRegionProofExprByteLimit}
+ b:=typedIRByteRegionConvert(a,"u32",budget)
+ c:=typedIRByteRegionBin(token.ADD,b,typedIRByteRegionConst("u32",4),"u32",budget)
+ if b.expr!="u32(c3)"||b.term==nil||b.term.left!=a.term||
+    c.expr!="(u32(c3)+c4:u32)"||c.term==nil||c.term.left!=b.term||
+    c.term.right==nil||c.term.right.literal!=4{t.Fatal("different small typed expression")}
+}
+
+func TestTypedIRCheckedByteRegionProofExpressionBudget(t *testing.T){
+ // Two independently legal tiny compositions share one allowance
+ // (as do the source and physical proof). No recursive expression
+ // construction, source stress, or runtime invocation.
+ a:=typedIRByteRegionConst("u32",3)
+ rhs:=typedIRByteRegionConst("u32",4)
+ convertBytes:=len("byte(c3)")
+ binaryBytes:=len("(c3+c4:u32)")
+ budget:=&typedIRByteRegionExprBudget{remaining:convertBytes+binaryBytes}
+ if got:=typedIRByteRegionConvert(a,"byte",budget);got.expr!="byte(c3)"||budget.remaining!=binaryBytes{t.Fatal("different first shared reservation")}
+ if got:=typedIRByteRegionBin(token.ADD,a,rhs,"u32",budget);got.expr!="(c3+c4:u32)"||budget.remaining!=0{t.Fatal("different exact cumulative reservation")}
+ refused:=false
+ func(){
+  defer func(){if v:=recover();v!=nil{
+   e,ok:=v.(typedIRByteRegionRefusal)
+   if !ok||string(e)!="excessive symbolic scalar expression"{panic(v)}
+   refused=true
+  }}()
+  _=typedIRByteRegionBin(token.ADD,a,rhs,"u32",budget)
+ }()
+ if !refused||budget.remaining!=0{t.Fatal("individually valid composition exceeded shared cumulative budget")}
+ fresh:=&typedIRByteRegionExprBudget{remaining:binaryBytes}
+ if got:=typedIRByteRegionBin(token.ADD,a,rhs,"u32",fresh);got.expr!="(c3+c4:u32)"||fresh.remaining!=0{t.Fatal("independent proof budget not reset")}
 }

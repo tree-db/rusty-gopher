@@ -24,6 +24,33 @@ func typedIRByteRegionNeed(ok bool, detail string){
  if !ok{panic(typedIRByteRegionRefusal(detail))}
 }
 const typedIRByteRegionLimit = int64(1000000)
+const typedIRByteRegionRenderBudget = 2048
+// The diagnostic expression is expanded independently by both checked
+// proofs. Bound its bytes before allocating any composed string. Each
+// canonical term has small fixed syntax; this ceiling leaves generous
+// room per renderer visit without replacing the renderer's own limit.
+const typedIRByteRegionExprByteLimit = 32 * typedIRByteRegionRenderBudget
+// One cumulative composed diagnostic budget belongs to the entire
+// attempted optional proof, including both independent source/IR
+// frames and their helpers. It is not part of semantic trace equality.
+const typedIRByteRegionProofExprByteLimit = 4 * typedIRByteRegionExprByteLimit
+
+type typedIRByteRegionExprBudget struct{ remaining int }
+func typedIRByteRegionReserveExpr(limit int, sizes ...int)int{
+ typedIRByteRegionNeed(limit>=0,"excessive symbolic scalar expression")
+ for _,n:=range sizes{
+  // Subtraction after the range check avoids overflow and does not
+  // allocate the concatenation merely to discover that it is too big.
+  typedIRByteRegionNeed(n>=0&&n<=limit,"excessive symbolic scalar expression")
+  limit-=n
+ }
+ return limit
+}
+func(b *typedIRByteRegionExprBudget) reserve(sizes ...int){
+ typedIRByteRegionReserveExpr(typedIRByteRegionExprByteLimit,sizes...)
+ typedIRByteRegionNeed(b!=nil,"missing symbolic scalar expression budget")
+ b.remaining=typedIRByteRegionReserveExpr(b.remaining,sizes...)
+}
 
 // A symbolic scalar carries a typed expression, plus an independently
 // derived interval only when available. A window is an original argument
@@ -64,7 +91,7 @@ func typedIRByteRegionVar(typ,expr string)typedIRByteRegionValue{
 }
 func typedIRByteRegionEqual(a,b typedIRByteRegionValue)bool{return reflect.DeepEqual(a,b)}
 func typedIRByteRegionIndex(v typedIRByteRegionValue)bool{return v.typ=="int"&&v.bounded&&v.lo>=0&&v.hi>=v.lo&&v.hi<1<<31}
-func typedIRByteRegionConvert(x typedIRByteRegionValue,typ string)typedIRByteRegionValue{
+func typedIRByteRegionConvert(x typedIRByteRegionValue,typ string,budget *typedIRByteRegionExprBudget)typedIRByteRegionValue{
  if x.typ==typ{return x}
  // Context-only integer constants are represented canonically.
  if x.bounded&&x.lo==x.hi&&x.typ=="untyped"{
@@ -75,15 +102,18 @@ func typedIRByteRegionConvert(x typedIRByteRegionValue,typ string)typedIRByteReg
  typedIRByteRegionNeed((x.typ=="int"&&typ=="u32"&&typedIRByteRegionIndex(x))||
   (x.typ=="u32"&&typ=="byte")||(x.typ=="byte"&&typ=="u64"),"unsupported scalar conversion")
  typedIRByteRegionNeed(x.term!=nil,"missing conversion operand tree")
+ budget.reserve(len(typ),2,len(x.expr))
  return typedIRByteRegionValue{typ:typ,expr:fmt.Sprintf("%s(%s)",typ,x.expr),term:&typedIRByteRegionTerm{kind:"convert",typ:typ,left:x.term}}
 }
-func typedIRByteRegionBin(op token.Token,a,b typedIRByteRegionValue,typ string)typedIRByteRegionValue{
+func typedIRByteRegionBin(op token.Token,a,b typedIRByteRegionValue,typ string,budget *typedIRByteRegionExprBudget)typedIRByteRegionValue{
  if op!=token.SHL&&op!=token.SHR{
-  if a.typ=="untyped"{a=typedIRByteRegionConvert(a,b.typ)}
-  if b.typ=="untyped"{b=typedIRByteRegionConvert(b,a.typ)}
+  if a.typ=="untyped"{a=typedIRByteRegionConvert(a,b.typ,budget)}
+  if b.typ=="untyped"{b=typedIRByteRegionConvert(b,a.typ,budget)}
  }
  typedIRByteRegionNeed(a.term!=nil&&b.term!=nil,"missing binary operand tree")
- out:=typedIRByteRegionValue{typ:typ,expr:fmt.Sprintf("(%s%s%s:%s)",a.expr,op.String(),b.expr,typ),term:&typedIRByteRegionTerm{kind:"binary",typ:typ,op:op,left:a.term,right:b.term}}
+ operator:=op.String()
+ budget.reserve(3,len(a.expr),len(operator),len(b.expr),len(typ))
+ out:=typedIRByteRegionValue{typ:typ,expr:fmt.Sprintf("(%s%s%s:%s)",a.expr,operator,b.expr,typ),term:&typedIRByteRegionTerm{kind:"binary",typ:typ,op:op,left:a.term,right:b.term}}
  if op==token.LSS{
   typedIRByteRegionNeed(a.typ=="int"&&b.typ=="int"&&typ=="bool","unsupported condition")
   return out
@@ -149,6 +179,7 @@ type typedIRByteRegionFrame struct{
  values map[IRValueID]bool
  places map[IRPlaceID]bool
  trace *typedIRByteRegionTrace
+ exprBudget *typedIRByteRegionExprBudget
 }
 func typedIRByteRegionScope(p *IRProgram,q *typedIRInterfacePlanner)bool{
  if p==nil||p.Compiler==nil||q==nil||q.program!=p||q.inventoryPending||
@@ -250,8 +281,8 @@ func typedIRByteRegionScope(p *IRProgram,q *typedIRInterfacePlanner)bool{
  }
  return true
 }
-func typedIRByteRegionFrameFor(p *IRProgram,bindings *typedIRInstanceBindings,f *IRFunction,r *typedIRByteRegionTrace,args []typedIRByteRegionValue)*typedIRByteRegionFrame{
- typedIRByteRegionNeed(bindings!=nil&&bindings.Program==p&&bindings.Graph!=nil&&f!=nil&&f.Symbol!=0&&int(f.Symbol)<len(p.Symbols)&&p.Function(f.Symbol)==f&&
+func typedIRByteRegionFrameFor(p *IRProgram,bindings *typedIRInstanceBindings,f *IRFunction,r *typedIRByteRegionTrace,args []typedIRByteRegionValue,budget *typedIRByteRegionExprBudget)*typedIRByteRegionFrame{
+ typedIRByteRegionNeed(budget!=nil&&budget.remaining>=0&&bindings!=nil&&bindings.Program==p&&bindings.Graph!=nil&&f!=nil&&f.Symbol!=0&&int(f.Symbol)<len(p.Symbols)&&p.Function(f.Symbol)==f&&
   f.Instance!=0&&f.Decl!=nil&&f.Body==f.Decl.Body&&f.Receiver==0&&f.Decl.Recv==nil&&
   f.Closure==0&&!f.InitOwner&&f.ManualAdapter==0&&f.localResource==nil&&
   len(f.Captures)+len(f.CapturedCells)==0&&f.File!=0&&int(f.File)<len(p.Files)&&
@@ -272,7 +303,7 @@ func typedIRByteRegionFrameFor(p *IRProgram,bindings *typedIRInstanceBindings,f 
  typedIRByteRegionNeed(sig!=nil&&sig.Recv()==nil&&!sig.Variadic()&&(sig.TypeParams()==nil||sig.TypeParams().Len()==0)&&
   sig.Params().Len()==len(f.Params)&&sig.Results().Len()==len(f.Results)&&len(args)==len(f.Params)&&types.Identical(sig,instance.Signature),"different checked signature")
  x:=&typedIRByteRegionFrame{p:p,bindings:bindings,f:f,source:src,nodes:map[IRSpan][]ast.Node{},symbols:map[IRSymbolID]types.Object{},
-  slots:map[types.Object]typedIRByteRegionValue{},values:map[IRValueID]bool{},places:map[IRPlaceID]bool{},trace:r}
+  slots:map[types.Object]typedIRByteRegionValue{},values:map[IRValueID]bool{},places:map[IRPlaceID]bool{},trace:r,exprBudget:budget}
  ast.Inspect(f.Decl,func(n ast.Node)bool{
   if n!=nil{sp:=p.Span(f.File,n);typedIRByteRegionNeed(sp.File==f.File&&sp.Start>=0&&sp.End>sp.Start&&sp.End<=len(file.Source),"unproved physical span");x.nodes[sp]=append(x.nodes[sp],n)}
   return true
@@ -328,10 +359,10 @@ func (x *typedIRByteRegionFrame) sourceExpr(e ast.Expr)typedIRByteRegionValue{
  typ:=typedIRByteRegionType(x.source.Info.TypeOf(e))
  switch y:=e.(type){
  case *ast.Ident:return x.slot(x.sourceObject(y))
- case *ast.BinaryExpr:return typedIRByteRegionBin(y.Op,x.sourceExpr(y.X),x.sourceExpr(y.Y),typ)
+ case *ast.BinaryExpr:return typedIRByteRegionBin(y.Op,x.sourceExpr(y.X),x.sourceExpr(y.Y),typ,x.exprBudget)
  case *ast.CallExpr:
   typedIRByteRegionNeed(len(y.Args)==1&&x.source.Info.Types[y.Fun].IsType()&&!y.Ellipsis.IsValid(),"unproved scalar source conversion")
-  return typedIRByteRegionConvert(x.sourceExpr(y.Args[0]),typ)
+  return typedIRByteRegionConvert(x.sourceExpr(y.Args[0]),typ,x.exprBudget)
  case *ast.IndexExpr:
   return x.trace.access(false,x.sourceExpr(y.X),x.sourceExpr(y.Index),typedIRByteRegionValue{})
  default:panic(typedIRByteRegionRefusal("unproved source expression"))
@@ -348,15 +379,15 @@ func (x *typedIRByteRegionFrame) sourceBody(body []ast.Stmt,depth int){
     if z.Name=="_"{typedIRByteRegionNeed(y.Tok==token.ASSIGN,"unsupported discarded source");_ = x.sourceExpr(y.Rhs[0]);continue}
     obj:=x.sourceObject(z);typedIRByteRegionNeed(obj!=nil,"missing assignment object")
     value:=x.sourceExpr(y.Rhs[0]);want:=typedIRByteRegionType(obj.Type())
-    if y.Tok==token.ADD_ASSIGN{value=typedIRByteRegionBin(token.ADD,x.slot(obj),value,want)}else{
+    if y.Tok==token.ADD_ASSIGN{value=typedIRByteRegionBin(token.ADD,x.slot(obj),value,want,x.exprBudget)}else{
      typedIRByteRegionNeed(y.Tok==token.DEFINE||y.Tok==token.ASSIGN,"unsupported assignment")
-     value=typedIRByteRegionConvert(value,want)
+     value=typedIRByteRegionConvert(value,want,x.exprBudget)
     }
     x.store(obj,value)
    case *ast.IndexExpr:
     typedIRByteRegionNeed(y.Tok==token.ASSIGN,"unsupported indexed assignment")
     w,idx:=x.sourceExpr(z.X),x.sourceExpr(z.Index)
-    x.trace.access(true,w,idx,typedIRByteRegionConvert(x.sourceExpr(y.Rhs[0]),"byte"))
+    x.trace.access(true,w,idx,typedIRByteRegionConvert(x.sourceExpr(y.Rhs[0]),"byte",x.exprBudget))
    default:panic(typedIRByteRegionRefusal("unproved destination"))
    }
   case *ast.ExprStmt:
@@ -427,7 +458,7 @@ func (x *typedIRByteRegionFrame) helper(f *IRFunction,args []typedIRByteRegionVa
  for _,id:=range x.trace.calls{typedIRByteRegionNeed(id!=f.Symbol,"repeated or recursive helper")}
  x.trace.steps=append(x.trace.steps,typedIRByteRegionStep{kind:"call",call:f.Symbol})
  x.trace.calls=append(x.trace.calls,f.Symbol)
- q:=typedIRByteRegionFrameFor(x.p,x.bindings,f,x.trace,args)
+ q:=typedIRByteRegionFrameFor(x.p,x.bindings,f,x.trace,args,x.exprBudget)
  if source{q.sourceBody(f.Body.List,depth+1);return}
  ret:=q.block(f.Blocks[1],depth+1)
  typedIRByteRegionNeed(f.Blocks[1].Term.Kind==IRReturn&&len(ret)==0&&f.Blocks[1].Term.Span==q.p.Span(f.File,f.Decl),"different helper return")
@@ -515,7 +546,7 @@ func (x *typedIRByteRegionFrame) block(b IRBlock,depth int)[]typedIRByteRegionVa
     case *ast.AssignStmt:return a.Tok==token.ADD_ASSIGN&&r.Token==token.ADD
     case *ast.IncDecStmt:return a.Tok==token.INC&&r.Token==token.ADD
    };return false}),"different checked binary node")
-   put(typedIRByteRegionBin(r.Token,get(r.Inputs[0]),get(r.Inputs[1]),x.typ(r.Type)))
+   put(typedIRByteRegionBin(r.Token,get(r.Inputs[0]),get(r.Inputs[1]),x.typ(r.Type),x.exprBudget))
   case IRConvert:
    arity(1,1,0);v:=get(r.Inputs[0])
    typedIRByteRegionNeed(x.node(r.Span,func(z ast.Node)bool{
@@ -523,7 +554,7 @@ func (x *typedIRByteRegionFrame) block(b IRBlock,depth int)[]typedIRByteRegionVa
     if e,ok:=z.(ast.Expr);ok{return x.source.Info.Types[e].Value!=nil&&v.typ=="untyped"}
     return false
    }),"different conversion source")
-   put(typedIRByteRegionConvert(v,x.typ(r.Type)))
+   put(typedIRByteRegionConvert(v,x.typ(r.Type),x.exprBudget))
   case IRCall:
    typedIRByteRegionNeed(r.Symbol!=0&&r.Instance!=0&&int(r.Symbol)<len(x.p.Symbols),"unproved direct call")
    var target *IRFunction
@@ -567,8 +598,9 @@ func typedIRByteRegionProofFor(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunc
  typedIRByteRegionNeed(typedIRByteRegionScope(p,q),"no plan: nonordinary or active startup owner")
  args:=[]typedIRByteRegionValue{{typ:"window",window:0},{typ:"window",window:1},typedIRByteRegionVar("int","n"),typedIRByteRegionVar("u64","sum")}
  irTrace,srcTrace:=new(typedIRByteRegionTrace),new(typedIRByteRegionTrace)
- x:=typedIRByteRegionFrameFor(p,q.familyBindings,f,irTrace,args)
- src:=typedIRByteRegionFrameFor(p,q.familyBindings,f,srcTrace,args)
+ budget:=&typedIRByteRegionExprBudget{remaining:typedIRByteRegionProofExprByteLimit}
+ x:=typedIRByteRegionFrameFor(p,q.familyBindings,f,irTrace,args,budget)
+ src:=typedIRByteRegionFrameFor(p,q.familyBindings,f,srcTrace,args,budget)
  typedIRByteRegionNeed(len(f.Results)==1&&f.Results[0]!=0&&int(f.Results[0])<len(p.Symbols)&&p.Symbols[f.Results[0]].Type!=0&&int(p.Symbols[f.Results[0]].Type)<len(p.Types)&&
   typedIRByteRegionType(p.Types[p.Symbols[f.Results[0]].Type].Go)=="u64"&&len(f.Body.List)==2,"unproved result or source loop")
  loop,ok:=f.Body.List[0].(*ast.ForStmt);typedIRByteRegionNeed(ok&&loop.Init!=nil&&loop.Cond!=nil&&loop.Post!=nil,"unproved source loop")
@@ -621,7 +653,7 @@ func typedIRByteRegionProofFor(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunc
  typedIRByteRegionNeed(proof.writer!=-1&&seenObservedRead&&proof.extent[0]>0&&proof.extent[1]>0,"missing ordered writer/observer effect")
  irTrace.effects=nil;irTrace.calls=nil;irTrace.stores=nil;irTrace.steps=nil
  _=x.block(f.Blocks[latch],0)
- next:=typedIRByteRegionBin(token.ADD,i,typedIRByteRegionConst("int",1),"int")
+ next:=typedIRByteRegionBin(token.ADD,i,typedIRByteRegionConst("int",1),"int",budget)
  typedIRByteRegionNeed(len(irTrace.stores)==2&&reflect.DeepEqual(irTrace.stores[0],typedIRByteRegionStore{iObj,i})&&
   reflect.DeepEqual(irTrace.stores[1],typedIRByteRegionStore{iObj,next})&&typedIRByteRegionEqual(x.slot(iObj),next)&&len(irTrace.effects)+len(irTrace.calls)==0,"different physical copy-through latch")
  irTrace.stores=nil;irTrace.steps=nil
@@ -829,7 +861,7 @@ func typedIRByteRegionRenderHelper(name string,proof *typedIRByteRegionProof)(st
     let rg_data: &mut [u8] = rg_lease.as_mut_slice();
     for rg_i in 0i64..rg_n {
 `)
- read:=map[int]bool{};max:=[2]int64{};budget:=2048
+ read:=map[int]bool{};max:=[2]int64{};budget:=typedIRByteRegionRenderBudget
  written,observed:=false,false
  for ordinal,e:=range proof.effects{
   if e.window<0||e.window>1||e.index.term==nil||e.index.term.typ!="int"||!typedIRByteRegionIndex(e.index)||e.value.typ!="byte"||e.value.term==nil||e.value.term.typ!="byte"{
