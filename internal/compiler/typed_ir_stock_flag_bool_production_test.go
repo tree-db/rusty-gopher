@@ -240,6 +240,18 @@ func TestTypedIRFlagBoolOrdinaryNativeWritableStreams(t *testing.T){
    {"true-default-help",[]string{"-h"},typedIRFlagOrdinaryObservation{"","Usage of after:\n  -q\ttoggle (default true)\n",0}},
    {"true-default-invalid",[]string{"-q=wrong"},typedIRFlagOrdinaryObservation{"","invalid boolean value \"wrong\" for -q: parse error\nUsage of after:\n  -q\ttoggle (default true)\n",2}},
   }},
+  {"dormant-fmt",typedIRDormantFmtProductMain,typedIRDormantFmtValueB,[]typedIRFlagOrdinaryCase{
+   {"eleven",[]string{"10"},typedIRFlagOrdinaryObservation{"n:11\n","",0}},
+   {"digit-A",[]string{"A"},typedIRFlagOrdinaryObservation{"n:10\n","",0}},
+   {"invalid",[]string{"B"},typedIRFlagOrdinaryObservation{"bad:strconv.ParseUint: parsing \"B\": invalid syntax\n","",1}},
+   {"overflow",[]string{"1000000000000000000000000000000"},typedIRFlagOrdinaryObservation{"bad:strconv.ParseUint: parsing \"1000000000000000000000000000000\": value out of range\n","",1}},
+   {"raw-invalid",[]string{"\xff\n"},typedIRFlagOrdinaryObservation{"bad:strconv.ParseUint: parsing \"\\xff\\n\": invalid syntax\n","",1}},
+   {"missing",nil,typedIRFlagOrdinaryObservation{"need input\n","",1}},
+   {"flag",[]string{"-mode"},typedIRFlagOrdinaryObservation{"caption:ready\n","",0}},
+   {"raw-false",[]string{"-mode=false"},typedIRFlagOrdinaryObservation{"bad:strconv.ParseUint: parsing \"-mode=false\": invalid syntax\n","",1}},
+   {"help",[]string{"-help"},typedIRFlagOrdinaryObservation{"","Usage of before:\n  -mode\n    \tmode\n",0}},
+   {"invalid-flag",[]string{"-mode=wrong"},typedIRFlagOrdinaryObservation{"","invalid boolean value \"wrong\" for -mode: parse error\nUsage of before:\n  -mode\n    \tmode\n",2}},
+  }},
   {"relative-strconv",typedIRFlagRedundantMain,typedIRFlagRedundantValue,[]typedIRFlagOrdinaryCase{
    {"decimal",[]string{"255"},typedIRFlagOrdinaryObservation{"number:ff\n","",0}},
    {"max",[]string{"18446744073709551615"},typedIRFlagOrdinaryObservation{"number:ffffffffffffffff\n","",0}},
@@ -266,9 +278,18 @@ func TestTypedIRFlagBoolOrdinaryNativeWritableStreams(t *testing.T){
   if e=json.Unmarshal(raw,&receipt);e!=nil||receipt.Schema!="go2rust-stock-flag-bool/v1"||receipt.Stock!="flag"||
     receipt.Startup!="actual_command_line_before_entry_source_init"||!receipt.Writable||receipt.ClosedPipe||receipt.Allocation||
     len(receipt.Shared)!=64||len(receipt.Stream)!=64||len(receipt.Exit)!=64||!reflect.DeepEqual(receipt.Order,[]string{"iter","flag"})||!reflect.DeepEqual(receipt.Operations,[]string{"flag.Bool(string,bool,string)*bool","flag.Parse()"}){t.Fatal("different actual bounded flag receipt",e,string(raw))}
-  var relative struct{Edge *struct{Source,Stock,Via,Active string;Action bool `json:"stock_action_added"`;Emitted bool `json:"dormant_source_call_emitted"`} `json:"redundant_source_startup_edge"`}
+  var relative struct{
+   Edge *struct{Source,Stock,Via,Active string;Action bool `json:"stock_action_added"`;Emitted bool `json:"dormant_source_call_emitted"`} `json:"redundant_source_startup_edge"`
+   Dormant *struct{Source,Stock,Active string;Closure int `json:"original_stock_closure_count"`;Retained bool `json:"source_import_retained"`;Action bool `json:"stock_action_added"`;Emitted bool `json:"dormant_source_call_emitted"`} `json:"dormant_source_startup_edge"`
+  }
   if e=json.Unmarshal(raw,&relative);e!=nil{t.Fatal(e)}
-  if fixture.value!=""{
+  if fixture.name=="dormant-fmt"{
+   edge:=relative.Dormant
+   if relative.Edge!=nil||edge==nil||edge.Source!="example.invalid/typed-flag-command/value"||edge.Stock!="fmt"||
+    edge.Active!="example.invalid/typed-flag-command"||edge.Closure!=61||!edge.Retained||edge.Action||edge.Emitted{
+    t.Fatal("different actual retained nonredundant fmt startup receipt",string(raw))
+   }
+  }else if relative.Dormant!=nil{t.Fatal("unrelated ordinary flag control gained dormant fmt receipt")}else if fixture.value!=""{
    edge:=relative.Edge
    if edge==nil||edge.Source!="example.invalid/typed-flag-command/value"||edge.Stock!="strconv"||edge.Via!="fmt"||
     edge.Active!="example.invalid/typed-flag-command"||edge.Action||edge.Emitted{t.Fatal("missing exact relative source-only flag receipt",string(raw))}
