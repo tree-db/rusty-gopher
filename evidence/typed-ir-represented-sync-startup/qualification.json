@@ -1,0 +1,277 @@
+{
+  "schema": "typed-ir-represented-sync-startup-qualification/v1",
+  "scope": "Historical exact ordinary WaitGroup application and independently emitted runtime primitive unit tests. The exact private compiler candidate was qualified by native Go and retained Rust, not a published commit or full hosted suite. No general sync, Mutex, Pool application, Go collector, genembed2, full distribution provenance, or current-main claim.",
+  "base_commit": "ddd3ed85319ba6ae7a34a465ef090ef4e3ad1cf8",
+  "base_tree": "aa3421fe43c692982b6dad6dc8d956b66af1498d",
+  "measured_private_candidate_tree": "2d823244a5cc1c3269c537a9d3f7ae73a9a183e4",
+  "measured_source_leaves": [
+    {
+      "path": "internal/compiler/typed_ir_native_stock_registry.go",
+      "git": "00222445ef84ae53540de5070b0313683f33f540",
+      "sha256": "0ee83d6f370c817de49ca0fbd9598c3bbd40908aaca459bc72e7eabdae1e46a0"
+    },
+    {
+      "path": "internal/compiler/typed_ir_stock_waitgroup.go",
+      "git": "212cff2c452ceea8b8a4761d625fc652a30749ad",
+      "sha256": "811188a75d08e63b6691fcc80f5f6e1134e9190bc3671c21b1a9ba96454fbc7b"
+    },
+    {
+      "path": "internal/compiler/typed_ir_stock_local_waitgroup_runtime_test.go",
+      "git": "7eeef2e7f860c204e76577f4a846553377943a18",
+      "sha256": "9ce194cc2f29166af3b06370f2e5eaae46e2590df5112d7153db176d66dd5944"
+    },
+    {
+      "path": "internal/compiler/typed_ir_stock_sync_startup.go",
+      "git": "947bbf99c86ee0a1b0d71dd58a5197c76d0d4182",
+      "sha256": "1c32e1e8bbef9faab60b55056b17e69d528a5ed1cd996d1d3d08a8f9ae752e52"
+    },
+    {
+      "path": "internal/compiler/runtime/go_sync_startup.rs",
+      "git": "f414cd13a75cf8ee28eb284504f0857a2b3d9c5a",
+      "sha256": "b5e32dbe955aeedad3eb6332fba4d94d797054b25ac6707dae2b18f7c6a78c04"
+    }
+  ],
+  "fixture": {
+    "source_origin": "Existing typedIRLocalWaitGroupFreshSource in internal/compiler/typed_ir_stock_local_waitgroup_runtime_test.go",
+    "main_go": {
+      "bytes": 491,
+      "sha256": "daa487dd24892f3fc0f3be0ae4e5907bb88ded518382cb5bae91f01b48ebdb66",
+      "git": "cde6dcfcb94c7b5a147296e5db2e64c7aa0e52a1"
+    },
+    "go_mod": {
+      "bytes": 61,
+      "sha256": "65883e5b14e4054b3c5884c41de3026a09706c01cc63d25dae6042c124a7500a",
+      "git": "ecea74ea5d471b1826c391c99ed0d717c7afb148"
+    }
+  },
+  "tools": {
+    "go": "go1.26.3 linux/amd64",
+    "rust": "rustc and Cargo 1.93.1 x86_64-unknown-linux-gnu",
+    "scope": "Standard pinned compiler and ELF inspection only, no recursive distribution provenance"
+  },
+  "native": {
+    "status": 0,
+    "stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "stderr": {
+      "bytes": 6,
+      "sha256": "ea912464535865e863c4a88a655e836372a257eb85ab5f9a76bebdce1c1b2eba",
+      "text": "14 45\n"
+    }
+  },
+  "ordinary_source": {
+    "default": {
+      "status": 0,
+      "source_files": 21,
+      "rust_files": 15,
+      "go_counterpart": {
+        "path": "src/go/main.rs",
+        "sha256": "ca9e18838c76f84dfa5d4123cf288e8ae9b5dbfdbea7f22ce06c76b6e2457cbb"
+      },
+      "startup_runtime": {
+        "path": "src/go_sync_startup.rs",
+        "sha256": "b5e32dbe955aeedad3eb6332fba4d94d797054b25ac6707dae2b18f7c6a78c04"
+      },
+      "crate_root": {
+        "path": "src/main.rs",
+        "sha256": "140b0d26beba74d0fadb8694fdbdf928bc3479a8b80d1f4384c1e1edcbdace28"
+      },
+      "actual_startup_action_markers": 1,
+      "actual_method_readiness_markers": 4,
+      "typed_ir": {
+        "backend": "typed-ir",
+        "blocks": 9,
+        "closure_bodies": 0,
+        "concrete_instances": 3,
+        "declared_functions": 3,
+        "files": 1,
+        "functions": 3,
+        "legacy_fallback": false,
+        "operations": 83,
+        "original_test_roots": 0,
+        "package_initializers": 0,
+        "packages": 1,
+        "schema": "go2rust-typed-ir/v1"
+      }
+    },
+    "readable": {
+      "status": 0,
+      "source_files": 21,
+      "rust_files": 15,
+      "go_counterpart": {
+        "path": "src/go/main.rs",
+        "sha256": "bcf7f9fdd990e6d7b2277201a58a87e0772fde35acc9c6583373e3b9cea264d8"
+      },
+      "startup_runtime": {
+        "path": "src/go_sync_startup.rs",
+        "sha256": "b5e32dbe955aeedad3eb6332fba4d94d797054b25ac6707dae2b18f7c6a78c04"
+      },
+      "crate_root": {
+        "path": "src/main.rs",
+        "sha256": "95dc50cde423f21bedab1697d2a961e241fe69b1cb611b15f0a916e1f7553978"
+      },
+      "actual_startup_action_markers": 1,
+      "actual_method_readiness_markers": 4,
+      "typed_ir": {
+        "backend": "typed-ir",
+        "blocks": 9,
+        "closure_bodies": 0,
+        "concrete_instances": 3,
+        "declared_functions": 3,
+        "files": 1,
+        "functions": 3,
+        "legacy_fallback": false,
+        "operations": 83,
+        "original_test_roots": 0,
+        "package_initializers": 0,
+        "packages": 1,
+        "schema": "go2rust-typed-ir/v1"
+      }
+    }
+  },
+  "retained_archive": {
+    "bytes": 140552,
+    "sha256": "3577284d421dc2da60589f0ded801115459e891d068b832ee5f33b6149ae49f1",
+    "regular_files": 49,
+    "members": 57
+  },
+  "retained_modes": [
+    {
+      "layout": "default",
+      "profile": "debug",
+      "cargo_status": 0,
+      "run_status": 0,
+      "fresh_artifact": true,
+      "rust_opt_level": "0",
+      "rust_debug_assertions": true,
+      "binary_sha256": "17272dae8958e25b05c66a4c7b0b950dc257819cd8718139baf38a2bcb4aa2d3",
+      "dep_info": {
+        "bytes": 1525,
+        "sha256": "5bc360e2abde10a412359b45f65c69d4b3fcd8632b938f37b2737b6cf7edd433",
+        "physical_rust_prerequisites": 15
+      },
+      "startup_runtime_sha256": "b5e32dbe955aeedad3eb6332fba4d94d797054b25ac6707dae2b18f7c6a78c04",
+      "go_counterpart_sha256": "ca9e18838c76f84dfa5d4123cf288e8ae9b5dbfdbea7f22ce06c76b6e2457cbb",
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 6,
+        "sha256": "ea912464535865e863c4a88a655e836372a257eb85ab5f9a76bebdce1c1b2eba"
+      },
+      "platform_elf": "x86_64 Linux, ordinary system libraries only, no Go runtime"
+    },
+    {
+      "layout": "default",
+      "profile": "release",
+      "cargo_status": 0,
+      "run_status": 0,
+      "fresh_artifact": true,
+      "rust_opt_level": "3",
+      "rust_debug_assertions": false,
+      "binary_sha256": "881e682448dc150a1817b35deed0d2b3be4dc863a8fb43dfc3bd3c24e5a40fad",
+      "dep_info": {
+        "bytes": 1529,
+        "sha256": "3aa4e81eaa5d5e8de470217203e03d90f590156fb3d4b462f9183bfed4fbe2c7",
+        "physical_rust_prerequisites": 15
+      },
+      "startup_runtime_sha256": "b5e32dbe955aeedad3eb6332fba4d94d797054b25ac6707dae2b18f7c6a78c04",
+      "go_counterpart_sha256": "ca9e18838c76f84dfa5d4123cf288e8ae9b5dbfdbea7f22ce06c76b6e2457cbb",
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 6,
+        "sha256": "ea912464535865e863c4a88a655e836372a257eb85ab5f9a76bebdce1c1b2eba"
+      },
+      "platform_elf": "x86_64 Linux, ordinary system libraries only, no Go runtime"
+    },
+    {
+      "layout": "readable",
+      "profile": "debug",
+      "cargo_status": 0,
+      "run_status": 0,
+      "fresh_artifact": true,
+      "rust_opt_level": "0",
+      "rust_debug_assertions": true,
+      "binary_sha256": "ac5f11f62a0c66380f65bab38cd90677322d3ff4ee702a0e9a73c13d4de2d454",
+      "dep_info": {
+        "bytes": 1557,
+        "sha256": "f1ffbb06b1539043aef04fa1b321c1516b2fc1e8bd09e36cc5ed478e89232414",
+        "physical_rust_prerequisites": 15
+      },
+      "startup_runtime_sha256": "b5e32dbe955aeedad3eb6332fba4d94d797054b25ac6707dae2b18f7c6a78c04",
+      "go_counterpart_sha256": "bcf7f9fdd990e6d7b2277201a58a87e0772fde35acc9c6583373e3b9cea264d8",
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 6,
+        "sha256": "ea912464535865e863c4a88a655e836372a257eb85ab5f9a76bebdce1c1b2eba"
+      },
+      "platform_elf": "x86_64 Linux, ordinary system libraries only, no Go runtime"
+    },
+    {
+      "layout": "readable",
+      "profile": "release",
+      "cargo_status": 0,
+      "run_status": 0,
+      "fresh_artifact": true,
+      "rust_opt_level": "3",
+      "rust_debug_assertions": false,
+      "binary_sha256": "c1eb209cee83b09c383baec08194ccaaafcc5efe32c178f12fe9d598ba1fde3e",
+      "dep_info": {
+        "bytes": 1561,
+        "sha256": "d43ba629825d179873c6aa59f62fbc756b8384cc5cfc4bbeb79449dea378b15c",
+        "physical_rust_prerequisites": 15
+      },
+      "startup_runtime_sha256": "b5e32dbe955aeedad3eb6332fba4d94d797054b25ac6707dae2b18f7c6a78c04",
+      "go_counterpart_sha256": "bcf7f9fdd990e6d7b2277201a58a87e0772fde35acc9c6583373e3b9cea264d8",
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 6,
+        "sha256": "ea912464535865e863c4a88a655e836372a257eb85ab5f9a76bebdce1c1b2eba"
+      },
+      "platform_elf": "x86_64 Linux, ordinary system libraries only, no Go runtime"
+    }
+  ],
+  "emitted_runtime_primitive": {
+    "scope": "Standalone exact retained emitted module unit test, not another application execution.",
+    "source_sha256": "b5e32dbe955aeedad3eb6332fba4d94d797054b25ac6707dae2b18f7c6a78c04",
+    "binary_sha256": "09934c7cbbbd5ab74fa0b561f7ec38c21fc0f0a4128fc25a05cbee04ac9db1eb",
+    "dep_info_sha256": "9c769ed9b6aeb5e80046773509cbfc1a88ed1a0d781a0714c51491a6c9f2d93c",
+    "physical_source_prerequisites": 1,
+    "compile_status": 0,
+    "run_status": 0,
+    "stdout": {
+      "bytes": 251,
+      "sha256": "6ef41343c497645c32ddca15b050c662483b80efb2f8ac00657c74cbc5a24f52"
+    },
+    "stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "tests_passed": [
+      "exact_owner_callbacks_execute_and_duplicate_is_refused",
+      "source_runtime_size_and_once_are_independent"
+    ],
+    "tests_failed": 0,
+    "tests_ignored": 0
+  },
+  "custody": {
+    "candidate_source_inverse": true,
+    "protected_source_inverse": true,
+    "source_native_archive_inverse": true,
+    "retained_no_go": true,
+    "owned_cleanup": true
+  },
+  "qualification_limits": "The later durable hosted primitive test is an additive regression and is not itself part of the measured private candidate. Fresh hosted checks are required before any publication claim."
+}
