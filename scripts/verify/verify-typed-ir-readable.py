@@ -677,6 +677,15 @@ def readable_module_items(raw, *, public, path=None):
     expected_visibility = "public" if public else "private"
     expected_outer = [] if path is None else [
         ("[", ("path", "=", readable_rust_path_literal(path)))]
+    if path is not None:
+        # The same physical source may appear once in a flat .d set even
+        # when multiple module aliases target it. Count all declarations
+        # with the exact generated path attribute, including declarations
+        # with other visibility or additional outer attributes.
+        targets = [name for name, rows in declarations.items()
+                   for _, _, outer, _ in rows if expected_outer[0] in outer]
+        if len(targets) != 1:
+            return []
     return [name for name, rows in declarations.items()
             if rows == [(name, expected_visibility, expected_outer, ";")]]
 

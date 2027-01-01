@@ -14,6 +14,7 @@ import (
 type typedIRNumErrorReturnFamily struct{
     owner *typedIRNumErrorOwner
     origin *types.Func // exact selected declaration; candidates never grant ownership
+    printf *typedIRNumErrorPrintfEffects // complete retained canonical ParseUint-only effect receipt
 }
 
 func typedIRNumErrorReturnFamilyCandidate(fn *types.Func,ordinal int)bool{
@@ -42,9 +43,18 @@ func prepareTypedIRNumErrorReturnFamily(q *typedIRInterfacePlanner,fn *types.Fun
         owner.stockTxn=&preparedTypedIRStock{program:q.program,owner:q,bindings:b,profile:owner.profile}
     }
     if err:=owner.closedFactoryResultProfile();err!=nil{return nil,err}
-    if err:=typedIRNativeReturnedClosedEffects(q);err!=nil{return nil,err}
+    var printf *typedIRNumErrorPrintfEffects
+    if strictErr:=typedIRNativeReturnedClosedEffects(q);strictErr!=nil{
+        // Existing factories retain the exact strict effect domain. Only
+        // canonical ParseUint may nominate a complete source-bound set
+        // of selected direct Printf effects; that set must rejoin the
+        // actual independent final formatter and stock transaction.
+        if fn!=owner.parse{return nil,strictErr}
+        printf,err=prepareTypedIRNumErrorPrintfEffects(q,fn)
+        if err!=nil||printf==nil{return nil,strictErr}
+    }
     owner.source,err=authenticateTypedIRNumErrorSource(owner.profile);if err!=nil{return nil,err}
-    return &typedIRNumErrorReturnFamily{owner:owner,origin:fn},nil
+    return &typedIRNumErrorReturnFamily{owner:owner,origin:fn,printf:printf},nil
 }
 func(r *typedIRNumErrorReturnFamily) dynamicID()IRTypeID{return r.owner.pointerID}
 func(r *typedIRNumErrorReturnFamily) mayReturnNil()bool{return true}
@@ -77,8 +87,35 @@ func(r *typedIRNumErrorReturnFamily) revalidate(s *preparedTypedIRStock)error{
         return fmt.Errorf("different final signed NumError provisional binding receipt")
     }
     if err:=a.closedFactoryResultProfile();err!=nil{return err}
-    if err:=typedIRNativeReturnedClosedEffects(s.owner);err!=nil{return err}
+    if r.printf==nil{
+        if err:=typedIRNativeReturnedClosedEffects(s.owner);err!=nil{return err}
+    }else{
+        if r.origin!=a.parse{return fmt.Errorf("non-ParseUint native family retained Printf effects")}
+        if err:=r.printf.revalidate(s,r);err!=nil{return err}
+    }
     return b.revalidatePrepared(s)
+}
+
+// Repeat the complete closed-effects check after the existing global
+// producer/ordinal rejoin. The default remains strict; the first narrow
+// extension belongs only to one exact canonical ParseUint contract.
+// This deliberately does not call provider factories or synthesize a
+// formatter, standard-use edge, or final stock transaction.
+func typedIRRevalidateNativeReturnedClosedEffects(p *typedIRNativeReturnProof,s *preparedTypedIRStock)error{
+    if p==nil||s==nil||p.q!=s.owner||p.bindings!=s.bindings{return fmt.Errorf("different final native returned effect transaction")}
+    var owner *typedIRNumErrorReturnFamily
+    for _,contract:=range p.contracts{
+        if contract==nil||contract.provider==nil{return fmt.Errorf("missing actual native return effect contract")}
+        if r,ok:=contract.provider.(*typedIRNumErrorReturnFamily);ok&&r!=nil&&r.printf!=nil{
+            if owner!=nil||r.owner==nil||r.origin!=r.owner.parse{return fmt.Errorf("different retained ParseUint Printf owner")}
+            owner=r
+        }
+    }
+    if owner==nil{return typedIRNativeReturnedClosedEffects(p.q)}
+    if len(p.contracts)!=1||len(p.byDeclaration)!=1||p.byDeclaration[typedIRNativeReturnDeclaration{fn:owner.origin,ordinal:1}]!=p.contracts[0]||p.contracts[0].provider!=owner{
+        return fmt.Errorf("mixed native return contracts cannot retain ParseUint Printf effects")
+    }
+    return owner.printf.revalidate(s,owner)
 }
 
 func(r *typedIRNumErrorReturnFamily) revalidateProducer(s *preparedTypedIRStock,source *types.Package,f *IRFunction,i IRInstr,ordinal int)error{
