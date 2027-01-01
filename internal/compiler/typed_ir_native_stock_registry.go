@@ -467,6 +467,11 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         if _,exists:=out[path];exists{return fmt.Errorf("duplicate ordinary process-exit receipt")}
         out[path]=receipt
         if err:=s.processExit.appendArgsAsset(s,root,out);err!=nil{return err}
+        if s.processExit.streams!=nil{
+            if !s.processExit.streams.prepared(s){return fmt.Errorf("different prepared inherited stream asset owner")}
+            path:="src/go_process_stream.rs";if _,exists:=out[path];exists{return fmt.Errorf("duplicate inherited stream runtime asset")}
+            root.WriteString("mod go_process_stream;\n");out[path]=[]byte(typedIRProcessStreamRuntime)
+        }
     }
     if s.flagBool!=nil{if err:=s.flagBool.appendAssets(s,root,out);err!=nil{return err}}
     noopReceipt,err:=s.noopStartup.finalReceipt(p,q);if err!=nil{return err}

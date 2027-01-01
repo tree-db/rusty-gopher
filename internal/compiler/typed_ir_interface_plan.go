@@ -91,6 +91,7 @@ type typedIRInterfacePlanner struct {
     nativeNumError *typedIRNumErrorOwner
     nativeNumErrorMethods map[*types.Selection]typedIRNumErrorMethod
     stock *preparedTypedIRStock
+    processStreams *typedIRProcessStreams // exact nonescaping inherited stream physical owner
     nativeReturned *typedIRNativeReturnProof // exact provisional native return producers, rejoined to final stock
     nativeReturnBuilding bool // private complete final interface proof only
     directFamilies *typedIRDirectFamilies

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ordinary checked process exit: exact Linux status/output and redundant startup edge."""
+"""Ordinary checked process exit and inherited stream output: exact Linux status/streams and actual startup owners."""
 import argparse
 import hashlib
 import json
@@ -39,12 +39,31 @@ func done(){ fmt.Println("deferred") }
 func choose(stop bool){ if stop { os.Exit(9) }; fmt.Println("continued") }
 func main(){ defer done(); fmt.Println("before"); choose(false) }
 ''', 0, b"before\ncontinued\ndeferred\n", b""),
-}
-NEGATIVE = {
     "os-only": ('''package main
 import "os"
 func main(){ os.Exit(3) }
-''', 3, b"ordinary os.Exit requires"),
+''', 3, b"", b""),
+    "os-only-deferred": ('''package main
+import "os"
+func deferred(){println("deferred")}
+func main(){defer deferred();println("before");os.Exit(3)}
+''', 3, b"", b"before\n"),
+    "inherited-stderr-exit": (r'''package main
+import("fmt";"os")
+func main(){fmt.Printf("before:%d\n",7);fmt.Fprintf(os.Stderr,"problem:%s\n","message");os.Exit(3)}
+''', 3, b"before:7\n", b"problem:message\n"),
+    "inherited-both-no-newline": (r'''package main
+import("fmt";"os")
+func main(){fmt.Fprintf(os.Stdout,"left:%d",7);fmt.Fprintf(os.Stderr,"right:%s","λ");fmt.Fprintf(os.Stdout,"!\n");os.Exit(5)}
+''', 5, b"left:7!\n", "right:λ".encode()),
+    "inherited-return": ('''package main
+import("fmt";"os")
+func main(){fmt.Fprintf(os.Stderr,"%s","without newline");fmt.Fprintf(os.Stdout,"%d",9)}
+''', 0, b"9", b"without newline"),
+}
+PROCESS_NEW = {"os-only":"direct","os-only-deferred":"direct","inherited-stderr-exit":"streams",
+               "inherited-both-no-newline":"streams","inherited-return":"streams-return"}
+NEGATIVE = {
     "blank-fmt": ('''package main
 import (_ "fmt"; "os")
 func main(){ os.Exit(5) }
@@ -170,21 +189,45 @@ def main():
             need(not dest.exists() and not dest.is_symlink(), "refusal published partial project")
         return dest, result
 
-    def compare_rust(folder, dest, filename, raw, expected, need_exit):
+    def compare_rust(folder, dest, filename, raw, expected, need_exit, kind=None, additional=None):
         mapping = json.loads((dest / "go2rust-manifest.json").read_bytes())
         ir = json.loads((dest / "go2rust-typed-ir.json").read_bytes())
-        row, = mapping["files"]
-        rs = dest / ("src/go/" + filename.removesuffix(".go") + ".rs")
+        expected_source = {filename: raw, **(additional or {})}
+        rows = {r["go"]:r for r in mapping["files"]}
         need(mapping["backend"] == ir["backend"] == "typed-ir" and ir["legacy_fallback"] is False and
-             row["go"] == filename and row["sha256"] == sha(raw) and
-             row["rust"] == rs.relative_to(dest).as_posix(), "wrong actual generated source mapping")
+             len(rows) == len(mapping["files"]) and set(rows) == set(expected_source), "wrong actual generated source roster")
+        counterparts = set()
+        for name, data in expected_source.items():
+            item = rows[name]
+            rel = Path(item["rust"])
+            path = dest / rel
+            need(not rel.is_absolute() and ".." not in rel.parts and rel.parts[0]=="src" and rel.suffix==".rs" and
+                 item["sha256"]==sha(data) and path.is_file() and not path.is_symlink(), "wrong actual generated source mapping")
+            counterparts.add(path.resolve())
+        need(len(counterparts)==len(expected_source), "duplicate original generated source counterpart")
+        row = rows[filename]
+        rs = dest / row["rust"]
+        if additional is None:
+            need(row["rust"] == "src/go/" + filename.removesuffix(".go") + ".rs", "different one-file counterpart path")
         need(not any(x.is_symlink() or x.suffix == ".go" for x in dest.rglob("*")), "generated Rust not Go-free")
         cargo_manifest = tomllib.loads((dest / "Cargo.toml").read_text())
         cargo_lock = tomllib.loads((dest / "Cargo.lock").read_text())
         need(not any(cargo_manifest.get(k) for k in ("dependencies", "build-dependencies", "dev-dependencies", "target", "workspace")) and
              len(cargo_lock.get("package", [])) == 1 and not cargo_lock["package"][0].get("dependencies") and
              not (dest / "build.rs").exists() and not (dest / ".cargo").exists(), "unexpected generated build dependency/effect")
-        if need_exit:
+        if kind is not None:
+            receipt = json.loads((dest / "go2rust-stock-process-exit.json").read_bytes())
+            operations = (["os.Exit(int)"] if need_exit else []) + (["fmt.Fprintf(inherited standard stream)"] if kind.startswith("streams") else [])
+            need(receipt["schema"] == "go2rust-ordinary-process/v3" and receipt["operations"] == operations and
+                 receipt["supported_process_scope"] and row["package"] in receipt["owners"] and
+                 receipt["test_coverage_and_race_hooks"] == "absent_in_selected_ordinary_profile" and
+                 re.fullmatch(r"[0-9a-f]{64}", receipt["selected_source_hook_census_sha256"]) and
+                 bool(receipt["independent_os_owners"]) == (kind == "direct") and
+                 bool(receipt["inherited_stream_owners"]) == kind.startswith("streams") and
+                 (not need_exit or receipt["exit_status"]=="linux_amd64_int32_process_exit") and
+                 (b"::std::process::exit(__rg_exit_status)" in rs.read_bytes()) == need_exit,
+                 "wrong bounded inherited process receipt/emitter")
+        elif need_exit:
             receipt = json.loads((dest / "go2rust-stock-process-exit.json").read_bytes())
             need(receipt["schema"] == "go2rust-ordinary-process-exit/v1" and
                  receipt["operation"] == "os.Exit(int)" and
@@ -221,7 +264,7 @@ def main():
             rule, = [line[len(escaped):] for line in dep.decode().splitlines() if line.startswith(escaped)]
             paths = {(dest / Path(re.sub(r"\\(.)", r"\1", item))).resolve()
                      for item in re.findall(r"(?:\\[^\r\n]|[^\\\s])+", rule)}
-            need(rs.resolve() in paths, "actual original mapped Rust absent from linked dep-info")
+            need(counterparts <= paths, "actual original mapped Rust absent from linked dep-info")
             (folder / (mode + "-actual-rustc.d")).write_bytes(dep)
             execution = run(folder, mode, [exe], cwd=empty, e=run_env, timeout=20)
             r.update({"run": streams(execution), "binary_sha256": sha(exe.read_bytes()),
@@ -236,7 +279,8 @@ def main():
         need((oracle.stdout, oracle.stderr) == (stdout, stderr), "actual native stream/order differs: " + label)
         dest, translated = translate(folder, source)
         need(translated.returncode == 0, "ordinary checked process exit refused: " + label)
-        result = compare_rust(folder, dest, "main.go", raw, (status, stdout, stderr), True)
+        kind = PROCESS_NEW.get(label)
+        result = compare_rust(folder, dest, "main.go", raw, (status, stdout, stderr), kind != "streams-return", kind)
         need(all(x["status"] == "pass" for x in result.values()), "actual generated process exit differs: " + label)
         need((source / "main.go").read_bytes() == raw, "neutral source changed")
         outcomes[label] = {"native": streams(oracle), "profiles": result, "sha256": sha(raw)}
@@ -250,9 +294,9 @@ def main():
         need((source / "main.go").read_bytes() == raw, "negative source changed")
         outcomes[label] = {"native": streams(oracle), "translation": streams(tr), "atomically_refused": True}
 
-    # Existing direct fmt is not merely linked anywhere: a different
-    # generated dependency's printf startup edge is insufficient for a
-    # direct os owner lacking its own checked provider dependency path.
+    # A different generated dependency's fmt edge does not belong to the
+    # caller. The caller can now have its own independent direct process
+    # startup proof, while its dependency retains the actual fmt owner.
     label = "other-package-fmt"
     folder, src, raw = write_case(label, '''package main
 import ("os"; "example.invalid/other-console/dep")
@@ -263,12 +307,13 @@ func main(){ dep.Say(); os.Exit(6) }
     (src / "dep" / "dep.go").write_bytes(child)
     oracle = native(folder, src, 6)
     need(oracle.stdout == b"other\n" and not oracle.stderr, "different actual second package reference")
-    _, tr = translate(folder, src)
-    need(tr.returncode == 2 and b"ordinary os.Exit requires an actual admitted direct fmt dependency" in tr.stderr,
-         "another package's fmt authority leaked into direct os owner")
+    dest, tr = translate(folder, src)
+    need(tr.returncode == 0, "independent direct os owner with another package fmt refused")
+    result = compare_rust(folder, dest, "main.go", raw, (6,b"other\n",b""), True, "direct", {"dep/dep.go": child})
+    need(all(x["status"] == "pass" for x in result.values()), "actual independent cross-package process output differs")
     need((src / "main.go").read_bytes() == raw and (src / "dep" / "dep.go").read_bytes() == child,
          "other package original source changed")
-    outcomes[label] = {"native": streams(oracle), "translation": streams(tr), "atomically_refused": True}
+    outcomes[label] = {"native": streams(oracle), "profiles": result, "independent_direct_owner": True}
 
     # Retry only the actual unchanged measured original. Its prior native
     # output has already been independently authenticated and is not rerun.
@@ -303,7 +348,7 @@ func main(){ dep.Say(); os.Exit(6) }
     need((src / "stringrange.go").read_bytes() == original, "actual original modified")
     print("stringrange", original_result["status"], original_result.get("diagnostic", ""))
     (out / "receipt.json").write_text(json.dumps({
-        "scope": "canonical os.Exit int32 Linux termination only under already admitted same-source fmt startup edge",
+        "scope": "bounded canonical ordinary Linux os.Exit and inherited blocking stdout/stderr stream semantics; independent direct or existing redundant fmt startup owner",
         "compiler_sha256": sha(cli.read_bytes()), "go": gv.stdout.decode().strip(), "rust": rv.stdout.decode(),
         "neutral": outcomes, "original": original_result, "retained_native_receipt_sha256": RETAINED,
     }, sort_keys=True, indent=2) + "\n")

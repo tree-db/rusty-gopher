@@ -1,10 +1,9 @@
 package compiler
 
-// First ordinary direct os.Exit provider. The only newly admitted direct
-// os import must be a redundant dependency edge from the same source
-// package's existing checked fmt operation: actual stock fmt already
-// imports canonical os. This does not project, suppress, or authorize a
-// previously absent os initialization action.
+// Ordinary direct os.Exit and inherited standard-stream providers.
+// The existing redundant fmt-to-os route is retained exactly; a direct
+// no-fmt process owner has its own checked source and observable startup
+// scope. No arbitrary *os.File, descriptor operation or callback is admitted.
 import (
 	"bytes"
 	"crypto/sha256"
@@ -39,6 +38,33 @@ var typedIRProcessExitPins = []typedIRProcessExitSourcePin{
 	{"runtime", "runtime", "msan0.go", "a53ed6335e7b05d189b422b3503d2421203362754eaa7b0b73c7bab4780fc2e4", false},
 	{"syscall", "syscall", "syscall.go", "87f7daeec9dbf53bc2b2b2432f6014530218f1ca45ecc91bcb1c7e60858afd6e", false},
 	{"runtime", "runtime", "sys_linux_amd64.s", "98ec6f0afedcc07d64f94c299c201b1ca5e7d52f7ed284bf6782c5ca7b9760f2", true},
+}
+
+const (
+ typedIRProcessDescriptorFileGoSHA="85a4adcd383c9947d6133b65ccd01e95b68ce1d07b8474b7b7aad8ca9f3b8139"
+ typedIRProcessDescriptorFileUnixSHA="877dd004355c475e8805b5700061604558422da057037556e0cf6edeb36ab7ec"
+ typedIRProcessDescriptorSyscallUnixSHA="31fd5823803feb47f4ea0f13d3e0db5bd3cc6e37467bbebd8abbba8467cb20a7"
+)
+
+// The exact selected standard stream binding is independent of any
+// direct Exit operation. os/file.go initializes the canonical handles
+// from syscall descriptor constants; file_unix.go implements the actual
+// inherited NewFile binding, and syscall_unix.go defines 0/1/2.
+var typedIRProcessStreamDescriptorPins=[]typedIRProcessExitSourcePin{
+ {"os","os","file.go",typedIRProcessDescriptorFileGoSHA,false},
+ {"os","os","file_unix.go",typedIRProcessDescriptorFileUnixSHA,false},
+ {"syscall","syscall","syscall_unix.go",typedIRProcessDescriptorSyscallUnixSHA,false},
+}
+func authenticateTypedIRProcessStreamDescriptorBindings(profile *typedIRStockProfile)error{
+ for _,pin:=range typedIRProcessStreamDescriptorPins{
+  if _,err:=typedIRProcessExitPinned(profile,pin);err!=nil{return err}
+ }
+ return nil
+}
+func typedIRProcessStreamDescriptorReceiptPins()[]string{
+ pins:=make([]string,0,len(typedIRProcessStreamDescriptorPins))
+ for _,pin:=range typedIRProcessStreamDescriptorPins{pins=append(pins,pin.pkg+"/"+pin.file+"="+pin.digest)}
+ return pins
 }
 
 func typedIRProcessExitReadFile(dir, name string) ([]byte, error) {
@@ -142,6 +168,9 @@ func typedIRProcessExitNoHookSetter(path, name string, raw []byte) error {
 }
 
 func authenticateTypedIRProcessExitSource(profile *typedIRStockProfile) (string, error) {
+ return authenticateTypedIRProcessExitSourceMode(profile,false)
+}
+func authenticateTypedIRProcessExitSourceMode(profile *typedIRStockProfile,independent bool) (string, error) {
 	if profile == nil || profile.GoVersion != "go1.26.3" || profile.GoOS != "linux" ||
 		profile.GoArch != "amd64" || profile.GoFlags != "" {
 		return "", fmt.Errorf("ordinary os.Exit requires pinned default Linux/amd64 Go 1.26.3 without instrumentation")
@@ -151,10 +180,13 @@ func authenticateTypedIRProcessExitSource(profile *typedIRStockProfile) (string,
 			return "", fmt.Errorf("ordinary os.Exit cannot omit selected process/exit-hook instrumentation: %s", path)
 		}
 	}
-	fmtStock, err := typedIRPrivateInitActualStockMetadata(profile, "fmt", "fmt")
-	if err != nil || !typedIRProcessExitContainsOnce(fmtStock.Imports, "os") || len(fmtStock.ImportMap) != 0 {
-		return "", fmt.Errorf("ordinary os.Exit lacks the actual canonical fmt-to-os stock dependency edge")
-	}
+ _,fmtPresent:=profile.packages["fmt"]
+ if !independent||fmtPresent{
+  fmtStock,err:=typedIRPrivateInitActualStockMetadata(profile,"fmt","fmt")
+  if err!=nil||!typedIRProcessExitContainsOnce(fmtStock.Imports,"os")||len(fmtStock.ImportMap)!=0{
+   return "",fmt.Errorf("ordinary os.Exit lacks the actual canonical fmt-to-os stock dependency edge")
+  }
+ }
 	osStock, err := typedIRPrivateInitActualStockMetadata(profile, "os", "os")
 	if err != nil || !typedIRProcessExitContainsOnce(osStock.Imports, "internal/testlog") ||
 		!typedIRProcessExitContainsOnce(osStock.Imports, "syscall") || len(osStock.ImportMap) != 0 {
@@ -178,6 +210,7 @@ func authenticateTypedIRProcessExitSource(profile *typedIRStockProfile) (string,
 		}
 	}
 	for _, pin := range typedIRProcessExitPins {
+  if independent&&!fmtPresent&&pin.pkg=="fmt"{continue}
 		raw, err := typedIRProcessExitPinned(profile, pin)
 		if err != nil {
 			return "", err
@@ -296,6 +329,8 @@ type typedIRProcessExitProvider struct {
     args *typedIRProcessArgs
     foldedArgs *typedIRProcessArgs // exact source facts only; no process argument runtime asset
     foldedOwners map[*types.Package]int // independent source-only os startup edges, never physical operations
+    independent *typedIRIndependentProcessStartup
+    streams *typedIRProcessStreams
 }
 
 func typedIRProcessExitOrdinary(p *IRProgram) bool {
@@ -318,7 +353,7 @@ func (u *typedIRProcessExitProvider) matches(id IRSymbolID) bool {
 		p.Symbols[id].Object.Pkg() == u.os
 }
 
-func (u *typedIRProcessExitProvider) checkCall(f *IRFunction, i IRInstr) error {
+func (u *typedIRProcessExitProvider) checkCallShape(f *IRFunction, i IRInstr) error {
 	s := u.transaction
 	p := s.program
 	obj, _ := p.Symbols[i.Symbol].Object.(*types.Func)
@@ -329,23 +364,27 @@ func (u *typedIRProcessExitProvider) checkCall(f *IRFunction, i IRInstr) error {
 		i.Op != IRCall || i.Callee != 0 || i.Closure != 0 || i.Receiver != IRReceiverNone ||
 		i.DeclaringReceiver != 0 || i.Spread || i.Ellipsis || len(i.Inputs) != 1 ||
 		len(i.Results) != 0 || len(i.Places) != 0 || len(i.FieldPath) != 0 ||
-		i.Type == 0 || int(i.Type) >= len(p.Types) {
+		i.Type == 0 || int(i.Type) >= len(p.Types) || !typedIRProcessTypePresent(p.Types[i.Type].Go) {
 		return fail()
 	}
 	origin, callable := typedIRStockFunctionSignatures(obj, p.Types[i.Type].Go)
 	if !irStdSignature(origin, false, []types.Type{types.Typ[types.Int]}, nil) ||
-		!types.Identical(origin, callable) || typedIRParamLen(origin.TypeParams()) != 0 {
+		!typedIRProcessIdentical(origin, callable) || typedIRParamLen(origin.TypeParams()) != 0 {
 		return fail()
 	}
 	input, err := irInterfaceValueType(p, f, i.Inputs[0])
-	if err != nil || !types.Identical(input, types.Typ[types.Int]) {
+	if err != nil || !typedIRProcessIdentical(input, types.Typ[types.Int]) {
 		return fail()
 	}
-	source := p.SourcePackage(f.Package)
-	if source == nil || source.Type == nil || !s.owner.ownsStandardImport(source.Type, u.console) {
-		return irUnsupported(i.Span, "ordinary os.Exit requires an actual admitted direct fmt dependency with the existing os startup edge")
-	}
-	return s.checkExternalInstance(i)
+ return nil
+}
+func(u *typedIRProcessExitProvider)checkCall(f *IRFunction,i IRInstr)error{
+ if e:=u.checkCallShape(f,i);e!=nil{return e}
+ s:=u.transaction;source:=s.program.SourcePackage(f.Package)
+ if !u.legacySourceOwner(source)&&!u.independent.ownsCall(f,i){
+  return irUnsupported(i.Span,"ordinary os.Exit requires an actual admitted direct fmt dependency with the existing os startup edge or an independent direct process startup owner")
+ }
+ return s.checkExternalInstance(i)
 }
 
 func (u *typedIRProcessExitProvider) checkedSourceCensus() error {
@@ -355,6 +394,9 @@ func (u *typedIRProcessExitProvider) checkedSourceCensus() error {
 		if pkg == nil || pkg.Type == nil || pkg.Info == nil {
 			return fmt.Errorf("missing actual generated process-exit source owner")
 		}
+  if (u.independent!=nil||u.streams!=nil)&&typedIRProcessExitDirectImport(pkg,u.os){
+   if e:=pkg.typedIRProcessOriginal.validate(pkg);e!=nil{return e}
+  }
 		for _, file := range pkg.Files {
 			allowed := map[*ast.Ident]bool{}
 			for _, group := range file.Comments {
@@ -390,6 +432,7 @@ func (u *typedIRProcessExitProvider) checkedSourceCensus() error {
             if u.foldedArgs!=nil{
                 for id:=range u.foldedArgs.allowed{allowed[id]=true}
             }
+            if u.streams!=nil{for id:=range u.streams.allowed{allowed[id]=true}}
 			var invalid bool
 			ast.Inspect(file, func(node ast.Node) bool {
 				if id, ok := node.(*ast.Ident); ok {
@@ -519,8 +562,9 @@ func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProv
 	}
     active:=typedIRProcessExitDemand(p,target)
     argsActive:=typedIRProcessArgsDemand(p,target)
+    streams:=s.owner.processStreams
     var foldedOnly *typedIRProcessArgs
-	if !active&&!argsActive {
+	if !active&&!argsActive&&streams==nil {
         if !typedIRProcessExitOrdinary(p){return nil,nil}
         var err error
         foldedOnly,err=typedIRProcessArgsSourceFor(s,target)
@@ -535,11 +579,14 @@ func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProv
 	if err != nil || actual != target || !target.Complete() || target.Name() != "os" {
 		return nil, fmt.Errorf("different actual canonical os.Exit stock package")
 	}
-	console, err := s.owner.actualStockPackage("fmt")
-	if err != nil || console == nil || !console.Complete() || console.Name() != "fmt" {
-		return nil, fmt.Errorf("ordinary os.Exit requires the actual canonical fmt import and its existing os startup edge")
-	}
-	u := &typedIRProcessExitProvider{transaction: s, os: target, console: console,exit:active}
+ var console *types.Package
+ if p.StockPaths["fmt"]{
+  console,err=s.owner.actualStockPackage("fmt")
+  if err!=nil||console==nil||!console.Complete()||console.Name()!="fmt"{return nil,fmt.Errorf("ordinary os.Exit requires the actual canonical fmt import and its existing os startup edge")}
+ }else if !active||argsActive||foldedOnly!=nil{
+  return nil,fmt.Errorf("ordinary os.Exit requires the actual canonical fmt import and its existing os startup edge")
+ }
+ u:=&typedIRProcessExitProvider{transaction:s,os:target,console:console,exit:active,streams:streams}
     if argsActive{
         u.args,err=prepareTypedIRProcessArgs(s,target,console)
         if err!=nil{return nil,err}
@@ -554,9 +601,13 @@ func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProv
         }
         if u.foldedArgs!=nil&&len(u.foldedArgs.source)!=0{return nil,fmt.Errorf("missing actual evaluated os.Args physical demand")}
     }
-	if err := u.checkedSourceCensus(); err != nil {
-		return nil, err
-	}
+ if streams!=nil{
+  if streams.os!=target||streams.fmt!=console||u.args!=nil||u.foldedArgs!=nil||streams.stock!=nil{return nil,fmt.Errorf("unsupported mixed inherited stream and process argument proof")}
+  if err:=streams.revalidateGeometry();err!=nil{return nil,err}
+ }
+ u.independent,err=u.prepareIndependentStartup()
+ if err!=nil{return nil,err}
+ if err:=u.checkedSourceCensus();err!=nil{return nil,err}
 	for _, fn := range p.Functions {
 		for _, block := range fn.Blocks[1:] {
 			for _, i := range block.Instrs {
@@ -572,17 +623,20 @@ func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProv
 			}
 		}
 	}
-	u.sourceProof, err = authenticateTypedIRProcessExitSource(s.profile)
+	u.sourceProof, err = authenticateTypedIRProcessExitSourceMode(s.profile,u.independent!=nil)
 	if err != nil {
 		return nil, err
 	}
+    if u.streams!=nil{if err=authenticateTypedIRProcessStreamDescriptorBindings(s.profile);err!=nil{return nil,err}}
     u.foldedOwners,err=u.prepareFoldedImportOwners()
     if err!=nil{return nil,err}
-    if !u.exit&&u.args==nil&&len(u.foldedOwners)==0{return nil,fmt.Errorf("missing actual source-only os.Args import owner")}
+    if !u.exit&&u.args==nil&&len(u.foldedOwners)==0&&u.streams==nil{return nil,fmt.Errorf("missing actual source-only os.Args import owner")}
+    if u.streams!=nil{u.streams.stock=s}
 	return u, nil
 }
 
 func (u *typedIRProcessExitProvider) instruction(e irRustEmitter, i IRInstr) (string, bool, error) {
+    if code,handled,err:=u.streams.instruction(e,i);handled||err!=nil{return code,handled,err}
     if u.args!=nil{
         if code,handled,err:=u.args.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
@@ -597,6 +651,7 @@ func (u *typedIRProcessExitProvider) instruction(e irRustEmitter, i IRInstr) (st
 	if err := u.checkCall(e.fn, i); err != nil {
 		return "", true, err
 	}
+ if !u.legacySourceOwner(s.program.SourcePackage(e.fn.Package))&&!u.independent.ownsEmitter(e,i){return "",true,fmt.Errorf("different prepared independent os.Exit emission site")}
 	// Go syscall.Exit calls exit(int32(code)); the pinned Linux amd64
 	// implementation terminates the whole process. Neither language's
 	// deferred/user destruction code may run; direct stdout/stderr are
@@ -612,7 +667,7 @@ func (u *typedIRProcessExitProvider) revalidate(s *preparedTypedIRStock) error {
 	if u.transaction != s || s.owner.stock != s || !typedIRProcessExitOrdinary(s.program) {
 		return fmt.Errorf("different final ordinary os.Exit transaction")
 	}
-	proof, err := authenticateTypedIRProcessExitSource(s.profile)
+	proof, err := authenticateTypedIRProcessExitSourceMode(s.profile,u.independent!=nil)
 	if err != nil || proof != u.sourceProof {
 		return fmt.Errorf("selected ordinary os.Exit source/exit-hook effect proof changed")
 	}
@@ -630,6 +685,10 @@ func (u *typedIRProcessExitProvider) revalidate(s *preparedTypedIRStock) error {
     current,err:=u.prepareFoldedImportOwners()
     if err!=nil||len(current)!=len(u.foldedOwners){return fmt.Errorf("different actual final folded-only os.Args import owners")}
     for source,count:=range current{if u.foldedOwners[source]!=count{return fmt.Errorf("different actual final folded-only os.Args import owner")}}
+    independent,err:=u.prepareIndependentStartup();if err!=nil||!u.independent.same(independent){return fmt.Errorf("different actual final independent process startup owner: %v",err)}
+    if u.streams!=s.owner.processStreams{return fmt.Errorf("different actual final inherited process stream owner")}
+    if u.streams!=nil{if err:=authenticateTypedIRProcessStreamDescriptorBindings(s.profile);err!=nil{return err}}
+    if err:=u.streams.revalidate(s);err!=nil{return err}
 	return u.checkedSourceCensus()
 }
 
@@ -640,9 +699,8 @@ func (u *typedIRProcessExitProvider) receipt(s *preparedTypedIRStock) ([]byte, e
 	var owners []string
 	for source, deps := range s.owner.standardUses {
 		if deps[u.os] {
-			if !s.owner.ownsStandardImport(source, u.console) {
-				return nil, fmt.Errorf("different final admitted redundant fmt-to-os edge")
-			}
+   direct:=u.independent!=nil&&u.independent.owners[source]!=0
+   if !direct&&(u.console==nil||!s.owner.ownsStandardImport(source,u.console)){return nil,fmt.Errorf("different final admitted redundant fmt-to-os edge")}
 			owners = append(owners, source.Path())
 		}
 	}
@@ -658,8 +716,30 @@ func (u *typedIRProcessExitProvider) receipt(s *preparedTypedIRStock) ([]byte, e
 	}
 	pins := make([]string, 0, len(typedIRProcessExitPins))
 	for _, pin := range typedIRProcessExitPins {
+  if u.independent!=nil&&u.console==nil&&pin.pkg=="fmt"{continue}
 		pins = append(pins, pin.pkg+"/"+pin.file+"="+pin.digest)
 	}
+ if u.independent!=nil||u.streams!=nil{
+  operation:=[]string{};if u.exit{operation=append(operation,"os.Exit(int)")};if u.streams!=nil{operation=append(operation,"fmt.Fprintf(inherited standard stream)")}
+  startup:="existing_admitted_direct_fmt_to_os_edge_redundant"
+  if u.independent!=nil{
+   startup="checked_direct_os_process_owner_with_existing_iter_due_and_bounded_observable_startup"
+   for _,pin:=range typedIRIndependentProcessStartupPins{pins=append(pins,pin.pkg+"/"+pin.file+"="+pin.digest)}
+  }
+  var descriptorPins []string
+  if u.streams!=nil{
+   descriptorPins=typedIRProcessStreamDescriptorReceiptPins()
+   for _,pin:=range descriptorPins{if !typedIRProcessExitContainsOnce(pins,pin){pins=append(pins,pin)}}
+  }
+  receipt:=map[string]any{"schema":"go2rust-ordinary-process/v3","operations":operation,"startup":startup,"owners":owners,
+    "selected_source_hook_census_sha256":u.sourceProof,"pinned_operation_source":pins,
+    "independent_os_owners":u.independent.ownerNames(),"inherited_stream_owners":u.streams.ownerNames(),
+    "supported_process_scope":"ordinary inherited valid blocking standard descriptors; no observable descriptor manipulation, resource-limit or poller interactions, subprocess or runtime hook observation; not universal OS startup equivalence",
+    "test_coverage_and_race_hooks":"absent_in_selected_ordinary_profile"}
+  if u.exit{receipt["exit_status"]="linux_amd64_int32_process_exit"}
+  if u.streams!=nil{receipt["stream_sites"]=len(u.streams.sites);receipt["stream_descriptor_source_pins"]=descriptorPins}
+  return json.MarshalIndent(receipt,"","  ")
+ }
     if u.args!=nil{
         operations:=[]string{"os.Args"}
         if u.exit{operations=append(operations,"os.Exit(int)")}
