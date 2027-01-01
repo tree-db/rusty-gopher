@@ -80,6 +80,7 @@ type irRustEmitter struct {
 	plainByteHeaderSlots *typedIRPlainByteHeaderSlots // separately checked private by-value byte header formals
 	readonlyPointerFormals *typedIRReadonlyPointerFormalPlan // actual ordinary readonly by-value pointer carriers only
 	privatePointerLocals *typedIRPrivatePointerLocalPlan // actual ordinary private sampled local pointer carriers only
+	privateCallableLocals *typedIRPrivateCallableLocalPlan // actual ordinary private sampled local callable carriers only
 	plainScalarBoolTemps *typedIRPlainScalarBoolTemps // exact private source/physical untyped boolean certificate
 	block IRBlockID
 	instructionIndex int
@@ -712,6 +713,10 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	e.fn=fn
 	e.plainScalarSlots=prepareTypedIRPlainScalarSlots(e)
 	e.plainByteHeaderSlots=prepareTypedIRPlainByteHeaderSlots(e)
+	if e.privateCallableLocals!=nil&&len(e.privateCallableLocals.frames[fn])!=0{
+		if capture!=nil||external!=nil||capsule!=nil{return "",fmt.Errorf("private callable local with another function emission owner")}
+		if err:=e.privateCallableLocals.recheckFrame(e);err!=nil{return "",err}
+	}
 	var err error
 	e.recoverInterfaceEmission,err=beginTypedIRRecoverInterfaceEmission(e.p,e.interfaces,e.recoverPlan,fn,e.recoverInterfaceBuilds)
 	if err!=nil{return "",err}
@@ -751,6 +756,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	}
 	if capture==nil&&external==nil&&capsule==nil {
 		if actions:=planTypedIRInitializerActions(e,fn);actions!=nil {
+			if e.privateCallableLocals!=nil&&len(e.privateCallableLocals.frames[fn])!=0{return "",fmt.Errorf("private callable local with initializer action owner")}
 			raw,err:=renderTypedIRInitializerActions(e,actions)
 			if err!=nil{return "",err}
 			return e.finishOrdinaryFunctionEmission(fn,raw)
@@ -1137,6 +1143,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		if diagnostics==nil{e.byteRegion=prepareTypedIRByteRegionEmission(e)}
 		e.readonlyPointerFormals=prepareTypedIRReadonlyPointerFormals(e)
 		e.privatePointerLocals=prepareTypedIRPrivatePointerLocals(e)
+		if diagnostics==nil{e.privateCallableLocals=prepareTypedIRPrivateCallableLocals(e)}
 		// Region owns first refusal; pointer carriers retain their prior independent plan.
 		// Optional source-map capture is only a receipt, not an asset-selection condition.
 		if diagnostics==nil&&e.byteRegion==nil{e.identityPaths=newTypedIRIdentityPathPlan(e)}
