@@ -504,11 +504,8 @@ def main():
     parser.add_argument("--package", default=".")
     parser.add_argument("--tests", choices=["omit", "unit"], default="omit")
     parser.add_argument("--append-profile", choices=["go1.26.3-linux-amd64-v1-heap"])
-    parser.add_argument("--rust-layout", choices=["readable"], help="Explicit readable ordinary command replay")
     parser.add_argument("--evidence", type=Path, required=True)
     args = parser.parse_args()
-    if args.rust_layout and (args.tests != "omit" or args.append_profile):
-        parser.error("readable replay requires an ordinary command without an append profile")
     binary, source, proof = (args.binary.resolve(), args.source.resolve(),
                              args.evidence.resolve())
     if proof.is_relative_to(source):
@@ -592,7 +589,6 @@ def main():
                              "--source", source, "--package", args.package,
                              "--tests", args.tests, "--postprocess", "none",
                              "--out", generated,
-                             *(["--rust-layout", args.rust_layout] if args.rust_layout else []),
                              *(["--append-profile", args.append_profile] if args.append_profile else [])], source, env, proof)
     if args.append_profile:
         heap = json.loads((generated / "go2rust-append-profile.json").read_text())
@@ -704,7 +700,6 @@ def main():
         native.unlink()
     (proof / "RESULT.json").write_text(json.dumps({
         "status": "PASS", "scope": ("original-unit-root-completion-differential" if is_test else "ordinary-command-differential"),
-        **({"rust_layout": args.rust_layout} if args.rust_layout else {}),
         "native": original.returncode, "debug": 0, "release": 0,
         "stdout_sha256": hashlib.sha256(original.stdout).hexdigest(),
         "stderr_sha256": hashlib.sha256(original.stderr).hexdigest(),
