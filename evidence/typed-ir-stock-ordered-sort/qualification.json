@@ -1,0 +1,399 @@
+{
+  "schema": "rusty-gopher-stock-ordered-sort-qualification/v1",
+  "scope": "Two neutral complete Go programs; exact canonical sort.Strings and mixed sort.Ints/Strings finite direct identifier and contextual nil ownership. All eight linked Rust observations were measured with pinned tools against exact retained ordinary source. No general closure/callback/custom comparator, arbitrary import, concurrent intermediate visibility, performance, complete official maps.go or current hosted CI claim.",
+  "historicalPrivateCandidate": {
+    "base": "424e7b179d0492187a51b1890f81f48a16120a80",
+    "baseTree": "a182cb7827ecf07da7213d652715a1c9acf906d3",
+    "codeTree": "454bfda695d89efe65095b5e034c6d8e583957c7",
+    "sourceOnlyFocus": {
+      "roots": 2,
+      "children": 2,
+      "copiedControls": 6,
+      "adjacentSourceRefusals": 4,
+      "actualGoStatus": 0
+    },
+    "nativeRuns": 2,
+    "ordinarySourceRuns": 4,
+    "retainedRustBuildRuns": 8,
+    "allPassed": true,
+    "cleanupVerified": true
+  },
+  "tools": {
+    "go": "go1.26.3 linux/amd64-v1 CGO_ENABLED=0",
+    "rust": "rustc 1.93.1 x86_64-unknown-linux-gnu",
+    "cargo": "cargo 1.93.1",
+    "mode": "offline locked, fresh isolated targets, empty runtime PATH"
+  },
+  "sourceArchive": {
+    "bytes": 255753,
+    "sha256": "fbe974adff3eed410f3b7a1e07bc2cc92579d6263b2e79794c2cec7e371470fc",
+    "regular": 96,
+    "dirs": 18,
+    "generated": 84
+  },
+  "cases": [
+    {
+      "case": "mixed",
+      "source": {
+        "bytes": 345,
+        "git": "ffc74b3b5dd4a10c9923b978d51e628795dead8e",
+        "mode": 384,
+        "sha256": "f086d29de7f16cb71774e727c8cda2fbb3b699711226c1c9018a4438a7022677"
+      },
+      "module": {
+        "bytes": 50,
+        "git": "a38b72964f7bd08d9de8317f4ca56ffbd0521eed",
+        "mode": 384,
+        "sha256": "b6ade6ba677edb3c494824f74370169e4c79fa2f09bcdbda03e2315f7462036c"
+      },
+      "native": {
+        "status": 0,
+        "stdout": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        "stderr": [
+          40,
+          "5f4a8ecc450a93753fa9118614711f25061c3ba00cdb99c56d1b01a4ff24e8ac"
+        ],
+        "stderrText": "77 -2 5 5 88\noutside a aa 1 255 outside\n"
+      },
+      "sourceLayouts": [
+        {
+          "layout": "default",
+          "status": 0,
+          "files": 21,
+          "rust": 14,
+          "sourceCounterpart": "src/go/main.rs",
+          "counterpartSHA256": "e7b20a6376f61dbc74877b867f72c6d94c42bd3b7d3ba8f843912110e62bb6ea",
+          "sortSiteCount": 2
+        },
+        {
+          "layout": "readable",
+          "status": 0,
+          "files": 21,
+          "rust": 14,
+          "sourceCounterpart": "src/go/main.rs",
+          "counterpartSHA256": "d3263a56b0e0bb772283646255e12bbe034d23bfb69ce91f71178725e302f64c",
+          "sortSiteCount": 2
+        }
+      ],
+      "linked": [
+        {
+          "layout": "default",
+          "profile": "debug",
+          "debugAssertions": true,
+          "optLevel": "0",
+          "fresh": false,
+          "status": 0,
+          "nativeByteMatch": true,
+          "depPaths": [
+            "src/go/main.rs",
+            "src/go_callable.rs",
+            "src/go_exit.rs",
+            "src/go_fmt_scalar.rs",
+            "src/go_interface.rs",
+            "src/go_interface_std.rs",
+            "src/go_iter_startup.rs",
+            "src/go_map.rs",
+            "src/go_memory.rs",
+            "src/go_memory_types.rs",
+            "src/go_string_range.rs",
+            "src/ir_pkg_1_g_main.rs",
+            "src/main.rs",
+            "src/typed_ir_runtime.rs"
+          ],
+          "binarySHA256": "c66f88c75927fe143d934ddcf39d805fdc41950b6c35a9deea15ce26ace4821f",
+          "depInfoSHA256": "d78af75c362ac014f207963178a89fc3133d15fb428d72005ca00102c0339928",
+          "needs": [
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "noGoRuntime": true
+        },
+        {
+          "layout": "default",
+          "profile": "release",
+          "debugAssertions": false,
+          "optLevel": "3",
+          "fresh": false,
+          "status": 0,
+          "nativeByteMatch": true,
+          "depPaths": [
+            "src/go/main.rs",
+            "src/go_callable.rs",
+            "src/go_exit.rs",
+            "src/go_fmt_scalar.rs",
+            "src/go_interface.rs",
+            "src/go_interface_std.rs",
+            "src/go_iter_startup.rs",
+            "src/go_map.rs",
+            "src/go_memory.rs",
+            "src/go_memory_types.rs",
+            "src/go_string_range.rs",
+            "src/ir_pkg_1_g_main.rs",
+            "src/main.rs",
+            "src/typed_ir_runtime.rs"
+          ],
+          "binarySHA256": "8678020ca33ebb47959bc0190489ea0b06c4833a50a791e19c394f13f6e52fe1",
+          "depInfoSHA256": "3dff02dcd654c17add987d992513c50c3bf58eb3d46a099173230dbfc4b9d40d",
+          "needs": [
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "noGoRuntime": true
+        },
+        {
+          "layout": "readable",
+          "profile": "debug",
+          "debugAssertions": true,
+          "optLevel": "0",
+          "fresh": false,
+          "status": 0,
+          "nativeByteMatch": true,
+          "depPaths": [
+            "src/go/main.rs",
+            "src/go_callable.rs",
+            "src/go_exit.rs",
+            "src/go_fmt_scalar.rs",
+            "src/go_interface.rs",
+            "src/go_interface_std.rs",
+            "src/go_iter_startup.rs",
+            "src/go_map.rs",
+            "src/go_memory.rs",
+            "src/go_memory_types.rs",
+            "src/go_string_range.rs",
+            "src/main.rs",
+            "src/stock_sort_strings.rs",
+            "src/typed_ir_runtime.rs"
+          ],
+          "binarySHA256": "82b8c6834cfb534dd9852a4d51e21bc5ea811e01347dfbe4d83b68e55827747e",
+          "depInfoSHA256": "2164099e063d110d8a334e137b571175a45898e05a330f58881c83b34ccfd593",
+          "needs": [
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "noGoRuntime": true
+        },
+        {
+          "layout": "readable",
+          "profile": "release",
+          "debugAssertions": false,
+          "optLevel": "3",
+          "fresh": false,
+          "status": 0,
+          "nativeByteMatch": true,
+          "depPaths": [
+            "src/go/main.rs",
+            "src/go_callable.rs",
+            "src/go_exit.rs",
+            "src/go_fmt_scalar.rs",
+            "src/go_interface.rs",
+            "src/go_interface_std.rs",
+            "src/go_iter_startup.rs",
+            "src/go_map.rs",
+            "src/go_memory.rs",
+            "src/go_memory_types.rs",
+            "src/go_string_range.rs",
+            "src/main.rs",
+            "src/stock_sort_strings.rs",
+            "src/typed_ir_runtime.rs"
+          ],
+          "binarySHA256": "1c08cdbeca621c82b23c4b6b87773923a54d9e4ab9b0d33ef332731369d4641c",
+          "depInfoSHA256": "212e05dfaae8d8946f8fb89d5d1023d565c5b59f1cd609d8ad1de01565f2f166",
+          "needs": [
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "noGoRuntime": true
+        }
+      ]
+    },
+    {
+      "case": "strings-only",
+      "source": {
+        "bytes": 684,
+        "git": "4834072eeffb2b3f9835975d69cb7eb958654c4f",
+        "mode": 384,
+        "sha256": "7177b69fab9c984e9e1ac4dfb41f1d132f59b35510e24a34d19a63c9d3fc2e68"
+      },
+      "module": {
+        "bytes": 50,
+        "git": "a38b72964f7bd08d9de8317f4ca56ffbd0521eed",
+        "mode": 384,
+        "sha256": "b6ade6ba677edb3c494824f74370169e4c79fa2f09bcdbda03e2315f7462036c"
+      },
+      "native": {
+        "status": 0,
+        "stdout": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        "stderr": [
+          111,
+          "6038c2898f674570a1d90c2de98daea9bfc8a372166c0adc9be6ecff4b9fe30f"
+        ],
+        "stderrText": "left right 6\n0 -1 -1\n2 0 122\n1 97 97\n2 97 0\n1 128 128\n1 255 255\n1 0 0\n1 98 98\n1 98 98\n1 255 255\ntrue false 0 0\n"
+      },
+      "sourceLayouts": [
+        {
+          "layout": "default",
+          "status": 0,
+          "files": 21,
+          "rust": 14,
+          "sourceCounterpart": "src/go/main.rs",
+          "counterpartSHA256": "566661b5db87c30c249e82b6487839d25fb7c0ec02f8570940d35c8dd6d3b628",
+          "sortSiteCount": 5
+        },
+        {
+          "layout": "readable",
+          "status": 0,
+          "files": 21,
+          "rust": 14,
+          "sourceCounterpart": "src/go/main.rs",
+          "counterpartSHA256": "f1d269e8a2ffea12b72773756a04796a0f1c69559166d72ffb92feb5f2540950",
+          "sortSiteCount": 5
+        }
+      ],
+      "linked": [
+        {
+          "layout": "default",
+          "profile": "debug",
+          "debugAssertions": true,
+          "optLevel": "0",
+          "fresh": false,
+          "status": 0,
+          "nativeByteMatch": true,
+          "depPaths": [
+            "src/go/main.rs",
+            "src/go_callable.rs",
+            "src/go_exit.rs",
+            "src/go_fmt_scalar.rs",
+            "src/go_interface.rs",
+            "src/go_interface_std.rs",
+            "src/go_iter_startup.rs",
+            "src/go_map.rs",
+            "src/go_memory.rs",
+            "src/go_memory_types.rs",
+            "src/go_string_range.rs",
+            "src/ir_pkg_1_g_main.rs",
+            "src/main.rs",
+            "src/typed_ir_runtime.rs"
+          ],
+          "binarySHA256": "4966651f8133636c17f751dfb32d37af358e22f769a6589d7b40a9f47a921d9a",
+          "depInfoSHA256": "be5c31e587650196e6c809e60c6d19a8c407d6f090650c823311c72052497162",
+          "needs": [
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "noGoRuntime": true
+        },
+        {
+          "layout": "default",
+          "profile": "release",
+          "debugAssertions": false,
+          "optLevel": "3",
+          "fresh": false,
+          "status": 0,
+          "nativeByteMatch": true,
+          "depPaths": [
+            "src/go/main.rs",
+            "src/go_callable.rs",
+            "src/go_exit.rs",
+            "src/go_fmt_scalar.rs",
+            "src/go_interface.rs",
+            "src/go_interface_std.rs",
+            "src/go_iter_startup.rs",
+            "src/go_map.rs",
+            "src/go_memory.rs",
+            "src/go_memory_types.rs",
+            "src/go_string_range.rs",
+            "src/ir_pkg_1_g_main.rs",
+            "src/main.rs",
+            "src/typed_ir_runtime.rs"
+          ],
+          "binarySHA256": "9b7f4af38ad69b66ad4dfb4645c873a5fb560db4f000ca1af72d2343a126bffd",
+          "depInfoSHA256": "90ed9c4d52c049e9744292424a687bca5561ba90e1ba9583197c11086f20f70c",
+          "needs": [
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "noGoRuntime": true
+        },
+        {
+          "layout": "readable",
+          "profile": "debug",
+          "debugAssertions": true,
+          "optLevel": "0",
+          "fresh": false,
+          "status": 0,
+          "nativeByteMatch": true,
+          "depPaths": [
+            "src/go/main.rs",
+            "src/go_callable.rs",
+            "src/go_exit.rs",
+            "src/go_fmt_scalar.rs",
+            "src/go_interface.rs",
+            "src/go_interface_std.rs",
+            "src/go_iter_startup.rs",
+            "src/go_map.rs",
+            "src/go_memory.rs",
+            "src/go_memory_types.rs",
+            "src/go_string_range.rs",
+            "src/main.rs",
+            "src/stock_sort_strings.rs",
+            "src/typed_ir_runtime.rs"
+          ],
+          "binarySHA256": "bac9dc3030038a2fe2b23622e6503a8b13cb8edc9d065f6108ab7d83e670085c",
+          "depInfoSHA256": "2e0b3b3eb7dddc18ba2f246335b145d451e7696b37c0cf6f97b6f4115d31d4af",
+          "needs": [
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "noGoRuntime": true
+        },
+        {
+          "layout": "readable",
+          "profile": "release",
+          "debugAssertions": false,
+          "optLevel": "3",
+          "fresh": false,
+          "status": 0,
+          "nativeByteMatch": true,
+          "depPaths": [
+            "src/go/main.rs",
+            "src/go_callable.rs",
+            "src/go_exit.rs",
+            "src/go_fmt_scalar.rs",
+            "src/go_interface.rs",
+            "src/go_interface_std.rs",
+            "src/go_iter_startup.rs",
+            "src/go_map.rs",
+            "src/go_memory.rs",
+            "src/go_memory_types.rs",
+            "src/go_string_range.rs",
+            "src/main.rs",
+            "src/stock_sort_strings.rs",
+            "src/typed_ir_runtime.rs"
+          ],
+          "binarySHA256": "e9afcf347b260db2bce21a4812f0b75906239133d611e9aeed15f4f9f95e00e4",
+          "depInfoSHA256": "7d70349fc36a84b7fc1e722d19a6f56dca2664a57b5869ccffc7d7865ea2c4c2",
+          "needs": [
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "noGoRuntime": true
+        }
+      ]
+    }
+  ],
+  "regression": "The final PR durable regression expands the previous source-first default parity root to both ordinary layouts with the same neutral source constants and checked 14 linked emitted source paths. The new test-only change is static until hosted CI; source/native/retained historical product evidence was measured on the unchanged provider and registry code."
+}
