@@ -305,8 +305,25 @@ func TestTypedIRFlagBoolOrdinaryAdjacentRefusals(t *testing.T){
   // Genuine Go-valid authored controls, not malformed syntax/type errors.
   p,e:=loadTypedIR(source,".","omit");if e!=nil||p==nil{t.Fatal("actual adjacent ordinary source check",e)}
   generated:=filepath.Join(root,"refused")
-  rc:=runTypedIRWithOrdinaryResourcesLayout(source,".",generated,"none","","omit","","","",typedIRMaintenanceOptions{},typedIRDiagnosticOptions{},false,"","",row.readable,row.readable)
-  if rc!=2{t.Fatal("unsupported flag route acquired ordinary output",row.name,rc)}
+  // The public Run boundary encodes a structured Reject as status 2.
+  // This direct internal entry reports typed refusal by panicking with
+  // precisely that value; never classify an arbitrary panic as refusal.
+  var rejection *Reject
+  func(){
+   defer func(){if recovered:=recover();recovered!=nil{
+    actual,ok:=recovered.(Reject);if !ok{panic(recovered)}
+    rejection=&actual
+   }}()
+   rc:=runTypedIRWithOrdinaryResourcesLayout(source,".",generated,"none","","omit","","","",typedIRMaintenanceOptions{},typedIRDiagnosticOptions{},false,"","",row.readable,row.readable)
+   t.Fatalf("unsupported flag route returned without structured Reject: %s (status %d)",row.name,rc)
+  }()
+  if rejection==nil||rejection.Code!="typed-ir-unsupported"||rejection.Detail==""{t.Fatal("different actual structured flag refusal",row.name,rejection)}
+  // Failed nomination must not grant the Args observer. The final
+  // ordinary stock observer gate remains authoritative on this route.
+  if row.name=="second-parse"&&rejection.Detail!="unproved actual selected os.Args stock observation flag/flag.go"{
+   t.Fatal("different actual second Parse refusal",rejection)
+  }
+  t.Logf("actual ordinary structured flag refusal %s: %s",row.name,rejection.Detail)
   if _,e:=os.Lstat(generated);!os.IsNotExist(e){t.Fatal("atomic unproved flag source emitted crate",row.name,e)}
  })}
 }

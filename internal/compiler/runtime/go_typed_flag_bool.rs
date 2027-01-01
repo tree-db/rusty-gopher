@@ -176,7 +176,7 @@ mod tests {
 // supply the SAME canonical os.Args header and the only admitted writer.
 // No Go-visible flag.ErrHelp/errParse/errRange or arbitrary error object
 // is returned across this provider. Distinct private identities remain.
-use crate::go_fmt_scalar::{aggregate_text, Spec};
+use crate::go_fmt_scalar::{aggregate_quoted_string, Spec};
 
 #[derive(Clone)]
 struct FlagError { text: Raw }
@@ -234,7 +234,7 @@ impl FlagStop {
             ParseStop::InvalidBool { name, raw } => {
                 // Reuse the authentic typed Go raw-string quote semantics,
                 // not Rust Debug or a second bespoke UTF-8 decoder.
-                let q=aggregate_text(raw.clone(),Spec{verb:b'q',flags:0,width:None,precision:None})
+                let q=aggregate_quoted_string(raw.as_slice(),Spec{verb:b'q',flags:0,width:None,precision:None})
                     .expect("checked flag raw scalar quote");
                 let reason=self.err_parse.deref_place().load();
                 Some([&b"invalid boolean value "[..],&q,&b" for -"[..],name,&b": "[..],&reason.text].concat())

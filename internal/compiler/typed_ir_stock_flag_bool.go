@@ -12,7 +12,7 @@ import (
 
 //go:embed runtime/go_typed_flag_bool.rs
 var typedIRFlagBoolRuntime []byte
-const typedIRFlagBoolRuntimeSHA="961ac5f065532ac7d14d8cd1c25f686750d16720eec7ec6543b88eb4e7b84254"
+const typedIRFlagBoolRuntimeSHA="4fa979fb6fdb63dfb691d3b796fb0cc0a5c08734197a4fb42d22e510f70b1298"
 
 type typedIRFlagBoolProvider struct{
  transaction *preparedTypedIRStock
