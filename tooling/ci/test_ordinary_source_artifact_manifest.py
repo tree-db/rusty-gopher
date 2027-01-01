@@ -128,6 +128,47 @@ class OrdinarySourceArtifactManifestTest(unittest.TestCase):
         with self.assertRaises(AssertionError):
             archive(p)
 
+    def test_nonzero_inter_member_padding_refused(self):
+        p = self.make_pair()
+        data = bytearray(gzip.decompress(p.read_bytes()))
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as tar:
+            member = next(m for m in tar if m.isfile() and m.size % tarfile.BLOCKSIZE)
+        end = member.offset_data + member.size
+        self.assertEqual(data[end], 0)
+        data[end] = 1
+        p.write_bytes(gzip.compress(data))
+        with self.assertRaises(AssertionError):
+            archive(p)
+
+    def test_incremental_walk_entry_budget(self):
+        p = self.root / "input"
+        p.mkdir()
+        for name in ("a.go", "b.go", "c.go", "d.go"):
+            (p / name).write_bytes(b"x")
+        real_scan = os.scandir
+        consumed = []
+
+        class CountingScan:
+            def __init__(self, directory):
+                self.entries = real_scan(directory)
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                self.entries.close()
+            def __iter__(self):
+                return self
+            def __next__(self):
+                entry = next(self.entries)
+                consumed.append(entry.name)
+                return entry
+
+        with mock.patch.object(manifest.os, "scandir", side_effect=CountingScan):
+            with self.assertRaises(AssertionError):
+                list(manifest.walk_entries(p, limit=2))
+            # Two accepted, third detects over-limit; fourth never enumerated.
+            self.assertEqual(len(consumed), 3)
+        self.assertEqual(len(list(manifest.walk_entries(p, limit=4))), 4)
+
     def test_per_case_pins_exact_and_extra_refused(self):
         self.assertEqual(archive(self.make_pair(source_pins=lambda pins: {"demo": pins}))["generated"], 2)
         for extra in (lambda pins: {"demo": pins, "extra": pins},

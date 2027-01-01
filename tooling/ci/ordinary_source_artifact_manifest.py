@@ -29,11 +29,23 @@ def triple(b):
     p=pin(b);return [p["bytes"],p["sha256"],p["git"]]
 def safe_name(n):
     assert n and not n.startswith("/") and all(x not in ("",".","..") for x in n.split("/"))
+def walk_entries(root,limit=8192):
+    """Yield a bounded directory roster without materializing a wide listing."""
+    pending=[root]; count=0
+    while pending:
+        directory=pending.pop()
+        assert directory.resolve(strict=True)==directory and not directory.is_symlink()
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                assert count<limit
+                count+=1
+                p=P(entry.path)
+                yield p
+                if entry.is_dir(follow_symlinks=False):pending.append(p)
 def bundle(root):
     assert root.is_dir() and not root.is_symlink() and root.resolve(strict=True)==root
     rows={};dirs=set(); total=0; snapshot={".":stat_key(root.lstat())}
-    for p in root.rglob("*"):
-        assert len(rows)+len(dirs)<8192
+    for p in walk_entries(root):
         n=p.relative_to(root).as_posix();safe_name(n);st=p.lstat()
         assert not p.is_symlink() and p.resolve(strict=True)==p and n not in snapshot
         snapshot[n]=stat_key(st)
@@ -46,8 +58,7 @@ def bundle(root):
     # Detect changes during traversal, without claiming an atomic OS snapshot.
     assert root.resolve(strict=True)==root and stat_key(root.lstat())==snapshot["."]
     seen={"."}
-    for p in root.rglob("*"):
-        assert len(seen)<=8192
+    for p in walk_entries(root):
         n=p.relative_to(root).as_posix();safe_name(n)
         assert n in snapshot and n not in seen and not p.is_symlink() and p.resolve(strict=True)==p
         assert stat_key(p.lstat())==snapshot[n]
@@ -73,7 +84,11 @@ def archive(p):
         for m in t:
             assert len(seen)<8192
             n=m.name.rstrip("/");safe_name(n);assert n not in seen;seen.add(n)
-            end=max(end,m.offset_data+((m.size+tarfile.BLOCKSIZE-1)//tarfile.BLOCKSIZE)*tarfile.BLOCKSIZE)
+            payload_end=m.offset_data+m.size
+            padded_end=m.offset_data+((m.size+tarfile.BLOCKSIZE-1)//tarfile.BLOCKSIZE)*tarfile.BLOCKSIZE
+            assert 0<=payload_end<=padded_end<=len(tar)
+            assert not any(memoryview(tar)[payload_end:padded_end])
+            end=max(end,padded_end)
             if m.isdir():
                 assert m.size==0;dirs.add(n);continue
             assert m.isfile() and m.mode==0o600 and 0<=m.size<=8*1024*1024
