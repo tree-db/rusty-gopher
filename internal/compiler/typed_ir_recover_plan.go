@@ -54,22 +54,22 @@ type typedIRRecoverFrame struct{
 }
 
 func typedIRRecoverScalar(t types.Type)bool{
- if t==nil{return false}
+ if !typedIRRecoverCapturedCurrentType(t){return false}
  t=types.Unalias(t)
  if n,ok:=t.(*types.Named);ok&&(n.TypeParams().Len()!=0||n.TypeArgs().Len()!=0){return false}
  b,ok:=t.Underlying().(*types.Basic)
- return ok&&b.Kind()!=types.Uintptr&&b.Kind()!=types.UnsafePointer&&b.Info()&(types.IsBoolean|types.IsInteger|types.IsString)!=0
+ return ok&&b!=nil&&b.Kind()!=types.Uintptr&&b.Kind()!=types.UnsafePointer&&b.Info()&(types.IsBoolean|types.IsInteger|types.IsString)!=0
 }
 func typedIRRecoveryObservationType(t types.Type)bool{
- return t!=nil&&types.Identical(t,types.Universe.Lookup("any").Type())
+ return typedIRRecoverTransparentSame(t,types.Universe.Lookup("any").Type())
 }
 func typedIRRecoverCallable(t types.Type)bool{
- if t==nil{return false}
+ if !typedIRRecoverCapturedCurrentType(t){return false}
  s,ok:=types.Unalias(t).(*types.Signature)
- return ok&&s.Recv()==nil&&!s.Variadic()&&s.TypeParams().Len()==0&&s.Params().Len()==0&&s.Results().Len()==0
+ return ok&&s!=nil&&s.Recv()==nil&&!s.Variadic()&&s.TypeParams().Len()==0&&s.Params().Len()==0&&s.Results().Len()==0
 }
 func typedIRRecoverSame(p *IRProgram,a,b IRTypeID)bool{
- return a!=0&&b!=0&&int(a)<len(p.Types)&&int(b)<len(p.Types)&&p.Types[a].Go!=nil&&p.Types[b].Go!=nil&&types.Identical(p.Types[a].Go,p.Types[b].Go)
+ return a!=0&&b!=0&&int(a)<len(p.Types)&&int(b)<len(p.Types)&&typedIRRecoverTransparentSame(p.Types[a].Go,p.Types[b].Go)
 }
 func typedIRRecoverCopiedInstruction(i IRInstr)IRInstr{
  i.Inputs=slices.Clone(i.Inputs)
@@ -242,8 +242,8 @@ func typedIRRecoverSampledScalarValues(p *IRProgram,caller *IRFunction,key typed
   value:=caller.Values[v]
   arg:=args[j];tv,ok:=pkg.Info.Types[arg]
   span:=p.SpanNode(ast.Unparen(arg))
-  if !ok||tv.Type==nil||!types.AssignableTo(tv.Type,actual)||span.File==0||span.End<=span.Start||
-     value.ID!=v||value.Type==0||int(value.Type)>=len(p.Types)||!types.Identical(p.Types[value.Type].Go,actual)||value.Span!=span{return false}
+  if !ok||!typedIRRecoverCapturedCurrentType(tv.Type)||!types.AssignableTo(tv.Type,actual)||span.File==0||span.End<=span.Start||
+     value.ID!=v||value.Type==0||int(value.Type)>=len(p.Types)||!typedIRRecoverTransparentSame(p.Types[value.Type].Go,actual)||value.Span!=span{return false}
   producer:=block.Instrs[key.index-len(inputs)+j]
   if producer.Span!=span||producer.Type!=value.Type||len(producer.Results)!=1||producer.Results[0]!=v||
      len(producer.Inputs)!=0||producer.Symbol!=0||producer.Callee!=0{return false}

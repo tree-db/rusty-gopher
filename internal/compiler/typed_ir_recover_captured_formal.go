@@ -21,6 +21,7 @@ type typedIRRecoverCapturedFormalReceipt struct{
  effects map[typedIRRecoverSite]IRInstr
  places map[typedIRRecoverSite]IRPlace
  carrier *typedIRRecoverCapturedInterfaceReceipt
+ nonempty *typedIRRecoverNonemptyIdentityReceipt
 }
 type typedIRRecoverCapturedFormalWrite struct{
  frame *IRFunction
@@ -71,11 +72,18 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
  if !ok||declaration==nil||capture.Var==nil||capture.Iteration!=typedIRCaptureOrdinary||
     capture.Owner!=f.Decl||!capture.SharedCell||b.Graph.captureFrame(f.Instance,capture)!=f.Decl||
     target.Captures[0]!=slot||slot==0||int(slot)>=len(p.Symbols)||pkg.Info.Defs[declaration]!=capture.Var||
-    b.locals[f.Instance][capture.Var]!=slot||(!types.Identical(capture.Type,types.Typ[types.Int])&&!typedIRRecoveryObservationType(capture.Type)){return fail()}
+    b.locals[f.Instance][capture.Var]!=slot{return fail()}
  obj:=capture.Var
  row:=p.Symbols[slot]
  if row.ID!=slot||row.Object!=obj||row.Kind!=IRSymbolVar||row.Global||row.External||
     !types.Identical(typedIRRecoverFormalType(p,row.Type),capture.Type){return fail()}
+ var nonempty *typedIRRecoverNonemptyIdentityReceipt
+ if !types.Identical(capture.Type,types.Typ[types.Int])&&!typedIRRecoveryObservationType(capture.Type){
+  witness,ok:=typedIRRecoverNonemptyIdentity(p,q)
+  if !ok||witness==nil||witness.owner!=f||witness.target!=target||witness.cell!=slot||witness.interfaceID!=row.Type||
+     !typedIRRecoverTransparentSame(witness.carrier,capture.Type)||!typedIRRecoverTransparentSame(obj.Type(),witness.carrier){return fail()}
+  nonempty=witness
+ }
  localCount:=0
  for _,id:=range f.Locals{if id==slot{localCount++}}
  if localCount!=1{return fail()}
@@ -93,7 +101,7 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
  }
  if captures!=1{return fail()}
  receipt:=&typedIRRecoverCapturedFormalReceipt{f,target,helper,slot,obj,literal,formation,transfer,
-  map[typedIRRecoverSite]IRInstr{},map[typedIRRecoverSite]IRPlace{},nil}
+  map[typedIRRecoverSite]IRInstr{},map[typedIRRecoverSite]IRPlace{},nil,nonempty}
  mark:=func(at typedIRRecoverSite)bool{
   i:=typedIRRecoverFormalAt(at.owner,at)
   if !typedIRRecoverExactInstruction(p,at,i){return false}
@@ -109,7 +117,7 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
  capturedPlace,ok:=whole(f,ctor.Places[0])
  if !ok||capturedPlace.Span!=p.SpanNode(literal)||!mark(formation)||!mark(transfer){return fail()}
  receipt.places[formation]=capturedPlace
- if typedIRRecoveryObservationType(capture.Type){
+ if typedIRRecoveryObservationType(capture.Type)||nonempty!=nil{
   if !typedIRRecoverCapturedInterfaceCarrier(p,q,receipt,mark)||!typedIRRecoverCapturedFormalObserver(p,q,helper,mark){return fail()}
   return receipt,true
  }
@@ -158,7 +166,7 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
     if isDecl{if owner!=f||id!=declaration||x.End()>direct.Pos(){return fail()};declarations++}
     rhs:=x.Rhs[0];tv,ok:=pkg.Info.Types[rhs]
     span:=p.SpanNode(x)
-    if !ok||tv.Value==nil||tv.Type==nil||!types.AssignableTo(tv.Type,obj.Type())||span.File==0||
+    if !ok||tv.Value==nil||!typedIRRecoverCapturedCurrentType(tv.Type)||!typedIRRecoverCapturedCurrentType(obj.Type())||!types.AssignableTo(tv.Type,obj.Type())||span.File==0||
        writes[span].source!=nil||sourceSeen[id]{return fail()}
     writes[span]=typedIRRecoverCapturedFormalWrite{owner,x,id,rhs,isDecl}
     if !isDecl{sourceSeen[id]=true}
