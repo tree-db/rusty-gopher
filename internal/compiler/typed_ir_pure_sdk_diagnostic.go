@@ -30,6 +30,14 @@ type typedIRPureSDKDiagnosticSource struct {
  selectedCompiled []string
  checkedCGO string
  nominalProof *typedIRPrivateSDKNominalProof // authenticated nominal-source corpus only
+ initializedFiles []typedIRSDKInitSourceFile // exact private whole-source physical roster
+ initializedProjection *typedIRSDKInitProjection // parser-owned nodes and checker-only Types partition
+ initProof *typedIRSDKInitSourceProof // independent checked source and export receipt
+ initializedPrepared *typedIRSDKInitPreparedOwner // exact privately committed ordinary phase
+ initializedPublication *typedIRSDKInitializedOutputOwner // exact successful common emitter output, explicit product only
+ initializedSelection *typedIRSDKInitializedSelectionOwner // actual frozen public Go driver selection
+ initializedIntent *typedIRSDKInitializedSourceIntent // immutable input provenance, not legacy package key
+ initializedIntentDigest, initializedExportDigest string
 }
 
 func typedIRPureSDKDiagnosticFile(root,path,digest string)([]byte,error){
@@ -61,18 +69,7 @@ func prepareTypedIRPureSDKDiagnosticSource(l *typedIRLoader,env typedIRGoEnviron
   len(meta.Imports)+len(meta.ImportMap)+len(meta.CgoFiles)+len(meta.SFiles)+len(meta.CFiles)+len(meta.CXXFiles)+len(meta.MFiles)+len(meta.FFiles)+len(meta.HFiles)+len(meta.SwigFiles)+len(meta.SwigCXXFiles)+len(meta.SysoFiles)+len(meta.EmbedFiles)+len(meta.EmbedPatterns)+len(meta.IgnoredGoFiles)+len(meta.IgnoredOtherFiles)!=0{
   return nil,fmt.Errorf("different selected private SDK corpus metadata")
  }
- roots:=0
- for _,row:=range list{
-  if row.ImportPath==path{continue}
-  for _,raw:=range row.Imports{
-   dep:=raw;if mapped:=row.ImportMap[raw];mapped!=""{dep=mapped}
-   if dep!=path{continue}
-   if row.Standard||row.Goroot||l.c.pkgs[row.ImportPath]==nil{return nil,fmt.Errorf("opaque reverse import into private SDK owner")}
-   roots++
-  }
-  for _,mapped:=range row.ImportMap{if mapped==path{return nil,fmt.Errorf("remapped private SDK source owner")}}
- }
- if roots==0{return nil,fmt.Errorf("missing actual user dependency on private SDK source")}
+ if err:=typedIRPureSDKReverseImports(l,list,path);err!=nil{return nil,err}
  raw,err:=typedIRPureSDKDiagnosticFile(sdkRoot,physical,digest);if err!=nil{return nil,err};if len(raw)!=spec.bytes{return nil,fmt.Errorf("different exact private SDK file extent")}
  // Reserve the entire logical prefix. No file or directory is created there.
  prefix:=filepath.Join(l.c.root,"__go2rust_sdk__")
@@ -112,6 +109,22 @@ func prepareTypedIRPureSDKDiagnosticSource(l *typedIRLoader,env typedIRGoEnviron
  return receipt,nil
 }
 
+func typedIRPureSDKReverseImports(l *typedIRLoader,list []GoPackage,path string)error{
+ roots:=0
+ for _,row:=range list{
+  if row.ImportPath==path{continue}
+  for _,raw:=range row.Imports{
+   dep:=raw;if mapped:=row.ImportMap[raw];mapped!=""{dep=mapped}
+   if dep!=path{continue}
+   if row.Standard||row.Goroot||l.c.pkgs[row.ImportPath]==nil{return fmt.Errorf("opaque reverse import into private SDK owner")}
+   roots++
+  }
+  for _,mapped:=range row.ImportMap{if mapped==path{return fmt.Errorf("remapped private SDK source owner")}}
+ }
+ if roots==0{return fmt.Errorf("missing actual user dependency on private SDK source")}
+ return nil
+}
+
 func typedIRPureSDKDiagnosticType(t types.Type)bool{
  switch x:=types.Unalias(t).(type){
  case *types.Basic:return x.Kind()!=types.Invalid&&x.Kind()!=types.UnsafePointer&&x.Kind()!=types.UntypedNil
@@ -124,6 +137,8 @@ func typedIRPureSDKDiagnosticType(t types.Type)bool{
  }
 }
 func (s *typedIRPureSDKDiagnosticSource)checkChecked(l *typedIRLoader)error{
+ if s!=nil&&s.initializedIntent!=nil{return s.checkInitialized(l)}
+ if s!=nil&&(len(s.initializedFiles)!=0||s.initProof!=nil||s.initializedPrepared!=nil||s.initializedPublication!=nil||s.initializedSelection!=nil||s.initializedIntentDigest!=""||s.initializedExportDigest!=""){return fmt.Errorf("unexpected initialized SDK source class")}
  if s==nil||l==nil||l.pureSDK!=s||s.compiler!=l.c||l.c.pkgs[s.path]!=s.owner||s.owner.Type==nil||s.owner.Info==nil||s.owner.State!=2||s.owner.Module!=nil||s.owner.Type==s.exported||s.owner.Type.Path()!=s.path||!s.owner.Type.Complete()||len(s.owner.Type.Imports())!=0||len(s.owner.Info.InitOrder)!=0||len(s.owner.Files)!=1||s.owner.Files[0]!=s.file||!bytes.Equal(l.captured[s.file],s.raw){
   return fmt.Errorf("different actual checked pure SDK source")
  }
@@ -156,6 +171,11 @@ func(s *typedIRPureSDKDiagnosticSource)validateExportJoin(checked *types.Package
 }
 
 func (s *typedIRPureSDKDiagnosticSource)checkProgram(p *IRProgram)error{
+ if s!=nil&&s.initializedIntent!=nil{
+  if s.initializedPrepared!=nil{return s.revalidateInitializedPrepared(p)}
+  return s.checkInitializedProgram(p)
+ }
+ if s!=nil&&(len(s.initializedFiles)!=0||s.initProof!=nil||s.initializedPrepared!=nil||s.initializedPublication!=nil||s.initializedSelection!=nil||s.initializedIntentDigest!=""||s.initializedExportDigest!=""){return fmt.Errorf("unexpected initialized SDK source class")}
  if s==nil||p==nil||p.pureSDKDiagnostic!=s||p.Compiler!=s.compiler||s.compiler.pkgs[s.path]!=s.owner||s.owner.Type!=s.checked||s.checked==nil||s.owner.Info==nil||s.owner.State!=2||s.checked==s.exported||p.StockPaths[s.path]||p.packageIDs[s.exported]!=0||len(s.owner.Info.InitOrder)!=0{
   return fmt.Errorf("different actual SDK program owner")
  }

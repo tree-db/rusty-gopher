@@ -1002,6 +1002,17 @@ func emitTypedIRInitializedLibrary(p *IRProgram,interfaces *typedIRInterfacePlan
 
 func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterfacePlanner,diagnostics *typedIRDiagnosticTxn,library *typedIRInitializedLibraryPlan,maps ...*typedIRRustSourceMapCapture)error{
 	if p==nil||p.Compiler==nil{return fmt.Errorf("missing typed IR source")}
+	var initializedSource *typedIRPureSDKDiagnosticSource
+	initializedSourceCommitted:=false
+	if s:=p.pureSDKDiagnostic;s!=nil&&s.initializedIntent!=nil{
+		if diagnostics!=nil||library!=nil||len(maps)!=0{return fmt.Errorf("private initialized SDK source requires the ordinary command emission")}
+		if err:=s.checkInitializedEmission(p,interfaces);err!=nil{return err}
+		initializedSource=s
+		// A refusal cannot leave private partial compiler output as an
+		// apparent source pair. Ordinary emission remains the sole writer.
+		oldFiles,oldManifest:=p.Compiler.files,p.Compiler.manifest
+		defer func(){if !initializedSourceCommitted{p.Compiler.files,p.Compiler.manifest=oldFiles,oldManifest}}()
+	}
 	if p.exampleSourceProofMode||p.exampleSourceRoot!=nil{
 		if p.exampleCapture==nil||diagnostics!=nil||library!=nil||len(maps)!=0{return fmt.Errorf("private Example source proof cannot emit ordinary Rust")}
 		if err:=p.exampleCapture.start(p,interfaces);err!=nil{return err}
@@ -1433,6 +1444,11 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	}
 	if exampleMode{if err:=p.exampleCapture.finish(out);err!=nil{return err}}
 	if err:=relativeTestingFmt.finish(e,out);err!=nil{return err}
+	if initializedSource!=nil{
+		if initializedSource.initializedPrepared==nil||initializedSource.initializedPrepared.planner!=interfaces{return fmt.Errorf("different initialized SDK ordinary emission inverse")}
+		if err:=p.checkSourceSnapshot();err!=nil{return err}
+		initializedSourceCommitted=true
+	}
 	c.files=out
 	return nil
 }

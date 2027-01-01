@@ -912,7 +912,7 @@ func Run() (exit int) {
 	}()
 	if len(os.Args)>1&&os.Args[1]=="diagnose-rust"{return runTypedIRDiagnoseRust(os.Args[2:])}
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--crate-name auto|NAME] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--manual-maintain [--manual-previous DIR] [--manual-previous-ledger-sha256 SHA] [--manual-candidate ID] [--manual-dependency-review]] [--diagnostics NEW_JSON [--diagnostic-scope reachable|selected] [--archive-source-module-limit 24|32 [--archive-admission-census-only [--archive-admission-focus DECLARATION_ID [--archive-admission-local-body [--archive-admission-local-fragment [--archive-admission-local-fragment-append-profile go1.26.3-linux-amd64-v1-heap]] | --archive-admission-focus-cuts-only [--archive-admission-focus-closure BYTE_OFFSET [--archive-admission-focus-closure-local-ir [--archive-admission-focus-closure-fragment-profile go1.26.3-linux-amd64-v1-heap]]] | --archive-admission-focus-cut-local-ir [--archive-admission-focus-cut-fragment]]]]]] [--rust-source-map] [--sdk-source-spec VERSIONED_CORPUS] [--source-dispositions MANIFEST] [--manual-local-resources MANIFEST] [--external-manual-adapters MANIFEST] [--manual-dependency-capsules MANIFEST --native-init-evidence RECEIPT] [--initialized-library-export NAME | --initialized-library-byte-snapshot-export NAME | --initialized-library-byte-input-export NAME | --initialized-library-byte-error-export NAME (repeat; typed-ir ordinary library) | --initialized-library-resource-factory NAME --initialized-library-resource-method NAME | --initialized-library-resource-byte-input-method NAME | --initialized-library-resource-byte-error-method NAME (repeat method selections)] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--crate-name auto|NAME] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--manual-maintain [--manual-previous DIR] [--manual-previous-ledger-sha256 SHA] [--manual-candidate ID] [--manual-dependency-review]] [--diagnostics NEW_JSON [--diagnostic-scope reachable|selected] [--archive-source-module-limit 24|32 [--archive-admission-census-only [--archive-admission-focus DECLARATION_ID [--archive-admission-local-body [--archive-admission-local-fragment [--archive-admission-local-fragment-append-profile go1.26.3-linux-amd64-v1-heap]] | --archive-admission-focus-cuts-only [--archive-admission-focus-closure BYTE_OFFSET [--archive-admission-focus-closure-local-ir [--archive-admission-focus-closure-fragment-profile go1.26.3-linux-amd64-v1-heap]]] | --archive-admission-focus-cut-local-ir [--archive-admission-focus-cut-fragment]]]]]] [--rust-source-map] [--sdk-source-spec VERSIONED_CORPUS | --sdk-source-package IMPORT_PATH] [--source-dispositions MANIFEST] [--manual-local-resources MANIFEST] [--external-manual-adapters MANIFEST] [--manual-dependency-capsules MANIFEST --native-init-evidence RECEIPT] [--initialized-library-export NAME | --initialized-library-byte-snapshot-export NAME | --initialized-library-byte-input-export NAME | --initialized-library-byte-error-export NAME (repeat; typed-ir ordinary library) | --initialized-library-resource-factory NAME --initialized-library-resource-method NAME | --initialized-library-resource-byte-input-method NAME | --initialized-library-resource-byte-error-method NAME (repeat method selections)] [--postprocess fix|check|fmt|none]")
 		fmt.Fprintln(os.Stderr,"       go2rust diagnose-rust --generated PROJECT --report NEW_JSON [--expected-source-map-sha256 SHA256]")
 		return 2
 	}
@@ -1052,8 +1052,27 @@ func Run() (exit int) {
 		sdkSpecName=value
 		return nil
 	})
+	var sdkPackageName string
+	var sdkPackageCount int
+	f.Func("sdk-source-package", "explicit ordinary source ownership for one actual selected no-import Go SDK package (pinned local profile)",func(value string)error{
+		sdkPackageCount++
+		sdkPackageName=value
+		return nil
+	})
 	if f.Parse(os.Args[2:]) != nil || *out == "" || f.NArg() != 0 {
 		return 2
+	}
+	if sdkPackageCount!=0{
+		if sdkPackageCount!=1||sdkSpecCount!=0||!typedIRSDKInitSelectionPath(sdkPackageName){fail("typed-ir-sdk-source-package","exactly one clean SDK dependency path, without a versioned SDK source spec, is required")}
+		if *backend!="typed-ir"||*selector==""||*tests!="omit"||*mode!="none"{fail("typed-ir-sdk-source-package","explicit selected ordinary typed-ir command requires --package, --tests omit and --postprocess none")}
+		f.Visit(func(option *flag.Flag){
+			switch option.Name{
+			case "source","out","backend","package","tests","postprocess","sdk-source-package":
+			case "rust-layout":if *layout!="legacy"&&*layout!="readable-modules"{fail("typed-ir-sdk-source-package","explicit SDK package supports default or readable-modules, not combined readable locals")}
+			default:fail("typed-ir-sdk-source-package","incompatible explicit option --"+option.Name)
+			}
+		})
+		return runTypedIRWithSDKSourcePackage(*src,*selector,*out,sdkPackageName,*layout=="readable-modules")
 	}
 	if sdkSpecCount!=0{
 		if sdkSpecCount!=1||typedIRSDKSourceSelectionKey(sdkSpecName)==""{fail("typed-ir-sdk-source-spec","exactly one known nonempty versioned SDK source spec required")}
@@ -8954,6 +8973,13 @@ func (c *Compiler) publishFiles(out, mode string) error {
 // path with no callback; this is not atomic protection against an
 // unrelated external mutation after validation.
 func (c *Compiler) publishFilesChecked(out, mode string, beforeRename func() error) error {
+	if beforeRename==nil{return c.publishFilesCheckedStage(out,mode,nil)}
+	return c.publishFilesCheckedStage(out,mode,func(string)error{return beforeRename()})
+}
+
+// The explicit SDK owner validates the actual private staging tree before
+// rename. Other publishers retain the existing callback and behavior.
+func (c *Compiler) publishFilesCheckedStage(out, mode string, beforeRename func(string) error) error {
 	dst, e := filepath.Abs(out)
 	if e != nil {
 		return e
@@ -8981,7 +9007,7 @@ func (c *Compiler) publishFilesChecked(out, mode string, beforeRename func() err
 		}
 	}
 	if beforeRename != nil {
-		if e = beforeRename(); e != nil {
+		if e = beforeRename(tmp); e != nil {
 			return e
 		}
 	}
