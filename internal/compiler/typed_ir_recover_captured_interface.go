@@ -18,18 +18,25 @@ type typedIRRecoverCapturedInterfaceReceipt struct{
  ownerData,targetData *typedIRRecoverInterfaceFrame
  transfer *typedIRRecoverTransparentTransfer
  leaf *typedIRRecoverTransparentLeaf
+ nonempty *typedIRRecoverNonemptyIdentityReceipt
 }
 
 func typedIRRecoverCapturedInterfaceCarrier(p *IRProgram,q *typedIRInterfacePlanner,proof *typedIRRecoverCapturedFormalReceipt,mark func(typedIRRecoverSite)bool)bool{
  if p==nil||q==nil||q.stock==nil||!q.stock.matches(p,q)||q.inventoryPending||proof==nil||proof.carrier!=nil||
-    proof.owner==nil||proof.target==nil||proof.object==nil||!typedIRRecoveryObservationType(proof.object.Type()){return false}
+    proof.owner==nil||proof.target==nil||proof.object==nil||
+    !typedIRRecoveryObservationType(proof.object.Type())&&proof.nonempty==nil{return false}
  owner,target:=proof.owner,proof.target
+ if proof.nonempty!=nil{
+  fresh,ok:=typedIRRecoverNonemptyIdentity(p,q)
+  if !ok||fresh==nil||*fresh!=*proof.nonempty||fresh.owner!=owner||fresh.target!=target||fresh.cell!=proof.slot||
+     !typedIRRecoverTransparentSame(fresh.carrier,proof.object.Type()){return false}
+ }
  pkg:=p.SourcePackage(owner.Package)
  if pkg==nil||pkg.Info==nil||pkg.Type==nil||target.Package!=owner.Package{return false}
- c:=&typedIRRecoverCapturedInterfaceReceipt{}
+ c:=&typedIRRecoverCapturedInterfaceReceipt{nonempty:proof.nonempty}
  proof.carrier=c
  data,ok:=typedIRRecoverInterfaceDataFrameWithCarrier(p,q,owner,nil,proof)
- if !ok||data==nil||data.owner!=owner||len(data.traps)!=0||c.binding==nil||!typedIRRecoverTransparentScalar(c.dynamic)||!data.locals[proof.slot]{return false}
+ if !ok||data==nil||data.owner!=owner||len(data.traps)!=0||c.binding==nil||!typedIRRecoverCapturedScalar(p,q,owner,c.dynamic,true)||!data.locals[proof.slot]{return false}
  c.ownerData=data
  for at,op:=range data.operations{
   if at.owner!=owner||!typedIRRecoverExactInstruction(p,at,op)||!mark(at){return false}
@@ -50,13 +57,16 @@ func typedIRRecoverCapturedInterfaceCarrier(p *IRProgram,q *typedIRInterfacePlan
  count:=0
  for j,i:=range target.Blocks[1].Instrs{
   if i.Op!=IRCall{continue}
-  source,id,callee,yes:=typedIRRecoverTransparentSourceCall(p,q,target,i)
+  source,id,callee,yes:=typedIRRecoverTransparentSourceCallCarrierMode(p,q,target,i,true,c.nonempty)
   if !yes{continue}
-  candidate,yes:=typedIRRecoverTransparentLeafProof(p,q,callee)
+  candidate,yes:=typedIRRecoverTransparentLeafProofCarrierMode(p,q,callee,true,c.nonempty)
   if !yes||candidate==nil{return false}
   transferSite=typedIRRecoverSite{target,1,j};transferCall=source;ident=id;leaf=candidate;transferOp=i;count++
  }
  if count!=1||len(transferOp.Inputs)!=1||transferSite.index==0||ident==nil{return false}
+ if (!typedIRRecoverTransparentScalar(c.dynamic)||!typedIRRecoverTransparentScalar(leaf.result))&&len(transferOp.Results)!=0{return false}
+ if c.nonempty!=nil&&(transferSite!=c.nonempty.transfer||leaf.owner!=c.nonempty.leaf||leaf.resultKey!=c.nonempty.result||
+   !typedIRRecoverTransparentSame(c.dynamic,typedIRRecoverFormalType(p,c.nonempty.dynamic))){return false}
  id,ok:=ast.Unparen(transferCall.Args[0]).(*ast.Ident)
  if !ok||pkg.Info.Uses[id]!=proof.object{return false}
  for source,obj:=range pkg.Info.Uses{if obj==proof.object&&source!=id{return false}}

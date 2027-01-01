@@ -2,7 +2,9 @@ package compiler
 
 import(
  "bytes"
+ "go/ast"
  "go/constant"
+ "go/types"
  "strings"
  "testing"
 )
@@ -198,4 +200,519 @@ func TestTypedIRCapturedInterfaceCarrierProductionParity(t *testing.T){
    })
   })
  }
+}
+
+const typedIRCapturedNamedScalarMismatch=`package main
+type N int
+type M int
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T any](v any)T{return v.(T)}
+func main(){var a any=M(17);invoke(func(){println("before");read[N](a);println("after leaf")});println("after caller")}
+`
+
+func typedIRCapturedNamedScalarFixtures()[]typedIRCapturedInterfaceFixture{
+ return []typedIRCapturedInterfaceFixture{
+  {"empty-named-no-method",`package main
+type N int
+type M int
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T any](v any)T{return v.(T)}
+func main(){var a any=M(17);invoke(func(){read[N](a)})}
+`,"caught true\n"},
+  {"named-int-matching",`package main
+type N int
+type M int
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T any](v any)T{return v.(T)}
+func main(){var a any=N(17);invoke(func(){println("before");read[N](a);println("after leaf")});println("after caller")}
+`,"before\nafter leaf\ncaught false\nafter caller\n"},
+  {"named-int-mismatch",typedIRCapturedNamedScalarMismatch,"before\ncaught true\nafter caller\n"},
+  {"named-string-matching",`package main
+type N string
+type M string
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T any](v any)T{return v.(T)}
+func main(){var a any=N("sample");invoke(func(){println("before");read[N](a);println("after leaf")});println("after caller")}
+`,"before\nafter leaf\ncaught false\nafter caller\n"},
+  {"named-string-mismatch",`package main
+type N string
+type M string
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T any](v any)T{return v.(T)}
+func main(){var a any=M("sample");invoke(func(){println("before");read[N](a);println("after leaf")});println("after caller")}
+`,"before\ncaught true\nafter caller\n"},
+  {"named-bool-matching",`package main
+type N bool
+type M bool
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T any](v any)T{return v.(T)}
+func main(){var a any=N(true);invoke(func(){println("before");read[N](a);println("after leaf")});println("after caller")}
+`,"before\nafter leaf\ncaught false\nafter caller\n"},
+  {"named-bool-mismatch",`package main
+type N bool
+type M bool
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T any](v any)T{return v.(T)}
+func main(){var a any=M(true);invoke(func(){println("before");read[N](a);println("after leaf")});println("after caller")}
+`,"before\ncaught true\nafter caller\n"},
+ }
+}
+func TestTypedIRCapturedNamedScalarCarrierSource(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,row:=range typedIRCapturedNamedScalarFixtures(){
+  for _,layout:=range []string{"default","readable"}{
+   t.Run(row.name+"-"+layout,func(t *testing.T){
+    p:=readableStraightActualSource(t,row.source)
+    p.Compiler.typedIRReadableModules=layout=="readable"
+    p.Compiler.typedIRReadableLocals=layout=="readable"
+    q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
+    if err!=nil||q==nil||s==nil||verifyTypedIR(p)!=nil{t.Fatal("actual ordinary named carrier source",err)}
+    var stage string
+    plan:=prepareTypedIRRecoverObserved(p,q,func(note string){stage=note})
+    if plan==nil||plan.formals==nil||plan.transparent==nil||plan.transparent.carrier==nil||
+       !plan.formals.current(p,q)||!plan.transparent.current(p,q)||len(plan.formals.captured)!=1||
+       len(plan.transparent.callers)!=2||len(plan.transparent.leaves)!=1||len(plan.transparent.transfers)!=1||len(plan.literals)!=1{
+       t.Fatal("actual captured named carrier refused",stage)
+    }
+    c:=plan.transparent.carrier
+    if c.transfer==nil||len(c.transfer.call.Results)!=0||typedIRRecoverTransparentScalar(c.dynamic)||typedIRRecoverTransparentScalar(c.leaf.result)||
+       !typedIRRecoverCapturedScalar(p,q,c.ownerData.owner,c.dynamic,true)||
+       !typedIRRecoverCapturedScalar(p,q,c.leaf.owner,c.leaf.result,false){t.Fatal("different captured named identity")}
+    if got:=types.Identical(c.dynamic,c.leaf.result);got!=strings.HasSuffix(row.name,"-matching"){t.Fatal("same underlying nominal identity conflation",got)}
+    if leaf,ok:=typedIRRecoverTransparentLeafProof(p,q,c.leaf.owner);ok||leaf!=nil{t.Fatal("named result escaped captured-only proof")}
+    if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual ordinary captured named source refused",err)}
+    if len(p.Files)!=2||!bytes.Equal(p.Files[1].Source,[]byte(row.source)){t.Fatal("different complete named source")}
+    body:=p.Compiler.files["src/go/"+strings.TrimSuffix(p.Files[1].Path,".go")+".rs"]
+    if len(body)==0{t.Fatal("missing actual mapped source")}
+    typedIRCapturedInterfaceCheckMapped(t,body)
+   })
+  }
+ }
+}
+func TestTypedIRCapturedNamedScalarAdjacentRefusals(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ cases:=[]struct{name,source string}{
+  {"method-interface-mismatch",`package main
+type I interface{foo()}
+type N int
+func(N)foo(){}
+type M int
+func(M)foo(){}
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T I](v I)T{return v.(T)}
+func main(){var a I=M(17);invoke(func(){read[N](a)})}
+`},
+  {"method-interface-match",`package main
+type N int
+type M int
+type I interface{foo()}
+func(N)foo(){}
+func(M)foo(){}
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T I](v I)T{return v.(T)}
+func main(){var a I=N(17);invoke(func(){x:=read[N](a);println(x)})}
+`},
+  {"method-interface-float-dynamic",`package main
+type I interface{foo()}
+type N int
+type M float64
+func(N)foo(){}
+func(M)foo(){}
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T I](v I)T{return v.(T)}
+func main(){var a I=M(17);invoke(func(){read[N](a)})}
+`},
+  {"named-result-storage",`package main
+type N int
+type M int
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T any](v any)T{return v.(T)}
+func main(){var a any=N(17);invoke(func(){println("before");x:=read[N](a);println(x);println("after leaf")});println("after caller")}
+`},
+ }
+ for _,row:=range cases{t.Run(row.name,func(t *testing.T){
+  p:=readableStraightActualSource(t,row.source)
+  q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
+  if err!=nil||q==nil||s==nil||verifyTypedIR(p)!=nil{t.Fatal("actual adjacent ordinary source",err)}
+  plan:=prepareTypedIRRecover(p,q)
+  if row.name=="method-interface-mismatch"{
+   if plan==nil||plan.formals==nil||plan.transparent==nil||plan.transparent.carrier==nil||
+      plan.transparent.carrier.nonempty==nil||plan.transparent.carrier.leaf==nil||!plan.formals.current(p,q)||!plan.transparent.current(p,q)||
+      types.Identical(plan.transparent.carrier.dynamic,plan.transparent.carrier.leaf.result){t.Fatal("exact newly proved same-I mismatch not admitted")}
+   return
+  }
+  if plan!=nil{t.Fatal("unproved named carrier admitted")}
+ })}
+ t.Run("ordinary-shared-leaf",func(t *testing.T){
+  p:=readableStraightActualSource(t,`package main
+type N int
+type M int
+func read[T any](v any)T{return v.(T)}
+func main(){var a any=M(17);read[N](a);println("after caller")}
+`)
+  q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
+  if err!=nil||q==nil||s==nil||verifyTypedIR(p)!=nil{t.Fatal("ordinary named leaf source",err)}
+  found:=0
+  for _,f:=range p.Functions{
+   if f==nil{continue}
+   if leaf,ok:=typedIRRecoverTransparentLeafProofMode(p,q,f,true);ok&&leaf!=nil{
+    found++
+    if x,yes:=typedIRRecoverTransparentLeafProof(p,q,f);yes||x!=nil{t.Fatal("ordinary shared leaf broadened")}
+   }
+  }
+  if found!=1||prepareTypedIRRecoverTransparent(p,q)!=nil{t.Fatal("ordinary owner escaped captured-only gate",found)}
+ })
+}
+func TestTypedIRCapturedNamedScalarCopiedIdentity(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,typedIRCapturedNamedScalarMismatch)
+ q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
+ if err!=nil||q==nil||s==nil||verifyTypedIR(p)!=nil{t.Fatal("actual named source",err)}
+ plan:=prepareTypedIRRecover(p,q)
+ if plan==nil||plan.formals==nil||plan.transparent==nil||plan.transparent.carrier==nil{t.Fatal("actual named carrier refused")}
+ c:=plan.transparent.carrier
+ if c.leaf==nil||types.Identical(c.dynamic,c.leaf.result){t.Fatal("different actual nominal identities")}
+ var dynamic,target *typedIRDynamicType
+ for _,d:=range q.dynamic{if d!=nil{
+  if types.Identical(d.Go,c.dynamic){dynamic=d}
+  if types.Identical(d.Go,c.leaf.result){target=d}
+ }}
+ if dynamic==nil||target==nil||dynamic.ID==target.ID||!q.boxed[dynamic.ID]{t.Fatal("different exact dynamic and assertion rows")}
+ pkg:=p.SourcePackage(c.ownerData.owner.Package)
+ if pkg==nil||pkg.Info==nil{t.Fatal("missing actual current checked source")}
+ restore:=func(){t.Helper();if verifyTypedIR(p)!=nil||!plan.formals.current(p,q)||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual exact named carrier not restored")}}
+ reject:=func(){t.Helper();fresh,ok:=prepareTypedIRRecoverFormalWithCaptured(p,q,true);if ok||fresh!=nil||plan.formals.current(p,q)||plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("copied named metadata retained recovery authority")}}
+ // Ordinary IR is untouched by these mutable planner/checker controls.
+ orig:=*dynamic;dynamic.Go=target.Go;reject();*dynamic=orig;restore()
+ dynamic.Name=target.Name;reject();*dynamic=orig;restore()
+ origTarget:=*target;target.ID=dynamic.ID;reject();*target=origTarget;restore()
+ delete(q.boxed,dynamic.ID);reject();q.boxed[dynamic.ID]=true;restore()
+ oldDemand:=q.demanded;q.demanded=map[typedIRMethodID]bool{1:true};reject();q.demanded=oldDemand;restore()
+ n,ok:=types.Unalias(c.dynamic).(*types.Named)
+ if !ok{t.Fatal("missing actual named type")}
+ var id *ast.Ident
+ for key,obj:=range pkg.Info.Defs{if obj==n.Obj(){if id!=nil{t.Fatal("duplicated named declaration")};id=key}}
+ if id==nil{t.Fatal("missing exact checked TypeSpec")}
+ oldObj:=pkg.Info.Defs[id];delete(pkg.Info.Defs,id);reject();pkg.Info.Defs[id]=oldObj;restore()
+ var underlying *ast.Ident
+ for _,file:=range pkg.Files{for _,decl:=range file.Decls{
+  gen,ok:=decl.(*ast.GenDecl);if !ok{continue}
+  for _,spec:=range gen.Specs{
+   ts,ok:=spec.(*ast.TypeSpec);if !ok||ts.Name!=id{continue}
+   if underlying!=nil{t.Fatal("duplicate actual underlying source")}
+   underlying,_=ast.Unparen(ts.Type).(*ast.Ident)
+  }
+ }}
+ if underlying==nil{t.Fatal("missing direct predeclared scalar type name")}
+ underlyingTV,ok:=pkg.Info.Types[underlying];if !ok||!underlyingTV.IsType(){t.Fatal("missing current underlying type record")}
+ wrongTV:=underlyingTV;wrongTV.Type=target.Go;pkg.Info.Types[underlying]=wrongTV;reject();pkg.Info.Types[underlying]=underlyingTV;restore()
+ delete(pkg.Info.Types,underlying);reject();pkg.Info.Types[underlying]=underlyingTV;restore()
+ oldUse:=pkg.Info.Uses[underlying];targetNamed,ok:=types.Unalias(target.Go).(*types.Named);if !ok{t.Fatal("missing other named target")}
+ pkg.Info.Uses[underlying]=targetNamed.Obj();reject();pkg.Info.Uses[underlying]=oldUse;restore()
+ delete(pkg.Info.Uses,underlying);reject();pkg.Info.Uses[underlying]=oldUse;restore()
+ ret,ok:=c.leaf.owner.Body.List[0].(*ast.ReturnStmt)
+ if !ok||len(ret.Results)!=1{t.Fatal("missing actual return")}
+ assertion,ok:=ast.Unparen(ret.Results[0]).(*ast.TypeAssertExpr)
+ if !ok{t.Fatal("missing actual assertion")}
+ leafPkg:=p.SourcePackage(c.leaf.owner.Package)
+ targetExpr:=ast.Unparen(assertion.Type)
+ tv,ok:=leafPkg.Info.Types[targetExpr]
+ if !ok||!tv.IsType(){t.Fatal("missing actual target type record")}
+ delete(leafPkg.Info.Types,targetExpr);reject();leafPkg.Info.Types[targetExpr]=tv;restore()
+ tv,ok=leafPkg.Info.Types[assertion]
+ if !ok||!tv.IsValue(){t.Fatal("missing actual assertion result record")}
+ delete(leafPkg.Info.Types,assertion);reject();leafPkg.Info.Types[assertion]=tv;restore()
+ // A changed physical named type row is intentionally structural,
+ // and must fail the descriptor receipt directly before any use.
+ row:=&p.Types[dynamic.ID];oldRow:=*row;row.Go=target.Go
+ if typedIRRecoverCapturedScalar(p,q,c.ownerData.owner,c.dynamic,true){t.Fatal("physical named row retarget accepted")}
+ *row=oldRow;restore()
+}
+
+const typedIRCapturedDormantMethodTwoSignatures=`package main
+type N int
+type M int
+func(N)foo(){}
+func(M)foo(){}
+func(N)bar(x int)int{return x}
+func(M)bar(x int)int{return x}
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T any](v any)T{return v.(T)}
+func main(){var a any=M(17);invoke(func(){println("before");read[N](a);println("after leaf")});println("after caller")}
+`
+const typedIRCapturedDirectMethodCalled=`package main
+type N int
+type M int
+func(N)foo(){}
+func(M)foo(){println("method")}
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T any](v any)T{return v.(T)}
+func main(){M(17).foo();var a any=M(17);invoke(func(){println("before");read[N](a);println("after leaf")});println("after caller")}
+`
+const typedIRCapturedInterfaceDemandedMethod=`package main
+type N int
+type M int
+type I interface{foo()}
+func(N)foo(){println("N")}
+func(M)foo(){println("M")}
+func main(){var a I=M(17);a.foo();n,ok:=a.(N);println(n,ok)}
+`
+func typedIRCapturedDormantMethodFixtures()[]typedIRCapturedInterfaceFixture{
+ return []typedIRCapturedInterfaceFixture{
+  {"empty-named-method",`package main
+type N int
+type M int
+func(N)foo(){}
+func(M)foo(){}
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T any](v any)T{return v.(T)}
+func main(){var a any=M(17);invoke(func(){read[N](a)})}
+`,"caught true\n"},
+  {"method-bearing-match",`package main
+type N int
+type M int
+func(N)foo(){}
+func(M)foo(){}
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T any](v any)T{return v.(T)}
+func main(){var a any=N(17);invoke(func(){println("before");read[N](a);println("after leaf")});println("after caller")}
+`,"before\nafter leaf\ncaught false\nafter caller\n"},
+  {"method-bearing-mismatch",`package main
+type N int
+type M int
+func(N)foo(){}
+func(M)foo(){}
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T any](v any)T{return v.(T)}
+func main(){var a any=M(17);invoke(func(){println("before");read[N](a);println("after leaf")});println("after caller")}
+`,"before\ncaught true\nafter caller\n"},
+  {"method-bearing-two-signatures",typedIRCapturedDormantMethodTwoSignatures,"before\ncaught true\nafter caller\n"},
+ }
+}
+func TestTypedIRCapturedDormantMethodCarrierSource(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,row:=range typedIRCapturedDormantMethodFixtures(){
+  for _,layout:=range []string{"default","readable"}{t.Run(row.name+"-"+layout,func(t *testing.T){
+   p:=readableStraightActualSource(t,row.source)
+   p.Compiler.typedIRReadableModules=layout=="readable";p.Compiler.typedIRReadableLocals=layout=="readable"
+   q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
+   if err!=nil||q==nil||s==nil||verifyTypedIR(p)!=nil{t.Fatal("actual dormant method source",err)}
+   if !typedIRRecoverCapturedNoActiveMethods(p,q){t.Fatal("dormant source has actual method activity")}
+   var stage string
+   plan:=prepareTypedIRRecoverObserved(p,q,func(note string){stage=note})
+   if plan==nil||plan.formals==nil||plan.transparent==nil||plan.transparent.carrier==nil||
+      !plan.formals.current(p,q)||!plan.transparent.current(p,q){t.Fatal("actual dormant method carrier refused",stage)}
+   c:=plan.transparent.carrier
+   if c.leaf==nil||c.transfer==nil||len(c.transfer.call.Results)!=0||
+      !typedIRRecoverCapturedScalar(p,q,c.ownerData.owner,c.dynamic,true)||
+      !typedIRRecoverCapturedScalar(p,q,c.leaf.owner,c.leaf.result,false){t.Fatal("missing exact dormant method carrier")}
+   if types.Identical(c.dynamic,c.leaf.result)!=(row.name=="method-bearing-match"){t.Fatal("different nominal identities")}
+   expected:=1;if row.name=="method-bearing-two-signatures"{expected=2}
+   for _,typ:=range []types.Type{c.dynamic,c.leaf.result}{
+    count:=0
+    for _,d:=range q.dynamic{if d!=nil&&types.Identical(d.Go,typ){
+     count++;if len(d.Methods)!=expected{t.Fatal("different exact method roster")}
+    }}
+    if count!=1{t.Fatal("different exact descriptor")}
+   }
+   if leaf,ok:=typedIRRecoverTransparentLeafProof(p,q,c.leaf.owner);ok||leaf!=nil{t.Fatal("dormant method escaped captured-only path")}
+   if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual dormant source refused",err)}
+   if len(p.Files)!=2||!bytes.Equal(p.Files[1].Source,[]byte(row.source)){t.Fatal("different source")}
+   body:=p.Compiler.files["src/go/"+strings.TrimSuffix(p.Files[1].Path,".go")+".rs"]
+   if len(body)==0{t.Fatal("missing mapped source")}
+   typedIRCapturedInterfaceCheckMapped(t,body)
+  })}
+ }
+}
+
+func TestTypedIRCapturedDormantMethodAdjacentRefusals(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,row:=range []struct{name,source string}{
+  {"pointer-only",`package main
+type N int
+type M int
+func(*N)foo(){}
+func(*M)foo(){}
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T any](v any)T{return v.(T)}
+func main(){var a any=M(17);invoke(func(){println("before");read[N](a);println("after leaf")});println("after caller")}
+`},
+  {"named-result-storage",`package main
+type N int
+type M int
+func(N)foo(){}
+func(M)foo(){}
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T any](v any)T{return v.(T)}
+func main(){var a any=N(17);invoke(func(){println("before");x:=read[N](a);println(x);println("after leaf")});println("after caller")}
+`},
+  {"direct-method-active",typedIRCapturedDirectMethodCalled},
+ }{t.Run(row.name,func(t *testing.T){
+  p:=readableStraightActualSource(t,row.source)
+  q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
+  if err!=nil||q==nil||s==nil||verifyTypedIR(p)!=nil{t.Fatal("actual adjacent source",err)}
+  if plan:=prepareTypedIRRecover(p,q);plan!=nil&&plan.transparent!=nil&&plan.transparent.carrier!=nil{t.Fatal("unproved adjacent carrier admitted")}
+  if row.name!="direct-method-active"{return}
+  if len(q.demanded)!=0||len(q.methodSymbols)!=0{t.Fatal("different direct-method control")}
+  var method *IRFunction
+  for _,f:=range p.Functions{if f!=nil&&f.Receiver!=0{if method!=nil{t.Fatal("duplicate active method frame")};method=f}}
+  if method==nil||method.Decl==nil||method.Decl.Recv==nil||typedIRRecoverCapturedNoActiveMethods(p,q){t.Fatal("active static method frame not refused")}
+  inst:=q.familyBindings.Graph.Instance(method.Instance)
+  if inst==nil||inst.Signature==nil||inst.Signature.Recv()==nil{t.Fatal("missing actual checked method receiver")}
+  // Deliberately structural copies: the independently retained source,
+  // physical and graph layers must not substitute for an erased one.
+  slot:=method.Receiver;method.Receiver=0
+  if typedIRRecoverCapturedNoActiveMethods(p,q){t.Fatal("erased physical receiver bypassed active method")}
+  method.Receiver=slot
+  oldRec:=method.Decl.Recv;method.Decl.Recv=nil
+  if typedIRRecoverCapturedNoActiveMethods(p,q){t.Fatal("erased checked receiver bypassed active method")}
+  method.Decl.Recv=oldRec
+  oldSig:=inst.Signature;inst.Signature=typedIRSignatureWithoutReceiver(oldSig)
+  if typedIRRecoverCapturedNoActiveMethods(p,q){t.Fatal("erased graph receiver bypassed active method")}
+  inst.Signature=oldSig
+  if verifyTypedIR(p)!=nil||typedIRRecoverCapturedNoActiveMethods(p,q){t.Fatal("actual active method not restored")}
+ })}
+ t.Run("dynamic-demand-active",func(t *testing.T){
+  p:=readableStraightActualSource(t,typedIRCapturedInterfaceDemandedMethod)
+  q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
+  if err!=nil||q==nil||s==nil||verifyTypedIR(p)!=nil||len(q.demanded)==0||len(q.methodSymbols)==0{t.Fatal("actual dynamic demand control",err)}
+  demand,symbols:=q.demanded,q.methodSymbols;q.demanded=map[typedIRMethodID]bool{};q.methodSymbols=map[*types.Selection]IRSymbolID{}
+  if typedIRRecoverCapturedNoActiveMethods(p,q){t.Fatal("erased dynamic demand bypassed physical active method")}
+  q.demanded=demand;q.methodSymbols=symbols
+  if verifyTypedIR(p)!=nil||typedIRRecoverCapturedNoActiveMethods(p,q){t.Fatal("actual demand not restored")}
+ })
+}
+
+func TestTypedIRCapturedDormantMethodCopiedIdentity(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,typedIRCapturedDormantMethodTwoSignatures)
+ q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
+ if err!=nil||q==nil||s==nil||verifyTypedIR(p)!=nil{t.Fatal("actual two-method source",err)}
+ plan:=prepareTypedIRRecover(p,q)
+ if plan==nil||plan.formals==nil||plan.transparent==nil||plan.transparent.carrier==nil{t.Fatal("actual dormant carrier refused")}
+ c:=plan.transparent.carrier
+ var dynamic,target *typedIRDynamicType
+ for _,d:=range q.dynamic{if d!=nil{
+  if types.Identical(d.Go,c.dynamic){dynamic=d};if types.Identical(d.Go,c.leaf.result){target=d}
+ }}
+ if dynamic==nil||target==nil||dynamic.ID==target.ID||len(dynamic.Methods)!=2||len(target.Methods)!=2{t.Fatal("different actual method-bearing nominal roster")}
+ var m,other *typedIRMethodBinding
+ for i:=range dynamic.Methods{if dynamic.Methods[i].Signature.Params().Len()==1{m=&dynamic.Methods[i]}}
+ if m==nil{t.Fatal("missing actual bar signature")}
+ for i:=range target.Methods{if target.Methods[i].ID==m.ID{other=&target.Methods[i]}}
+ if other==nil||m.Method==other.Method||m.SignatureID!=other.SignatureID{t.Fatal("missing shared method ID with distinct concrete receiver")}
+ restore:=func(){t.Helper();if verifyTypedIR(p)!=nil||!plan.formals.current(p,q)||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("dormant method proof not restored")}}
+ reject:=func(){t.Helper();fresh,ok:=prepareTypedIRRecoverFormalWithCaptured(p,q,true);if ok||fresh!=nil||plan.formals.current(p,q)||plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("copied dormant method authority granted")}}
+ original:=*m
+ m.Method=other.Method;reject();*m=original;restore()
+ m.Selection=other.Selection;reject();*m=original;restore()
+ m.Receiver=other.Receiver;reject();*m=original;restore()
+ m.Index=[]int{99};reject();*m=original;restore()
+ m.Indirect=true;reject();*m=original;restore()
+ m.SignatureID=dynamic.Methods[1].SignatureID
+ if m.SignatureID==original.SignatureID{m.SignatureID=dynamic.Methods[0].SignatureID}
+ if m.SignatureID==original.SignatureID{t.Fatal("missing distinct physical signature")}
+ reject();*m=original;restore()
+ methods:=dynamic.Methods;dynamic.Methods=append(append([]typedIRMethodBinding(nil),methods...),*m);reject();dynamic.Methods=methods;restore()
+ dynamic.Methods=methods[:1];reject();dynamic.Methods=methods;restore()
+ var identity *typedIRMethodIdentity
+ for i:=range q.methods{if q.methods[i].ID==m.ID{identity=&q.methods[i]}}
+ if identity==nil{t.Fatal("missing actual registry identity")}
+ oldIdentity:=*identity;identity.IDName+=".copied";reject();*identity=oldIdentity;restore()
+ source:=p.SourcePackage(c.ownerData.owner.Package)
+ var decl *ast.FuncDecl
+ for _,file:=range source.Files{for _,raw:=range file.Decls{if fd,ok:=raw.(*ast.FuncDecl);ok&&source.Info.Defs[fd.Name]==m.Method{if decl!=nil{t.Fatal("duplicate actual method source")};decl=fd}}}
+ if decl==nil||decl.Recv==nil||len(decl.Recv.List)!=1{t.Fatal("missing actual method source")}
+ recv,ok:=ast.Unparen(decl.Recv.List[0].Type).(*ast.Ident)
+ if !ok{t.Fatal("missing direct checked receiver")}
+ oldDef:=source.Info.Defs[decl.Name];source.Info.Defs[decl.Name]=other.Method;reject();source.Info.Defs[decl.Name]=oldDef;restore()
+ oldUse:=source.Info.Uses[recv];otherNamed,ok:=types.Unalias(target.Go).(*types.Named);if !ok{t.Fatal("missing alternate receiver")}
+ source.Info.Uses[recv]=otherNamed.Obj();reject();source.Info.Uses[recv]=oldUse;restore()
+ tv,ok:=source.Info.Types[recv];if !ok||!tv.IsType(){t.Fatal("missing actual receiver type")}
+ delete(source.Info.Types,recv);reject();source.Info.Types[recv]=tv;restore()
+ // Complete paired checked metadata retarget: two actual methods on
+ // the same receiver, or the same-name/signature on different receivers.
+ var sibling *types.Func
+ for _,x:=range dynamic.Methods{if x.Method!=m.Method{sibling=x.Method}}
+ if sibling==nil{t.Fatal("missing actual same-receiver other method")}
+ var siblingDecl,otherDecl *ast.FuncDecl
+ for _,file:=range source.Files{for _,raw:=range file.Decls{if fd,ok:=raw.(*ast.FuncDecl);ok{
+  if source.Info.Defs[fd.Name]==sibling{if siblingDecl!=nil{t.Fatal("duplicate same-receiver declaration")};siblingDecl=fd}
+  if source.Info.Defs[fd.Name]==other.Method{if otherDecl!=nil{t.Fatal("duplicate other-receiver declaration")};otherDecl=fd}
+ }}}
+ if siblingDecl==nil||otherDecl==nil||otherDecl.Recv==nil||len(otherDecl.Recv.List)!=1{t.Fatal("missing actual adjacent method declarations")}
+ siblingDef:=source.Info.Defs[siblingDecl.Name]
+ source.Info.Defs[decl.Name]=siblingDef;source.Info.Defs[siblingDecl.Name]=oldDef
+ reject()
+ source.Info.Defs[decl.Name]=oldDef;source.Info.Defs[siblingDecl.Name]=siblingDef;restore()
+ otherRecv,ok:=ast.Unparen(otherDecl.Recv.List[0].Type).(*ast.Ident)
+ if !ok{t.Fatal("missing actual other-receiver lexical identifier")}
+ otherDef:=source.Info.Defs[otherDecl.Name];otherUse:=source.Info.Uses[otherRecv]
+ otherTV,ok:=source.Info.Types[otherRecv];if !ok||!otherTV.IsType(){t.Fatal("missing actual other-receiver checked type")}
+ if decl.Name.Name!=otherDecl.Name.Name||recv.Name==otherRecv.Name||oldUse==otherUse{t.Fatal("different exact cross-nominal source control")}
+ source.Info.Defs[decl.Name]=otherDef;source.Info.Defs[otherDecl.Name]=oldDef
+ source.Info.Uses[recv]=otherUse;source.Info.Uses[otherRecv]=oldUse
+ source.Info.Types[recv]=otherTV;source.Info.Types[otherRecv]=tv
+ reject()
+ source.Info.Defs[decl.Name]=oldDef;source.Info.Defs[otherDecl.Name]=otherDef
+ source.Info.Uses[recv]=oldUse;source.Info.Uses[otherRecv]=otherUse
+ source.Info.Types[recv]=tv;source.Info.Types[otherRecv]=otherTV;restore()
+ // Independently copied physical row and operation controls are structural;
+ // they need not pass the ordinary verifier before the local predicate.
+ sigRow:=&p.Types[m.SignatureID]
+ if len(sigRow.Params)!=1{t.Fatal("missing actual physical parameter")}
+ oldParams:=sigRow.Params;sigRow.Params=[]IRTypeID{dynamic.ID}
+ if typedIRRecoverCapturedMethodSignature(p,m.SignatureID,m.Signature){t.Fatal("wrong physical parameter accepted")}
+ sigRow.Params=oldParams;restore()
+ var operation *IRInstr
+ for i:=range c.ownerData.owner.Blocks[1].Instrs{candidate:=&c.ownerData.owner.Blocks[1].Instrs[i];if candidate.Op==IRCall{operation=candidate;break}}
+ if operation==nil{t.Fatal("missing actual ordinary call")}
+ oldOp:=*operation;operation.Op=IRMethodRef
+ if typedIRRecoverCapturedNoActiveMethods(p,q){t.Fatal("physical method ref accepted")}
+ *operation=oldOp;restore()
+ operation.Receiver=IRReceiverCopy
+ if typedIRRecoverCapturedNoActiveMethods(p,q){t.Fatal("physical receiver mode accepted")}
+ *operation=oldOp;restore()
+}
+
+func TestTypedIRCapturedNamedScalarCarrierProductionParity(t *testing.T){
+ count:=0
+ for _,row:=range typedIRCapturedNamedScalarFixtures(){
+  if !strings.HasPrefix(row.name,"named-"){continue}
+  count++
+  t.Run(row.name,func(t *testing.T){
+   module:="example.test/captured-named-scalar-"+row.name
+   alias:="captured_named_scalar_"+strings.ReplaceAll(row.name,"-","_")
+   typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+    layout:"readable",canonicalRecover:true,
+    source:map[string]string{"go.mod":"module "+module+"\n\ngo 1.26.3\n","main.go":row.source},
+    aliases:map[string]string{module:alias},packages:map[string]string{"main.go":module},expectedExit:0,expectedStderr:row.stderr,
+    verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+     for _,dir:=range []string{plain,readable}{typedIRCapturedInterfaceCheckMapped(t,readFile(dir,"src/go/main.rs"))}
+    },
+   })
+  })
+ }
+ if count!=6{t.Fatal("different exact matched named scalar production fixture roster",count)}
+}
+
+func TestTypedIRCapturedDormantMethodCarrierProductionParity(t *testing.T){
+ count:=0
+ for _,row:=range typedIRCapturedDormantMethodFixtures(){
+  if !strings.HasPrefix(row.name,"method-bearing-"){continue}
+  count++
+  t.Run(row.name,func(t *testing.T){
+   module:="example.test/captured-dormant-method-"+row.name
+   alias:="captured_dormant_method_"+strings.ReplaceAll(row.name,"-","_")
+   typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+    layout:"readable",canonicalRecover:true,
+    source:map[string]string{"go.mod":"module "+module+"\n\ngo 1.26.3\n","main.go":row.source},
+    aliases:map[string]string{module:alias},packages:map[string]string{"main.go":module},expectedExit:0,expectedStderr:row.stderr,
+    verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+     for _,dir:=range []string{plain,readable}{typedIRCapturedInterfaceCheckMapped(t,readFile(dir,"src/go/main.rs"))}
+    },
+   })
+  })
+ }
+ if count!=3{t.Fatal("different exact matched dormant method production fixture roster",count)}
 }

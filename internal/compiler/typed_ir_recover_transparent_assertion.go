@@ -49,6 +49,12 @@ func typedIRRecoverTransparentSame(a,b types.Type) bool {
 // Only ordinary local statements are considered. A result discarded
 // by its original expression statement remains a discarded result.
 func typedIRRecoverTransparentSourceCall(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,i IRInstr)(*ast.CallExpr,*ast.Ident,*IRFunction,bool){
+    return typedIRRecoverTransparentSourceCallMode(p,q,f,i,false)
+}
+func typedIRRecoverTransparentSourceCallMode(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,i IRInstr,captured bool)(*ast.CallExpr,*ast.Ident,*IRFunction,bool){
+    return typedIRRecoverTransparentSourceCallCarrierMode(p,q,f,i,captured,nil)
+}
+func typedIRRecoverTransparentSourceCallCarrierMode(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,i IRInstr,captured bool,nonempty *typedIRRecoverNonemptyIdentityReceipt)(*ast.CallExpr,*ast.Ident,*IRFunction,bool){
     fail:=func()(*ast.CallExpr,*ast.Ident,*IRFunction,bool){return nil,nil,nil,false}
     if p==nil||q==nil||q.familyBindings==nil||f==nil||len(i.Inputs)!=1||len(i.Results)>1||i.Ellipsis{return fail()}
     target,ok:=typedIRRegionDirectTarget(q.familyBindings,f,i)
@@ -78,12 +84,23 @@ func typedIRRecoverTransparentSourceCall(p *IRProgram,q *typedIRInterfacePlanner
     inst:=q.familyBindings.Graph.Instance(target.Instance)
     if !ok||inst==nil||inst.Origin!=origin||inst.Signature==nil||
         inst.Signature.Variadic()||inst.Signature.Params().Len()!=1||inst.Signature.Results().Len()!=1||
-        !typedIRRecoveryObservationType(inst.Signature.Params().At(0).Type())||
-        !typedIRRecoverTransparentScalar(inst.Signature.Results().At(0).Type()){return fail()}
+        (!typedIRRecoveryObservationType(inst.Signature.Params().At(0).Type())&&nonempty==nil)||
+        !typedIRRecoverTransparentScalar(inst.Signature.Results().At(0).Type())&&
+        (!captured||!discard||!typedIRRecoverCapturedScalar(p,q,target,inst.Signature.Results().At(0).Type(),false)){return fail()}
+    if nonempty!=nil&&(!captured||!discard||target!=nonempty.leaf||f!=nonempty.target||
+        !typedIRRecoverExactInstruction(p,nonempty.transfer,i)||
+        !typedIRRecoverTransparentSame(inst.Signature.Params().At(0).Type(),nonempty.carrier)||
+        !typedIRRecoverTransparentSame(inst.Signature.Results().At(0).Type(),typedIRRecoverFormalType(p,nonempty.result))){return fail()}
     return call,id,target,true
 }
 
 func typedIRRecoverTransparentLeafProof(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction)(*typedIRRecoverTransparentLeaf,bool){
+    return typedIRRecoverTransparentLeafProofMode(p,q,f,false)
+}
+func typedIRRecoverTransparentLeafProofMode(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,captured bool)(*typedIRRecoverTransparentLeaf,bool){
+    return typedIRRecoverTransparentLeafProofCarrierMode(p,q,f,captured,nil)
+}
+func typedIRRecoverTransparentLeafProofCarrierMode(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,captured bool,nonempty *typedIRRecoverNonemptyIdentityReceipt)(*typedIRRecoverTransparentLeaf,bool){
     fail:=func()(*typedIRRecoverTransparentLeaf,bool){return nil,false}
     if p==nil||q==nil||q.familyBindings==nil||!typedIRStaticCallableFamilyBody(q.familyBindings,f)||
         f.InitOwner||f.Receiver!=0||f.Closure!=0||len(f.Captures)!=0||len(f.CapturedCells)!=0||
@@ -97,9 +114,13 @@ func typedIRRecoverTransparentLeafProof(p *IRProgram,q *typedIRInterfacePlanner,
         inst.Origin.Pkg()!=source.Type||inst.Origin.Parent()!=source.Type.Scope()||
         source.Info.Defs[f.Decl.Name]!=inst.Origin||inst.Signature.Recv()!=nil||inst.Signature.Variadic()||
         inst.Signature.Params().Len()!=1||inst.Signature.Results().Len()!=1||
-        !typedIRRecoveryObservationType(inst.Signature.Params().At(0).Type())||
-        !typedIRRecoverTransparentScalar(inst.Signature.Results().At(0).Type()){return fail()}
+        (!typedIRRecoveryObservationType(inst.Signature.Params().At(0).Type())&&nonempty==nil)||
+        !typedIRRecoverTransparentScalar(inst.Signature.Results().At(0).Type())&&
+        (!captured||!typedIRRecoverCapturedScalar(p,q,f,inst.Signature.Results().At(0).Type(),false)){return fail()}
     formal,result:=inst.Signature.Params().At(0).Type(),inst.Signature.Results().At(0).Type()
+    if nonempty!=nil&&(!captured||f!=nonempty.leaf||f.Params[0]!=nonempty.formal||
+       !typedIRRecoverTransparentSame(formal,nonempty.carrier)||
+       !typedIRRecoverTransparentSame(result,typedIRRecoverFormalType(p,nonempty.result))){return fail()}
     if f.Decl.Type.Params==nil||len(f.Decl.Type.Params.List)!=1||
         len(f.Decl.Type.Params.List[0].Names)!=1||f.Decl.Type.Results==nil||
         len(f.Decl.Type.Results.List)!=1||len(f.Decl.Type.Results.List[0].Names)!=0{return fail()}
@@ -123,6 +144,13 @@ func typedIRRecoverTransparentLeafProof(p *IRProgram,q *typedIRInterfacePlanner,
         return true
     })
     checkedTarget,checkedResult:=source.Info.TypeOf(expr.Type),source.Info.TypeOf(expr)
+    if !typedIRRecoverTransparentScalar(result){
+        targetRecord,targetOK:=source.Info.Types[ast.Unparen(expr.Type)]
+        resultRecord,resultOK:=source.Info.Types[expr]
+        if !captured||!targetOK||!targetRecord.IsType()||!resultOK||!resultRecord.IsValue()||
+            targetRecord.Type==nil||resultRecord.Type==nil{return fail()}
+        checkedTarget,checkedResult=targetRecord.Type,resultRecord.Type
+    }
     if checkedTarget==nil||checkedResult==nil{return fail()}
     target,err:=b.Graph.ActualType(f.Instance,checkedTarget)
     actual,err2:=b.Graph.ActualType(f.Instance,checkedResult)
@@ -139,7 +167,8 @@ func typedIRRecoverTransparentLeafProof(p *IRProgram,q *typedIRInterfacePlanner,
         if descriptor!=nil{return fail()}
         descriptor=d
     }}
-    if descriptor==nil||descriptor.Name!=resultName||len(descriptor.Methods)!=0||!descriptor.Comparable||
+    if descriptor==nil||descriptor.Name!=resultName||!descriptor.Comparable||
+        len(descriptor.Methods)!=0&&(!captured||typedIRRecoverTransparentScalar(result)||!typedIRRecoverCapturedScalar(p,q,f,result,false))||
         !typedIRRecoverTransparentSame(typedIRMethodSiteType(p,descriptor.ID),result){return fail()}
     l,a:=f.Blocks[1].Instrs[0],f.Blocks[1].Instrs[1]
     if l.Op!=IRLoad||a.Op!=IRTypeAssert||l.Symbol!=0||a.Symbol!=0||
@@ -167,6 +196,8 @@ func typedIRRecoverTransparentLeafProof(p *IRProgram,q *typedIRInterfacePlanner,
     for _,s:=range f.Locals{
         if s!=slot&&s!=f.Results[0]{return fail()}
     }
+    if nonempty!=nil&&(descriptor.ID!=nonempty.result||nonempty.assertion!=(typedIRRecoverSite{f,1,1})||
+       !typedIRRecoverExactInstruction(p,nonempty.assertion,a)){return fail()}
     return &typedIRRecoverTransparentLeaf{f,inst.Origin,typedIRRecoverSite{f,1,1},typedIRRecoverCopiedInstruction(l),typedIRRecoverCopiedInstruction(a),place,result,resultName,descriptor.ID},true
 }
 func(r *typedIRRecoverTransparentPlan) ordinary(f *IRFunction)bool{
