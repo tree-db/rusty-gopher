@@ -111,7 +111,7 @@ func typedIRRecoverCurrentScalarConstant(p *IRProgram,pkg *Package,arg ast.Expr)
  actual,ok:=fresh.Types[arg]
  if !ok||!actual.IsValue()||actual.Value==nil||actual.Value.Kind()!=tv.Value.Kind()||
     !typedIRRecoverCapturedCurrentType(actual.Type)||!typedIRRecoverTransparentSame(types.Default(actual.Type),types.Default(tv.Type))||
-    !constant.Compare(actual.Value,token.EQL,tv.Value){return false}
+    !constant.Compare(actual.Value,token.EQL,tv.Value)||!typedIRRecoverOriginalConstantDependencies(p,pkg,arg){return false}
  valid:=true
  ast.Inspect(arg,func(node ast.Node)bool{
   id,ok:=node.(*ast.Ident)

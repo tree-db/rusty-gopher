@@ -253,7 +253,8 @@ func(s *typedIRRecoverFormalPlan) parameters(p *IRProgram,pkg *Package,f *IRFunc
  origin,ok:=p.Symbols[f.Symbol].Object.(*types.Func)
  if !ok||origin==nil||origin.Origin()!=origin||origin.Pkg()!=pkg.Type||pkg.Info.Defs[f.Decl.Name]!=origin||s.bindings.functions[f.Instance]!=f.Symbol{return false}
  sig,ok:=origin.Type().(*types.Signature)
- if !ok||sig.Recv()!=nil||sig.Variadic()||sig.TypeParams().Len()!=0||sig.Params().Len()!=len(f.Params){return false}
+ if !ok||sig==nil||sig.Recv()!=nil||sig.Variadic()||sig.TypeParams().Len()!=0||sig.Params().Len()!=len(f.Params)||
+    !typedIRRecoverCurrentSignatureSource(p,pkg,f.Decl,origin,sig)||!typedIRRecoverCurrentSourceRole(p,pkg,f.Decl.Type){return false}
  seen:=map[IRSymbolID]bool{}
  for j,slot:=range f.Params{
   obj:=sig.Params().At(j)

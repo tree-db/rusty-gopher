@@ -316,6 +316,7 @@ type IRProgram struct {
 	archiveSource *typedIROrdinaryArchivedSource // authenticated original module archive/parser origin, ordinary only
 	Packages []IRPackage
 	Files []IRFile
+	recoverSourceOwners *typedIRRecoverSourceOwners // private actual parser-source ownership receipt, no lowering authority
 	Types []IRType
 	Symbols []IRSymbol
 	Functions []*IRFunction
@@ -611,6 +612,9 @@ func newTypedIRProgramWithOwnedLifecycleAndPureSDKDiagnostic(c *Compiler,d *type
 			p.Packages[id].Files=append(p.Packages[id].Files,fid)
 		}
 	}
+	// Recovery source identity is captured while original checked file rows
+	// are still private to program construction; independent parsing is lazy.
+	typedIRRecoverCaptureOriginalSourceOwners(p)
 	if ownedArchive{
         // The actual archive source checker has already verified the
         // complete selected stock-only closure. Expose this census before

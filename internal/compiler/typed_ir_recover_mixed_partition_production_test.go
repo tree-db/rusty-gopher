@@ -180,6 +180,24 @@ func main(){
  m:=read[int](d); println(m)
 }
 `,true,"caught true\nbefore\nafter leaf\ncaught false\n31\n45\n"},
+  {"held-out-constant-observer-owner",`package main
+const (
+ seq = iota
+ next
+)
+const stem = "caught"
+const label = stem + string('0'+next)
+func invoke(work func()) { defer func(){println(label,recover()!=nil)}(); work() }
+func read[T any](v any) T { return v.(T) }
+func main(){
+ var a any = true
+ var b any = 17
+ var c any = 31
+ invoke(func(){read[int](a)})
+ invoke(func(){println("before"); read[int](b); println("after leaf")})
+ n:=read[int](c); println(n)
+}
+`,true,"caught1 true\nbefore\nafter leaf\ncaught1 false\n31\n"},
   {"held-out-bool-origin",`package main
 func dispatch(job func()){defer func(){println("seen",recover()!=nil)}();job()}
 func extract[T any](x any)T{return x.(T)}
@@ -213,6 +231,25 @@ func TestTypedIRCompleteMixedPartitionCentralSource(t *testing.T){
    t.Cleanup(func(){checkInput();t.Log("EXACT_CENTRAL_MIXED_SOURCE_MODULE_INVERSE")})
    checkInput()
    p,e:=loadTypedIR(dir,".","omit");if e!=nil||p==nil{t.Fatal("actual ordinary lower",e)}
+   if c.name=="held-out-constant-observer-owner"&&layout=="default"{
+    // A same-source clone before the first original-byte reparse is not
+    // the actual checker-owned occurrence captured at program creation.
+    owner:=p.Function(p.Entry)
+    if owner==nil{t.Fatal("actual first-use source owner")}
+    pkg:=p.SourcePackage(owner.Package)
+    var helper *IRFunction
+    for _,f:=range p.Functions{if f!=nil&&f.Decl!=nil&&f.Decl.Name.Name=="invoke"{if helper!=nil{t.Fatal("duplicate first-use helper")};helper=f}}
+    if helper==nil||helper.Decl.Type==nil||p.recoverSourceOwners==nil{t.Fatal("actual eager checked source owner")}
+    file:=p.SpanNode(helper.Decl.Type).File
+    original:=p.recoverSourceOwners.files[file]
+    if original==nil||original.parsed!=nil{t.Fatal("original pointer snapshot must precede first independent parse")}
+    originalType:=helper.Decl.Type
+    clone:=*originalType;helper.Decl.Type=&clone
+    if typedIRRecoverCurrentSourceRole(p,pkg,helper.Decl.Type)||original.parsed!=nil{t.Fatal("first-use borrowed same-span source pointer acquired authority")}
+    helper.Decl.Type=originalType
+    if !typedIRRecoverCurrentSourceRole(p,pkg,originalType){t.Fatal("first-use original checker-owned source pointer refusal")}
+    t.Log("EXACT_CENTRAL_MIXED_FIRST_USE_SOURCE_OWNER_RESTORED")
+   }
    p.Compiler.typedIRReadableModules=layout=="readable";p.Compiler.typedIRReadableLocals=layout=="readable"
    q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p);if e!=nil||q==nil||stock==nil||verifyTypedIR(p)!=nil{t.Fatal("actual ordinary prepare",e)}
    var stage string
@@ -387,6 +424,52 @@ func TestTypedIRCompleteMixedPartitionCentralSource(t *testing.T){
     }
     t.Log("EXACT_CENTRAL_MIXED_OBSERVER_AND_CALLBACK_LEXICAL_RESTORED")
    }
+   if c.name=="held-out-constant-observer-owner"&&layout=="default"{
+    pkg:=p.SourcePackage(owner.Package)
+    var helper,observer *IRFunction
+    for at:=range plan.formals.calls{if helper!=nil&&helper!=at.owner{t.Fatal("different actual callback owner")};helper=at.owner}
+    for _,literal:=range plan.literals{observer=literal.target}
+    if pkg==nil||helper==nil||helper.Decl==nil||observer==nil||observer.Body==nil||len(observer.Body.List)!=1{t.Fatal("actual original role source owners")}
+    callback:=helper.Decl.Type.Params.List[0].Names[0]
+    if callback.Name!="work"{t.Fatal("actual helper source declaration")}
+    var observerLiteral *ast.FuncLit
+    ast.Inspect(helper.Body,func(n ast.Node)bool{if lit,ok:=n.(*ast.FuncLit);ok{if lit.Body==observer.Body{if observerLiteral!=nil{t.Fatal("duplicate live observer literal")};observerLiteral=lit};return false};return true})
+    if observerLiteral==nil||observerLiteral.Type==nil||observerLiteral.Type.Params==nil||len(observerLiteral.Type.Params.List)!=0{t.Fatal("actual observer source signature")}
+    statement,ok:=observer.Body.List[0].(*ast.ExprStmt);if !ok{t.Fatal("actual original observer statement")}
+    call,ok:=ast.Unparen(statement.X).(*ast.CallExpr);if !ok||len(call.Args)!=2{t.Fatal("actual original observer call")}
+    label,ok:=ast.Unparen(call.Args[0]).(*ast.Ident)
+    if !ok||label.Name!="label"||!typedIRRecoverOriginalConstantDependencies(p,pkg,label){t.Fatal("actual named observer source dependency")}
+    var stem *ast.BasicLit
+    var iotaUse *ast.Ident
+    for _,file:=range pkg.Files{
+     ast.Inspect(file,func(n ast.Node)bool{
+      if lit,ok:=n.(*ast.BasicLit);ok&&lit.Kind==token.STRING&&lit.Value=="\"caught\""{if stem!=nil{t.Fatal("duplicate actual stem")};stem=lit}
+      if id,ok:=n.(*ast.Ident);ok&&id.Name=="iota"&&pkg.Info.Uses[id]==types.Universe.Lookup("iota"){if iotaUse!=nil{t.Fatal("duplicate actual iota")};iotaUse=id}
+      return true
+     })
+    }
+    if stem==nil||iotaUse==nil{t.Fatal("actual transitive constant and inherited iota declarations")}
+    refuse:=func(){t.Helper();if verifyTypedIR(p)!=nil||plan.formals.current(p,q)||plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("copied original declaration admitted")}}
+    restore:=func(){t.Helper();if verifyTypedIR(p)!=nil||!plan.formals.current(p,q)||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("exact original declaration refused after inverse")}}
+    callback.Name="skip"
+    if typedIRRecoverCurrentSourceRole(p,pkg,helper.Decl.Type){t.Fatal("copied callback parameter declaration")}
+    refuse();callback.Name="work";restore()
+    params:=observerLiteral.Type.Params
+    before:=params.List
+    params.List=[]*ast.Field{{Type:&ast.Ident{Name:"int",NamePos:params.Opening+1}}}
+    if typedIRRecoverCurrentSourceRole(p,pkg,observerLiteral.Type){t.Fatal("copied observer signature")}
+    refuse();params.List=before;restore()
+    stem.Value="\"missed\""
+    if typedIRRecoverOriginalConstantDependencies(p,pkg,label){t.Fatal("copied transitive named constant declaration")}
+    refuse();stem.Value="\"caught\"";restore()
+    iotaUse.Name="zero"
+    if typedIRRecoverOriginalConstantDependencies(p,pkg,label){t.Fatal("copied inherited iota declaration")}
+    refuse();iotaUse.Name="iota";restore()
+    currentType:=helper.Decl.Type;borrowedType:=*currentType;helper.Decl.Type=&borrowedType
+    if typedIRRecoverCurrentSourceRole(p,pkg,helper.Decl.Type){t.Fatal("borrowed same-source signature pointer")}
+    refuse();helper.Decl.Type=currentType;restore()
+    t.Log("EXACT_CENTRAL_MIXED_ORIGINAL_ROLE_DECLARATIONS_AND_CONSTANT_DEPENDENCIES_RESTORED")
+   }
    if c.name=="mixed-shadowed-owner-print"&&layout=="default"{
     var ordinary *typedIRRecoverMixedAssignedReceipt
     for _,r:=range plan.formals.mixedAssigned{ordinary=r}
@@ -463,5 +546,5 @@ func TestTypedIRCompleteMixedPartitionProductionParity(t *testing.T){
    })
   })
  }
- if count!=6{t.Fatal("different complete mixed parity fixture roster",count)}
+ if count!=7{t.Fatal("different complete mixed parity fixture roster",count)}
 }
