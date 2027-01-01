@@ -23,6 +23,7 @@ import (
 )
 
 type typedIRLoader struct {
+	pureSDK *typedIRPureSDKDiagnosticSource // explicit exact selected SDK source owner; never default adoption
 	c *Compiler
 	external types.Importer
 	externalSource *typedIRExternalSourceOwner // actual explicit source-only canonical checker package
@@ -80,12 +81,18 @@ func(l *typedIRLoader) check(path string)(*types.Package,error){
 		FileVersions:map[*ast.File]string{},
 	}
 	cfg:=types.Config{Importer:typedIRPackageImporter{l,p},Sizes:l.sizes}
+	language:=""
+	if l.pureSDK!=nil&&l.pureSDK.owner==p {
+		if p.Module!=nil||path!=l.pureSDK.path||l.archivedImplicitLanguage[p]!=""{return nil,fmt.Errorf("different exact private SDK language owner")}
+		language=l.pureSDK.language
+	}else{
 	if p.Module==nil{return nil,fmt.Errorf("typed-ir requires an explicit Go source language version: %s",path)}
-	language:=p.Module.GoVersion
+	language=p.Module.GoVersion
 	if language==""{
 		language=l.archivedImplicitLanguage[p]
 		if p.Module.Main||language!="1.16"{return nil,fmt.Errorf("typed-ir requires an explicit Go source language version: %s",path)}
 	}else if l.archivedImplicitLanguage[p]!=""{return nil,fmt.Errorf("different actual archived implicit language owner: %s",path)}
+	}
 	cfg.GoVersion="go"+language
 	if !version.IsValid(cfg.GoVersion){return nil,fmt.Errorf("invalid Go module version: %s",path)}
 	checkedPath:=path
@@ -310,6 +317,19 @@ func loadTypedIRForLibraryDiagnostic(src,selector string,profile *typedIRInitial
     return loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,"omit","","","",false,nil,"","",false,nil,false,profile)
 }
 func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string,allowArchives bool,owned *typedIROwnedV7Input,author bool,libraryDiagnostic *typedIRInitializedLibraryDiagnosticProfile,archiveDiagnostics ...*typedIRDiagnosticTxn)(*IRProgram,error){
+    return loadTypedIRWithPrivatePureSDKDiagnostic(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,owned,author,libraryDiagnostic,false,archiveDiagnostics...)
+}
+func loadTypedIRWithPrivatePureSDKDiagnostic(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string,allowArchives bool,owned *typedIROwnedV7Input,author bool,libraryDiagnostic *typedIRInitializedLibraryDiagnosticProfile,pureSDK bool,archiveDiagnostics ...*typedIRDiagnosticTxn)(*IRProgram,error){
+    // Compatibility of the already-qualified private UTF16 experiment.
+    key:="";if pureSDK{key="unicode/utf16"}
+    return loadTypedIRWithPrivateSDKSourceSpecDiagnostic(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,owned,author,libraryDiagnostic,key,archiveDiagnostics...)
+}
+func loadTypedIRWithPrivateSDKSourceSpecDiagnostic(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string,allowArchives bool,owned *typedIROwnedV7Input,author bool,libraryDiagnostic *typedIRInitializedLibraryDiagnosticProfile,sdkKey string,archiveDiagnostics ...*typedIRDiagnosticTxn)(*IRProgram,error){
+    pureSDK:=sdkKey!=""
+    if pureSDK{if _,ok:=typedIRPureSDKSpecForKey(sdkKey);!ok{return nil,fmt.Errorf("unknown exact private SDK source corpus")}}
+
+    if pureSDK&&(tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||localV3Pending||maintenanceModules!=nil||sourceManifest!=""||ordinaryManifest!=""||allowArchives||owned!=nil||author||libraryDiagnostic!=nil||len(archiveDiagnostics)!=0){return nil,fmt.Errorf("different exact private SDK diagnostic profile")}
+
     if libraryDiagnostic!=nil{
         *libraryDiagnostic=typedIRInitializedLibraryDiagnosticProfile{}
         if tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||localV3Pending||
@@ -383,10 +403,14 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 	envArgs:=[]string{"env","-json","GOOS","GOARCH","GOFLAGS","GOVERSION","GOROOT","GOPROXY","GONOPROXY","GOSUMDB","GOVCS","GOAMD64","GOEXPERIMENT"}
 	fixedExternalProfile:=externalPlan!=nil||capsulePlan!=nil
 	fixedSourceProfile:=fixedExternalProfile||maintenanceProfile||selectedSourceProfile||ordinaryProfile||owned!=nil||ownedArchive
-	if fixedSourceProfile||allowArchives{
+	// The explicit SDK source receipt and actual source selection must
+	// share a frozen Go launcher, without inheriting the external,
+	// maintenance or archive authority of fixedSourceProfile.
+	freezeSourceProfile:=fixedSourceProfile||pureSDK
+	if freezeSourceProfile||allowArchives{
 		envArgs=append(envArgs,"CGO_ENABLED","GOENV","GOPATH","GOMODCACHE","GOCACHE","GO111MODULE","GOFIPS140","GOCACHEPROG")
 	}
-	if capsulePlan!=nil||maintenanceProfile||selectedSourceProfile||ordinaryProfile||allowArchives||owned!=nil{envArgs=append(envArgs,"GODEBUG")}
+	if capsulePlan!=nil||maintenanceProfile||selectedSourceProfile||ordinaryProfile||allowArchives||owned!=nil||pureSDK{envArgs=append(envArgs,"GODEBUG")}
 	probe:=typedIRGoCommand(root,envArgs...)
 	raw,err:=typedIRGoCommandOutput(probe,"env")
 	if err!=nil{return nil,err}
@@ -418,7 +442,7 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 	if (owned!=nil||ownedArchive)&&!typedIRDependencyCapsuleProfile(environment){return nil,fmt.Errorf("v7 owned resources require the fixed ordinary cache-only non-FIPS launch profile")}
 	var frozenExternalEnv []string
 	var releaseExternalEnv func()error
-	if fixedSourceProfile{
+	if freezeSourceProfile{
 		var frozenFile string
 		frozenExternalEnv,frozenFile,releaseExternalEnv,err=typedIRFreezeExternalGoEnvironment(probe,environment)
 		if err!=nil{return nil,err}
@@ -455,7 +479,7 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 	if controlledArchiveDiscovery&&len(archiveDiagnostics)==1&&archiveDiagnostics[0]!=nil{
 		if err=archiveDiagnostics[0].bindArchiveCache(environment.GOMODCACHE);err!=nil{return nil,err}
 	}
-	if fixedSourceProfile{
+	if freezeSourceProfile{
 		raw,err=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,frozenExternalEnv,listArgs...),"list")
 	}else if controlledArchiveDiscovery{
 		// No archive candidate can start from legacy ambient selection.
@@ -647,6 +671,16 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 			capsuleInput.sourceSHA=sourceSHA
 		}
 	}
+	if pureSDK{
+        if archive!=nil||l.external==nil{return nil,fmt.Errorf("different exact private SDK diagnostic loader")}
+        l.pureSDK,err=prepareTypedIRPureSDKDiagnosticSource(l,environment,list,stockMetadata,stockCompiled,sdkKey)
+        if err!=nil{return nil,err}
+        // Check and corroborate the canonical real source before any user
+        // package can obtain an import object.
+        if _,err=l.check(l.pureSDK.path);err!=nil{return nil,err}
+        if err=l.pureSDK.checkChecked(l);err!=nil{return nil,err}
+        delete(stockPaths,l.pureSDK.path)
+    }
 	for _,key:=range c.keys(){if _,err=l.check(key);err!=nil{return nil,err}}
 	if capsuleLocal!=nil{
 		if capsuleInput==nil||capsuleInput.plan!=capsulePlan{return nil,fmt.Errorf("different actual explicit local checker plan")}
@@ -687,7 +721,7 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
         archiveResource!=(archive!=nil)||archiveResource&&(archive.graph==nil||archive.graph.resourceForeign==nil||archive.compatibility!=nil)){
         return nil,fmt.Errorf("different actual explicit archived resource source and manifest transaction")
     }
-	p,err:=newTypedIRProgramWithOwnedLifecycle(c,capsuleLocal,selectedSourceDispositions,privateInitializerPartition,ordinary,archive,localResourceSource,owned,l.captured)
+	p,err:=newTypedIRProgramWithOwnedLifecycleAndPureSDKDiagnostic(c,capsuleLocal,selectedSourceDispositions,privateInitializerPartition,ordinary,archive,localResourceSource,owned,l.pureSDK,l.captured)
 	if err!=nil{
         if ownedArchive&&len(archiveDiagnostics)==1&&archiveDiagnostics[0]!=nil&&archiveDiagnostics[0].archiveAdmission!=nil{
             report:=archiveDiagnostics[0].archiveAdmission
@@ -715,6 +749,7 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 		GoOS:environment.GOOS,GoArch:environment.GOARCH,GoFlags:environment.GOFLAGS,
 		GoAMD64:environment.GOAMD64,GoExperiment:environment.GOEXPERIMENT,
 		packages:stockMetadata,compiledGoFiles:stockCompiled}
+	if l.pureSDK!=nil{if err=l.pureSDK.checkProgram(p);err!=nil{return nil,err}}
 	if capsuleInput!=nil{
 		if p.Entry==0||int(p.Entry)>=len(p.Symbols){return nil,fmt.Errorf("missing actual dependency capsule command entry")}
 		source:=p.SourcePackage(p.Symbols[p.Entry].Package)
@@ -748,6 +783,7 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 
 func(p *IRProgram) checkSourceSnapshot()error{
 	if p==nil{return fmt.Errorf("missing source snapshot")}
+	if p.pureSDKDiagnostic!=nil{if err:=p.pureSDKDiagnostic.checkProgram(p);err!=nil{return err}}
 	if p.ownedV7!=nil{
 		if p.ownedV7.program!=p||p.ownedV7.modules==nil{return fmt.Errorf("missing exact v7 source module snapshot")}
 		if err:=typedIRRecheckMaintenanceModules(p.Compiler.root,p.ownedV7.modules);err!=nil{return err}
@@ -789,6 +825,7 @@ func(p *IRProgram) checkSourceSnapshot()error{
 	for _,f:=range p.Files[1:]{
 		if f.Source==nil{return fmt.Errorf("missing physical parser bytes: %s",f.Path)}
 		if p.archiveSource!=nil&&p.archiveSource.origins[f.AST].owner!=""{continue}
+		if p.pureSDKDiagnostic!=nil&&f.AST==p.pureSDKDiagnostic.file{continue}
 		actual,err:=filepath.EvalSymlinks(f.Physical)
 		if err!=nil||actual!=f.Physical||!in(p.Compiler.root,actual){return fmt.Errorf("source path changed during translation: %s",f.Path)}
 		info,err:=os.Stat(actual);if err!=nil||!info.Mode().IsRegular(){return fmt.Errorf("source file changed during translation: %s",f.Path)}
@@ -831,6 +868,18 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 }
 
 func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest,ordinaryManifest string,readableLocals,readableModules bool,manualOptions ...string)int{
+    return runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest,maintenance,diagnostics,rustSourceMap,sourceManifest,ordinaryManifest,readableLocals,readableModules,"",manualOptions...)
+}
+func runTypedIRWithSDKSourceSpec(src,selector,out,selection string,readable bool)int{
+    if typedIRSDKSourceSelectionKey(selection)==""{fail("typed-ir-sdk-source-spec","unknown exact versioned SDK source spec")}
+    return runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,"none","","omit","","","",typedIRMaintenanceOptions{},typedIRDiagnosticOptions{},false,"","",readable,readable,selection)
+}
+func runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest,ordinaryManifest string,readableLocals,readableModules bool,sdkSelection string,manualOptions ...string)int{
+    sdkKey:=""
+    if sdkSelection!=""{
+        sdkKey=typedIRSDKSourceSelectionKey(sdkSelection)
+        if sdkKey==""||selector==""||mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance!=(typedIRMaintenanceOptions{})||diagnostics!=(typedIRDiagnosticOptions{})||rustSourceMap||sourceManifest!=""||ordinaryManifest!=""||readableLocals!=readableModules||len(manualOptions)!=0{fail("typed-ir-sdk-source-spec","SDK source spec requires isolated ordinary command profile")}
+    }
     if _,err:=diagnostics.ArchiveModuleLimit.effective();err!=nil{fail("typed-ir-source",err.Error())}
     if diagnostics.ArchiveModuleLimit!=0&&(selector==""||mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||sourceManifest!=""||ordinaryManifest!=""||maintenance.Enabled||maintenance.Previous!=""||maintenance.Candidate!=""||maintenance.PreviousLedgerSHA256!=""||maintenance.DependencyReview||diagnostics.Path==""||diagnostics.Scope!="selected"||readableLocals||readableModules||len(manualOptions)>1||len(manualOptions)==1&&manualOptions[0]!=""){
         fail("typed-ir-source","expanded archive source requires an ordinary selected diagnostic command without another source, manual, resource, append or layout profile")
@@ -932,8 +981,18 @@ func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,t
     if resourceErr!=nil{fail("typed-ir-source",resourceErr.Error())}
 	allowArchives:=!readableLocals&&!readableModules&&(owned==nil||owned.archiveSourceIntent())&&mode=="none"&&tests=="omit"&&appendProfile==""&&sourceManifest==""&&(ordinaryManifest==""||resourceArchive)&&
 		externalManifest==""&&capsuleManifest==""&&nativeManifest==""&&len(manualOptions)<=1
-	program,err:=loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,owned,diagnosticTxn)
-	if err!=nil{fail("typed-ir-source",err.Error())}
+	var program *IRProgram
+	var err error
+	if sdkKey!=""{
+		if owned!=nil||diagnosticTxn!=nil||maintenanceModules!=nil||localV3Pending{fail("typed-ir-sdk-source-spec","different actual isolated SDK loader input")}
+		program,err=loadTypedIRWithPrivateSDKSourceSpecDiagnostic(src,selector,tests,"","","",false,nil,"","",false,nil,false,nil,sdkKey)
+		if err!=nil{fail("typed-ir-sdk-source-spec",err.Error())}
+		if program==nil||program.Entry==0||program.IntBits!=64||len(program.TestRoots)!=0||program.archiveSource!=nil||program.pureSDKDiagnostic==nil||program.pureSDKDiagnostic.path!=sdkKey{fail("typed-ir-sdk-source-spec","missing actual adopted ordinary SDK source command")}
+		out,err=program.pureSDKDiagnostic.publicOutput(program,out);if err!=nil{fail("typed-ir-sdk-source-spec",err.Error())}
+	}else{
+		program,err=loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,owned,diagnosticTxn)
+		if err!=nil{fail("typed-ir-source",err.Error())}
+	}
 	if readableLocals||readableModules {
 		if program.Entry==0||program.archiveSource!=nil {fail("typed-ir-"+readableLayout,readableLayout+" requires an actual ordinary command")}
 		program.Compiler.typedIRReadableLocals=readableLocals
@@ -1247,7 +1306,13 @@ func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,t
 		}
 	}else if deferredArchiveMap!=nil{fail("typed-ir-rust-source-map","missing actual deferred archive source-map custody")}
 	progress.phase("output.publish")
-	if err=program.Compiler.publishFiles(out,mode);err!=nil{fail("typed-ir-publication",err.Error())}
+	if sdkKey!=""{
+		sdk:=program.pureSDKDiagnostic
+		if err=sdk.addPublicReceipt(program,sdkSelection);err!=nil{fail("typed-ir-sdk-source-spec",err.Error())}
+		if err=program.Compiler.publishFilesChecked(out,mode,func()error{
+			return sdk.validatePublicPublication(program,sdkSelection,out)
+		});err!=nil{fail("typed-ir-publication",err.Error())}
+	}else if err=program.Compiler.publishFiles(out,mode);err!=nil{fail("typed-ir-publication",err.Error())}
 	progress.finish()
 	fmt.Printf("typed-ir: generated %d Go source counterparts\n",len(program.Files)-1)
 	typedIRPrintManualMaintenance(maintenanceReport,changes)

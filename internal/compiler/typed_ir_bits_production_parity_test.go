@@ -155,6 +155,7 @@ type typedIRNumericParityLinkedFixture struct{
     mainRust string
     linkedRust []string
     verifyEmission func(*testing.T,string)
+    sdkSourceSelection string // explicit registered source-only fixture, never arbitrary flags
 }
 type typedIRNumericParityArchiveFixture = typedIRNumericParityLinkedFixture
 
@@ -311,6 +312,7 @@ func typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t *testing.T,
         if !filepath.IsAbs(archive.root)||archive.mainRust==""||len(archive.inputs)==0||len(archive.linkedRust)==0||archive.verifyEmission==nil{
             t.Fatal("incomplete exact archive parity fixture")
         }
+        if archive.sdkSourceSelection!=""&&typedIRSDKSourceSelectionKey(archive.sdkSourceSelection)==""{t.Fatal("unknown exact linked SDK source-spec fixture")}
         fixture=archive.root
         for path,want:=range archive.inputs{
             got,err:=os.ReadFile(path);if err!=nil||!bytes.Equal(got,want){t.Fatal("different exact archive input",path,err)}
@@ -336,7 +338,9 @@ func typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t *testing.T,
                 }
             }()
         }
-        if readable{
+        if archive.sdkSourceSelection!=""{
+            if status:=runTypedIRWithSDKSourceSpec(fixture,".",generated,archive.sdkSourceSelection,readable);status!=0{t.Fatalf("actual production SDK source spec returned %d",status)}
+        }else if readable{
             if status:=runTypedIRWithOrdinaryResourcesLayout(fixture,".",generated,"none",appendProfile,"omit","","","",typedIRMaintenanceOptions{},typedIRDiagnosticOptions{},false,"","",true,true);status!=0{
                 t.Fatalf("actual production readable typed-ir route returned %d",status)
             }
@@ -431,6 +435,7 @@ func typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t *testing.T,
         // Select the actual Cargo binary from its manifest/profile receipt
         // and check the linked emitted Go-file counterpart in dep-info.
         candidates:=map[string]bool{}
+        sdkArtifacts,sdkFinished:=0,0
         scanner:=bufio.NewScanner(bytes.NewReader(stdout.Bytes()))
         scanner.Buffer(make([]byte,4096),4<<20)
         for scanner.Scan(){
@@ -438,18 +443,31 @@ func typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t *testing.T,
                 Reason string `json:"reason"`
                 Manifest string `json:"manifest_path"`
                 Executable string `json:"executable"`
-                Target struct{Kind []string `json:"kind"`} `json:"target"`
+                Target struct{Kind []string `json:"kind"`;Source string `json:"src_path"`} `json:"target"`
+                Fresh *bool `json:"fresh"`
+                Success *bool `json:"success"`
+                Profile struct{Opt string `json:"opt_level"`;DebugAssertions *bool `json:"debug_assertions"`} `json:"profile"`
             }
             if err:=json.Unmarshal(scanner.Bytes(),&row);err!=nil{t.Fatal(err)}
+            if archive.sdkSourceSelection!=""&&row.Reason=="build-finished"{
+                if row.Success==nil||!*row.Success{t.Fatal("actual SDK linked Cargo build-finished unsuccessful")}
+                sdkFinished++
+            }
             if row.Reason!="compiler-artifact"||row.Executable==""{continue}
             isBinary:=false;for _,kind:=range row.Target.Kind{if kind=="bin"{isBinary=true}}
             if !isBinary{continue}
+            if archive.sdkSourceSelection!=""{
+                opt:="0";if mode=="release"{opt="3"}
+                if len(row.Target.Kind)!=1||row.Target.Source!=filepath.Join(generated,"src/main.rs")||row.Fresh==nil||*row.Fresh||row.Profile.Opt!=opt||row.Profile.DebugAssertions==nil||*row.Profile.DebugAssertions!=(mode=="debug"){t.Fatal("different fresh actual SDK Cargo artifact/profile",row)}
+                sdkArtifacts++
+            }
             if row.Manifest!=manifest||!filepath.IsAbs(row.Executable)||filepath.Dir(row.Executable)!=filepath.Join(target,mode){t.Fatal("different actual binary manifest/profile",row)}
             if actual,err:=filepath.EvalSymlinks(row.Executable);err!=nil||actual!=row.Executable{t.Fatal("different actual emitted executable",row.Executable,err)}
             candidates[row.Executable]=true
         }
         if err:=scanner.Err();err!=nil{t.Fatal(err)}
         if len(candidates)!=1{t.Fatalf("expected one actual emitted %s binary: %v",mode,candidates)}
+        if archive.sdkSourceSelection!=""&&(sdkArtifacts!=1||sdkFinished!=1){t.Fatal("different actual SDK Cargo event census",sdkArtifacts,sdkFinished)}
         for binary:=range candidates{
             dep:=binary+".d"
             if info,err:=os.Lstat(dep);err!=nil||!info.Mode().IsRegular(){t.Fatal("missing actual emitted dep-info",dep,err)}
@@ -459,6 +477,10 @@ func typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t *testing.T,
             if archiveFactory!=nil{
                 selected,err:=typedIRBitsDepInfoSelectedPrerequisites(data,generated,binary)
                 if err!=nil{t.Fatal("actual archive selected binary dep-info",err)}
+                if archive.sdkSourceSelection!=""{
+                    typedIRSDKSourceSpecExactLinkedPrerequisites(t,generated,selected)
+                    typedIRSDKSourceSpecNoGoELF(t,need("readelf"),binary)
+                }
                 for _,rel:=range archive.linkedRust{
                     want:=filepath.Join(generated,rel)
                     count:=0
