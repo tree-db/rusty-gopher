@@ -137,6 +137,17 @@ func canonicalHexDecodePackage(root string, rows []GoPackage) bool {
 		len(p.EmbedPatterns)+len(p.IgnoredGoFiles)+len(p.IgnoredOtherFiles) == 0
 }
 
+// The exact named heap-purego profile uses -tags=purego as its
+// already-verified stock build-selection input. Other legacy routes retain
+// the original empty-GOFLAGS rule; this helper grants no package or call.
+func hexDecodeSelectionProfileOK(heapName, heapRoot string, env map[string]string) bool {
+	if heapName == heapPureGoMode {
+		return env["GOFLAGS"] == "-tags=purego" && env["CGO_ENABLED"] == "0" &&
+			filepath.IsAbs(heapRoot) && env["GOROOT"] == heapRoot
+	}
+	return env["GOFLAGS"] == ""
+}
+
 func (c *Compiler) qualifyHexDecodeString() {
 	if c.hexDecodeString == nil {
 		return
@@ -144,7 +155,7 @@ func (c *Compiler) qualifyHexDecodeString() {
 	// Check the same effective cmd/go configuration that provided the
 	// imported type. A physical GOROOT hash alone would not reject an
 	// overlay or alternate build mode changing the implementation.
-	cmd := exec.Command("go", "env", "-json", "GOROOT", "GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOFLAGS", "GOEXPERIMENT")
+	cmd := exec.Command("go", "env", "-json", "GOROOT", "GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOFLAGS", "GOEXPERIMENT", "CGO_ENABLED")
 	cmd.Dir = c.root
 	if c.workspaceOff {
 		cmd.Env = append(os.Environ(), "GOWORK=off")
@@ -153,8 +164,11 @@ func (c *Compiler) qualifyHexDecodeString() {
 	env := map[string]string{}
 	if err != nil || json.Unmarshal(raw, &env) != nil || env["GOVERSION"] != "go1.26.3" ||
 		runtime.Version() != "go1.26.3" || env["GOOS"] != "linux" || env["GOARCH"] != "amd64" ||
-		env["GOAMD64"] != "v1" || env["GOFLAGS"] != "" || env["GOEXPERIMENT"] != "" ||
-		os.Getenv("GOCOMPILEDEBUG") != "" {
+		env["GOAMD64"] != "v1" || !hexDecodeSelectionProfileOK(c.heapProfileName, c.heapGoRoot, env) ||
+		env["GOEXPERIMENT"] != "" || os.Getenv("GOCOMPILEDEBUG") != "" {
+		if c.heapProfileName == heapPureGoMode {
+			fail("hex-profile", "requires stock Go 1.26.3 linux/amd64 v1 with verified heap-purego GOROOT, exact effective GOFLAGS=-tags=purego, CGO_ENABLED=0, empty GOEXPERIMENT and no GOCOMPILEDEBUG")
+		}
 		fail("hex-profile", "requires stock Go 1.26.3 linux/amd64 v1 with empty effective GOFLAGS and GOEXPERIMENT and no GOCOMPILEDEBUG")
 	}
 	if !canonicalHexDecodePackage(env["GOROOT"], c.hexDecodeListedPackages) {
@@ -167,7 +181,7 @@ func (c *Compiler) qualifyHexDecodeString() {
 	if err != nil || fmt.Sprintf("%x", sha256.Sum256(src)) != digest {
 		fail("hex-profile", "encoding/hex source differs from pinned Go 1.26.3")
 	}
-	receipt, err := json.MarshalIndent(map[string]string{
+	profile := map[string]string{
 		"adapter":                "encoding/hex.DecodeString",
 		"go_version":             env["GOVERSION"],
 		"go_os":                  env["GOOS"],
@@ -177,7 +191,11 @@ func (c *Compiler) qualifyHexDecodeString() {
 		"effective_goexperiment": env["GOEXPERIMENT"],
 		"source_sha256":          digest,
 		"append_profile":         c.heapProfileName,
-	}, "", "  ")
+	}
+	if c.heapProfileName == heapPureGoMode {
+		profile["selection_cgo_enabled"] = env["CGO_ENABLED"]
+	}
+	receipt, err := json.MarshalIndent(profile, "", "  ")
 	if err != nil {
 		fail("hex-profile", err.Error())
 	}

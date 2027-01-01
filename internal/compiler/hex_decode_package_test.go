@@ -42,3 +42,36 @@ func TestCanonicalHexDecodePackage(t *testing.T) {
 		t.Fatal("missing package or relative GOROOT accepted")
 	}
 }
+
+func TestHexDecodeVerifiedSelectionProfile(t *testing.T) {
+	const root = "/pinned/go"
+	cases := []struct {
+		name, heap, heapRoot, goRoot, flags, cgo string
+		want                                    bool
+	}{
+		{"ordinary", "", "", root, "", "1", true},
+		{"heap", heapMode, root, root, "", "0", true},
+		{"noinline", heapNoInlineMode, root, root, "", "0", true},
+		{"purego-owned", heapPureGoMode, root, root, "-tags=purego", "0", true},
+		{"ambient-purego-without-profile", "", "", root, "-tags=purego", "0", false},
+		{"ambient-purego-with-plain-heap", heapMode, root, root, "-tags=purego", "0", false},
+		{"ambient-purego-with-noinline", heapNoInlineMode, root, root, "-tags=purego", "0", false},
+		{"purego-empty", heapPureGoMode, root, root, "", "0", false},
+		{"purego-other-tag", heapPureGoMode, root, root, "-tags=other", "0", false},
+		{"purego-extra-tag", heapPureGoMode, root, root, "-tags=purego,other", "0", false},
+		{"purego-overlay", heapPureGoMode, root, root, "-tags=purego -overlay=/tmp/other.json", "0", false},
+		{"purego-cgo", heapPureGoMode, root, root, "-tags=purego", "1", false},
+		{"purego-missing-cgo", heapPureGoMode, root, root, "-tags=purego", "", false},
+		{"purego-foreign-root", heapPureGoMode, root, "/other/go", "-tags=purego", "0", false},
+		{"purego-missing-root", heapPureGoMode, "", "", "-tags=purego", "0", false},
+		{"purego-relative-root", heapPureGoMode, "relative", "relative", "-tags=purego", "0", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := map[string]string{"GOROOT": tc.goRoot, "GOFLAGS": tc.flags, "CGO_ENABLED": tc.cgo}
+			if got := hexDecodeSelectionProfileOK(tc.heap, tc.heapRoot, env); got != tc.want {
+				t.Fatalf("selection accepted=%t, want %t", got, tc.want)
+			}
+		})
+	}
+}
