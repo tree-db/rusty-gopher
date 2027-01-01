@@ -276,6 +276,8 @@ func TestCUninstalledNonemptyIdentity(t *testing.T){
   operand,ck:=ast.Unparen(assertion.X).(*ast.Ident)
   if !ck||operand.Name!="v"{t.Fatal("actual named interface operand")}
   operand.Name="x";reject("current-named-interface-operand",func(){operand.Name="v"})
+  restoreOperand:=typedIRRecoverMixedCloneIdent(t,pkg,&assertion.X)
+  reject("current-original-assertion-operand",restoreOperand)
   formalType,fo:=ast.Unparen(r.leaf.Decl.Type.Params.List[0].Type).(*ast.Ident)
   resultType,ro:=ast.Unparen(r.leaf.Decl.Type.Results.List[0].Type).(*ast.Ident)
   if !fo||!ro||formalType.Name!="I"||resultType.Name!="T"{t.Fatal("actual nonempty raw signature")}
@@ -407,6 +409,9 @@ func TestCNonemptyCapturedInterfaceComposition(t *testing.T){
      row.id.Name=original
      if verifyTypedIR(p)!=nil||!plan.formals.current(p,q)||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual composed lexical constraint restored")}
     }
+    restoreOperand:=typedIRRecoverMixedCloneIdent(t,pkg,&assertion.X)
+    originalRejected();restoreOperand();originalRestored()
+    t.Log("EXACT_COMPOSED_ORIGINAL_ASSERTION_OPERAND_RESTORED")
     t.Log("EXACT_COMPOSED_CURRENT_CONSTRAINT_AND_OPERAND_RESTORED")
     t.Log("EXACT_COMPOSED_CURRENT_SIGNATURE_SOURCE_RESTORED")
     resultTV,known:=pkg.Info.Types[assertion]

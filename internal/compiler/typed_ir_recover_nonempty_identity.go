@@ -262,7 +262,7 @@ func typedIRRecoverNonemptyIdentity(p *IRProgram,q *typedIRInterfacePlanner)(*ty
  if formalID.Name!=formalObj.Name()||formalID.Pos()!=formalObj.Pos()||pkg.Info.Defs[formalID]!=formalObj||!typedIRRecoverTransparentSame(formalObj.Type(),n)||b.locals[leaf.Instance][formalObj]!=formal{return fail()}
  formalTypeID,ok:=ast.Unparen(field.Type).(*ast.Ident);if !ok||formalTypeID.Name!=n.Obj().Name()||pkg.Info.Uses[formalTypeID]!=n.Obj(){return fail()}
  ftv,has:=pkg.Info.Types[formalTypeID];if !has||!ftv.IsType()||!typedIRRecoverTransparentSame(ftv.Type,n){return fail()}
- ret,ok:=leaf.Body.List[0].(*ast.ReturnStmt);if !ok||len(ret.Results)!=1{return fail()}
+ ret,ok:=leaf.Body.List[0].(*ast.ReturnStmt);if !ok||len(ret.Results)!=1||!typedIRRecoverCurrentSourceRole(p,pkg,ret){return fail()}
  exp,ok:=ast.Unparen(ret.Results[0]).(*ast.TypeAssertExpr);if !ok||exp.Type==nil{return fail()}
  fid,ok:=ast.Unparen(exp.X).(*ast.Ident);if !ok||!typedIRRecoverCurrentLexicalObjectUse(pkg,fid,formalObj){return fail()}
  expTV,has:=pkg.Info.Types[ast.Unparen(exp.Type)];if !has||!expTV.IsType()||!typedIRRecoverCapturedAssertionTypeUse(pkg,inst,exp.Type,expTV.Type){return fail()}

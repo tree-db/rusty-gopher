@@ -146,11 +146,12 @@ func typedIRRecoverMixedAssignedOccurrenceObserved(p *IRProgram,q *typedIRInterf
  if !ok||!typedIRRecoverCurrentLexicalObjectUse(pkg,anyID,types.Universe.Lookup("any")){return fail()}
  tv,has=info.Types[anyID]
  if !has||!tv.IsType()||!same(tv.Type,obj.Type()){return fail()}
+ if !typedIRRecoverCurrentSourceRole(p,pkg,assignment){return fail()}
  out,ok:=info.Defs[resultID].(*types.Var)
  if !ok||out==nil||out==obj||!typedIRRecoverCurrentLexicalObjectDef(pkg,resultID,out)||!same(out.Type(),want){return fail()}
  stage="actual sole immediate scalar println source"
  stmt,ok:=f.Body.List[assignOrdinal+1].(*ast.ExprStmt)
- if !ok{return fail()}
+ if !ok||!typedIRRecoverCurrentSourceRole(p,pkg,stmt){return fail()}
  print,ok=ast.Unparen(stmt.X).(*ast.CallExpr)
  if !ok||len(print.Args)!=1||print.Ellipsis.IsValid(){return fail()}
  pid,ok:=ast.Unparen(print.Fun).(*ast.Ident)

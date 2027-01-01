@@ -242,6 +242,31 @@ func typedIRRecoverMixedCloneLiteral(t *testing.T,pkg *Package,slot *ast.Expr)fu
  *slot=&borrowed
  return func(){*slot=original;delete(pkg.Info.Types,&borrowed)}
 }
+// Move (not just add) every original checked identifier row to a new
+// same-spelling/same-span occurrence in the exact parent expression slot.
+// Lexical, checked type and unchanged IR must not authorize this copy.
+func typedIRRecoverMixedCloneIdent(t *testing.T,pkg *Package,slot *ast.Expr)func(){
+ t.Helper()
+ if pkg==nil||pkg.Info==nil||slot==nil{t.Fatal("missing actual copied identifier slot")}
+ original,ok:=(*slot).(*ast.Ident)
+ if !ok||original==nil{t.Fatal("missing exact original identifier")}
+ info:=pkg.Info
+ def,defOK:=info.Defs[original];use,useOK:=info.Uses[original]
+ tv,tvOK:=info.Types[original]
+ if def==nil&&use==nil{t.Fatal("missing actual checked identifier row")}
+ borrowed:=*original
+ if defOK{delete(info.Defs,original);info.Defs[&borrowed]=def}
+ if useOK{delete(info.Uses,original);info.Uses[&borrowed]=use}
+ if tvOK{delete(info.Types,original);info.Types[&borrowed]=tv}
+ *slot=&borrowed
+ return func(){
+  *slot=original
+  delete(info.Defs,&borrowed);delete(info.Uses,&borrowed);delete(info.Types,&borrowed)
+  if defOK{info.Defs[original]=def}
+  if useOK{info.Uses[original]=use}
+  if tvOK{info.Types[original]=tv}
+ }
+}
 func typedIRRecoverMixedLiteralArgument(t *testing.T,body ast.Node,literal *ast.BasicLit)*ast.Expr{
  t.Helper();var slot *ast.Expr
  ast.Inspect(body,func(node ast.Node)bool{
@@ -391,6 +416,18 @@ func TestTypedIRCompleteMixedPartitionCentralSource(t *testing.T){
     matched(false);leaf.owner.Decl.Type=originalSignature;matched(true)
     originalRestore:=func(){t.Helper();if verifyTypedIR(p)!=nil||!plan.formals.current(p,q)||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual original occurrence inverse failed")}}
     originalRefused:=func(){t.Helper();if verifyTypedIR(p)!=nil||plan.formals.current(p,q)||plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("borrowed same-span original occurrence admitted")}}
+    restoreLeafOperand:=typedIRRecoverMixedCloneIdent(t,pkg,&assertion.X)
+    matched(false);restoreLeafOperand();matched(true)
+    t.Log("EXACT_CENTRAL_MIXED_ORIGINAL_ASSERTION_OPERAND_RESTORED")
+    if ordinary.assignment==nil||len(ordinary.assignment.Lhs)!=1||ordinary.print==nil||len(ordinary.print.Args)!=1{t.Fatal("actual assigned result and print")}
+    restoreAssignedResult:=typedIRRecoverMixedCloneIdent(t,pkg,&ordinary.assignment.Lhs[0])
+    if proof,ok:=typedIRRecoverMixedAssignedOccurrence(p,q,assignedAt);ok||proof!=nil{t.Fatal("borrowed assigned result acquired independent witness")}
+    originalRefused();restoreAssignedResult();originalRestore()
+    t.Log("EXACT_CENTRAL_MIXED_ORIGINAL_ASSIGNED_RESULT_RESTORED")
+    restoreAssignedPrint:=typedIRRecoverMixedCloneIdent(t,pkg,&ordinary.print.Args[0])
+    if proof,ok:=typedIRRecoverMixedAssignedOccurrence(p,q,assignedAt);ok||proof!=nil{t.Fatal("borrowed result print acquired independent witness")}
+    originalRefused();restoreAssignedPrint();originalRestore()
+    t.Log("EXACT_CENTRAL_MIXED_ORIGINAL_ASSIGNED_PRINT_RESTORED")
     restoreOrdinary:=typedIRRecoverMixedCloneLiteral(t,pkg,&ordinary.binding.Values[0])
     if proof,ok:=typedIRRecoverMixedAssignedOccurrence(p,q,assignedAt);ok||proof!=nil{t.Fatal("borrowed ordinary initializer acquired independent witness")}
     originalRefused();restoreOrdinary();originalRestore()

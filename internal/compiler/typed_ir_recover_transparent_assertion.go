@@ -142,7 +142,7 @@ func typedIRRecoverTransparentLeafProofNominalMode(p *IRProgram,q *typedIRInterf
     if row.ID!=slot||row.Object!=obj||row.Kind!=IRSymbolVar||row.Global||row.External||
         !typedIRRecoverTransparentSame(typedIRMethodSiteType(p,row.Type),formal){return fail()}
     ret,ok:=f.Body.List[0].(*ast.ReturnStmt)
-    if !ok||len(ret.Results)!=1{return fail()}
+    if !ok||len(ret.Results)!=1||!typedIRRecoverCurrentSourceRole(p,source,ret){return fail()}
     expr,ok:=ast.Unparen(ret.Results[0]).(*ast.TypeAssertExpr)
     if !ok||expr.Type==nil{return fail()}
     base,ok:=ast.Unparen(expr.X).(*ast.Ident)
