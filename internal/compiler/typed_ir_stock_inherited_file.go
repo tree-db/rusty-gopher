@@ -136,10 +136,6 @@ func prepareTypedIRInheritedFileNeutral(q *typedIRInterfacePlanner) (*typedIRInh
 			return nil, fmt.Errorf("different actual inherited File source root identifier")
 		}
 		r.allowed[role.source.Sel] = true
-		slot := g.caller.Places[role.place]
-		if err = q.recordStandardUse(g.caller.Package, slot.Symbol); err != nil {
-			return nil, err
-		}
 	}
 	if len(r.allowed) != 3 {
 		return nil, fmt.Errorf("different actual inherited File source root count")
@@ -168,6 +164,57 @@ func prepareTypedIRInheritedFileNeutral(q *typedIRInterfacePlanner) (*typedIRInh
 		return nil, fmt.Errorf("missing canonical inherited File nominal TypeIDs")
 	}
 	return r, nil
+}
+
+// Commit the three actual inherited root uses only after the ordinary
+// interface inventory's immutable-body validation and consumption.
+// Discovery owns method/type identity, never stock startup use.
+func (r *typedIRInheritedFileProvider) prepareUses(i *typedIRInterfaceInventory) error {
+	if r == nil {
+		return nil
+	}
+	if r.self != r || r.q == nil || r.q.inheritedFile != r || r.source == nil ||
+		r.flow == nil || i == nil || !i.finished || i.q != r.q ||
+		i.bindings != r.source.bindings || !r.q.inventoryPending ||
+		r.q.stock != nil || r.stock != nil || r.q.processStreams != nil ||
+		len(r.q.standardUses) != 0 {
+		return fmt.Errorf("different inherited File final inventory use phase")
+	}
+	if err := r.source.revalidate(); err != nil {
+		return err
+	}
+	if err := r.flow.revalidate(); err != nil {
+		return err
+	}
+	g, p := r.source.geometry, r.source.program
+	if g == nil || g.caller == nil || g.source == nil || g.source.Type == nil || p != r.q.program ||
+		p.SourcePackage(g.caller.Package) != g.source || p.packageIDs[g.source.Type] != g.caller.Package ||
+		g.caller.Package != r.sourceOwner || !typedIRProcessExitDirectImport(g.source, r.source.os) ||
+		p.packageIDs[r.source.os] != 0 || !p.StockPaths["os"] || len(g.roles) != 3 || len(r.allowed) != 3 {
+		return fmt.Errorf("different actual inherited File root use owner")
+	}
+	seen := map[IRSymbolID]bool{}
+	roots := make([]IRSymbolID, 0, 3)
+	for _, role := range g.roles {
+		if role.source == nil || !r.allowed[role.source.Sel] || role.place == 0 ||
+			int(role.place) >= len(g.caller.Places) {
+			return fmt.Errorf("different actual inherited File root use site")
+		}
+		slot := g.caller.Places[role.place]
+		if slot.Symbol == 0 || int(slot.Symbol) >= len(p.Symbols) || seen[slot.Symbol] ||
+			p.Symbols[slot.Symbol].Object != role.variable || role.variable == nil ||
+			role.variable.Pkg() != r.source.os {
+			return fmt.Errorf("different actual inherited File root use symbol")
+		}
+		seen[slot.Symbol] = true
+		roots = append(roots, slot.Symbol)
+	}
+	for _, symbol := range roots {
+		if err := r.q.recordStandardUse(g.caller.Package, symbol); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (r *typedIRInheritedFileProvider) method(d *typedIRDynamicType, m typedIRMethodBinding, declaring types.Type) (typedIRInheritedFileNativeMethod, error) {

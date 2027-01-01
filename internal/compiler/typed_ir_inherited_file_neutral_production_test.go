@@ -453,6 +453,40 @@ func TestTypedIRRetainedInheritedFileNeutralSource(t *testing.T) {
 	typedIRErrorsJoinRequireOrdinaryProfile(t, os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST") == "1")
 	for _, fixture := range []struct{ name, source string }{{"first", typedIRInheritedFileNeutralOne}, {"second", typedIRInheritedFileNeutralTwo}} {
 		t.Run(fixture.name, func(t *testing.T) {
+			// The real initial lowered inventory must retain no native
+			// import use. A copied premature use is not discovery authority.
+			phase := readableStraightActualSource(t, fixture.source)
+			bindings, phaseErr := prepareTypedIRReachableFunctions(phase)
+			if phaseErr != nil || bindings == nil {
+				t.Fatal("actual retained File inventory graph", phaseErr)
+			}
+			if phaseErr = lowerTypedIRInstances(phase, bindings); phaseErr != nil {
+				t.Fatal(phaseErr)
+			}
+			inventory, phaseErr := collectTypedIRInterfaceInventory(phase, bindings)
+			if phaseErr != nil || inventory == nil || inventory.q.inheritedFile == nil || len(inventory.q.standardUses) != 0 {
+				t.Fatal("different actual retained File discovery phase", phaseErr)
+			}
+			if phaseErr = inventory.validate(); phaseErr != nil {
+				t.Fatal(phaseErr)
+			}
+			candidate := inventory.q.inheritedFile
+			if phaseErr = candidate.prepareUses(inventory); phaseErr == nil || len(inventory.q.standardUses) != 0 {
+				t.Fatal("premature retained File startup use was admitted", phaseErr)
+			}
+			root := candidate.source.geometry.caller
+			role := candidate.source.geometry.roles[0]
+			if phaseErr = inventory.q.recordStandardUse(root.Package, root.Places[role.place].Symbol); phaseErr != nil {
+				t.Fatal("could not stage copied premature native use control", phaseErr)
+			}
+			if phaseErr = inventory.validate(); phaseErr == nil || !strings.Contains(phaseErr.Error(), "provisional native proof or startup use") {
+				t.Fatal("provisional startup use was accepted", phaseErr)
+			}
+			delete(inventory.q.standardUses, candidate.source.geometry.source.Type)
+			if phaseErr = inventory.validate(); phaseErr != nil {
+				t.Fatal("did not restore actual discovery inventory", phaseErr)
+			}
+
 			p := readableStraightActualSource(t, fixture.source)
 			q, s, err := typedIRErrorsJoinPrepareOrdinary(p)
 			if err != nil || q == nil || s == nil || q.inheritedFile == nil || q.processStreams != nil {
