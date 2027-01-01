@@ -149,7 +149,7 @@ type typedIRDirectUnsignedPrintfFrame struct {
 
 func (plan *typedIRDirectUnsignedPrintfEmission) frameProfile(e irRustEmitter) bool {
 	return plan != nil && e.directUnsignedPrintf == plan && plan.p == e.p && plan.q == e.interfaces && plan.q != nil && plan.q.processStreams == nil && e.fn != nil &&
-		e.identityPaths == nil && e.projectedArrayReads == nil && e.byteSkip == nil && e.byteRegion == nil && e.readonlyPointerFormals == nil &&
+		e.identityPaths == nil && e.projectedArrayReads == nil && e.byteSkip == nil && e.byteCapture == nil && e.byteRegion == nil && e.readonlyPointerFormals == nil &&
 		e.privatePointerLocals == nil && e.privateCallableLocals == nil && e.sharedPointers == nil && e.regionProof == nil &&
 		!e.parentHeader && !e.ordinaryRegion && !e.compoundChannelBox && !e.complexScalars && len(e.complexFmtBoxes[e.fn]) == 0 &&
 		e.recoverPlan == nil && e.fmtRecovery == nil && e.recoverInterfaceEmission == nil && e.negativeShift == nil &&
