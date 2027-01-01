@@ -1,0 +1,122 @@
+package commitlog
+
+import (
+	"bytes"
+	"errors"
+)
+
+// Qualification is a new ordinary caller of unchanged selected TreeDB
+// declarations. It is not part of the production TreeDB package.
+func Qualification() {
+	ops := []RawKVOperation{
+		{Op: RawKVOpSet, Key: []byte("k"), Value: []byte("v")},
+		{Op: RawKVOpDelete, Key: []byte("d"), Revision: 7},
+		{Op: RawKVOpSetRID, Key: []byte("r"), RID: 0x01020304},
+		{Op: RawKVOpSetMaterializedRID, Key: []byte("m"), RID: 0x11223344, Value: []byte("vv"), Revision: 9},
+		{Op: RawKVOpDeleteRange, Key: []byte("a"), Value: []byte("z")},
+	}
+	scan := rawKVOperationSliceScanner(ops)
+	plan, err := PlanRawKVBatchPayloadScan(scan)
+	println(1, err == nil, plan.Count, plan.PayloadLen, plan.EntryRevisions, plan.AllSetOps, plan.HasExternalRIDOp)
+	pieces := make([]byte, plan.PayloadLen)
+	var lengths [32]int
+	lengthCount := 0
+	at := 0
+	err = writeRawKVBatchPayloadPieces(plan, scan, func(part []byte) error {
+		// This qualification caller records at most 32 pieces. The
+		// original writer is still called unchanged and drives each row.
+		if lengthCount >= len(lengths) {
+			return ErrRecordTooLarge
+		}
+		copy(pieces[at:], part)
+		at += len(part)
+		lengths[lengthCount] = len(part)
+		lengthCount++
+		return nil
+	})
+	println(2, err == nil, at, lengthCount)
+	for i := 0; i < lengthCount; i++ {
+		print(lengths[i], " ")
+	}
+	println()
+	dst := make([]byte, plan.PayloadLen+16)
+	for i := range dst {
+		dst[i] = 255
+	}
+	n, err := writeRawKVBatchPayloadTo(dst[:plan.PayloadLen], plan, scan)
+	canaries := true
+	for _, b := range dst[plan.PayloadLen:] {
+		if b != 255 {
+			canaries = false
+		}
+	}
+	println(3, n, err == nil, bytes.Equal(dst[:n], pieces), canaries)
+	for _, b := range pieces {
+		print(int(b), " ")
+	}
+	println()
+
+	writerErr := errors.New("same")
+	otherErr := errors.New("same")
+	for failAt := 1; failAt <= lengthCount; failAt++ {
+		calls := 0
+		err = writeRawKVBatchPayloadPieces(plan, scan, func(part []byte) error {
+			calls++
+			if calls == failAt {
+				return writerErr
+			}
+			return nil
+		})
+		println(4, failAt, calls, err == writerErr, err != otherErr)
+	}
+
+	scanErr := errors.New("scan")
+	badScan := func(emit func(RawKVOperation) error) error {
+		if err := emit(ops[0]); err != nil {
+			return err
+		}
+		return scanErr
+	}
+	calls := 0
+	count := func(part []byte) error {
+		calls++
+		return nil
+	}
+	err = writeRawKVBatchPayloadPieces(plan, badScan, count)
+	println(5, err == scanErr, calls)
+	badPlan, err := PlanRawKVBatchPayloadScan(badScan)
+	println(6, err == scanErr, badPlan.Count, badPlan.PayloadLen)
+
+	calls = 0
+	err = writeRawKVBatchPayloadPieces(plan, rawKVOperationSliceScanner(ops[:4]), count)
+	println(7, err == ErrCorrupt, calls)
+	changed := make([]RawKVOperation, len(ops))
+	copy(changed, ops)
+	changed[0].Value = []byte("vv")
+	changedScan := rawKVOperationSliceScanner(changed)
+	calls = 0
+	err = writeRawKVBatchPayloadPieces(plan, changedScan, count)
+	println(8, err == ErrCorrupt, calls)
+	n, err = writeRawKVBatchPayloadTo(make([]byte, plan.PayloadLen), plan, changedScan)
+	println(9, err == ErrCorrupt, n)
+
+	err = writeRawKVBatchPayloadPieces(plan, scan, nil)
+	println(10, err == ErrCorrupt)
+	empty, err := PlanRawKVBatchPayloadScan(nil)
+	calls = 0
+	err = writeRawKVBatchPayloadPieces(empty, nil, count)
+	println(11, err == nil, empty.Count, empty.PayloadLen, calls)
+	calls = 0
+	err = writeRawKVBatchPayloadPieces(plan, nil, count)
+	println(12, err == ErrCorrupt, calls)
+
+	nilBound := rawKVOperationSliceScanner([]RawKVOperation{{Op: RawKVOpDeleteRange, Value: []byte("a")}})
+	rangePlan, err := PlanRawKVBatchPayloadScan(nilBound)
+	println(13, err == nil, rangePlan.Count, rangePlan.PayloadLen, rangePlan.EntryRevisions)
+	emptyBound := rawKVOperationSliceScanner([]RawKVOperation{{Op: RawKVOpDeleteRange, Value: []byte{}}})
+	_, err = PlanRawKVBatchPayloadScan(emptyBound)
+	println(14, err == ErrCorrupt)
+	reversed := rawKVOperationSliceScanner([]RawKVOperation{{Op: RawKVOpDeleteRange, Key: []byte("z"), Value: []byte("a")}})
+	_, err = PlanRawKVBatchPayloadScan(reversed)
+	println(15, err == ErrCorrupt)
+}

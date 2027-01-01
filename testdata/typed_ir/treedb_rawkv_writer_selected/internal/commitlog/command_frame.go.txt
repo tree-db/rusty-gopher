@@ -1,0 +1,489 @@
+package commitlog
+
+import (
+	"bytes"
+	"encoding/binary"
+)
+
+const (
+	rawKVBatchPayloadVersion              = uint16(1)
+	rawKVBatchPayloadVersionWithRevisions = uint16(4)
+	rawKVBatchHeaderSize                  = 2 + 4
+	rawKVOpHeaderSize                     = 1 + 4 + 4
+	rawKVOpRevisionHeaderSize             = rawKVOpHeaderSize + 8
+	rawKVNilRangeBoundLenUint32           = uint32(^uint32(0))
+)
+
+const maxCommandFrameUint32 = uint64(^uint32(0))
+
+type RawKVOp byte
+
+const (
+	RawKVOpSet RawKVOp = iota + 1
+	RawKVOpDelete
+	RawKVOpSetRID
+	RawKVOpDeleteRange
+	RawKVOpSetMaterializedRID
+)
+
+type RawKVOperation struct {
+	Op       RawKVOp
+	Key      []byte
+	Value    []byte
+	RID      uint64
+	Revision uint64
+}
+
+type RawKVBatchOperationScanner func(func(RawKVOperation) error) error
+
+type RawKVBatchPayloadPlan struct {
+	Count            int
+	PayloadLen       int
+	EntryRevisions   bool
+	AllSetOps        bool
+	HasExternalRIDOp bool
+}
+
+func EncodeRawKVBatchPayload(ops []RawKVOperation) ([]byte, error) {
+	scan := func(emit func(RawKVOperation) error) error {
+		for i := range ops {
+			if err := emit(ops[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	plan, err := PlanRawKVBatchPayloadScan(scan)
+	if err != nil {
+		return nil, err
+	}
+	return encodeRawKVBatchPayloadPlannedTo(nil, plan, scan)
+}
+
+func PlanRawKVBatchPayloadScan(scan RawKVBatchOperationScanner) (RawKVBatchPayloadPlan, error) {
+	plan := RawKVBatchPayloadPlan{PayloadLen: rawKVBatchHeaderSize, AllSetOps: true}
+	if scan == nil {
+		return plan, nil
+	}
+	if err := scan(func(op RawKVOperation) error {
+		keyBytes, valueBytes, err := rawKVOperationPayloadLens(&op)
+		if err != nil {
+			return err
+		}
+		if commandFrameIntExceedsUint32(plan.Count + 1) {
+			return ErrRecordTooLarge
+		}
+		if op.Op != RawKVOpSet {
+			plan.AllSetOps = false
+			if op.Op == RawKVOpSetRID || op.Op == RawKVOpSetMaterializedRID {
+				plan.HasExternalRIDOp = true
+			}
+		}
+		if op.Revision != 0 && !plan.EntryRevisions {
+			if plan.Count > (int(^uint(0)>>1)-plan.PayloadLen)/8 {
+				return ErrRecordTooLarge
+			}
+			plan.PayloadLen += plan.Count * 8
+			plan.EntryRevisions = true
+			if commandFrameIntExceedsUint32(plan.PayloadLen) {
+				return ErrRecordTooLarge
+			}
+		}
+		opHeaderSize := rawKVOperationHeaderSize(plan.EntryRevisions)
+		needed := opHeaderSize + keyBytes + valueBytes
+		if needed < opHeaderSize || plan.PayloadLen > int(^uint(0)>>1)-needed {
+			return ErrRecordTooLarge
+		}
+		plan.Count++
+		plan.PayloadLen += needed
+		if commandFrameIntExceedsUint32(plan.PayloadLen) {
+			return ErrRecordTooLarge
+		}
+		return nil
+	}); err != nil {
+		return RawKVBatchPayloadPlan{}, err
+	}
+	return plan, nil
+}
+
+func rawKVOperationHeaderSize(entryRevisions bool) int {
+	if entryRevisions {
+		return rawKVOpRevisionHeaderSize
+	}
+	return rawKVOpHeaderSize
+}
+
+func rawKVOperationPayloadLens(op *RawKVOperation) (keyBytes, valueBytes int, err error) {
+	if err := validateRawKVOperation(op); err != nil {
+		return 0, 0, err
+	}
+	keyBytes = len(op.Key)
+	valueBytes = len(op.Value)
+	if op.Op == RawKVOpSetRID {
+		valueBytes = 8
+	} else if op.Op == RawKVOpSetMaterializedRID {
+		if len(op.Value) > int(^uint(0)>>1)-8 {
+			return 0, 0, ErrRecordTooLarge
+		}
+		valueBytes = 8 + len(op.Value)
+	} else if op.Op == RawKVOpDeleteRange {
+		_, startBytes, err := rawKVRangeBoundEncodedLen(op.Key)
+		if err != nil {
+			return 0, 0, err
+		}
+		_, endBytes, err := rawKVRangeBoundEncodedLen(op.Value)
+		if err != nil {
+			return 0, 0, err
+		}
+		keyBytes = startBytes
+		valueBytes = endBytes
+	}
+	if commandFrameIntExceedsUint32(keyBytes) || commandFrameIntExceedsUint32(valueBytes) {
+		return 0, 0, ErrRecordTooLarge
+	}
+	return keyBytes, valueBytes, nil
+}
+
+func (plan RawKVBatchPayloadPlan) validate() error {
+	if plan.Count < 0 || plan.PayloadLen < rawKVBatchHeaderSize {
+		return ErrCorrupt
+	}
+	if commandFrameIntExceedsUint32(plan.Count) || commandFrameIntExceedsUint32(plan.PayloadLen) {
+		return ErrRecordTooLarge
+	}
+	if plan.Count == 0 && plan.PayloadLen != rawKVBatchHeaderSize {
+		return ErrCorrupt
+	}
+	if plan.Count > 0 && plan.PayloadLen == rawKVBatchHeaderSize {
+		return ErrCorrupt
+	}
+	return nil
+}
+
+func encodeRawKVBatchPayloadPlannedTo(dst []byte, plan RawKVBatchPayloadPlan, scan RawKVBatchOperationScanner) ([]byte, error) {
+	if err := plan.validate(); err != nil {
+		return nil, err
+	}
+	if cap(dst) < plan.PayloadLen {
+		dst = make([]byte, plan.PayloadLen)
+	} else {
+		dst = dst[:plan.PayloadLen]
+	}
+	if n, err := writeRawKVBatchPayloadTo(dst, plan, scan); err != nil {
+		return nil, err
+	} else if n != plan.PayloadLen {
+		return nil, ErrCorrupt
+	}
+	return dst, nil
+}
+
+func EncodeRawKVBatchPayloadPlanned(plan RawKVBatchPayloadPlan, scan RawKVBatchOperationScanner) ([]byte, error) {
+	return encodeRawKVBatchPayloadPlannedTo(nil, plan, scan)
+}
+
+func EncodeRawKVBatchPayloadPlannedTo(dst []byte, plan RawKVBatchPayloadPlan, scan RawKVBatchOperationScanner) ([]byte, error) {
+	return encodeRawKVBatchPayloadPlannedTo(dst, plan, scan)
+}
+
+func writeRawKVBatchPayloadPieces(plan RawKVBatchPayloadPlan, scan RawKVBatchOperationScanner, write func([]byte) error) error {
+	if err := plan.validate(); err != nil {
+		return err
+	}
+	if write == nil {
+		return ErrCorrupt
+	}
+	var header [rawKVBatchHeaderSize]byte
+	payloadVersion := rawKVBatchPayloadVersion
+	if plan.EntryRevisions {
+		payloadVersion = rawKVBatchPayloadVersionWithRevisions
+	}
+	binary.LittleEndian.PutUint16(header[0:2], payloadVersion)
+	binary.LittleEndian.PutUint32(header[2:6], uint32(plan.Count))
+	if err := write(header[:]); err != nil {
+		return err
+	}
+	if scan == nil {
+		if plan.Count != 0 {
+			return ErrCorrupt
+		}
+		return nil
+	}
+	count := 0
+	written := rawKVBatchHeaderSize
+	if err := scan(func(op RawKVOperation) error {
+		n, err := writeRawKVOperationPayloadPiecesWithRevisionFlag(op, plan.EntryRevisions, write)
+		if err != nil {
+			return err
+		}
+		count++
+		written += n
+		return nil
+	}); err != nil {
+		return err
+	}
+	if count != plan.Count || written != plan.PayloadLen {
+		return ErrCorrupt
+	}
+	return nil
+}
+
+func writeRawKVBatchPayloadTo(dst []byte, plan RawKVBatchPayloadPlan, scan RawKVBatchOperationScanner) (int, error) {
+	if err := plan.validate(); err != nil {
+		return 0, err
+	}
+	if len(dst) < plan.PayloadLen {
+		return 0, ErrCorrupt
+	}
+	payloadVersion := rawKVBatchPayloadVersion
+	if plan.EntryRevisions {
+		payloadVersion = rawKVBatchPayloadVersionWithRevisions
+	}
+	binary.LittleEndian.PutUint16(dst[0:2], payloadVersion)
+	binary.LittleEndian.PutUint32(dst[2:6], uint32(plan.Count))
+	if scan == nil {
+		if plan.Count != 0 {
+			return 0, ErrCorrupt
+		}
+		return rawKVBatchHeaderSize, nil
+	}
+	count := 0
+	written := rawKVBatchHeaderSize
+	if err := scan(func(op RawKVOperation) error {
+		n, err := writeRawKVOperationPayloadTo(dst[written:], op, plan.EntryRevisions)
+		if err != nil {
+			return err
+		}
+		count++
+		written += n
+		return nil
+	}); err != nil {
+		return 0, err
+	}
+	if count != plan.Count || written != plan.PayloadLen {
+		return 0, ErrCorrupt
+	}
+	return written, nil
+}
+
+func writeRawKVOperationPayloadTo(dst []byte, op RawKVOperation, entryRevisions bool) (int, error) {
+	keyBytes, valueBytes, err := rawKVOperationPayloadLens(&op)
+	if err != nil {
+		return 0, err
+	}
+	if op.Revision != 0 && !entryRevisions {
+		return 0, ErrCorrupt
+	}
+	keyLen := uint32(len(op.Key))
+	valueLen := uint32(len(op.Value))
+	if op.Op == RawKVOpSetRID {
+		valueLen = 8
+	} else if op.Op == RawKVOpSetMaterializedRID {
+		valueLen = uint32(valueBytes)
+	} else if op.Op == RawKVOpDeleteRange {
+		keyLen, _, err = rawKVRangeBoundEncodedLen(op.Key)
+		if err != nil {
+			return 0, err
+		}
+		valueLen, _, err = rawKVRangeBoundEncodedLen(op.Value)
+		if err != nil {
+			return 0, err
+		}
+	}
+	headerSize := rawKVOperationHeaderSize(entryRevisions)
+	needed := headerSize + keyBytes + valueBytes
+	if needed < headerSize || needed > len(dst) {
+		return 0, ErrCorrupt
+	}
+	dst[0] = byte(op.Op)
+	binary.LittleEndian.PutUint32(dst[1:5], keyLen)
+	binary.LittleEndian.PutUint32(dst[5:9], valueLen)
+	if entryRevisions {
+		binary.LittleEndian.PutUint64(dst[9:17], op.Revision)
+	}
+	off := headerSize
+	if len(op.Key) > 0 {
+		copy(dst[off:], op.Key)
+		off += len(op.Key)
+	}
+	switch op.Op {
+	case RawKVOpSetRID:
+		if off > len(dst) || len(dst)-off < 8 {
+			return 0, ErrCorrupt
+		}
+		binary.LittleEndian.PutUint64(dst[off:off+8], op.RID)
+		off += 8
+	case RawKVOpSetMaterializedRID:
+		if off > len(dst) || len(dst)-off < 8 {
+			return 0, ErrCorrupt
+		}
+		binary.LittleEndian.PutUint64(dst[off:off+8], op.RID)
+		off += 8
+		copy(dst[off:], op.Value)
+		off += len(op.Value)
+	default:
+		if len(op.Value) > 0 {
+			copy(dst[off:], op.Value)
+			off += len(op.Value)
+		}
+	}
+	if off != needed {
+		return 0, ErrCorrupt
+	}
+	return needed, nil
+}
+
+func writeRawKVOperationPayloadPiecesWithRevisionFlag(op RawKVOperation, entryRevisions bool, write func([]byte) error) (int, error) {
+	keyBytes, valueBytes, err := rawKVOperationPayloadLens(&op)
+	if err != nil {
+		return 0, err
+	}
+	if op.Revision != 0 && !entryRevisions {
+		return 0, ErrCorrupt
+	}
+	key := op.Key
+	value := op.Value
+	keyLen := uint32(len(key))
+	valueLen := uint32(len(value))
+	var ridBuf [8]byte
+	if op.Op == RawKVOpSetRID {
+		binary.LittleEndian.PutUint64(ridBuf[:], op.RID)
+		value = ridBuf[:]
+		valueLen = uint32(len(value))
+	} else if op.Op == RawKVOpSetMaterializedRID {
+		valueLen = uint32(valueBytes)
+	} else if op.Op == RawKVOpDeleteRange {
+		keyLen, _, err = rawKVRangeBoundEncodedLen(key)
+		if err != nil {
+			return 0, err
+		}
+		valueLen, _, err = rawKVRangeBoundEncodedLen(value)
+		if err != nil {
+			return 0, err
+		}
+	}
+	var header [rawKVOpRevisionHeaderSize]byte
+	header[0] = byte(op.Op)
+	binary.LittleEndian.PutUint32(header[1:5], keyLen)
+	binary.LittleEndian.PutUint32(header[5:9], valueLen)
+	headerSize := rawKVOperationHeaderSize(entryRevisions)
+	if entryRevisions {
+		binary.LittleEndian.PutUint64(header[9:17], op.Revision)
+	}
+	if err := write(header[:headerSize]); err != nil {
+		return 0, err
+	}
+	if len(key) > 0 {
+		if err := write(key); err != nil {
+			return 0, err
+		}
+	}
+	if op.Op == RawKVOpSetMaterializedRID {
+		binary.LittleEndian.PutUint64(ridBuf[:], op.RID)
+		if err := write(ridBuf[:]); err != nil {
+			return 0, err
+		}
+	}
+	if len(value) > 0 {
+		if err := write(value); err != nil {
+			return 0, err
+		}
+	}
+	return headerSize + keyBytes + valueBytes, nil
+}
+
+func validateRawKVOperation(op *RawKVOperation) error {
+	if op == nil {
+		return ErrCorrupt
+	}
+	if op.Op == RawKVOpDeleteRange {
+		if op.Revision != 0 {
+			return ErrCorrupt
+		}
+		return validateRawKVDeleteRangeBounds(op.Key, op.Value)
+	}
+	if op.Key == nil {
+		return ErrCorrupt
+	}
+	valueLen := len(op.Value)
+	if op.Op == RawKVOpSetRID {
+		if op.RID == 0 || len(op.Value) != 0 {
+			return ErrCorrupt
+		}
+		valueLen = 8
+	} else if op.Op == RawKVOpSetMaterializedRID {
+		if op.RID == 0 || op.Value == nil {
+			return ErrCorrupt
+		}
+		if len(op.Value) > int(^uint(0)>>1)-8 {
+			return ErrRecordTooLarge
+		}
+		valueLen = 8 + len(op.Value)
+	}
+	if commandFrameIntExceedsUint32(valueLen) {
+		return ErrRecordTooLarge
+	}
+	return validateRawKVOperationShape(op.Op, op.Key, valueLen)
+}
+
+func validateRawKVOperationShape(op RawKVOp, key []byte, valueLen int) error {
+	switch op {
+	case RawKVOpSet:
+		if key == nil {
+			return ErrCorrupt
+		}
+		return nil
+	case RawKVOpDelete:
+		if key == nil || valueLen != 0 {
+			return ErrCorrupt
+		}
+		return nil
+	case RawKVOpSetRID:
+		if key == nil || valueLen != 8 {
+			return ErrCorrupt
+		}
+		return nil
+	case RawKVOpSetMaterializedRID:
+		if key == nil || valueLen < 8 {
+			return ErrCorrupt
+		}
+		return nil
+	case RawKVOpDeleteRange:
+		// valueLen == -1 is the scanner's sentinel for a nil/unbounded end.
+		if valueLen < -1 {
+			return ErrCorrupt
+		}
+		return nil
+	default:
+		return ErrCorrupt
+	}
+}
+
+func validateRawKVDeleteRangeBounds(start, end []byte) error {
+	if start != nil && commandFrameIntExceedsUint32(len(start)) {
+		return ErrRecordTooLarge
+	}
+	if end != nil && commandFrameIntExceedsUint32(len(end)) {
+		return ErrRecordTooLarge
+	}
+	if start != nil && end != nil && bytes.Compare(start, end) >= 0 {
+		return ErrCorrupt
+	}
+	if start == nil && end != nil && len(end) == 0 {
+		return ErrCorrupt
+	}
+	return nil
+}
+
+func rawKVRangeBoundEncodedLen(bound []byte) (encoded uint32, bytesLen int, err error) {
+	if bound == nil {
+		return rawKVNilRangeBoundLenUint32, 0, nil
+	}
+	if commandFrameIntExceedsUint32(len(bound)) || uint32(len(bound)) == rawKVNilRangeBoundLenUint32 {
+		return 0, 0, ErrRecordTooLarge
+	}
+	return uint32(len(bound)), len(bound), nil
+}
+
+func commandFrameIntExceedsUint32(n int) bool {
+	return n < 0 || uint64(n) > maxCommandFrameUint32
+}

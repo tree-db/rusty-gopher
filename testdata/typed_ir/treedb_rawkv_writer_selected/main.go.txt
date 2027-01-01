@@ -1,0 +1,5 @@
+package main
+
+import "treedb.dev/internal/commitlog"
+
+func main() { commitlog.Qualification() }
