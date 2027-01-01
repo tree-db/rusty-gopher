@@ -355,7 +355,9 @@ func loadTypedIRWithPrivateSDKSourceSpecDiagnostic(src,selector,tests,externalMa
 	}
 	selectedSourceProfile:=sourceManifest!=""
 	if selectedSourceProfile&&(tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenanceProfile||localV3Pending){return nil,fmt.Errorf("explicit selected source dispositions require an ordinary command without maintenance, external, capsule or test authority")}
-	if tests!="omit"&&tests!="unit"{return nil,fmt.Errorf("typed-ir supports production commands or all original Test roots under --tests unit")}
+	exampleProof:=tests==typedIRExampleSourceProofMode
+	if exampleProof&&(externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||localV3Pending||maintenanceModules!=nil||sourceManifest!=""||ordinaryManifest!=""||allowArchives||owned!=nil||author||libraryDiagnostic!=nil||pureSDK||len(archiveDiagnostics)!=0){return nil,fmt.Errorf("private Example source proof requires ordinary local selection")}
+	if tests!="omit"&&tests!="unit"&&!exampleProof{return nil,fmt.Errorf("typed-ir supports production commands or all original Test roots under --tests unit")}
 	root,err:=filepath.Abs(src)
 	if err!=nil{return nil,err}
 	root,err=filepath.EvalSymlinks(root)
@@ -407,10 +409,10 @@ func loadTypedIRWithPrivateSDKSourceSpecDiagnostic(src,selector,tests,externalMa
 	// share a frozen Go launcher, without inheriting the external,
 	// maintenance or archive authority of fixedSourceProfile.
 	freezeSourceProfile:=fixedSourceProfile||pureSDK
-	if freezeSourceProfile||allowArchives{
+	if freezeSourceProfile||allowArchives||exampleProof{
 		envArgs=append(envArgs,"CGO_ENABLED","GOENV","GOPATH","GOMODCACHE","GOCACHE","GO111MODULE","GOFIPS140","GOCACHEPROG")
 	}
-	if capsulePlan!=nil||maintenanceProfile||selectedSourceProfile||ordinaryProfile||allowArchives||owned!=nil||pureSDK{envArgs=append(envArgs,"GODEBUG")}
+	if capsulePlan!=nil||maintenanceProfile||selectedSourceProfile||ordinaryProfile||allowArchives||owned!=nil||pureSDK||exampleProof{envArgs=append(envArgs,"GODEBUG")}
 	probe:=typedIRGoCommand(root,envArgs...)
 	raw,err:=typedIRGoCommandOutput(probe,"env")
 	if err!=nil{return nil,err}
@@ -423,6 +425,7 @@ func loadTypedIRWithPrivateSDKSourceSpecDiagnostic(src,selector,tests,externalMa
 	alternate,err:=typedIRHasAlternateSourceMetadata(environment.GOFLAGS)
 	if err!=nil{return nil,err}
 	if alternate{return nil,fmt.Errorf("typed-ir source overlays and alternate module files are not yet supported")}
+	if exampleProof&&(environment.GOVERSION!="go1.26.3"||environment.GOOS!="linux"||environment.GOARCH!="amd64"||environment.GOAMD64!="v1"||environment.GOFLAGS!=""||environment.GOEXPERIMENT!=""||environment.CGO_ENABLED!="0"||!typedIRExampleGOENVDisabled(probe.Env,environment.GOENV)||environment.GOPROXY!="off"||environment.GONOPROXY!="none"||environment.GOSUMDB!="off"||environment.GOVCS!="*:off"||environment.GOFIPS140!="off"||environment.GODEBUG!=""||environment.GOCACHEPROG!=""){return nil,fmt.Errorf("private Example source proof requires pinned ordinary local Go profile")}
 	var testingReceipt []byte
 	if tests=="unit"{testingReceipt,err=typedIRTestingProfile(environment.GOVERSION,environment.GOROOT);if err!=nil{return nil,err}}
 	// The shared memory/runtime ABI is first qualified for this Go target.
@@ -462,7 +465,7 @@ func loadTypedIRWithPrivateSDKSourceSpecDiagnostic(src,selector,tests,externalMa
 	if sizes.Sizeof(types.Typ[types.Uintptr])*8!=int64(intBits){return nil,fmt.Errorf("different Go uintptr target width")}
 
 	listArgs:=[]string{"list","-mod=readonly","-deps","-export","-compiled","-json"}
-	if tests=="unit"{listArgs=append(listArgs,"-test")}
+	if tests=="unit"||exampleProof{listArgs=append(listArgs,"-test")}
 	listArgs=append(listArgs,selector)
 	controlledArchiveDiscovery:=allowArchives&&typedIROrdinaryArchiveEligible(root,probe,environment)
     if len(archiveDiagnostics)==1&&archiveDiagnostics[0]!=nil&&archiveDiagnostics[0].opts.ArchiveModuleLimit!=0&&!controlledArchiveDiscovery{
@@ -484,6 +487,11 @@ func loadTypedIRWithPrivateSDKSourceSpecDiagnostic(src,selector,tests,externalMa
 	}else if controlledArchiveDiscovery{
 		// No archive candidate can start from legacy ambient selection.
 		// Both probes use the same captured, cache-only, GOENV=off launcher.
+		raw,err=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,probe.Env,listArgs...),"list")
+	}else if exampleProof{
+		// Use the same captured explicit GOENV=off launcher/environment
+		// that produced the verified empty effective GOENV, not a fresh
+		// ambient environment for the actual selected test variants.
 		raw,err=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,probe.Env,listArgs...),"list")
 	}else if libraryDiagnostic!=nil{
         var certified bool
@@ -571,7 +579,7 @@ func loadTypedIRWithPrivateSDKSourceSpecDiagnostic(src,selector,tests,externalMa
 		}
 	}
 	var selection *typedIRTestSelection
-	if tests=="unit"{
+	if tests=="unit"||exampleProof{
 		selection,err=prepareTypedIRTestSelection(list,dir)
 		if err!=nil{return nil,err}
 		l.logical=selection.logical
@@ -773,7 +781,10 @@ func loadTypedIRWithPrivateSDKSourceSpecDiagnostic(src,selector,tests,externalMa
 		p.externalValueStartup=externalValueStartup
 		if externalValueStartup!=nil{if err:=checkTypedIRExternalValueStartupSourceScope(p,externalValueStartup,localV3Pending);err!=nil{return nil,err}}
 	}
-	if selection!=nil{
+	if exampleProof{
+		p.exampleSourceProofMode=true
+		p.exampleSourceRoot,err=typedIRFindExampleSourceRoot(p,selection);if err!=nil{return nil,err}
+	}else if selection!=nil{
 		p.TestingGoVersion,p.TestingGoRoot,p.TestingProfile=environment.GOVERSION,environment.GOROOT,testingReceipt
 		testing,err:=l.external.Import("testing");if err!=nil{return nil,err}
 		if _,err=prepareTypedIRTestRoots(p,selection,testing);err!=nil{return nil,err}

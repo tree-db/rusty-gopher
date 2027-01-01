@@ -45,6 +45,8 @@ func verifyTypedIR(p *IRProgram) error {
 		if p.Entry!=0||r.Object==nil||!seen[r.Symbol]||!hasFile(r.File)||!hasPackage(r.Package)||p.Files[r.File].Package!=r.Package{return fmt.Errorf("invalid original typed Test root identity")}
 		fn:=p.Function(r.Symbol);if fn==nil||fn.File!=r.File||fn.Package!=r.Package||len(fn.Params)!=1||len(fn.Results)!=0{return fmt.Errorf("original Test root lost concrete source body")}
 	}
+	if p.exampleSourceProofMode!=(p.exampleSourceRoot!=nil){return fmt.Errorf("missing or unexpected private Example root")}
+	if p.exampleSourceRoot!=nil{if err:=p.exampleSourceRoot.rejoinConcrete(p);err!=nil{return err}}
 	if err:=verifyTypedIRManualProgram(p);err!=nil{return err}
 	if err:=verifyTypedIRManualLocalResourceProgram(p);err!=nil{return err}
 	if err:=p.verifyExternalManualProgram();err!=nil{return err}

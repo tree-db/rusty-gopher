@@ -411,7 +411,12 @@ func (e *irRustEmitter) interfaceStandardCall(i IRInstr)(string,bool,error){
         if !types.Identical(t,types.NewSlice(types.Universe.Lookup("any").Type())){
             return "",true,fmt.Errorf("native fmt print requires the checked []any argument")
         }
-        call=fmt.Sprintf("crate::go_interface_std::print_discard(&(%s).to_vec(),%t,crate::go_interface_std::FormatKeys { error: %s, stringer: %s, formatter: %s }).expect(\"unsupported Go default formatter\")",args[0],plan.kind==typedIRStdPrintln,irStdMethod(plan.errorMethod),irStdMethod(plan.stringer),irStdMethod(plan.formatter))
+        target:="crate::go_interface_std::print_discard"
+        if e.p.exampleCapture!=nil{
+            if err:=e.p.exampleCapture.reserve(e,i);err!=nil{return "",true,err}
+            target="crate::go_typed_example::print_discard"
+        }
+        call=fmt.Sprintf("%s(&(%s).to_vec(),%t,crate::go_interface_std::FormatKeys { error: %s, stringer: %s, formatter: %s }).expect(\"unsupported Go default formatter\")",target,args[0],plan.kind==typedIRStdPrintln,irStdMethod(plan.errorMethod),irStdMethod(plan.stringer),irStdMethod(plan.formatter))
     case typedIRStdSprint:
         if e.interfaces.stock==nil||!e.interfaces.stock.matches(e.p,e.interfaces)||len(i.Inputs)!=1{
             return "",true,fmt.Errorf("missing actual direct ordinary fmt.Sprint call receipt")
