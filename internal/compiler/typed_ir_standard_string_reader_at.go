@@ -396,9 +396,20 @@ func (q *typedIRInterfacePlanner) prepareStockIOReaderAtContract(b *typedIRInsta
             []types.Type{types.Typ[types.Int],types.Universe.Lookup("error").Type()}){
         return fmt.Errorf("different canonical io.ReaderAt signature")
     }
+    // Ownership is per importing package, not per candidate call. An
+    // embedded, captured or otherwise noncanonical receiver may precede the
+    // actual canonical witness in function order. Keep its refusal unless
+    // another independently checked occurrence in that same package proves
+    // ownership; never substitute a receiver shape for the shared dispatcher.
+    verified:=map[*types.Package]bool{}
+    firstRefusal:=map[*types.Package]error{}
+    refusalOrder:=[]*types.Package{}
+    reject:=func(owner *types.Package,err error){
+        if firstRefusal[owner]==nil{firstRefusal[owner]=err;refusalOrder=append(refusalOrder,owner)}
+    }
     for _,f:=range p.Functions{
         source:=p.SourcePackage(f.Package)
-        if source==nil||source.Type==nil||priorIO[source.Type]{continue}
+        if source==nil||source.Type==nil||priorIO[source.Type]||verified[source.Type]{continue}
         direct:=false
         for _,dep:=range source.Type.Imports(){if dep==pkg{direct=true;break}}
         if !direct{continue}
@@ -407,18 +418,23 @@ func (q *typedIRInterfacePlanner) prepareStockIOReaderAtContract(b *typedIRInsta
                 if i.Op!=IRCallInterface||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){continue}
                 selected,_:=p.Symbols[i.Symbol].Object.(*types.Func)
                 if selected==nil||selected.Origin()!=method.Origin(){continue}
+                if verified[source.Type]{continue}
                 call,err:=typedIRReaderAtDynamicPrecheck(q,b,f,i,method,named,sig)
-                if err!=nil{return irUnsupported(i.Span,"%s",err)}
+                if err!=nil{reject(source.Type,irUnsupported(i.Span,"%s",err));continue}
                 key:=typedIRReaderAtDemandedKey(q,i,method,sig)
-                if key==0{return irUnsupported(i.Span,"different actual canonical io.ReaderAt demanded key")}
+                if key==0{reject(source.Type,irUnsupported(i.Span,"different actual canonical io.ReaderAt demanded key"));continue}
                 proof,err:=typedIRCheckedDynamicFamilyInvocation(q,f,i,key,true)
-                if err!=nil{return irUnsupported(i.Span,"unproved ordinary canonical io.ReaderAt invocation: %s",err)}
+                if err!=nil{reject(source.Type,irUnsupported(i.Span,"unproved ordinary canonical io.ReaderAt invocation: %s",err));continue}
                 if proof==nil||proof.source!=call||proof.method!=key||!typedIRReaderAtIdentical(proof.receiverType,named)||!typedIRReaderAtIdentical(proof.signature,sig){
-                    return irUnsupported(i.Span,"different actual canonical io.ReaderAt invocation")
+                    reject(source.Type,irUnsupported(i.Span,"different actual canonical io.ReaderAt invocation"));continue
                 }
+                verified[source.Type]=true
                 if err=q.recordStandardUse(f.Package,p.SymbolID(obj));err!=nil{return err}
             }
         }
+    }
+    for _,owner:=range refusalOrder{
+        if !verified[owner]{return firstRefusal[owner]}
     }
     return nil
 }

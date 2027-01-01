@@ -67,8 +67,8 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s  %s\n' 'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
-            '6f308ca71bbfe2320175ebaeaad003297bf5fe83fa39684b64686e4b35e64844' scripts/verify/verify-typed-ir-readable.py \
-            '2559b2f57f58c836fe5921eaf1da10e396d239a495b5eac6b3bce6c369e13b47' scripts/verify/test_verify_typed_ir_readable_layout.py \
+            'bece33b065ebef8d38d16faa3e2ed2c9f4198a8e9098035e3702c80340097120' scripts/verify/verify-typed-ir-readable.py \
+            '9ebf5273652085f092075f9addf28db7bb19229ffe8369e0ad706ce52761f07a' scripts/verify/test_verify_typed_ir_readable_layout.py \
             'fa7a4bb49af7cfe1b55c9069bec9aff14da099e67615ddcce16b7d0c80ab32ed' scripts/verify/verify-typed-ir-stock-noop-receipt.py \
             '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py \
             'd258fd228dc6389243034820f0fa6fbe6172459b03f812b1985f5c11edb8b54a' scripts/verify/verify-typed-ir-manual-initializer.py \

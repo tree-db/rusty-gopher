@@ -24,6 +24,7 @@ type irRustEmitter struct {
 	fn *IRFunction
 	immediateSliceReads *typedIRImmediateSliceReadPlan // one actual ordinary emission; nil preserves old runtime
 	immediateFieldReads *typedIRImmediateFieldReadPlan // actual serial direct pointer-field value rows only
+	immediateFieldStores *typedIRImmediateFieldStorePlan // actual serial immediate discarded pointer-field Stores
 	readableLocals bool
 	readableStatics *typedIRReadableStaticNames // one immutable actual package census per emission
 	localTemplate *typedIRReadableLocalTemplate // one actual ordinary function only
@@ -742,6 +743,13 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 			return "",fmt.Errorf("different actual fixed dependency capsule caller emission")
 		}
 	}
+	if capture==nil&&external==nil&&capsule==nil {
+		if actions:=planTypedIRInitializerActions(e,fn);actions!=nil {
+			raw,err:=renderTypedIRInitializerActions(e,actions)
+			if err!=nil{return "",err}
+			return e.finishOrdinaryFunctionEmission(fn,raw)
+		}
+	}
 	var b strings.Builder
 	params,seen,err:=e.callableCaptureParams(fn)
 	if err!=nil{return "",err}
@@ -944,7 +952,12 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		raw,err=e.readableSlots.assemble(raw,localPreludeStart,localPrelude,e.local)
 		if err!=nil{return "",err}
 	}
+	return e.finishOrdinaryFunctionEmission(fn,raw)
+}
+
+func(e irRustEmitter) finishOrdinaryFunctionEmission(fn *IRFunction,raw string)(string,error){
 	if e.localTemplate!=nil{
+		var err error
 		raw,err=e.localTemplate.finish(e.p,fn,raw);if err!=nil{return raw,err}
 	}
 	if !e.recoverInterfaceEmission.finish(e.p,e.interfaces,e.recoverPlan,fn){return "",fmt.Errorf("different completed finite interface recovery emission snapshot")}
@@ -977,7 +990,6 @@ func emitTypedIRInitializedLibrary(p *IRProgram,interfaces *typedIRInterfacePlan
 
 func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterfacePlanner,diagnostics *typedIRDiagnosticTxn,library *typedIRInitializedLibraryPlan,maps ...*typedIRRustSourceMapCapture)error{
 	if p==nil||p.Compiler==nil{return fmt.Errorf("missing typed IR source")}
-	if p.Compiler.typedIRReadableLayoutReceipt&&(!p.Compiler.typedIRReadableLocals||!p.Compiler.typedIRReadableModules||p.pureSDKDiagnostic!=nil||p.exampleSourceProofMode||p.exampleSourceRoot!=nil){return fmt.Errorf("readable layout receipt requires an ordinary combined readable command")}
 	if p.exampleSourceProofMode||p.exampleSourceRoot!=nil{
 		if p.exampleCapture==nil||diagnostics!=nil||library!=nil||len(maps)!=0{return fmt.Errorf("private Example source proof cannot emit ordinary Rust")}
 		if err:=p.exampleCapture.start(p,interfaces);err!=nil{return err}
@@ -1081,6 +1093,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	e.ordinaryResource=ordinaryResource
 	if library==nil{e.immediateSliceReads=newTypedIRImmediateSliceReadPlan(e)}
 	if library==nil{e.immediateFieldReads=newTypedIRImmediateFieldReadPlan(e)}
+	if library==nil{e.immediateFieldStores=newTypedIRImmediateFieldStorePlan(e)}
 	c:=p.Compiler
 	out:=map[string][]byte{}
 	var root strings.Builder
@@ -1382,6 +1395,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	}
 	if err:=e.immediateSliceReads.finish(out);err!=nil{return err}
 	if err:=e.immediateFieldReads.finish(out);err!=nil{return err}
+	if err:=e.immediateFieldStores.finish(out);err!=nil{return err}
 	if sourceMap!=nil{
 		// Maintenance and authenticated archive source append their
 		// exact ownership receipts after ordinary emission. Finish the

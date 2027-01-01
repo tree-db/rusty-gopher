@@ -6,6 +6,7 @@ import (
     "go/types"
     "os"
     "path/filepath"
+    "strings"
     "testing"
 )
 
@@ -507,4 +508,84 @@ func TestTypedIRReaderAtOriginalTreeDBFieldReceipt(t *testing.T) {
     bad,refusal:=check();f.Places[pid]=prior
     restored,restoreErr:=check()
     if bad!=nil||refusal==nil||restored!=call||restoreErr!=nil{t.Fatal("original field copy/refusal/restore",refusal,restoreErr)}
+}
+
+func TestTypedIRReaderAtPackageWitnessOrder(t *testing.T) {
+    typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
+    const prefix=`package main
+import "io"
+type port interface{ io.ReaderAt }
+type reader struct{}
+func (*reader) ReadAt(p []byte,off int64)(int,error){
+    if len(p)==0{return 0,nil}
+    p[0]=byte(off);return 1,nil
+}
+func main(){
+    r:=&reader{}
+    var embedded port=r
+    p:=[]byte{9,9}
+    n,e:=embedded.ReadAt(p[0:1],23)
+    println(n,e==nil,p[0])
+`
+    for _,tc:=range []struct{name,suffix string;want bool}{
+        {"only-weak","}",false},
+        {"weak-then-canonical",`var direct io.ReaderAt=r
+n,e=direct.ReadAt(p[1:2],31)
+println(n,e==nil,p[1])
+}`,true},
+    }{t.Run(tc.name,func(t *testing.T){
+        p:=typedIRStringIndexTestProgram(t,prefix+tc.suffix)
+        q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
+        if !tc.want {
+            if e==nil{t.Fatal("unowned embedded call acquired io ownership")}
+            if !strings.Contains(e.Error(),"unproved current ordinary io.ReaderAt dynamic source edge"){t.Fatal("unexpected first refusal",e)}
+            return
+        }
+        if e!=nil||q==nil||stock==nil||stock.ioStartup==nil{t.Fatal("independent canonical witness after embedded call",e)}
+        if e=emitTypedIR(p,q);e!=nil{t.Fatal("shared dispatcher after actual witness",e)}
+    })}
+    t.Run("other-package-weak-only",func(t *testing.T){
+        dir:=t.TempDir()
+        if e:=os.Mkdir(filepath.Join(dir,"weak"),0700);e!=nil{t.Fatal(e)}
+        files:=map[string]string{
+            "go.mod":"module example.test/readeratorder\n\ngo 1.26.3\n",
+            "weak/weak.go":`package weak
+import "io"
+type port interface{io.ReaderAt}
+type reader struct{}
+func (*reader) ReadAt(p []byte,off int64)(int,error){
+    if len(p)==0{return 0,nil};p[0]=byte(off);return 1,nil
+}
+func Run(){
+    r:=&reader{}
+    var embedded port=r
+    p:=[]byte{9}
+    n,e:=embedded.ReadAt(p,23)
+    println(n,e==nil,p[0])
+}
+`,
+            "main.go":`package main
+import ("io";"example.test/readeratorder/weak")
+type reader struct{}
+func (*reader) ReadAt(p []byte,off int64)(int,error){
+    if len(p)==0{return 0,nil};p[0]=byte(off);return 1,nil
+}
+func main(){
+    r:=&reader{}
+    var direct io.ReaderAt=r
+    p:=[]byte{9}
+    n,e:=direct.ReadAt(p,31)
+    println(n,e==nil,p[0])
+    weak.Run()
+}
+`,
+        }
+        for path,raw:=range files{if e:=os.WriteFile(filepath.Join(dir,path),[]byte(raw),0600);e!=nil{t.Fatal(e)}}
+        p,e:=loadTypedIR(dir,".","omit")
+        if e!=nil||p==nil{t.Fatal("actual two-importer source failed before proof",e)}
+        _,_,e=typedIRErrorsJoinPrepareOrdinary(p)
+        if e==nil||!strings.Contains(e.Error(),"unproved current ordinary io.ReaderAt dynamic source edge"){
+            t.Fatal("canonical main witness incorrectly owns a different importing package, or unexpected first refusal",e)
+        }
+    })
 }

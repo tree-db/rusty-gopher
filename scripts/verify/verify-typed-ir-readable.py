@@ -515,6 +515,92 @@ def readable_rust_path_literal(text):
     return '"' + "".join(escaped) + '"'
 
 
+def readable_top_level_rust_tokens(raw):
+    """Scan only the Rust token structure needed for emitted module items.
+
+    Comments (including nested block comments), normal/byte/C/raw strings,
+    character literals and all nested delimiter groups are opaque to the
+    top-level matcher. No source text is executed or interpreted.
+    """
+    source = raw.decode("utf-8", "strict")
+    stack = [("", [])]
+    at = 0
+    while at < len(source):
+        ch = source[at]
+        if ch.isspace():
+            at += 1
+            continue
+        if source.startswith("//", at):
+            end = source.find("\n", at + 2)
+            at = len(source) if end < 0 else end + 1
+            continue
+        if source.startswith("/*", at):
+            depth = 1
+            at += 2
+            while depth and at < len(source):
+                if source.startswith("/*", at):
+                    depth += 1
+                    at += 2
+                elif source.startswith("*/", at):
+                    depth -= 1
+                    at += 2
+                else:
+                    at += 1
+            if depth:
+                raise RuntimeError("unterminated Rust block comment")
+            continue
+        start = at
+        raw_start = re.match(r'(?:br|cr|r)(#*)"', source[at:])
+        quoted = re.match(r'(?:b|c)?"', source[at:])
+        char = re.match(r"(?:b)?'(?:[^'\\\n\r]|\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|[^\n\r]))'", source[at:])
+        if raw_start:
+            stop = '"' + raw_start.group(1)
+            end = source.find(stop, at + raw_start.end())
+            if end < 0:
+                raise RuntimeError("unterminated Rust raw string")
+            at = end + len(stop)
+        elif quoted:
+            at += quoted.end()
+            while at < len(source) and source[at] != '"':
+                at += 2 if source[at] == '\\' else 1
+            if at >= len(source):
+                raise RuntimeError("unterminated Rust string")
+            at += 1
+        elif char:
+            at += char.end()
+        elif ch in "([{":
+            stack.append((ch, []))
+            at += 1
+            continue
+        elif ch in ")]}":
+            if len(stack) == 1 or stack[-1][0] != {")": "(", "]": "[", "}": "{"}[ch]:
+                raise RuntimeError("unbalanced Rust token groups")
+            opening, items = stack.pop()
+            stack[-1][1].append((opening, tuple(items)) if opening == "[" else (opening,))
+            at += 1
+            continue
+        else:
+            ident = re.match(r'(?:r#)?[^\W\d]\w*', source[at:])
+            at += ident.end() if ident else 1
+        stack[-1][1].append(source[start:at])
+    if len(stack) != 1:
+        raise RuntimeError("unterminated Rust token group")
+    return stack[0][1]
+
+
+def readable_module_items(raw, *, public, path=None):
+    tokens = readable_top_level_rust_tokens(raw)
+    prefix = ["pub", "mod"] if public else ["mod"]
+    if path is not None:
+        prefix = ["#", ("[", ("path", "=", readable_rust_path_literal(path))), *prefix]
+    return [tokens[index + len(prefix)]
+            for index in range(len(tokens) - len(prefix) - 1)
+            if tokens[index:index + len(prefix)] == prefix
+            and isinstance(tokens[index + len(prefix)], str)
+            and re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", tokens[index + len(prefix)])
+            and tokens[index + len(prefix) + 1] == ";"]
+
+
 def verify_readable_layout(generated, manifest):
     # The requested flag is not evidence. Authenticate the actual emitted
     # layout and its complete file mapping against the independently checked
@@ -537,7 +623,7 @@ def verify_readable_layout(generated, manifest):
             raise RuntimeError("duplicate or invalid readable package module")
         wrapper = generated / ("src/" + module + ".rs")
         if (wrapper.is_symlink() or not wrapper.is_file()
-                or root.count(("pub mod " + module + ";\n").encode()) != 1):
+                or readable_module_items(root, public=True).count(module) != 1):
             raise RuntimeError("missing actual readable root/wrapper module")
         packages[package] = module
         modules.add(module)
@@ -556,7 +642,7 @@ def verify_readable_layout(generated, manifest):
         counterpart = generated / rust
         if (not counterpart.resolve().is_relative_to(generated.resolve()) or counterpart.is_symlink()
                 or not counterpart.is_file()
-                or wrapper.read_bytes().count(('#[path = ' + readable_rust_path_literal(rust.removeprefix("src/")) + ']\nmod ' + parts[1] + ";\n").encode()) != 1):
+                or readable_module_items(wrapper.read_bytes(), public=False, path=rust.removeprefix("src/")).count(parts[1]) != 1):
             raise RuntimeError("missing actual readable wrapper/counterpart mapping")
         actual[go] = (rust, package)
         leaves.add(module)
@@ -572,6 +658,87 @@ def require_readable_linked_wrappers(generated, verified_layout, linked):
     for relative in ["src/main.rs", *verified_layout["wrapper_paths"]]:
         if Path(os.path.normpath(generated / relative)) not in linked:
             raise RuntimeError(f"actual readable root/wrapper not linked: {relative}")
+
+
+def selected_production_sources(raw, source, package_directory):
+    """Independently pin the native-selected local production file roster."""
+    data = raw.decode("utf-8", "strict")
+    decoder = json.JSONDecoder()
+    rows, at = [], 0
+    while at < len(data):
+        while at < len(data) and data[at].isspace():
+            at += 1
+        if at == len(data):
+            break
+        row, at = decoder.raw_decode(data, at)
+        if not isinstance(row, dict):
+            raise RuntimeError("invalid native production go list row")
+        rows.append(row)
+    selected, packages, root_count = {}, set(), 0
+    for row in rows:
+        if row.get("Error") or row.get("DepsErrors") or row.get("Incomplete"):
+            raise RuntimeError("incomplete native production package inventory")
+        if row.get("Standard") is True:
+            continue
+        directory, package = row.get("Dir"), row.get("ImportPath")
+        if not isinstance(directory, str) or not isinstance(package, str) or not package or package in packages:
+            raise RuntimeError("duplicate or incomplete native production package")
+        directory = Path(directory).resolve(strict=True)
+        if not directory.is_relative_to(source) or not directory.is_dir():
+            raise RuntimeError("native production inventory is outside the local module")
+        packages.add(package)
+        if directory == package_directory and not row.get("DepOnly"):
+            root_count += 1
+        files = row.get("GoFiles")
+        if not isinstance(files, list) or not files or row.get("CgoFiles"):
+            raise RuntimeError("missing exact ordinary native GoFiles inventory")
+        for name in files:
+            if not isinstance(name, str) or Path(name).name != name or not name.endswith(".go"):
+                raise RuntimeError("invalid native production source name")
+            physical = directory / name
+            if physical.is_symlink() or not physical.is_file():
+                raise RuntimeError("missing physical native production source")
+            relative = physical.relative_to(source).as_posix()
+            if relative in selected:
+                raise RuntimeError("duplicate native production source")
+            selected[relative] = (package, sha(physical))
+    if root_count != 1 or not selected:
+        raise RuntimeError("missing actual native selected entry package")
+    return selected
+
+
+def require_production_counterparts(manifest, selected):
+    actual = {}
+    for row in manifest["files"]:
+        if row.get("role") != "production" or row["go"] in actual:
+            raise RuntimeError("invalid or duplicate ordinary production counterpart")
+        actual[row["go"]] = (row["package"], row["sha256"])
+    if actual != selected:
+        raise RuntimeError("translator production inventory differs from independently selected GoFiles")
+
+
+def isolated_rust_environment(proof, rust_tools, empty_path, rust):
+    # Build and runtime never inherit Cargo wrappers, RUSTFLAGS, registry or
+    # user toolchain configuration. Existing absolute pinned tools remain.
+    home, cargo_home, tmp = proof / "rust-home", proof / "cargo-home", proof / "rust-tmp"
+    for directory in (home, cargo_home, tmp):
+        directory.mkdir()
+    build = {"PATH": str(rust_tools), "HOME": str(home), "CARGO_HOME": str(cargo_home),
+             "TMPDIR": str(tmp), "RUSTC": str(rust), "CARGO_NET_OFFLINE": "true",
+             "LANG": "C", "LC_ALL": "C"}
+    return build, build | {"PATH": str(empty_path)}
+
+
+def require_no_cargo_config(generated, clean):
+    # Cargo discovers project/ancestor config independently of CARGO_HOME.
+    # Refuse rather than silently override a wrapper or compiler selection.
+    for directory in [generated, *generated.parents, Path(clean["CARGO_HOME"])]:
+        config = directory / ".cargo"
+        candidates = [config / "config", config / "config.toml"]
+        if directory == Path(clean["CARGO_HOME"]):
+            candidates += [directory / "config", directory / "config.toml"]
+        if config.is_symlink() or any(path.exists() or path.is_symlink() for path in candidates):
+            raise RuntimeError("unexpected Cargo configuration in isolated readable replay")
 
 
 def main():
@@ -622,10 +789,7 @@ def main():
             raise RuntimeError(f"invalid Rust build tool: {name}")
         (rust_tools / name).symlink_to(real)
         selected_tools[name] = str(real)
-    clean = env.copy()
-    clean.update(PATH=str(rust_tools), RUSTC=str(rust),
-                 CARGO_NET_OFFLINE="true")
-    clean_run = clean | {"PATH": str(empty_path)}
+    clean, clean_run = isolated_rust_environment(proof, rust_tools, empty_path, rust)
     if shutil.which("go", path=clean["PATH"]) or shutil.which("go", path=clean_run["PATH"]):
         raise RuntimeError("Go must not be on the Rust build/run PATH")
     check = successful("rustc-version", [rust, "--version"], source, clean, proof)
@@ -657,6 +821,9 @@ def main():
                               args.package], source, env, proof)
         native_events = native_test_events(original.stdout, native_package)
     else:
+        listed = successful("native-production-package", [go, "list", "-deps", "-json", "-mod=readonly",
+                            args.package], source, env, proof)
+        selected = selected_production_sources(listed.stdout, source, package_directory)
         successful("native-build", [go, "build", "-mod=readonly", *oracle,
                                     "-trimpath", "-buildvcs=false", "-o", native,
                                     args.package], source, env, proof)
@@ -702,6 +869,7 @@ def main():
                 raise RuntimeError("Go source snapshot hash mismatch")
         else:
             raise RuntimeError("this local-module replay cannot independently locate all source counterparts")
+    require_production_counterparts(manifest, selected)
     verified_layout = verify_readable_layout(generated, manifest)
     target = proof / "target"
     test_roots = []
@@ -735,7 +903,9 @@ def main():
             build = [cargo, "build", "--locked", "--offline", "--target-dir", target]
         if mode == "release":
             build.append("--release")
+        require_no_cargo_config(generated, clean)
         compiled = successful(mode + "-build", build, generated, clean, proof)
+        require_no_cargo_config(generated, clean)
         if is_test:
             exe = test_executable(compiled.stdout, target, mode, harness)
             dependency = exe.with_suffix(".d")
@@ -781,6 +951,12 @@ def main():
     shutil.rmtree(target)
     if native.exists():
         native.unlink()
+    final_listed = successful("native-production-package-final", [go, "list", "-deps", "-json", "-mod=readonly",
+                              args.package], source, env, proof)
+    if selected_production_sources(final_listed.stdout, source, package_directory) != selected:
+        raise RuntimeError("native production selection changed during qualification")
+    require_production_counterparts(manifest, selected)
+    require_no_cargo_config(generated, clean)
     if verify_readable_layout(generated, manifest) != verified_layout:
         raise RuntimeError("actual readable layout receipt changed during qualification")
     (proof / "RESULT.json").write_text(json.dumps({
