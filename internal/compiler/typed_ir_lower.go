@@ -717,10 +717,12 @@ func(l *irASTLower) rangeStmt(x *ast.RangeStmt,label *types.Label){
     t:=l.goType(x.X)
     if t==nil{l.bad(x,"range expression has no checked type")}
     // The ordinary finite-complex storage scope does not grant range
-    // semantics. Check actual source type before a zero/index-only
-    // range becomes IRLen or a constant counted loop, possibly erasing
-    // the complex-bearing operand altogether. Ordinary len is unchanged.
-    if typedIRContainsComplex(t,map[types.Type]bool{}){
+    // semantics. Check actual source storage before a zero/index-only range
+    // becomes IRLen or a constant counted loop, possibly erasing the operand.
+    // Runtime interface method signatures alone are metadata, not storage;
+    // the independent dynamic payload/call and complex preparation proofs
+    // remain unchanged. Ordinary len is unchanged.
+    if typedIRRangePhysicalContainsComplex(t){
         l.bad(x,"typed complex values require the checked ordinary finite-storage and scalar-map ownership profile")
     }
     arity:=irRangeArity(x)
