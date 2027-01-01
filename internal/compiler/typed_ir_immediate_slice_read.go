@@ -82,6 +82,8 @@ type typedIRImmediateSliceReadPlan struct {
 	program *IRProgram
 	runtime string
 	used    int
+	rangeRuntime string // derived only from exact landed direct-read asset
+	rangeUsed int
 }
 
 func newTypedIRImmediateSliceReadPlan(e irRustEmitter) *typedIRImmediateSliceReadPlan {
@@ -133,7 +135,8 @@ func newTypedIRImmediateSliceReadPlan(e irRustEmitter) *typedIRImmediateSliceRea
 	if !ok {
 		return nil
 	}
-	return &typedIRImmediateSliceReadPlan{program: p, runtime: runtime}
+	rangeRuntime,_:=typedIRImmediateSliceRangeReadRuntime(runtime)
+	return &typedIRImmediateSliceReadPlan{program: p, runtime: runtime, rangeRuntime:rangeRuntime}
 }
 
 // The ordinary memory owner must already have successfully emitted the
@@ -186,16 +189,22 @@ func (s *typedIRImmediateSliceReadPlan) finish(out map[string][]byte) error {
 	if s == nil {
 		return nil
 	}
-	actual := 0
+	actual,actualRange := 0,0
 	for path, body := range out {
 		if strings.HasSuffix(path, ".rs") && path != "src/go_memory.rs" {
 			actual += len(typedIRImmediateSliceReadRow.FindAllIndex(body, -1))
+			actualRange += len(typedIRImmediateSliceRangeReadRow.FindAllIndex(body,-1))
 		}
 	}
-	if actual != s.used || string(out["src/go_memory.rs"]) != genericMemoryRuntime {
+	if actual != s.used || actualRange!=s.rangeUsed || string(out["src/go_memory.rs"]) != genericMemoryRuntime {
 		return fmt.Errorf("different final immediate slice read/runtime custody")
 	}
-	if actual != 0 {
+	if actualRange!=0{
+		if typedIRManualDigest([]byte(s.rangeRuntime))!=typedIRImmediateSliceRangeReadV1SHA{
+			return fmt.Errorf("changed versioned immediate slice range runtime")
+		}
+		out["src/go_memory.rs"]=[]byte(s.rangeRuntime)
+	}else if actual != 0 {
 		if typedIRManualDigest([]byte(s.runtime)) != typedIRImmediateSliceReadV1SHA {
 			return fmt.Errorf("changed versioned immediate slice read runtime")
 		}

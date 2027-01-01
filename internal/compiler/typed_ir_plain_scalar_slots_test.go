@@ -136,6 +136,21 @@ func main(){
  println(len(recycle(a,2)),len(recycle(b,2)))
 }
 `
+	const ordinaryRange="for _,n:=range s{sum+=n}"
+	if strings.Count(source,ordinaryRange)!=1{t.Fatal("missing exact ordinary range fixture")}
+	t.Run("ordinary-value-range",func(t *testing.T){
+		checkTypedIRPlainScalarSlotsGenericFrames(t,source,1)
+	})
+	t.Run("scalar-only-old-asset",func(t *testing.T){
+		// Preserve the same generic specializations and ordinary scalar
+		// operations, but remove the independent value-range candidate.
+		withoutRange:=strings.Replace(source,ordinaryRange,"for range s{sum++}",1)
+		checkTypedIRPlainScalarSlotsGenericFrames(t,withoutRange,0)
+	})
+}
+
+func checkTypedIRPlainScalarSlotsGenericFrames(t *testing.T,source string,wantRanges int) {
+	t.Helper()
 	p:=typedIRStringIndexTestProgram(t,source)
 	q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
 	if err!=nil||q==nil||q.familyBindings==nil||q.familyBindings.Graph==nil{
@@ -195,18 +210,36 @@ func main(){
 		old:=e.value(row.val)+" = ("+e.local(row.sym)+").load();"
 		native:=e.value(row.val)+" = "+e.local(row.sym)+".clone();"
 		if row.generic{
+			if len(typedIRImmediateSliceRangeReadRow.FindAllStringIndex(body,-1))!=0{
+				t.Fatal("concrete generic frame acquired a value-range fast path")
+			}
 			if strings.Count(body,old)!=1||strings.Contains(body,native){
 				t.Fatal("existing generic sampled scalar slot spelling changed",old)
 			}
-		}else if strings.Count(body,native)!=1||strings.Contains(body,old){
-			t.Fatal("actual ordinary peer did not retain the scalar fast path",native)
+		}else{
+			if strings.Count(body,native)!=1||strings.Contains(body,old){
+				t.Fatal("actual ordinary peer did not retain the scalar fast path",native)
+			}
+			if len(typedIRImmediateSliceRangeReadRow.FindAllStringIndex(body,-1))!=wantRanges{
+				t.Fatal("wrong actual range row count in ordinary peer",wantRanges)
+			}
 		}
 	}
-	// This separate actual source uses only a range and clear, not an
-	// immediate indexed slice load. Scalar slots alone must not select
-	// the versioned immediate-read runtime.
+	// The value-range asset is selected only by the genuine ordinary
+	// frame; scalar-only and generic frames cannot select it themselves.
 	if len(typedIRImmediateSliceReadRow.FindAllStringIndex(rust,-1))!=0||
-		string(p.Compiler.files["src/go_memory.rs"])!=genericMemoryRuntime{
-		t.Fatal("generic plus ordinary scalar-only proof changed the historical memory runtime")
+		len(typedIRImmediateSliceRangeReadRow.FindAllStringIndex(rust,-1))!=wantRanges{
+		t.Fatal("unexpected actual immediate read/range census",wantRanges)
+	}
+	want:=genericMemoryRuntime
+	if wantRanges!=0{
+		var ok bool
+		want,ok=typedIRImmediateSliceReadRuntime(want)
+		if !ok{t.Fatal("missing exact direct read runtime predecessor")}
+		want,ok=typedIRImmediateSliceRangeReadRuntime(want)
+		if !ok{t.Fatal("missing exact range runtime")}
+	}
+	if string(p.Compiler.files["src/go_memory.rs"])!=want{
+		t.Fatal("wrong exact memory runtime for actual scalar/range census",wantRanges)
 	}
 }
