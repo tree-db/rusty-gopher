@@ -195,6 +195,53 @@ def test_executable(raw, target, mode, harness):
     return path
 
 
+def ordinary_executable(raw, target, mode, generated):
+    # Cargo's executable .d identifies input files, not the actual bin
+    # crate root. Bind the fresh executable to the inspected root via
+    # Cargo's independently emitted compiler-artifact message.
+    main = generated / "src/main.rs"
+    if main.is_symlink() or not main.is_file() or main.resolve(strict=True) != main:
+        raise RuntimeError("missing physical inspected ordinary Rust crate root")
+    candidates, finished = [], []
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise RuntimeError("duplicate Cargo JSON artifact field")
+            result[key] = value
+        return result
+    for line in raw.split(b"\n"):
+        if not line.strip():
+            continue
+        event = json.loads(line, object_pairs_hook=unique_object)
+        if not isinstance(event, dict):
+            raise RuntimeError("invalid ordinary Cargo JSON message")
+        if event.get("reason") == "build-finished":
+            finished.append(event.get("success"))
+        if event.get("reason") != "compiler-artifact" or event.get("executable") is None:
+            continue
+        info, executable = event.get("target"), event.get("executable")
+        if (not isinstance(info, dict) or info.get("name") != "go2rust-output"
+                or info.get("kind") != ["bin"] or info.get("crate_types") != ["bin"]
+                or not isinstance(executable, str) or not executable
+                or event.get("fresh") is not False
+                or not isinstance(info.get("src_path"), str)):
+            raise RuntimeError("unexpected actual ordinary Cargo executable artifact")
+        source = Path(info["src_path"])
+        if not source.is_absolute() or source != main or source.resolve(strict=True) != main:
+            raise RuntimeError("Cargo did not compile the inspected ordinary Rust crate root")
+        candidates.append(Path(executable))
+    if len(candidates) != 1 or len(finished) != 1 or finished[0] is not True:
+        raise RuntimeError("Cargo did not finish one actual ordinary executable")
+    path = candidates[0]
+    expected = target / mode / "go2rust-output"
+    if (not path.is_absolute() or path != expected or path.is_symlink()
+            or not path.is_file() or path.resolve(strict=True) != path
+            or not os.access(path, os.X_OK)):
+        raise RuntimeError("invalid actual profile-specific ordinary Cargo executable")
+    return path
+
+
 def direct_rustc_test_sources(raw, dependency, executable, directory):
     # rustc 1.93.1 compiler/rustc_interface/src/passes.rs:
     # escape_dep_filename escapes spaces only (556-560), but each output
@@ -741,13 +788,20 @@ def selected_production_sources(raw, source, package_directory):
 
 
 def require_production_counterparts(manifest, selected):
+    # The Rust path is derived independently from the native-selected
+    # Go file path, not from either generated receipt or their agreement.
+    expected = {}
+    for go_path, (package, digest) in selected.items():
+        if not isinstance(go_path, str) or not go_path.endswith(".go"):
+            raise RuntimeError("invalid independently selected Go counterpart path")
+        expected[go_path] = (package, digest, "src/go/" + go_path[:-3] + ".rs")
     actual = {}
     for row in manifest["files"]:
         if row.get("role") != "production" or row["go"] in actual:
             raise RuntimeError("invalid or duplicate ordinary production counterpart")
-        actual[row["go"]] = (row["package"], row["sha256"])
-    if actual != selected:
-        raise RuntimeError("translator production inventory differs from independently selected GoFiles")
+        actual[row["go"]] = (row["package"], row["sha256"], row["rust"])
+    if actual != expected:
+        raise RuntimeError("translator production inventory differs from independently selected GoFiles/counterpart paths")
 
 
 def isolated_rust_environment(proof, rust_tools, empty_path, rust):
@@ -983,7 +1037,7 @@ def main():
             build = [cargo, "test", "--no-run", "--locked", "--offline",
                      "--test", "original_go", "--message-format=json", "--target-dir", target]
         else:
-            build = [cargo, "build", "--locked", "--offline", "--target-dir", target]
+            build = [cargo, "build", "--locked", "--offline", "--message-format=json", "--target-dir", target]
         if mode == "release":
             build.append("--release")
         require_no_cargo_config(generated, clean)
@@ -995,8 +1049,8 @@ def main():
             exe = test_executable(compiled.stdout, target, mode, harness)
             dependency = exe.with_suffix(".d")
         else:
-            exe = target / mode / "go2rust-output"
-            dependency = target / mode / "go2rust-output.d"
+            exe = ordinary_executable(compiled.stdout, target, mode, generated)
+            dependency = exe.with_suffix(".d")
         binaries[mode] = sha(exe)
         if not dependency.is_file():
             raise RuntimeError(f"missing {mode} rustc source dependency receipt")

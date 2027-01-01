@@ -67,8 +67,8 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s  %s\n' 'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
-            '977da9cbaa00be1a9d7189fa8246a49de46f425819a69c1430adce5c10fa1a39' scripts/verify/verify-typed-ir-readable.py \
-            '07ccbc9530f2bb951bd4bb44ee1eb3de4095443dc9b5dfc5c45d3a28e0d658f3' scripts/verify/test_verify_typed_ir_readable_layout.py \
+            'ae99e98f0e30110dca5366c6ea9bc540cc4923236f940fbb1d9d73e5576d41df' scripts/verify/verify-typed-ir-readable.py \
+            '41bc4ee7372babf6eb86b9731df151e3e8a414c59c5f2950a8deed26d138e39a' scripts/verify/test_verify_typed_ir_readable_layout.py \
             'fa7a4bb49af7cfe1b55c9069bec9aff14da099e67615ddcce16b7d0c80ab32ed' scripts/verify/verify-typed-ir-stock-noop-receipt.py \
             '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py \
             'd258fd228dc6389243034820f0fa6fbe6172459b03f812b1985f5c11edb8b54a' scripts/verify/verify-typed-ir-manual-initializer.py \

@@ -174,7 +174,7 @@ class ReadableReceiptTest(unittest.TestCase):
             selected = select(raw, source, source)
             self.assertEqual(set(selected), {"main.go", "dep/dep.go"})
             manifest = {"files": [{"go": name, "package": package, "sha256": digest,
-                                   "role": "production", "rust": "src/go/" + name + ".rs"}
+                                   "role": "production", "rust": "src/go/" + name[:-3] + ".rs"}
                                   for name, (package, digest) in selected.items()]}
             check(manifest, selected)
             for changed in (manifest["files"][:-1],
@@ -258,6 +258,102 @@ class ReadableReceiptTest(unittest.TestCase):
                 require(root, original, manifest_data)
             link.unlink()
             require(root, original, manifest_data)
+
+    def test_native_derived_counterpart_paths_reject_same_set_swap(self):
+        select = helpers["selected_production_sources"]
+        check = helpers["require_production_counterparts"]
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            source = base / "source"
+            (source / "dep").mkdir(parents=True)
+            (source / "main.go").write_text("package main\n")
+            (source / "dep/dep.go").write_text("package dep\n")
+            rows = [{"Dir": str(source / "dep"), "DepOnly": True,
+                     "ImportPath": "example.test/dep", "GoFiles": ["dep.go"]},
+                    {"Dir": str(source), "ImportPath": "example.test",
+                     "GoFiles": ["main.go"]}]
+            selected = select("\n".join(json.dumps(r) for r in rows).encode(), source, source)
+            manifest = {"files": [{"go": name, "package": pkg, "sha256": digest,
+                                   "role": "production", "rust": "src/go/" + name[:-3] + ".rs"}
+                                  for name, (pkg, digest) in selected.items()]}
+            generated = base / "generated"
+            (generated / "src/go/dep").mkdir(parents=True)
+            for path in ("src/go/main.rs", "src/go/dep/dep.rs"):
+                (generated / path).write_text("// actual counterpart\n")
+            (generated / "src/main.rs").write_text("pub mod app;\npub mod dep;\n")
+            wrappers = {"example.test": ("app", "main"), "example.test/dep": ("dep", "dep")}
+            def materialize(mapping):
+                receipt = {"schema": "go2rust-rust-layout/v1", "layout": "readable",
+                           "packages": [{"go_package": pkg, "rust_module": alias}
+                                        for pkg, (alias, _) in wrappers.items()], "files": []}
+                for row in mapping["files"]:
+                    alias, leaf = wrappers[row["package"]]
+                    (generated / ("src/" + alias + ".rs")).write_text(
+                        '#[path = "' + row["rust"].removeprefix("src/") + '"]\nmod ' + leaf + ';\n')
+                    receipt["files"].append({"go": row["go"], "rust": row["rust"],
+                                             "go_package": row["package"], "rust_module": alias + "::" + leaf})
+                (generated / "go2rust-rust-layout.json").write_text(json.dumps(receipt))
+                return verify(generated, mapping)
+            check(manifest, selected)
+            original = materialize(manifest)
+            linked = {generated / p for p in ("src/main.rs", "src/app.rs", "src/dep.rs",
+                                               "src/go/main.rs", "src/go/dep/dep.rs")}
+            require_linked(generated, original, linked)
+            swapped = copy.deepcopy(manifest)
+            x, y = swapped["files"]
+            x["rust"], y["rust"] = y["rust"], x["rust"]
+            # The generated receipts, physical wrapper paths and flat .d
+            # can agree after a copied swap. Native-derived identity cannot.
+            copied = materialize(swapped)
+            require_linked(generated, copied, linked)
+            with self.assertRaises(RuntimeError):
+                check(swapped, selected)
+            self.assertEqual(materialize(manifest), original)
+            check(manifest, selected)
+
+    def test_ordinary_cargo_artifact_binds_actual_inspected_crate_root(self):
+        check = helpers["ordinary_executable"]
+        dependency_sources = helpers["bound_dependency_sources"]
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            generated = base / "generated"
+            (generated / "src").mkdir(parents=True)
+            main = generated / "src/main.rs"
+            other = generated / "src/alternate.rs"
+            main.write_text("fn main() {}\n")
+            other.write_text('include!("main.rs");\n')
+            target = base / "target"
+            for mode in ("debug", "release"):
+                (target / mode).mkdir(parents=True)
+                exe = target / mode / "go2rust-output"
+                exe.write_bytes(b"test artifact")
+                exe.chmod(0o700)
+                artifact = {"reason": "compiler-artifact", "fresh": False,
+                            "target": {"name": "go2rust-output", "kind": ["bin"],
+                                       "crate_types": ["bin"], "src_path": str(main)},
+                            "executable": str(exe)}
+                finished = {"reason": "build-finished", "success": True}
+                def raw(events):
+                    return ("\n".join(json.dumps(row) for row in events) + "\n").encode()
+                actual = raw([artifact, finished])
+                self.assertEqual(check(actual, target, mode, generated), exe)
+                dep = exe.with_suffix(".d")
+                deps = (str(exe) + ": " + str(main) + " " + str(other) + "\n").encode()
+                dep.write_bytes(deps)
+                self.assertIn(main, dependency_sources(deps, dep, exe, generated))
+                alternate = copy.deepcopy(artifact)
+                alternate["target"]["src_path"] = str(other)
+                # Same executable and .d input paths, different target root.
+                with self.assertRaises(RuntimeError):
+                    check(raw([alternate, finished]), target, mode, generated)
+                self.assertIn(main, dependency_sources(deps, dep, exe, generated))
+                wrong_mode = dict(artifact, executable=str(target / "different" / "go2rust-output"))
+                for events in ([wrong_mode, finished], [artifact, artifact, finished],
+                               [artifact, dict(finished, success=False)], [artifact],
+                               [artifact, finished, finished]):
+                    with self.assertRaises(RuntimeError):
+                        check(raw(events), target, mode, generated)
+                    self.assertEqual(check(actual, target, mode, generated), exe)
 
 if __name__ == "__main__":
     unittest.main()
