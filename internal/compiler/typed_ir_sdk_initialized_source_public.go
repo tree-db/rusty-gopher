@@ -291,6 +291,8 @@ func(s *typedIRPureSDKDiagnosticSource)validateInitializedStagedPublication(p *I
 // snapshot again after it returns, before the final staged output validation.
 func(s *typedIRPureSDKDiagnosticSource)validateInitializedStagedSnapshot(p *IRProgram,stage string)error{
  if e:=p.checkSourceSnapshot();e!=nil{return e}
+ if s.initializedSelection==nil{return fmt.Errorf("missing actual selected SDK final caller module snapshot")}
+ if e:=typedIRSDKInitializedCompareCallerModules(s.initializedSelection.root,s.initializedSelection.callerModules);e!=nil{return e}
  return typedIRSDKInitializedStageFiles(stage,s.initializedPublication.final)
 }
 

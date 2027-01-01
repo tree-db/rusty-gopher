@@ -79,6 +79,7 @@ type irRustEmitter struct {
 	plainScalarSlots *typedIRPlainScalarSlots // one checked function frame only
 	plainByteHeaderSlots *typedIRPlainByteHeaderSlots // separately checked private by-value byte header formals
 	readonlyPointerFormals *typedIRReadonlyPointerFormalPlan // actual ordinary readonly by-value pointer carriers only
+	privatePointerLocals *typedIRPrivatePointerLocalPlan // actual ordinary private sampled local pointer carriers only
 	plainScalarBoolTemps *typedIRPlainScalarBoolTemps // exact private source/physical untyped boolean certificate
 	block IRBlockID
 	instructionIndex int
@@ -1146,6 +1147,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		e.plainScalarBoolTemps=prepareTypedIRPlainScalarBoolTemps(e)
 		if diagnostics==nil{e.byteRegion=prepareTypedIRByteRegionEmission(e)}
 		e.readonlyPointerFormals=prepareTypedIRReadonlyPointerFormals(e)
+		e.privatePointerLocals=prepareTypedIRPrivatePointerLocals(e)
 		// Region owns first refusal; pointer carriers retain their prior independent plan.
 		// Optional source-map capture is only a receipt, not an asset-selection condition.
 		if diagnostics==nil&&e.byteRegion==nil{e.identityPaths=newTypedIRIdentityPathPlan(e)}

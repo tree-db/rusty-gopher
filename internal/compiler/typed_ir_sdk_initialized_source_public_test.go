@@ -329,6 +329,30 @@ func TestTypedIRSDKSourcePackagePublicationFreshness(t *testing.T){
  if _,err:=os.Lstat(postDriverDst);!os.IsNotExist(err){t.Fatal("refused post-driver caller output published",err)}
  if p.checkSourceSnapshot()!=nil{t.Fatal("actual post-driver caller body inverse")}
  t.Log("SDK_SOURCE_PACKAGE_POST_DRIVER_CALLER restored=1")
+ // The final source-only snapshot must also retain the caller's physical
+ // module identity after the same external driver has returned.
+ callerSum:=filepath.Join(dir,"go.sum")
+ if _,err:=os.Lstat(callerSum);!os.IsNotExist(err){t.Fatal("expected absent owned caller sum",err)}
+ for _,fixture:=range []struct{name,path string;mutate,restore func()error}{
+  {"module",callerModule,func()error{return os.WriteFile(callerModule,olderModule,0600)},func()error{return os.WriteFile(callerModule,moduleRaw,0600)}},
+  {"sum",callerSum,func()error{return os.WriteFile(callerSum,[]byte("example.invalid/changed v0.0.0 h1:changed\n"),0600)},func()error{return os.Remove(callerSum)}},
+ }{
+  dst:=filepath.Join(t.TempDir(),"out");reached:=false
+  err:=p.Compiler.publishFilesCheckedStage(dst,"none",func(stage string)error{
+   if e:=s.validateInitializedPublicPublication(p,s.path,dst);e!=nil{return e}
+   if e:=s.recheckInitializedPublicSelection();e!=nil{return e}
+   if e:=fixture.mutate();e!=nil{return e}
+   reached=true
+   defer func(){if e:=fixture.restore();e!=nil{t.Fatal("could not restore actual post-driver module",fixture.name,e)}}()
+   if e:=p.checkSourceSnapshot();e!=nil{t.Fatal("unexpected Go source change",e)}
+   if e:=typedIRSDKInitializedStageFiles(stage,owner.final);e!=nil{t.Fatal("unexpected staged output change",e)}
+   return s.validateInitializedStagedSnapshot(p,stage)
+  })
+  if !reached||err==nil||!strings.Contains(err.Error(),"caller module")||!reflect.DeepEqual(p.Compiler.files,baseline){t.Fatal("accepted post-driver caller module change",fixture.name,err)}
+  if _,e:=os.Lstat(dst);!os.IsNotExist(e){t.Fatal("refused post-driver caller module output published",fixture.path,e)}
+  if e:=typedIRSDKInitializedCompareCallerModules(dir,selection.callerModules);e!=nil{t.Fatal("actual post-driver module inverse",fixture.name,e)}
+ }
+ t.Log("SDK_SOURCE_PACKAGE_POST_DRIVER_MODULE restored=2")
  if s.recheckInitializedPublicSelection()!=nil||s.validateInitializedPublicPublication(p,s.path,out)!=nil||!reflect.DeepEqual(p.Compiler.files,baseline){t.Fatal("actual caller selection/module inverse")}
  t.Log("SDK_SOURCE_PACKAGE_STAGED_COPIED restored=5 DRIVER_COPIED restored=2 SIBLING restored=1")
  t.Log("SDK_SOURCE_PACKAGE_CALLER_COPIED restored=2 CALLER_ACTUAL restored=3")
