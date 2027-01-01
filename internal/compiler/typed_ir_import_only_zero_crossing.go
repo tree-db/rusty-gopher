@@ -136,6 +136,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     // registry field must be absent for every dependency capsule.
     if s.atomics!=nil&&s.atomics.int32Plan!=nil{return nil,fmt.Errorf("actual direct int32 atomic provider is outside dependency capsule scope")}
     if s.waitGroup!=nil{return nil,fmt.Errorf("actual sync.WaitGroup provider is outside dependency capsule scope")}
+    if s.syncStartup!=nil{return nil,fmt.Errorf("actual represented sync startup action is outside dependency capsule scope")}
     // Direct process termination belongs only to the ordinary command
     // provider; this fixed capsule cannot observe or authorize it.
     if s.processExit!=nil{return nil,fmt.Errorf("actual os.Exit provider is outside dependency capsule scope")}
@@ -182,7 +183,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     knownStock:=map[string]bool{"program":true,"owner":true,"bindings":true,"profile":true,
         "ioStartup":true,"runtimeTarget":true,"errorWrapping":true,"noopStartup":true,"iterStartup":true,
         "pushIter":true,"sorts":true,"sortInts":true,"order":true,"bits":true,"mathPure":true,"bytesProvider":true,"stringIndex":true,"varints":true,
-        "slices":true,"endianUsed":true,"randUsed":true,"atomics":true,"utf8":true,"processExit":true,"flagBool":true,"waitGroup":true}
+        "slices":true,"endianUsed":true,"randUsed":true,"atomics":true,"utf8":true,"processExit":true,"flagBool":true,"waitGroup":true,"syncStartup":true}
     stockType:=reflect.TypeOf(*s)
     if stockType.NumField()!=len(knownStock){return nil,fmt.Errorf("unclassified prepared stock provider component")}
     for j:=0;j<stockType.NumField();j++{if !knownStock[stockType.Field(j).Name]{return nil,fmt.Errorf("unclassified prepared stock provider field")}}
