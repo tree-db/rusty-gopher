@@ -329,6 +329,7 @@ func typedIRExampleCoreCheckOutput(t *testing.T,generated string,source map[stri
     var root typedIRExampleCoreReceipt
     if err:=json.Unmarshal(typedIRExampleCoreRead(t,filepath.Join(generated,"go2rust-private-original-example.json")),&root);err!=nil{t.Fatal(err)}
     if root.Schema!="go2rust-private-original-example/v1"||root.Name!="Example"||root.Symbol==0||root.PrintSites==0{t.Fatal("different original Example root receipt",root)}
+    typedIRExampleRequireIterStartup(t,generated,root.Package)
     if original&&(root.Package!=typedIRCacheOriginalPackage+"_test"||root.Go!="cache/cache_test.go"||root.PrintSites!=5||
         root.ExpectedSHA256!=typedIRExampleCoreSHA([]byte(typedIRCacheOriginalTape))){t.Fatal("different actual original cache Example root receipt",root)}
     var manifest struct{Schema,Backend string;Files []Entry}

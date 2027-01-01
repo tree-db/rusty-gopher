@@ -1030,7 +1030,13 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		return fmt.Errorf("missing bound typed stock provider transaction")
 	}
 	if interfaces.stock!=nil&&len(interfaces.stock.initializationActions())!=0&&p.Entry==0&&len(p.TestRoots)==0&&library==nil{
-		return fmt.Errorf("prepared stock initialization requires an actual command or test entry")
+		// The only additional entry is the explicit sealed private
+		// Example harness, with its actual validated registered iter action.
+		if !p.exampleSourceProofMode||p.exampleCapture==nil||p.exampleCapture.iter==nil||
+			!p.exampleCapture.started||p.exampleCapture.finished{
+			return fmt.Errorf("prepared stock initialization requires an actual command or test entry")
+		}
+		if err:=p.exampleCapture.recheck(p,interfaces);err!=nil{return err}
 	}
 	if p.boundedSpreadAppend!=nil{
 		if p.boundedSpreadAppend.program!=p||p.boundedSpreadAppend.planner!=interfaces||p.Compiler.heapClasses!=""||len(p.boundedSpreadAppend.sites)==0{return fmt.Errorf("missing exact explicit bounded append emission owner")}

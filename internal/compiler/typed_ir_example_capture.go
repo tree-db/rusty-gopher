@@ -7,6 +7,7 @@ import (
     "go/ast"
     "go/types"
     "reflect"
+    "sort"
     "strings"
 )
 
@@ -21,6 +22,9 @@ type typedIRExampleCapturePlan struct {
     root *typedIRExampleSourceRoot
     stock *preparedTypedIRStock
     graph *typedIRInstanceGraph
+    iter *typedIRIterStartup
+    iterDue, initOrder []IRPackageID
+    startupWritten bool
     bodies []*IRFunction
     snapshots []IRFunction
     sites map[typedIRFmtSite]IRInstr
@@ -78,13 +82,85 @@ func typedIRExamplePrintSite(p *IRProgram,b *typedIRInstanceBindings,q *typedIRI
     return nil
 }
 
-func buildTypedIRExampleCapture(p *IRProgram,q *typedIRInterfacePlanner)(*typedIRExampleCapturePlan,error){
-    if p==nil || !p.exampleSourceProofMode || p.exampleSourceRoot==nil || !typedIRExampleRootScope(p) ||
-        q==nil || q.program!=p || q.stock==nil || !q.stock.matches(p,q) ||
-        q.familyBindings!=p.exampleSourceRoot.bindings || q.familyBindings==nil ||
-        q.inventoryPending || len(q.stock.initializationActions())!=0 {
-        return nil,fmt.Errorf("private Example capture requires same finalized ordinary source/stock transaction without pending startup actions")
+// Rejoin the exact ordinary dependency-first, import-path-ordered
+// source schedule. Do not infer it from the generated file ordering.
+func typedIRExampleInitOrder(p *IRProgram)([]IRPackageID,error){
+    if p==nil||len(p.InitPackages)!=len(p.Packages)-1{return nil,fmt.Errorf("different private Example source initialization order")}
+    candidates:=make([]IRPackageID,0,len(p.Packages)-1)
+    for i:=1;i<len(p.Packages);i++{
+        pkg:=p.Packages[i]
+        if pkg.ID!=IRPackageID(i)||pkg.Source==nil||pkg.Source.Type==nil||p.packageIDs[pkg.Source.Type]!=pkg.ID{
+            return nil,fmt.Errorf("different private Example source initialization package")
+        }
+        candidates=append(candidates,pkg.ID)
     }
+    sort.Slice(candidates,func(i,j int)bool{return p.Packages[candidates[i]].Path<p.Packages[candidates[j]].Path})
+    seen:=map[IRPackageID]bool{}
+    var order []IRPackageID
+    for len(order)<len(candidates){
+        found:=false
+        for _,id:=range candidates{
+            if seen[id]{continue}
+            ready:=true
+            for _,dep:=range p.Packages[id].Source.Type.Imports(){
+                if dep==nil{return nil,fmt.Errorf("different private Example source initialization import")}
+                if child:=p.packageIDs[dep];child!=0&&!seen[child]{ready=false;break}
+            }
+            if ready{seen[id]=true;order=append(order,id);found=true;break}
+        }
+        if !found{return nil,fmt.Errorf("different private Example source initialization order")}
+    }
+    if !reflect.DeepEqual(order,p.InitPackages){return nil,fmt.Errorf("different private Example source initialization order")}
+    return order,nil
+}
+
+// The genuine fmt closure includes the existing independently
+// prepared iter allocation (fmt -> internal/fmtsort -> slices -> iter).
+// Accept that one already issued stock action, never a generic action
+// list, a missing action, a direct iterator provider, or an unowned effect.
+func typedIRExampleIterAction(p *IRProgram,q *typedIRInterfacePlanner,actions []typedIRStockStartupAction)(*typedIRIterStartup,[]IRPackageID,error){
+    if p==nil||q==nil||q.program!=p||q.stock==nil||!q.stock.matches(p,q){
+        return nil,nil,fmt.Errorf("different private Example stock startup owner")
+    }
+    if _,err:=typedIRExampleInitOrder(p);err!=nil{return nil,nil,err}
+    due,err:=typedIRIterDuePackages(p)
+    if err!=nil{return nil,nil,err}
+    if len(due)==0{
+        if len(actions)!=0||q.stock.iterStartup!=nil{return nil,nil,fmt.Errorf("unexpected private Example stock startup action")}
+        return nil,nil,nil
+    }
+    if len(actions)!=1||q.stock.iterStartup==nil{return nil,nil,fmt.Errorf("missing exact private Example iter startup action")}
+    action,ok:=actions[0].(*typedIRIterStartup)
+    if !ok||action==nil||action!=q.stock.iterStartup||action.stock!=q.stock||action.facts==nil{
+        return nil,nil,fmt.Errorf("different private Example iter startup action owner")
+    }
+    if len(action.dependencies)!=0||len(action.facts.typeUses)!=0{
+        return nil,nil,fmt.Errorf("private Example iter startup cannot own direct iterator operations")
+    }
+    if !reflect.DeepEqual(due,action.due){return nil,nil,fmt.Errorf("different private Example iter startup due order")}
+    owner,err:=action.startupOwner(p,q)
+    if err!=nil{return nil,nil,err}
+    if owner==nil||owner!=action.facts.stock||owner.Path()!="iter"||p.packageIDs[owner]!=0{
+        return nil,nil,fmt.Errorf("different private Example canonical iter startup owner")
+    }
+    if err:=action.revalidate();err!=nil{return nil,nil,err}
+    return action,append([]IRPackageID(nil),due...),nil
+}
+
+func buildTypedIRExampleCapture(p *IRProgram,q *typedIRInterfacePlanner)(*typedIRExampleCapturePlan,error){
+    if p==nil || !p.exampleSourceProofMode || p.exampleSourceRoot==nil || !typedIRExampleRootScope(p) {
+        return nil,fmt.Errorf("private Example capture requires same finalized ordinary source root")
+    }
+    if q==nil || q.program!=p || q.stock==nil || !q.stock.matches(p,q) {
+        return nil,fmt.Errorf("private Example capture requires same finalized ordinary stock transaction")
+    }
+    if q.familyBindings!=p.exampleSourceRoot.bindings || q.familyBindings==nil || q.inventoryPending {
+        return nil,fmt.Errorf("private Example capture requires same finalized ordinary bound inventory")
+    }
+    iter,due,err:=typedIRExampleIterAction(p,q,q.stock.initializationActions())
+    if err!=nil{return nil,err}
+    order,err:=typedIRExampleInitOrder(p)
+    if err!=nil{return nil,err}
     r:=p.exampleSourceRoot
     if err:=r.rejoinConcrete(p);err!=nil{return nil,err}
     b:=q.familyBindings
@@ -115,6 +191,7 @@ func buildTypedIRExampleCapture(p *IRProgram,q *typedIRInterfacePlanner)(*typedI
     }
     if err:=verifyTypedIR(p);err!=nil{return nil,err}
     t:=&typedIRExampleCapturePlan{p:p,q:q,b:b,root:r,stock:q.stock,graph:b.Graph,
+        iter:iter,iterDue:due,initOrder:append([]IRPackageID(nil),order...),
         sites:map[typedIRFmtSite]IRInstr{},emitted:map[typedIRFmtSite]bool{}}
     for _,f:=range p.Functions{
         if f==nil || f.InitOwner || f.ManualAdapter!=0 || f.localResource!=nil{
@@ -166,8 +243,12 @@ func(t *typedIRExampleCapturePlan) recheck(p *IRProgram,q *typedIRInterfacePlann
         q.familyBindings!=t.b||t.b.Graph!=t.graph||p.exampleSourceRoot!=t.root{
         return fmt.Errorf("different private Example capture transaction")
     }
+    if !reflect.DeepEqual(p.InitPackages,t.initOrder){return fmt.Errorf("different finalized private Example initialization order")}
     now,err:=buildTypedIRExampleCapture(p,q)
     if err!=nil{return err}
+    if now.iter!=t.iter||!reflect.DeepEqual(now.iterDue,t.iterDue)||!reflect.DeepEqual(now.initOrder,t.initOrder){
+        return fmt.Errorf("different finalized private Example iter startup transaction")
+    }
     if len(now.bodies)!=len(t.bodies){return fmt.Errorf("different actual private Example body roster")}
     for j,f:=range now.bodies{if f!=t.bodies[j]{return fmt.Errorf("different actual private Example body identity")}}
     if !reflect.DeepEqual(now.snapshots,t.snapshots)||
@@ -199,8 +280,18 @@ func(t *typedIRExampleCapturePlan) reserve(e irRustEmitter,i IRInstr)error{
 func(t *typedIRExampleCapturePlan) writeMain(e irRustEmitter,root *strings.Builder)error{
     if !t.started || t.finished || len(t.emitted)!=len(t.sites){return fmt.Errorf("missing complete private Example capture render")}
     if err:=t.recheck(e.p,e.interfaces);err!=nil{return err}
+    if t.startupWritten{return fmt.Errorf("duplicate private Example startup schedule")}
     root.WriteString("fn main() {\n")
+    start:=root.Len()
     if err:=e.writePackageInitializers(root);err!=nil{return err}
+    want:=""
+    if t.iter!=nil{
+        var err error
+        want,err=t.iter.startupCode(e)
+        if err!=nil{return err}
+    }
+    if root.String()[start:]!=want{return fmt.Errorf("different actual private Example startup schedule")}
+    t.startupWritten=true
     fmt.Fprintf(root,"    crate::go_typed_example::run(|| %s(), %s, %s, %s, %d, %s);\n}\n",
         e.symbol(t.root.symbol),rustByteLiteral(strings.TrimSpace(t.root.expected)),
         quote(t.p.Packages[t.root.pkg].Path),quote(t.p.Files[t.root.file].Path),
@@ -209,8 +300,11 @@ func(t *typedIRExampleCapturePlan) writeMain(e irRustEmitter,root *strings.Build
 }
 
 func(t *typedIRExampleCapturePlan) finish(out map[string][]byte)error{
-    if !t.started||t.finished||len(t.emitted)!=len(t.sites){return fmt.Errorf("incomplete private Example capture")}
+    if !t.started||t.finished||!t.startupWritten||len(t.emitted)!=len(t.sites){return fmt.Errorf("incomplete private Example capture")}
     if err:=t.recheck(t.p,t.q);err!=nil{return err}
+    _,asset:=out["src/go_iter_startup.rs"]
+    _,receipt:=out["go2rust-stock-iter-init.json"]
+    if (t.iter!=nil)!=asset || asset!=receipt{return fmt.Errorf("different actual private Example stock startup assets")}
     r:=t.root
     row:=struct{
         Schema string `json:"schema"`
