@@ -241,6 +241,9 @@ func (e irRustEmitter) memoryPlace(id IRPlaceID) (string, bool, error) {
 			}
 			return e.symbol(place.Symbol) + ".with(|slot| slot.clone())", true, nil
 		}
+		if e.plainScalarSlots.owns(e.p,e.fn,place.Symbol) {
+			return "", false, nil
+		}
 		if !e.memoryUsesPlaces() {
 			return "", false, nil
 		}
@@ -986,6 +989,9 @@ func (e irRustEmitter) memoryZero(id IRTypeID) (string, bool, error) {
 }
 
 func (e irRustEmitter) memorySlotInit(id IRSymbolID, value string) (string, bool, error) {
+	if e.plainScalarSlots.owns(e.p,e.fn,id) {
+		return "", false, nil
+	}
 	if !e.memoryUsesPlaces() {
 		return "", false, nil
 	}

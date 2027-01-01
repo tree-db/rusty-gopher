@@ -71,6 +71,8 @@ type irRustEmitter struct {
 	focusedFunctionClosure *typedIRFocusedLocalFunctionClosure // exact private two-owner stock preparation sites only
 	focusedClosureNilPredicate *typedIRFocusedClosureNilPredicate // exact private root canonical error nil site only
 	focusedRootCutFragment *typedIRFocusedRootCutFragment // explicit disposable root and independently typed cut trait only
+	plainScalarEnabled bool // actual serial ordinary whole-command scope
+	plainScalarSlots *typedIRPlainScalarSlots // one checked function frame only
 	block IRBlockID
 	instructionIndex int
 }
@@ -700,6 +702,7 @@ func(e irRustEmitter) functionWithEmissions(fn *IRFunction,capture *typedIRManua
 func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typedIRManualInitEmission,external *typedIRExternalCallEmission,capsule *typedIRDependencyCapsuleCallEmission)(string,error){
 	if e.recoverInterfaceEmission!=nil{return "",fmt.Errorf("different nested finite interface recovery emission")}
 	e.fn=fn
+	e.plainScalarSlots=prepareTypedIRPlainScalarSlots(e)
 	var err error
 	e.recoverInterfaceEmission,err=beginTypedIRRecoverInterfaceEmission(e.p,e.interfaces,e.recoverPlan,fn,e.recoverInterfaceBuilds)
 	if err!=nil{return "",err}
@@ -1088,6 +1091,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if ordinaryResource!=nil{if err:=ordinaryResource.appendEarly(e,&root,out);err!=nil{return err}}
 	out["src/go_string_range.rs"]=[]byte(genericStringRangeRuntime())
 	out["src/go_exit.rs"]=typedIRGoexitRuntime
+	if library==nil{e.plainScalarEnabled=typedIRPlainScalarCommand(e)}
 	if e.recoverPlan!=nil||e.fmtRecovery!=nil{root.WriteString("mod go_recover;\n");out["src/go_recover.rs"]=[]byte(typedIRRecoverRuntime)}
 	testMode:=len(p.TestRoots)!=0
 	if testMode{
