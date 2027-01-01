@@ -22,8 +22,8 @@ func typedIRLargeInitFixture()map[string]string{
 		for j:=0;j<128;j++{fmt.Fprintf(out,"%d,",n*128+j)}
 		out.WriteString("}\n")
 	}
-	a.WriteString("type Row struct { V int; W [2]int }\nvar root = &Row{V:3,W:[2]int{4,5}}\nvar other = &Row{V:3,W:[2]int{4,5}}\n")
-	b.WriteString("var alias = root\nvar samples = []*Row{root,other}\nvar lookup = map[string]*Row{\"root\":root,\"other\":other}\n")
+	a.WriteString("type Row struct { V int; W [2]int }\nvar alias = root\nvar root = &Row{V:3,W:[2]int{4,5}}\nvar other = &Row{V:3,W:[2]int{4,5}}\n")
+	b.WriteString("var samples = []*Row{root,other}\nvar lookup = map[string]*Row{\"root\":root,\"other\":other}\n")
 	b.WriteString("func main(){alias.V=17; println(a0[2],a47[127],samples[0].V,other.V,lookup[\"root\"]==root,root!=other)}\n")
 	return map[string]string{"go.mod":"module example.test/largeinit\n\ngo 1.23\n","a.go":a.String(),"b.go":b.String()}
 }
@@ -109,6 +109,22 @@ func TestTypedIRLargeOrdinaryInitializerActionEmission(t *testing.T){
 			if actions==nil||len(actions.actions)!=53||len(f.Values)-1<typedIRInitializerActionThreshold{
 				t.Fatalf("actual large source owner not eligible: values=%d init=%d",len(f.Values)-1,len(p.Packages[f.Package].InitOrder))
 			}
+			// The fixture deliberately declares alias before root. The checked
+			// dependency order, rather than lexical declaration order, must
+			// initialize root first; the actual linked mutation through alias
+			// in the other test observes the resulting shared pointer.
+			pkg:=p.Packages[f.Package]
+			alias,aliasOK:=pkg.Source.Type.Scope().Lookup("alias").(*types.Var)
+			root,rootOK:=pkg.Source.Type.Scope().Lookup("root").(*types.Var)
+			if !aliasOK||!rootOK||alias==nil||root==nil||!alias.Pos().IsValid()||!root.Pos().IsValid()||alias.Pos()>=root.Pos(){t.Fatal("fixture lost lexical alias-before-root order")}
+			aliasIndex,rootIndex:=-1,-1
+			for index,init:=range pkg.Source.Info.InitOrder{
+				if init==nil||len(init.Lhs)!=1{t.Fatal("different checked fixture initializer",index)}
+				if init.Lhs[0]==alias{aliasIndex=index}
+				if init.Lhs[0]==root{rootIndex=index}
+			}
+			if rootIndex<0||aliasIndex<=rootIndex||aliasIndex>=len(actions.actions)||
+				actions.actions[rootIndex].symbol!=p.symbolIDs[root]||actions.actions[aliasIndex].symbol!=p.symbolIDs[alias]{t.Fatal("actual checked dependency order not preserved in helper plan",rootIndex,aliasIndex)}
 			maxValues,total:=0,0
 			for _,a:=range actions.actions{
 				total+=len(a.values);if len(a.values)>maxValues{maxValues=len(a.values)}
