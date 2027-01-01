@@ -91,15 +91,16 @@ func TestTypedIRSDKSourceSpecCLI(t *testing.T){
  t.Setenv("CGO_ENABLED","0")
  typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
  binary,e:=os.Executable();if e!=nil{t.Fatal(e)}
- type corpus struct{key,module,source,digest string;sourceBytes int}
+ type corpus struct{key,module,source,digest,version string;sourceBytes int}
  cases:=[]corpus{
-  {"unicode/utf16","example.test/utf16-scalar",typedIRSDKSourceSpecUTF16Scalar,"1cb673be712d86294ea3bd1a940106605e106b1775ccad55355169e7eeded8ab",521},
-  {"cmp","example.test/private-sdk-cmp",typedIRSDKSourceSpecCmpScalar,"80f2e7b8c77bb1a03a14bbb525ae2cf4e521bc0f7cc3fde8be029bc637dc051d",311},
+  {"unicode/utf16","example.test/utf16-scalar",typedIRSDKSourceSpecUTF16Scalar,"1cb673be712d86294ea3bd1a940106605e106b1775ccad55355169e7eeded8ab","1.26.0",521},
+  {"cmp","example.test/private-sdk-cmp",typedIRSDKSourceSpecCmpScalar,"80f2e7b8c77bb1a03a14bbb525ae2cf4e521bc0f7cc3fde8be029bc637dc051d","1.26.0",311},
+  {"container/list","example.invalid/list-owner",typedIRPrivateSDKNominalCaller,"bb534a875e622adda7a5485bc571e16f269eeeea8694fd4559665de3a50cbe40","1.26.3",577},
  }
- writeInput:=func(t *testing.T,root,module,source string)string{
-  t.Helper();dir:=filepath.Join(root,"source");if err:=os.Mkdir(dir,0700);err!=nil{t.Fatal(err)}
-  for k,v:=range map[string]string{"go.mod":"module "+module+"\n\ngo 1.26.0\n","main.go":source}{if err:=os.WriteFile(filepath.Join(dir,k),[]byte(v),0600);err!=nil{t.Fatal(err)}}
-  t.Cleanup(func(){for k,v:=range map[string]string{"go.mod":"module "+module+"\n\ngo 1.26.0\n","main.go":source}{raw,err:=os.ReadFile(filepath.Join(dir,k));if err!=nil||string(raw)!=v{t.Fatal("different actual user input inverse",k,err)}}})
+ writeInput:=func(t *testing.T,root,module,source string,versions ...string)string{
+  t.Helper();version:="1.26.0";if len(versions)>1{t.Fatal("different fixture module version")};if len(versions)==1{version=versions[0]};dir:=filepath.Join(root,"source");if err:=os.Mkdir(dir,0700);err!=nil{t.Fatal(err)}
+  for k,v:=range map[string]string{"go.mod":"module "+module+"\n\ngo "+version+"\n","main.go":source}{if err:=os.WriteFile(filepath.Join(dir,k),[]byte(v),0600);err!=nil{t.Fatal(err)}}
+  t.Cleanup(func(){for k,v:=range map[string]string{"go.mod":"module "+module+"\n\ngo "+version+"\n","main.go":source}{raw,err:=os.ReadFile(filepath.Join(dir,k));if err!=nil||string(raw)!=v{t.Fatal("different actual user input inverse",k,err)}}})
   return dir
  }
  run:=func(t *testing.T,dir,out,layout,selection string,extra ...string)(int,[]byte,[]byte){
@@ -122,7 +123,7 @@ func TestTypedIRSDKSourceSpecCLI(t *testing.T){
  for _,row:=range cases{t.Run(strings.ReplaceAll(row.key,"/","-"),func(t *testing.T){
   if len(row.source)!=row.sourceBytes||typedIRManualDigest([]byte(row.source))!=row.digest{t.Fatal("different historical complete scalar input")}
   spec,ok:=typedIRPureSDKSpecForKey(row.key);if !ok{t.Fatal("missing immutable SDK corpus")}
-  root:=t.TempDir();dir:=writeInput(t,root,row.module,row.source)
+  root:=t.TempDir();dir:=writeInput(t,root,row.module,row.source,row.version)
   selection:="go1.26.3-linux-amd64-v1/"+row.key
   p,err:=loadTypedIRWithPrivateSDKSourceSpecDiagnostic(dir,".","omit","","","",false,nil,"","",false,nil,false,nil,row.key)
   if err!=nil||p==nil||p.pureSDKDiagnostic==nil{t.Fatal("actual source adoption failed",err)}
@@ -131,6 +132,10 @@ func TestTypedIRSDKSourceSpecCLI(t *testing.T){
   if err!=nil||q==nil||stock==nil||verifyTypedIR(p)!=nil||s.checkProgram(p)!=nil{t.Fatal("actual ordinary source verification failed",err)}
   opaque,err:=q.actualStockPackage(row.key);if err!=nil||opaque!=nil||p.StockPaths[row.key]{t.Fatal("dual opaque SDK owner",err)}
   if row.key=="cmp"&&(stock.order==nil||stock.order.stock!=nil||len(stock.order.calls)!=0||len(stock.order.usedBy)!=0){t.Fatal("old stock_order must be inactive only in selected source route")}
+  if row.key=="container/list"{
+   if s.nominalProof==nil||s.nominalProof.roots!=2||s.nominalProof.fields!=6||s.nominalProof.methods!=22||s.nominalProof.functions!=1||s.nominalProof.rows!=89{t.Fatal("different actual nominal selected-source certificate")}
+   ordinary,err:=loadTypedIR(dir,".","omit");if err!=nil||ordinary==nil||ordinary.pureSDKDiagnostic!=nil||!ordinary.StockPaths[row.key]{t.Fatal("ordinary list route must not adopt explicit selected source",err)}
+  }
   oldMeta:=p.StockProfile.packages[row.key];badMeta:=oldMeta;badMeta.DepOnly=false;p.StockProfile.packages[row.key]=badMeta
   if s.checkProgram(p)==nil{t.Fatal("accepted copied SDK metadata mutation")};p.StockProfile.packages[row.key]=oldMeta
   oldCGO:=s.checkedCGO;s.checkedCGO="1";if s.checkProgram(p)==nil{t.Fatal("accepted copied profile mutation")};s.checkedCGO=oldCGO
@@ -157,7 +162,13 @@ func TestTypedIRSDKSourceSpecCLI(t *testing.T){
    if row.key=="cmp"{
     if status!=0||string(stdout)!="typed-ir: generated 1 Go source counterparts\n"||len(stderr)!=0{t.Fatalf("ordinary stock cmp control failed %d %q %q",status,stdout,stderr)}
     for _,name:=range []string{typedIRSDKSourceSpecReceiptPath,"src/go/__go2rust_sdk__"}{if _,err=os.Lstat(filepath.Join(old,name));!os.IsNotExist(err){t.Fatal("ordinary route unexpectedly adopted SDK source",name)}}
-   }else{requireRefusal(t,old,status,stdout,stderr,"typed-ir-unsupported","typed-ir external package initialization not yet lowered: unicode/utf16")}
+   }else if row.key=="unicode/utf16"{requireRefusal(t,old,status,stdout,stderr,"typed-ir-unsupported","typed-ir external package initialization not yet lowered: unicode/utf16")
+   }else{
+    // The exact old no-flag boundary for this full caller has not been emitted in the historical source graph diagnostic. Preserve the actual no-adoption route, and report its result without guessing a specific first refusal.
+    if status==0{if string(stdout)!="typed-ir: generated 1 Go source counterparts\n"||len(stderr)!=0{t.Fatal("different ordinary list source result")};for _,name:=range []string{typedIRSDKSourceSpecReceiptPath,"src/go/__go2rust_sdk__"}{if _,err=os.Lstat(filepath.Join(old,name));!os.IsNotExist(err){t.Fatal("ordinary list unexpectedly adopted SDK source",name)}}
+    }else{var refusal Reject;if status!=2||len(stdout)!=0||json.Unmarshal(stderr,&refusal)!=nil||refusal.Code!="typed-ir-unsupported"||refusal.Detail==""{t.Fatalf("different ordinary list source refusal %d %q %q",status,stdout,stderr)};requireRefusal(t,old,status,stdout,stderr,refusal.Code,refusal.Detail)}
+    t.Logf("actual ordinary no-key list source status=%d",status)
+   }
   })}
  })}
 
@@ -234,7 +245,7 @@ exec "$RG_SDK_FREEZE_REAL_GO" "$@"
    {"empty","","exactly one known nonempty",[]string{"--sdk-source-spec",""}},
    {"unknown","go1.26.3-linux-amd64-v1/not-registered","exactly one known nonempty",nil},
    {"private-fixed-utf8","go1.26.3-linux-amd64-v1/unicode/utf8","exactly one known nonempty",nil},
-   {"private-nominal-list","go1.26.3-linux-amd64-v1/container/list","exactly one known nonempty",nil},
+   {"absent-nominal-list","go1.26.3-linux-amd64-v1/container/list","different selected private SDK corpus metadata",nil},
    {"repeat",key,"exactly one known nonempty",[]string{"--sdk-source-spec",key}},
    {"partial-layout",key,"default or combined readable",[]string{"--rust-layout","readable-locals"}},
    {"manual-empty",key,"incompatible explicit option --manual-adapters",[]string{"--manual-adapters",""}},
@@ -277,9 +288,11 @@ func TestTypedIRSDKSourceSpecHostedParity(t *testing.T){
 55296 1114112 65533
 `
  const cmpExpected="true 1 0\ntrue 1 0\n-1 1 false 0\n"
- for _,row:=range []struct{key,module,source,sourceSHA,expected,nativeSHA string;sourceBytes,nativeBytes int}{
-  {"unicode/utf16","example.test/utf16-scalar",typedIRSDKSourceSpecUTF16Scalar,"1cb673be712d86294ea3bd1a940106605e106b1775ccad55355169e7eeded8ab",utf16Expected,"7287d8fd254d21b28e86a2250d5b0e03981b8bc02715a1e8b032443bb4fa03ca",521,415},
-  {"cmp","example.test/private-sdk-cmp",typedIRSDKSourceSpecCmpScalar,"80f2e7b8c77bb1a03a14bbb525ae2cf4e521bc0f7cc3fde8be029bc637dc051d",cmpExpected,"c1cd1814351e38482a9be312aaf224dac22e8b01e05b014fc2880c1524c9add0",311,31},
+ const listExpected="0 true true\n3 true true true true\ntrue true true\ntrue 3 1\n3 true x true true true 2\n3 true x\n"
+ for _,row:=range []struct{key,module,source,sourceSHA,expected,nativeSHA,version string;sourceBytes,nativeBytes int}{
+  {"unicode/utf16","example.test/utf16-scalar",typedIRSDKSourceSpecUTF16Scalar,"1cb673be712d86294ea3bd1a940106605e106b1775ccad55355169e7eeded8ab",utf16Expected,"7287d8fd254d21b28e86a2250d5b0e03981b8bc02715a1e8b032443bb4fa03ca","1.26.0",521,415},
+  {"cmp","example.test/private-sdk-cmp",typedIRSDKSourceSpecCmpScalar,"80f2e7b8c77bb1a03a14bbb525ae2cf4e521bc0f7cc3fde8be029bc637dc051d",cmpExpected,"c1cd1814351e38482a9be312aaf224dac22e8b01e05b014fc2880c1524c9add0","1.26.0",311,31},
+  {"container/list","example.invalid/list-owner",typedIRPrivateSDKNominalCaller,"bb534a875e622adda7a5485bc571e16f269eeeea8694fd4559665de3a50cbe40",listExpected,"f2a4e60575c606ff3507d1b5f27ab4f6603b71cd6a82ef591c3c84b5ca062eec","1.26.3",577,93},
  }{for _,layout:=range []string{"default","readable"}{t.Run(strings.ReplaceAll(row.key,"/","-")+"/"+layout,func(t *testing.T){
   if len(row.source)!=row.sourceBytes||typedIRManualDigest([]byte(row.source))!=row.sourceSHA||len(row.expected)!=row.nativeBytes||typedIRManualDigest([]byte(row.expected))!=row.nativeSHA{t.Fatal("different exact previously measured SDK parity input/native oracle")}
   factory:=func(t *testing.T)typedIRNumericParityArchiveFixture{
@@ -289,7 +302,7 @@ func TestTypedIRSDKSourceSpecHostedParity(t *testing.T){
    sdkRoot:=filepath.Join(runtime.GOROOT(),"src")
    sdkPath:=filepath.Join(sdkRoot,filepath.FromSlash(spec.path),spec.file)
    sdkRaw,err:=typedIRPureSDKDiagnosticFile(sdkRoot,sdkPath,spec.digest);if err!=nil||len(sdkRaw)!=spec.bytes{t.Fatal("different actual original selected SDK source",err)}
-   inputs:=map[string][]byte{filepath.Join(root,"go.mod"):[]byte("module "+row.module+"\n\ngo 1.26.0\n"),filepath.Join(root,"main.go"):[]byte(row.source)}
+   inputs:=map[string][]byte{filepath.Join(root,"go.mod"):[]byte("module "+row.module+"\n\ngo "+row.version+"\n"),filepath.Join(root,"main.go"):[]byte(row.source)}
    for path,data:=range inputs{if err=os.WriteFile(path,data,0600);err!=nil{t.Fatal(err)}}
    virtual:="__go2rust_sdk__/"+spec.path+"/"+spec.file
    rust:="src/go/"+strings.TrimSuffix(virtual,".go")+".rs"
