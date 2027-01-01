@@ -1046,7 +1046,7 @@ func Run() (exit int) {
 	stdlibCalls := f.Bool("stdlib-calls", false, "record the emitted source sites for audited standard library adapters")
 	var sdkSpecName string
 	var sdkSpecCount int
-	f.Func("sdk-source-spec", "explicit authenticated Go SDK source corpus (go1.26.3-linux-amd64-v1/cmp or go1.26.3-linux-amd64-v1/unicode/utf16)",func(value string)error{
+	f.Func("sdk-source-spec", "explicit authenticated Go SDK source corpus (go1.26.3-linux-amd64-v1/cmp, go1.26.3-linux-amd64-v1/unicode/utf16, or go1.26.3-linux-amd64-v1/container/list); container/list is experimental: unreachable cycles are not collected; avoid unbounded repeated list allocation",func(value string)error{
 		sdkSpecCount++
 		sdkSpecName=value
 		return nil
