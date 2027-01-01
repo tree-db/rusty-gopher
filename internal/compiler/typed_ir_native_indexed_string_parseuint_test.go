@@ -173,6 +173,23 @@ func TestTypedIRNativeIndexedStringParseUintExactSourceAndPhysicalRows(t *testin
 		prepareTypedIRNativeIndexedStringEmission(e, nil, nil, &typedIRDirectUnsignedPrintfFrame{}) != nil {
 		t.Fatal("new indexed sample inhibited an earlier selected frame owner")
 	}
+	// The later checked byte-capture owner inherits the existing
+	// caller-frame gate: same-frame nominal contact refuses this proof,
+	// while another exact frame's pointer does not suppress it. Actual
+	// capture remains stock-free and this parser is a checked stock use.
+	blocked := e
+	blocked.byteCapture = &typedIRByteCaptureEmission{owner: f}
+	if typedIRNativeIndexedStringSampleFor(blocked, *at.op) != nil || prepareTypedIRNativeIndexedStringEmission(blocked, nil, nil, nil) != nil || s.revalidate(blocked) {
+		t.Fatal("same-frame checked byte capture acquired indexed native sample")
+	}
+	other := p.Function(p.Entry)
+	if other == nil || other == f {
+		t.Fatal("different actual entry frame")
+	}
+	blocked.byteCapture = &typedIRByteCaptureEmission{owner: other}
+	if proof := typedIRNativeIndexedStringSampleFor(blocked, *at.op); proof == nil || !reflect.DeepEqual(proof, s) || !s.revalidate(blocked) {
+		t.Fatal("unrelated checked byte capture pointer suppressed existing sample")
+	}
 	var raw strings.Builder
 	for j, i := range f.Blocks[s.callOp.block].Instrs {
 		local := e

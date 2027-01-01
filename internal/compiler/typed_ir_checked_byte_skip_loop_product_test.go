@@ -24,6 +24,7 @@ func TestTypedIRCheckedByteSkipProductMappedAndFallback(t *testing.T){
    render:=func(mapped bool)map[string][]byte{
     p,q,e:=typedIRByteSkipTestFrame(t,tc.source,tc.fn)
     proof:=typedIRByteSkipTestSelect(t,e);if proof==nil{t.Fatal("missing actual checked skip proof")}
+    captures:=typedIRByteCaptureTestSelect(e)
     helper:=fmt.Sprintf("checked_byte_skip_s%d_i%d",e.fn.Symbol,e.fn.Instance)
     expected,_,ok:=typedIRByteSkipRender(proof,helper)
     if !ok||!strings.Contains(expected,tc.condition)||strings.Contains(expected,"unsafe"){t.Fatal("different exact checked predicate render")}
@@ -34,9 +35,23 @@ func TestTypedIRCheckedByteSkipProductMappedAndFallback(t *testing.T){
      if err=emitTypedIR(p,q,capture);err!=nil{t.Fatal(err)}
     }else if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
     memory:=string(p.Compiler.files["src/go_memory.rs"])
-    if !strings.HasSuffix(memory,expected)||strings.Count(memory,"pub(crate) fn "+helper+"(")!=1||
+    // A separately checked later capture owner may append exactly its
+    // two source/IR-bound helpers after the old skip extension on the
+    // authentic selected source only. Preserve the original strict skip
+    // predecessor assertion after peeling precisely these known bytes.
+    suffix:=""
+    if tc.name=="authentic-selected"{
+     if len(captures)!=2{t.Fatal("missing actual two independent checked captures")}
+     for _,capture:=range captures{
+      name:=fmt.Sprintf("checked_byte_capture_s%d_i%d_b%d",capture.frame.Symbol,capture.frame.Instance,capture.preheader)
+      text,_,ok:=typedIRByteCaptureRender(capture,name)
+      if !ok||strings.Count(memory,"pub(crate) fn "+name+"(")!=1{t.Fatal("different actual separate capture helper")}
+      suffix+=text
+     }
+    }else if len(captures)!=0{t.Fatal("neutral skip source acquired capture proof")}
+    if !strings.HasSuffix(memory,expected+suffix)||strings.Count(memory,"pub(crate) fn "+helper+"(")!=1||
      !strings.Contains(memory,"let lease = cell.try_borrow().ok()?;")||!strings.Contains(memory,"let data = &lease[view.offset..end];"){t.Fatal("missing actual used-only private Root/Vec helper")}
-    prior:=strings.TrimSuffix(memory,expected)
+    prior:=strings.TrimSuffix(memory,expected+suffix)
     direct,ok:=typedIRImmediateSliceReadRuntime(genericMemoryRuntime);if !ok{t.Fatal("missing ordinary memory derivation")}
     matches:=0
     for _,old:=range []string{genericMemoryRuntime,direct}{if x,ok:=typedIRByteRegionExtendMemory(old);ok&&x==prior{matches++}}

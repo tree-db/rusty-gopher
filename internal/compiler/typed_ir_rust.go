@@ -29,6 +29,7 @@ type irRustEmitter struct {
 	projectedArrayReads *typedIRProjectedArrayEmission // one actual terminal array-field value transaction
 	byteRegion *typedIRByteRegionEmission // one optional checked ordinary source/IR region transaction
 	byteSkip *typedIRByteSkipEmission // one optional checked ordinary natural-loop transaction
+	byteCapture *typedIRByteCaptureEmission // bounded later checked immutable capture regions
 	readableLocals bool
 	readableStatics *typedIRReadableStaticNames // one immutable actual package census per emission
 	localTemplate *typedIRReadableLocalTemplate // one actual ordinary function only
@@ -966,6 +967,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		if dispatch&&regions==nil&&capture==nil&&external==nil&&capsule==nil{
 			local:=e;local.block,local.instructionIndex=block.ID,len(block.Instrs)
 			x,err=e.byteSkip.term(local,fn,block.ID,block.Term,x);if err!=nil{return "",err}
+			x,err=e.byteCapture.term(local,fn,block.ID,block.Term,x);if err!=nil{return "",err}
 		}
 		b.WriteString(x)
 		if capsule!=nil&&capsule.program.carrierPhysical!=nil{
@@ -1179,6 +1181,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		if diagnostics==nil&&e.byteRegion==nil{e.identityPaths=newTypedIRIdentityPathPlan(e)}
 		if diagnostics==nil&&e.byteRegion==nil{e.projectedArrayReads=prepareTypedIRProjectedArrayEmission(e)}
 		if diagnostics==nil&&e.byteRegion==nil{e.byteSkip=prepareTypedIRByteSkipEmission(e)}
+		if diagnostics==nil&&e.byteRegion==nil{e.byteCapture=prepareTypedIRByteCaptureEmission(e)}
 	}
 	if e.recoverPlan!=nil||e.fmtRecovery!=nil{root.WriteString("mod go_recover;\n");out["src/go_recover.rs"]=[]byte(typedIRRecoverRuntime)}
 	testMode:=len(p.TestRoots)!=0
@@ -1314,6 +1317,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 				if err:=e.directUnsignedPrintf.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}
 				if err:=e.identityPaths.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}
 				if err:=e.byteSkip.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}
+				if err:=e.byteCapture.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}
 				code.WriteString(x)
 				fmt.Fprintf(&module,"pub use self::%s::%s;\n",moduleName,e.unqualified(fn.Symbol))
 			}
@@ -1461,6 +1465,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if err:=e.identityPaths.finish(e,out);err!=nil{return err}
 	if err:=e.projectedArrayReads.finish(e,out);err!=nil{return err}
 	if err:=e.byteSkip.finish(e,out);err!=nil{return err}
+	if err:=e.byteCapture.finish(e,out);err!=nil{return err}
 	if err:=e.directUnsignedPrintf.finish(e,out);err!=nil{return err}
 	if sourceMap!=nil{
 		// Maintenance and authenticated archive source append their
