@@ -232,6 +232,13 @@ func TestCUninstalledNonemptyIdentity(t *testing.T){
   ownerBlock.Instrs[r.box.index-1].Type=r.result;r.owner.Values[sampleValue].Type=r.result
   reject("paired-dynamic-conversion-source-physical-retarget",func(){pkg.Info.Uses[convID]=convUse;pkg.Info.Types[convID]=convTV;pkg.Info.Types[conversion]=wholeTV;ownerBlock.Instrs[r.box.index-1]=oldSample;r.owner.Values[sampleValue]=oldValue})
   literalValue:=lit.Value;lit.Value="18";reject("current-source-literal-retarget",func(){lit.Value=literalValue})
+  literalTV,known:=pkg.Info.Types[lit]
+  if !known||!literalTV.IsValue()||!types.Identical(literalTV.Type,wholeTV.Type){t.Fatal("actual checked literal conversion type")}
+  copiedLiteralTV:=literalTV;copiedLiteralTV.Type=targetNamed
+  pkg.Info.Types[lit]=copiedLiteralTV;reject("copied-literal-type-only",func(){pkg.Info.Types[lit]=literalTV})
+  var nilLiteralNamed *types.Named
+  copiedLiteralTV.Type=nilLiteralNamed
+  pkg.Info.Types[lit]=copiedLiteralTV;reject("copied-literal-typed-nil",func(){pkg.Info.Types[lit]=literalTV})
   indexed:=ast.Unparen(src.Fun).(*ast.IndexExpr);fnID:=ast.Unparen(indexed.X).(*ast.Ident);typeID:=ast.Unparen(indexed.Index).(*ast.Ident)
   instMeta:=pkg.Info.Instances[fnID];delete(pkg.Info.Instances,fnID);reject("explicit-current-instance-delete",func(){pkg.Info.Instances[fnID]=instMeta})
   typeUse:=pkg.Info.Uses[typeID];typeTV:=pkg.Info.Types[typeID];copiedTV:=typeTV;copiedTV.Type=dyn.Go
@@ -294,6 +301,30 @@ func TestCNonemptyCapturedInterfaceComposition(t *testing.T){
     if plan.formals.current(p,q)||plan.transparent.current(p,q){t.Fatal("copied current carrier identity admitted")}
     p.Types[fresh.interfaceID]=physical
     if !plan.formals.current(p,q)||!plan.transparent.current(p,q){t.Fatal("current carrier identity restore")}
+    pkg:=p.SourcePackage(fresh.owner.Package)
+    cellObj:=p.Symbols[fresh.cell].Object
+    var lit *ast.BasicLit
+    ast.Inspect(fresh.owner.Body,func(node ast.Node)bool{
+     if _,ok:=node.(*ast.FuncLit);ok{return false}
+     v,ok:=node.(*ast.ValueSpec);if !ok||len(v.Names)!=1||pkg.Info.Defs[v.Names[0]]!=cellObj{return true}
+     if len(v.Values)!=1{t.Fatal("actual carrier value")}
+     conversion,ok:=ast.Unparen(v.Values[0]).(*ast.CallExpr);if !ok||len(conversion.Args)!=1{t.Fatal("actual carrier conversion")}
+     if lit!=nil{t.Fatal("duplicate actual carrier literal")}
+     lit,ok=ast.Unparen(conversion.Args[0]).(*ast.BasicLit);if !ok{t.Fatal("actual carrier literal")}
+     return true
+    })
+    if lit==nil{t.Fatal("missing actual current carrier literal")}
+    literalTV,known:=pkg.Info.Types[lit]
+    if !known||!literalTV.IsValue()||!types.Identical(literalTV.Type,c.dynamic){t.Fatal("actual composed literal conversion type")}
+    var nilLiteralNamed *types.Named
+    for _,copiedType:=range []types.Type{c.leaf.result,nilLiteralNamed}{
+     copied:=literalTV;copied.Type=copiedType;pkg.Info.Types[lit]=copied
+     refusedReceipt,receiptOK:=typedIRRecoverNonemptyIdentity(p,q)
+     formalOK,transparentOK:=plan.formals.current(p,q),plan.transparent.current(p,q)
+     pkg.Info.Types[lit]=literalTV
+     if receiptOK||refusedReceipt!=nil||formalOK||transparentOK{t.Fatal("copied composed literal type admitted")}
+     if !plan.formals.current(p,q)||!plan.transparent.current(p,q)||verifyTypedIR(p)!=nil{t.Fatal("copied composed literal type restore")}
+    }
     t.Log("EXACT_COMPOSED_CURRENT_COPIES_RESTORED")
    }
    if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual composed same-I source refused",err)}

@@ -158,7 +158,8 @@ func typedIRRecoverNonemptyIdentity(p *IRProgram,q *typedIRInterfacePlanner)(*ty
  lit,ok:=ast.Unparen(conversion.Args[0]).(*ast.BasicLit);if !ok||lit.Kind!=token.INT{return fail()}
  parsed:=constant.MakeFromLiteral(lit.Value,token.INT,0)
  ltv,has:=pkg.Info.Types[lit]
- if parsed.Kind()!=constant.Int||!has||ltv.Value==nil||ltv.Value.Kind()!=constant.Int||vtv.Value.Kind()!=constant.Int||
+ if parsed.Kind()!=constant.Int||!has||!ltv.IsValue()||!typedIRRecoverCapturedCurrentType(ltv.Type)||
+    !types.Identical(ltv.Type,vtv.Type)||ltv.Value==nil||ltv.Value.Kind()!=constant.Int||vtv.Value.Kind()!=constant.Int||
     !constant.Compare(parsed,token.EQL,ltv.Value)||!constant.Compare(parsed,token.EQL,vtv.Value){return fail()}
  dynamic,ok:=typedIRRecoverNonemptyConcrete(p,q,pkg,n,required,concrete,true);if !ok{return fail()}
  ops:=owner.Blocks[1].Instrs
