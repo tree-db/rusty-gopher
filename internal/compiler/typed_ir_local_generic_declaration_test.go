@@ -887,3 +887,123 @@ func main(){
  reject("Aliased",func(){pkg.Info.Uses[alias]=aliasUse})
  t.Logf("LOCAL_GENERIC_SHORTHAND_CONSTRAINTS_ACTUAL templates=%d physical=%d copied=%d restored",len(specs),len(ids),copies)
 }
+
+
+// The checked source receipt must reject in-place same-extent source
+// edits, even when their checked tables are synchronized. A distinct
+// valid unevaluated array-length literal has fresh local parameter
+// objects, but its original lexical declarations must still be exact.
+func TestTypedIRLocalGenericDeclarationImmutableBindings(t *testing.T){
+ t.Setenv("CGO_ENABLED","0")
+ typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
+ const source=`package main
+type Left int
+type Peer int
+func main(){
+ type Direct[T any] Left
+ type Equal[T any] [0x2]T
+ type Array[T any] [len([1]func(int) int{func(x int) int { return x }})]T
+ type Second[T any] [len([1]func(int) int{func(x int) int { return x }})]T
+ type Constraint[T Left] struct{ Value T }
+ var a Array[int]
+ _=a
+}
+`
+ p,err:=typedIRLocalGenericDeclarationSource(t,source,"3f723af12fd5222f369b7f128d8a9a1c50e0bf8578170ce77219e7308c1fe47a")
+ if err!=nil{t.Fatal(err)}
+ b,err:=prepareTypedIRReachableFunctions(p)
+ if err!=nil||b==nil{t.Fatal("actual immutable source graph",err)}
+ if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal("actual unevaluated constant-array declaration",err)}
+ if err=verifyTypedIR(p);err!=nil{t.Fatal("actual immutable source graph verifier",err)}
+ pkg:=p.SourcePackage(p.Symbols[p.Entry].Package)
+ if pkg==nil||pkg.Type==nil||pkg.Info==nil{t.Fatal("actual checked source")}
+ origin,ok:=pkg.Type.Scope().Lookup("main").(*types.Func)
+ if !ok||origin==nil{t.Fatal("actual original ordinary owner")}
+ var inst *typedIRInstance
+ for _,x:=range b.Graph.Instances(){if x.Origin==origin{if inst!=nil{t.Fatal("duplicate entry")};inst=x}}
+ if inst==nil||inst.Decl==nil||inst.Decl.Body==nil{t.Fatal("actual entry frame")}
+ specs:=map[string]*ast.TypeSpec{}
+ var physical *types.Var
+ for node:=range ast.Preorder(inst.Decl.Body){
+  switch x:=node.(type){
+  case *ast.TypeSpec:
+   if x.TypeParams!=nil{
+    if specs[x.Name.Name]!=nil||typedIRCheckedLocalGenericDeclaration(b,inst,x)!=nil{t.Fatal("actual immutable template",x.Name.Name)}
+    specs[x.Name.Name]=x
+   }
+  case *ast.ValueSpec:
+   for _,id:=range x.Names{if id.Name=="a"{physical,_=pkg.Info.Defs[id].(*types.Var)}}
+  }
+ }
+ if len(specs)!=5||specs["Direct"]==nil||specs["Equal"]==nil||specs["Array"]==nil||specs["Second"]==nil||specs["Constraint"]==nil||physical==nil{t.Fatal("actual immutable source roster")}
+ checkPhysical:=func()IRTypeID{
+  t.Helper()
+  slot:=b.locals[inst.ID][physical]
+  if slot==0||int(slot)>=len(p.Symbols)||p.Symbols[slot].Object!=physical{t.Fatal("actual concrete array source owner")}
+  id:=p.Symbols[slot].Type
+  if id==0||int(id)>=len(p.Types)||!types.Identical(p.Types[id].Go,physical.Type()){t.Fatal("actual concrete array physical source")}
+  arr,ok:=p.Types[id].Go.Underlying().(*types.Array)
+  if !ok||arr.Len()!=1||!types.Identical(arr.Elem(),types.Typ[types.Int]){t.Fatal("actual concrete array shape")}
+  return id
+ }
+ physicalID:=checkPhysical()
+ localPair:=func(spec *ast.TypeSpec)(*ast.Ident,*ast.Ident,*types.Var){
+  t.Helper()
+  var def,use *ast.Ident
+  var object *types.Var
+  for node:=range ast.Preorder(spec.Type){
+   id,ok:=node.(*ast.Ident);if !ok||id.Name!="x"{continue}
+   if v,ok:=pkg.Info.Defs[id].(*types.Var);ok&&v!=nil{
+    if def!=nil{t.Fatal("duplicate original local definition")}
+    def,object=id,v
+   }else if v,ok:=pkg.Info.Uses[id].(*types.Var);ok&&v!=nil{
+    if use!=nil{t.Fatal("duplicate original local use")}
+    use=id
+   }
+  }
+  if def==nil||use==nil||object==nil||pkg.Info.Uses[use]!=object||def==use||!types.Identical(object.Type(),types.Typ[types.Int]){t.Fatal("actual checked inner literal binding")}
+  return def,use,object
+ }
+ xDef,xUse,xObject:=localPair(specs["Array"])
+ _,_,otherObject:=localPair(specs["Second"])
+ if xObject==otherObject||xObject.Name()!=otherObject.Name()||!types.Identical(xObject.Type(),otherObject.Type()){t.Fatal("actual independent same-name inner definitions")}
+ copies:=0
+ reject:=func(name string,restore func()){
+  t.Helper()
+  e:=typedIRCheckedLocalGenericDeclaration(b,inst,specs[name]);restore()
+  if e==nil||typedIRCheckedLocalGenericDeclaration(b,inst,specs[name])!=nil||verifyTypedIR(p)!=nil||checkPhysical()!=physicalID{t.Fatal("copied original binding admitted or inverse failed",name,e)}
+  copies++
+ }
+ direct:=specs["Direct"].Type.(*ast.Ident)
+ oldName:=direct.Name;pos,end:=direct.Pos(),direct.End()
+ original:=pkg.Info.Uses[direct]
+ peer,ok:=pkg.Type.Scope().Lookup("Peer").(*types.TypeName)
+ tv,known:=pkg.Info.Types[direct]
+ if !ok||peer==nil||!known||!tv.IsType()||original==nil||oldName!="Left"||types.Identical(tv.Type,peer.Type())||!types.Identical(tv.Type.Underlying(),peer.Type().Underlying()){t.Fatal("actual distinct same-layout direct RHS")}
+ changed:=tv;changed.Type=peer.Type()
+ direct.Name=peer.Name()
+ pkg.Info.Uses[direct]=peer;pkg.Info.Types[direct]=changed
+ if direct.Pos()!=pos||direct.End()!=end{t.Fatal("same extent mutation control")}
+ reject("Direct",func(){direct.Name=oldName;pkg.Info.Uses[direct]=original;pkg.Info.Types[direct]=tv})
+
+ literal:=specs["Equal"].Type.(*ast.ArrayType).Len.(*ast.BasicLit)
+ before:=literal.Value;pos,end=literal.Pos(),literal.End()
+ if before!="0x2"{t.Fatal("actual original array constant spelling")}
+ literal.Value="0X2"
+ if literal.Pos()!=pos||literal.End()!=end{t.Fatal("same extent literal spelling")}
+ reject("Equal",func(){literal.Value=before})
+
+ // Paired copied checker definitions/uses must not create a valid new
+ // source binding inside the fresh recheck's unevaluated expression.
+ pkg.Info.Defs[xDef]=otherObject;pkg.Info.Uses[xUse]=otherObject
+ reject("Array",func(){pkg.Info.Defs[xDef]=xObject;pkg.Info.Uses[xUse]=xObject})
+
+ // Constraint source occurrences have the same exact original receipt.
+ con:=specs["Constraint"].TypeParams.List[0].Type.(*ast.Ident)
+ conName:=con.Name;conUse:=pkg.Info.Uses[con];conTV,known:=pkg.Info.Types[con]
+ if !known||!conTV.IsType()||conName!="Left"||conUse!=original{t.Fatal("actual original constraint source")}
+ conChanged:=conTV;conChanged.Type=peer.Type()
+ con.Name=peer.Name();pkg.Info.Uses[con]=peer;pkg.Info.Types[con]=conChanged
+ reject("Constraint",func(){con.Name=conName;pkg.Info.Uses[con]=conUse;pkg.Info.Types[con]=conTV})
+ t.Logf("LOCAL_GENERIC_IMMUTABLE_BINDINGS_ACTUAL templates=%d inner=2 physical=1 copied=%d restored",len(specs),copies)
+}

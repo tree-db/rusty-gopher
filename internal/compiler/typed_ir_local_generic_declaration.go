@@ -6,6 +6,7 @@ import (
  "go/token"
  "go/types"
  "reflect"
+ "strings"
 )
 
 // Original parser-owned TypeSpec capture at successful source checking.
@@ -18,11 +19,84 @@ type typedIRLocalGenericRHSSource struct{
  lexical ast.Node
  path []typedIRLocalGenericASTSourceNode // exact function body through TypeSpec
  subtree []typedIRLocalGenericASTSourceNode
+ bindings []typedIRLocalGenericASTBinding
 }
 type typedIRLocalGenericASTSourceNode struct {
  node ast.Node
  parent,field,index int
  pos,end token.Pos
+ scalars string
+}
+type typedIRLocalGenericASTBinding struct{
+ id *ast.Ident
+ def,use types.Object
+ defOK,useOK,instanceOK bool
+ instanceType types.Type
+ arguments []types.Type
+}
+
+// Record every parser scalar/token and direct-child container shape, not
+// just the outer extent. A same-length identifier/literal edit must not
+// become "original" merely because its live checked map was also changed.
+func typedIRLocalGenericASTScalars(n ast.Node)(string,bool){
+ v:=reflect.ValueOf(n)
+ if v.Kind()!=reflect.Ptr||v.IsNil(){return "",false}
+ v=v.Elem()
+ if v.Kind()!=reflect.Struct{return "",false}
+ var b strings.Builder
+ for i:=0;i<v.NumField();i++{
+  x:=v.Field(i)
+  fmt.Fprintf(&b,"%d:%s:",i,x.Kind())
+  switch x.Kind(){
+  case reflect.String:
+   fmt.Fprintf(&b,"%d:%s;",len(x.String()),x.String())
+  case reflect.Bool:fmt.Fprintf(&b,"%t;",x.Bool())
+  case reflect.Int,reflect.Int8,reflect.Int16,reflect.Int32,reflect.Int64:
+   fmt.Fprintf(&b,"%d;",x.Int())
+  case reflect.Uint,reflect.Uint8,reflect.Uint16,reflect.Uint32,reflect.Uint64:
+   fmt.Fprintf(&b,"%d;",x.Uint())
+  case reflect.Slice:
+   fmt.Fprintf(&b,"%t:%d;",x.IsNil(),x.Len())
+  case reflect.Ptr,reflect.Interface:
+   // The language AST's ordered child pointers are authenticated by
+   // the independent subtree/path receipt. Do not chase checker objects.
+   fmt.Fprintf(&b,"%t;",x.IsNil())
+  default:return "",false
+  }
+ }
+ return b.String(),true
+}
+func typedIRLocalGenericASTBindings(rows []typedIRLocalGenericASTSourceNode,info *types.Info)([]typedIRLocalGenericASTBinding,bool){
+ if info==nil{return nil,false}
+ var out []typedIRLocalGenericASTBinding
+ for _,row:=range rows{
+  id,ok:=row.node.(*ast.Ident);if !ok{continue}
+  if id==nil{return nil,false}
+  def,defOK:=info.Defs[id];use,useOK:=info.Uses[id]
+  instance,instanceOK:=info.Instances[id]
+  entry:=typedIRLocalGenericASTBinding{id:id,def:def,use:use,defOK:defOK,useOK:useOK,instanceOK:instanceOK}
+  if instanceOK{
+   if !typedIRLocalGenericDeclarationTypePresent(instance.Type){return nil,false}
+   entry.instanceType=instance.Type
+   for j:=0;j<typedIRArgLen(instance.TypeArgs);j++{
+    arg:=instance.TypeArgs.At(j)
+    if !typedIRLocalGenericDeclarationTypePresent(arg){return nil,false}
+    entry.arguments=append(entry.arguments,arg)
+   }
+  }
+  out=append(out,entry)
+ }
+ return out,len(out)>0
+}
+func typedIRLocalGenericASTBindingsEqual(a,b []typedIRLocalGenericASTBinding)bool{
+ if len(a)==0||len(a)!=len(b){return false}
+ for i,x:=range a{
+  y:=b[i]
+  if x.id!=y.id||x.def!=y.def||x.use!=y.use||x.defOK!=y.defOK||x.useOK!=y.useOK||
+     x.instanceOK!=y.instanceOK||x.instanceType!=y.instanceType||len(x.arguments)!=len(y.arguments){return false}
+  for j,arg:=range x.arguments{if arg!=y.arguments[j]{return false}}
+ }
+ return true
 }
 
 // Recover the exact direct AST child slot generically. ast.Inspect gives
@@ -65,7 +139,9 @@ func typedIRLocalGenericASTSubtree(root ast.Node)(rows []typedIRLocalGenericASTS
   v:=reflect.ValueOf(n)
   if v.Kind()!=reflect.Ptr||v.IsNil()||seen[n]{valid=false;return false}
   seen[n]=true
-  row:=typedIRLocalGenericASTSourceNode{node:n,parent:-1,field:-1,index:-1,pos:n.Pos(),end:n.End()}
+  scalars,scalarOK:=typedIRLocalGenericASTScalars(n)
+  if !scalarOK{valid=false;return false}
+  row:=typedIRLocalGenericASTSourceNode{node:n,parent:-1,field:-1,index:-1,pos:n.Pos(),end:n.End(),scalars:scalars}
   if len(stack)>0{
    row.parent=stack[len(stack)-1]
    var found bool
@@ -82,7 +158,9 @@ func typedIRLocalGenericASTPath(nodes []ast.Node)([]typedIRLocalGenericASTSource
  rows:=make([]typedIRLocalGenericASTSourceNode,0,len(nodes))
  for i,n:=range nodes{
   if n==nil{return nil,false}
-  row:=typedIRLocalGenericASTSourceNode{node:n,parent:i-1,field:-1,index:-1,pos:n.Pos(),end:n.End()}
+  scalars,scalarOK:=typedIRLocalGenericASTScalars(n)
+  if !scalarOK{return nil,false}
+  row:=typedIRLocalGenericASTSourceNode{node:n,parent:i-1,field:-1,index:-1,pos:n.Pos(),end:n.End(),scalars:scalars}
   if i>0{
    var ok bool
    row.field,row.index,ok=typedIRLocalGenericASTChild(nodes[i-1],n)
@@ -129,8 +207,9 @@ func typedIRCaptureLocalGenericSources(files []*ast.File,info *types.Info)map[*a
       pathNodes:=append(append([]ast.Node(nil),stack[start:]...),spec)
       path,pathOK:=typedIRLocalGenericASTPath(pathNodes)
       subtree,subtreeOK:=typedIRLocalGenericASTSubtree(spec)
-      if pathOK&&subtreeOK{
-       out[spec]=typedIRLocalGenericRHSSource{file:file,declaration:decl,lexical:lexical,path:path,subtree:subtree}
+      bindings,bindingOK:=typedIRLocalGenericASTBindings(subtree,info)
+      if pathOK&&subtreeOK&&bindingOK{
+       out[spec]=typedIRLocalGenericRHSSource{file:file,declaration:decl,lexical:lexical,path:path,subtree:subtree,bindings:bindings}
       }else{out[spec]=typedIRLocalGenericRHSSource{}}
      }
     }
@@ -153,6 +232,8 @@ func typedIRCurrentLocalGenericSource(pkg *Package,decl *ast.FuncDecl,spec *ast.
  if files!=1||decls!=1{return false}
  subtree,valid:=typedIRLocalGenericASTSubtree(spec)
  if !valid||!typedIRLocalGenericASTEqual(subtree,original.subtree){return false}
+ bindings,bindingOK:=typedIRLocalGenericASTBindings(subtree,pkg.Info)
+ if !bindingOK||!typedIRLocalGenericASTBindingsEqual(bindings,original.bindings){return false}
  stack:=[]ast.Node{}
  seen:=map[ast.Node]bool{}
  validTree:=true
@@ -318,16 +399,41 @@ func typedIRLocalGenericDeclarationStructuralRHS(fset *token.FileSet,pkg *Packag
     !typedIRLocalGenericDeclarationTypePresent(want)||!expr.Pos().IsValid()||expr.End()<=expr.Pos(){return false}
  file:=fset.File(expr.Pos())
  if file==nil||fset.File(expr.End()-1)!=file{return false}
- fresh:=&types.Info{Types:map[ast.Expr]types.TypeAndValue{},Uses:map[*ast.Ident]types.Object{},Instances:map[*ast.Ident]types.Instance{}}
+ fresh:=&types.Info{Types:map[ast.Expr]types.TypeAndValue{},Defs:map[*ast.Ident]types.Object{},Uses:map[*ast.Ident]types.Object{},Instances:map[*ast.Ident]types.Instance{}}
  if err:=types.CheckExpr(fset,pkg.Type,expr.Pos(),expr,fresh);err!=nil{return false}
  checked,ok:=fresh.Types[expr]
  if !ok||!checked.IsType()||!typedIRLocalGenericDeclarationTypePresent(checked.Type)||!types.Identical(checked.Type,want){return false}
  sameType:=func(a,b types.Type)bool{
   return typedIRLocalGenericDeclarationTypePresent(a)&&typedIRLocalGenericDeclarationTypePresent(b)&&types.Identical(a,b)
  }
+ // CheckExpr creates new lexical objects for declarations inside the
+ // expression (such as parameters in an unevaluated array-length
+ // operand). Only the exact same declaration node may map a fresh
+ // object to the original checked object. Enclosing bindings remain
+ // pointer-identical, and the original checker receipt is independent.
+ internal:=map[types.Object]types.Object{}
+ reverse:=map[types.Object]types.Object{}
+ for node:=range ast.Preorder(expr){
+  id,ok:=node.(*ast.Ident);if !ok{continue}
+  actual,prior:=fresh.Defs[id],pkg.Info.Defs[id]
+  if actual==nil&&prior==nil{continue}
+  if actual==nil||prior==nil||reflect.TypeOf(actual)!=reflect.TypeOf(prior)||
+     actual.Name()!=prior.Name()||actual.Pos()!=prior.Pos()||actual.Pkg()!=prior.Pkg()||
+     actual.Name()!=id.Name||actual.Pos()!=id.Pos(){return false}
+  if actual.Type()!=nil||prior.Type()!=nil{
+   if !sameType(actual.Type(),prior.Type()){return false}
+  }
+  if old,ok:=internal[actual];ok&&old!=prior{return false}
+  if other,ok:=reverse[prior];ok&&other!=actual{return false}
+  internal[actual]=prior
+  reverse[prior]=actual
+ }
  for node:=range ast.Preorder(expr){
   if id,ok:=node.(*ast.Ident);ok{
-   if fresh.Uses[id]!=pkg.Info.Uses[id]{return false}
+   actualUse,priorUse:=fresh.Uses[id],pkg.Info.Uses[id]
+   if actualUse!=priorUse{
+    if actualUse==nil||priorUse==nil||internal[actualUse]!=priorUse{return false}
+   }
    actual,actualOK:=fresh.Instances[id]
    prior,priorOK:=pkg.Info.Instances[id]
    if actualOK!=priorOK{return false}
