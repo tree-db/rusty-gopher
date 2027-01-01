@@ -418,6 +418,10 @@ func (e irRustEmitter) plainStringPanicCall(i IRInstr, s IRSymbol) (string, erro
 			if failure != nil { return "", irUnsupported(i.Span, "%s", failure) }
 			return code, nil
 		}
+		if code, handled, failure := e.plainDescriptorPanicOperand(i, id, t.Go); handled {
+			if failure != nil { return "", irUnsupported(i.Span, "%s", failure) }
+			return code, nil
+		}
 		return "", irUnsupported(i.Span, "builtin panic currently requires the exact ordinary string operand")
 	}
 	// Match the canonical Go panic message, including indentation after
