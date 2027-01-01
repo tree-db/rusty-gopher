@@ -497,6 +497,74 @@ def require_source_snapshot(source, expected):
         raise RuntimeError("physical module snapshot changed during replay")
 
 
+def readable_rust_path_literal(text):
+    escaped = []
+    for ch in text:
+        if ch in ('\\', '"'):
+            escaped.append('\\' + ch)
+        elif ch == '\n':
+            escaped.append('\\n')
+        elif ch == '\r':
+            escaped.append('\\r')
+        elif ch == '\t':
+            escaped.append('\\t')
+        elif ord(ch) < 32 or ord(ch) == 127:
+            escaped.append("\\u{" + format(ord(ch), "x") + "}")
+        else:
+            escaped.append(ch)
+    return '"' + "".join(escaped) + '"'
+
+
+def verify_readable_layout(generated, manifest):
+    # The requested flag is not evidence. Authenticate the actual emitted
+    # layout and its complete file mapping against the independently checked
+    # canonical source manifest used by rustc linkage verification.
+    path = generated / "go2rust-rust-layout.json"
+    if path.is_symlink() or not path.is_file():
+        raise RuntimeError("missing actual readable layout receipt")
+    raw = path.read_bytes()
+    data = json.loads(raw)
+    if data.get("schema") != "go2rust-rust-layout/v1" or data.get("layout") != "readable":
+        raise RuntimeError("invalid actual readable layout receipt")
+    expected = {row["go"]: (row["rust"], row["package"]) for row in manifest["files"]}
+    root = (generated / "src/main.rs").read_bytes()
+    packages = {}
+    modules = set()
+    for row in data["packages"]:
+        package, module = row["go_package"], row["rust_module"]
+        if (not package or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", module)
+                or package in packages or module in modules):
+            raise RuntimeError("duplicate or invalid readable package module")
+        wrapper = generated / ("src/" + module + ".rs")
+        if (wrapper.is_symlink() or not wrapper.is_file()
+                or root.count(("pub mod " + module + ";\n").encode()) != 1):
+            raise RuntimeError("missing actual readable root/wrapper module")
+        packages[package] = module
+        modules.add(module)
+    actual = {}
+    leaves = set()
+    for row in data["files"]:
+        go, rust, package = row["go"], row["rust"], row["go_package"]
+        module = row["rust_module"]
+        parts = module.split("::")
+        if (go in actual or module in leaves or len(parts) != 2 or not parts[1]
+                or package not in packages or parts[0] != packages[package]
+                or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", parts[1])
+                or not rust.startswith("src/go/")):
+            raise RuntimeError("duplicate or invalid actual readable file module")
+        wrapper = generated / ("src/" + parts[0] + ".rs")
+        counterpart = generated / rust
+        if (not counterpart.resolve().is_relative_to(generated.resolve()) or counterpart.is_symlink()
+                or not counterpart.is_file()
+                or wrapper.read_bytes().count(('#[path = ' + readable_rust_path_literal(rust.removeprefix("src/")) + ']\nmod ' + parts[1] + ";\n").encode()) != 1):
+            raise RuntimeError("missing actual readable wrapper/counterpart mapping")
+        actual[go] = (rust, package)
+        leaves.add(module)
+    if actual != expected or set(packages) != {package for _, package in expected.values()}:
+        raise RuntimeError("readable layout contradicts canonical linked file mapping")
+    return {"layout": data["layout"], "sha256": hashlib.sha256(raw).hexdigest(), "files": len(actual)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
@@ -625,6 +693,7 @@ def main():
                 raise RuntimeError("Go source snapshot hash mismatch")
         else:
             raise RuntimeError("this local-module replay cannot independently locate all source counterparts")
+    verified_layout = verify_readable_layout(generated, manifest)
     target = proof / "target"
     test_roots = []
     if is_test:
@@ -702,9 +771,13 @@ def main():
     shutil.rmtree(target)
     if native.exists():
         native.unlink()
+    if verify_readable_layout(generated, manifest) != verified_layout:
+        raise RuntimeError("actual readable layout receipt changed during qualification")
     (proof / "RESULT.json").write_text(json.dumps({
         "status": "PASS", "scope": ("original-unit-root-completion-differential" if is_test else "ordinary-command-differential"),
-        **({"rust_layout": args.rust_layout} if args.rust_layout else {}),
+        "rust_layout": verified_layout["layout"],
+        "rust_layout_sha256": verified_layout["sha256"],
+        "rust_layout_file_counterparts": verified_layout["files"],
         "native": original.returncode, "debug": 0, "release": 0,
         "stdout_sha256": hashlib.sha256(original.stdout).hexdigest(),
         "stderr_sha256": hashlib.sha256(original.stderr).hexdigest(),

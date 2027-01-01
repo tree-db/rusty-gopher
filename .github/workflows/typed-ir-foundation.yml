@@ -8,6 +8,7 @@ on:
       - 'testdata/typed_ir/**'
       - 'scripts/verify/verify-typed-ir.py'
       - 'scripts/verify/verify-typed-ir-readable.py'
+      - 'scripts/verify/test_verify_typed_ir_readable_layout.py'
       - 'scripts/verify/verify-typed-ir-stock-noop-receipt.py'
       - 'scripts/verify/verify-typed-ir-manual.py'
       - 'scripts/verify/verify-typed-ir-manual-initializer.py'
@@ -66,7 +67,8 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s  %s\n' 'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
-            '8071395a394276e855b2d20feba8a91eb9c34d310d54c51b97eb1807150ab5de' scripts/verify/verify-typed-ir-readable.py \
+            '395164804a64055c4d4ec20354b0ec627dea4f57c4b98cf2aa79de70e3d40a5d' scripts/verify/verify-typed-ir-readable.py \
+            'e1202437e854e533a2c040a6bf8a529cab4836d0d3a5336cde9d01871f780f23' scripts/verify/test_verify_typed_ir_readable_layout.py \
             'fa7a4bb49af7cfe1b55c9069bec9aff14da099e67615ddcce16b7d0c80ab32ed' scripts/verify/verify-typed-ir-stock-noop-receipt.py \
             '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py \
             'd258fd228dc6389243034820f0fa6fbe6172459b03f812b1985f5c11edb8b54a' scripts/verify/verify-typed-ir-manual-initializer.py \
@@ -78,6 +80,7 @@ jobs:
             'bf1aa2f71a51d327d64ddec712d1bcaf283f5f07b2b06612710be4c460fd5bac' scripts/verify/verify-typed-ir-manual-external-coexistence.py \
             '14902a674df50d6acbf98bfdca710a3f2fd1e79952fd68c9dfb88df56539e5b6' scripts/verify/verify-typed-ir-manual-coexistence-join.py \
             '5f86b0ea53cab0acb37c82d1c5304d5ed22933179dd2ac156edc67051027780b' scripts/verify/verify-typed-ir-deferred-testing-log.py | sha256sum --strict --check
+          python3 -IB scripts/verify/test_verify_typed_ir_readable_layout.py
           cases="$RUNNER_TEMP/typed-ir-foundation-proof"
           mkdir -p "$cases"
           failed=0
@@ -311,6 +314,8 @@ jobs:
           run_case stock-string-reader-readable testdata/typed_ir/stock_string_reader . layout readable
           run_case stock-readerat-field testdata/typed_ir/stock_readerat_field .
           run_case stock-readerat-field-readable testdata/typed_ir/stock_readerat_field . layout readable
+          run_case stock-readerat-unowned-discard testdata/typed_ir/stock_readerat_unowned_discard .
+          run_case stock-readerat-unowned-discard-readable testdata/typed_ir/stock_readerat_unowned_discard . layout readable
           run_case stock-readerat-prior-owned testdata/typed_ir/stock_readerat_prior_owned .
           run_case stock-readerat-prior-owned-readable testdata/typed_ir/stock_readerat_prior_owned . layout readable
           run_case treedb-original-remote-readerat testdata/typed_ir/treedb_original_remote_readerat .

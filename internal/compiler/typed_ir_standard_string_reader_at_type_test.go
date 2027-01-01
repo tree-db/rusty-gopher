@@ -362,3 +362,85 @@ func main() {
     }}}
     if calls!=5||discarded!=1||refs!=2{t.Fatal("actual prior-owned dispatch form census",calls,discarded,refs)}
 }
+
+// The newly authenticated ordinary import receipt must not depend on an
+// unrelated method's finite stock type domain, nor require a physical output
+// for an actual standalone discarded dynamic call. The strict result-edge
+// caller remains unchanged and refuses the zero-result invocation.
+func TestTypedIRReaderAtDiscardAndUnrelatedMethodReceipt(t *testing.T) {
+    typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
+    p:=typedIRStringIndexTestProgram(t,`package main
+
+import "io"
+
+type positional struct{ calls int }
+func (r *positional) ReadAt(p []byte,off int64)(int,error) {
+    r.calls++
+    if len(p)==0{return 0,nil}
+    p[0]=byte(off)
+    return 1,nil
+}
+
+type unrelated interface{ ReadAt(struct{ X int }) int }
+type different struct{}
+func (*different) ReadAt(x struct{ X int })int{return x.X+1}
+
+func main(){
+    r:=&positional{}
+    var at io.ReaderAt=r
+    p:=[]byte{9,9,9}
+    at.ReadAt(p[0:1],31)
+    n,e:=at.ReadAt(p[1:2],42)
+    var other unrelated=&different{}
+    v:=other.ReadAt(struct{ X int }{X:5})
+    println("discard-and-read",p[0],p[1],p[2],n,e==nil,r.calls,v)
+}
+`)
+    q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
+    if e!=nil||q==nil||stock==nil||q.familyBindings==nil||stock.ioStartup==nil{
+        t.Fatal("actual ordinary unowned io.ReadAt discard and unrelated method",e)
+    }
+    var discard,consumed IRInstr
+    var f *IRFunction
+    var method *types.Func
+    direct,other:=0,0
+    for _,fn:=range p.Functions{for _,block:=range fn.Blocks{for _,i:=range block.Instrs{
+        if i.Op!=IRCallInterface||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){continue}
+        m,_:=p.Symbols[i.Symbol].Object.(*types.Func)
+        if m==nil||m.Pkg()==nil||m.Name()!="ReadAt"{continue}
+        if m.Pkg().Path()!="io"{other++;continue}
+        direct++;f=fn;method=m
+        if len(i.Results)==0{discard=i}else if len(i.Results)==2{consumed=i}
+    }}}
+    if direct!=2||other!=1||f==nil||method==nil||discard.Symbol==0||consumed.Symbol==0{t.Fatal("different actual ReadAt call roster",direct,other)}
+    obj,_:=method.Pkg().Scope().Lookup("ReaderAt").(*types.TypeName)
+    if obj==nil{t.Fatal("missing actual canonical ReaderAt")}
+    named,_:=obj.Type().(*types.Named)
+    sig:=typedIRSignatureWithoutReceiver(method.Type())
+    key:=typedIRReaderAtDemandedKey(q,discard,method,sig)
+    if key==0||typedIRReaderAtDemandedKey(q,consumed,method,sig)!=key{t.Fatal("different canonical demanded key")}
+    unrelated:=0
+    for _,m:=range q.methods{
+        if m.IDName==types.Id(method.Pkg(),method.Name())&&m.SignatureID!=discard.Type{
+            if m.ID==key||typedIRReaderAtTypeOK(m.Signature,0){t.Fatal("different unrelated signature control")}
+            unrelated++
+        }
+    }
+    if unrelated!=1{t.Fatal("missing same-spelling different-signature control",unrelated)}
+    if proof,e:=typedIRCheckedDynamicFamilyCall(q,f,discard);e==nil||proof!=nil{t.Fatal("strict result-family caller accepted discarded result")}
+    if proof,e:=typedIRCheckedDynamicFamilyInvocation(q,f,discard,key,true);e!=nil||proof==nil||proof.method!=key{t.Fatal("actual canonical discarded call proof",e)}
+    // Copied omission from an expression that consumes the result is
+    // not the actual standalone statement. Restore/verify prior row.
+    missing:=consumed;missing.Results=nil
+    if got,e:=typedIRReaderAtDynamicPrecheck(q,q.familyBindings,f,missing,method,named,sig);e==nil||got!=nil{t.Fatal("copied result omission admitted")}
+    if got,e:=typedIRReaderAtDynamicPrecheck(q,q.familyBindings,f,consumed,method,named,sig);e!=nil||got==nil{t.Fatal("restored actual consumed call refused",e)}
+    for j:=range q.methods{if q.methods[j].ID==key{
+        prior:=q.methods[j]
+        copied:=prior;copied.SignatureID=0;q.methods[j]=copied
+        bad:=typedIRReaderAtDemandedKey(q,discard,method,sig)
+        q.methods[j]=prior
+        if bad!=0||typedIRReaderAtDemandedKey(q,discard,method,sig)!=key{t.Fatal("copied canonical key escaped proof or restoration")}
+    }}
+    if e:=emitTypedIR(p,q);e!=nil{t.Fatal("actual ordinary restored source emission",e)}
+    if len(p.Compiler.files["src/go/main.rs"])==0{t.Fatal("missing emitted ordinary counterpart")}
+}

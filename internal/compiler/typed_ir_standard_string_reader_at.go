@@ -281,7 +281,7 @@ func typedIRReaderAtDynamicPrecheck(q *typedIRInterfacePlanner,b *typedIRInstanc
     fail:=func()(*ast.CallExpr,error){return nil,fmt.Errorf("unproved current ordinary io.ReaderAt dynamic source edge")}
     if q==nil||!typedIRStringReaderAtOrdinary(q.program)||b==nil||b.Program!=q.program||b.Graph==nil||
         q.familyBindings!=b||f==nil||f.Instance==0||method==nil||named==nil||!typedIRReaderAtTypeOK(sig,0)||sig.Params().Len()!=2||sig.Results().Len()!=2||
-        i.Op!=IRCallInterface||len(i.Inputs)!=3||len(i.Results)!=2||i.Receiver!=IRReceiverInterface||
+        i.Op!=IRCallInterface||len(i.Inputs)!=3||(len(i.Results)!=0&&len(i.Results)!=2)||i.Receiver!=IRReceiverInterface||
         i.Symbol==0||int(i.Symbol)>=len(q.program.Symbols)||i.Span.File==0||int(i.Span.File)>=len(q.program.Files){return fail()}
     p:=q.program
     if p.Function(f.Symbol)!=f||p.Symbols[i.Symbol].ID!=i.Symbol{return fail()}
@@ -326,10 +326,35 @@ func typedIRReaderAtDynamicPrecheck(q *typedIRInterfacePlanner,b *typedIRInstanc
         bound++
     }
     if bound!=1{return fail()}
-    for _,m:=range q.methods{
-        if m.IDName==types.Id(method.Pkg(),method.Name())&&!typedIRReaderAtTypeOK(m.Signature,0){return fail()}
+    if typedIRReaderAtDemandedKey(q,i,method,sig)==0{return fail()}
+    // Zero physical results are permitted only for the actual standalone
+    // call statement. A copied omission from a value-consuming expression
+    // cannot become a new io import-owner receipt.
+    if len(i.Results)==0 {
+        statements:=0
+        ast.Inspect(file.AST,func(n ast.Node)bool{
+            if stmt,ok:=n.(*ast.ExprStmt);ok&&ast.Unparen(stmt.X)==call{statements++}
+            return true
+        })
+        if statements!=1{return fail()}
     }
     return call,nil
+}
+
+// Method identity is the existing structural (name, interned signature)
+// key, not exported spelling alone. Validate only its exact current row;
+// unrelated same-spelling signatures do not enter this narrow type domain.
+func typedIRReaderAtDemandedKey(q *typedIRInterfacePlanner,i IRInstr,method *types.Func,sig *types.Signature) typedIRMethodID {
+    if q==nil||q.program==nil||method==nil||!typedIRReaderAtIdentical(typedIRMethodSiteType(q.program,i.Type),sig){return 0}
+    identity:=types.Id(method.Pkg(),method.Name())
+    key:=typedIRMethodID(0)
+    for _,m:=range q.methods{
+        if m.IDName!=identity||m.SignatureID!=i.Type{continue}
+        if key!=0||m.ID==0||!typedIRReaderAtIdentical(m.Signature,sig){return 0}
+        key=m.ID
+    }
+    if key==0||!q.demanded[key]{return 0}
+    return key
 }
 
 // A directly imported io.ReaderAt is accepted for an actual reached
@@ -384,9 +409,11 @@ func (q *typedIRInterfacePlanner) prepareStockIOReaderAtContract(b *typedIRInsta
                 if selected==nil||selected.Origin()!=method.Origin(){continue}
                 call,err:=typedIRReaderAtDynamicPrecheck(q,b,f,i,method,named,sig)
                 if err!=nil{return irUnsupported(i.Span,"%s",err)}
-                proof,err:=typedIRCheckedDynamicFamilyCall(q,f,i)
+                key:=typedIRReaderAtDemandedKey(q,i,method,sig)
+                if key==0{return irUnsupported(i.Span,"different actual canonical io.ReaderAt demanded key")}
+                proof,err:=typedIRCheckedDynamicFamilyInvocation(q,f,i,key,true)
                 if err!=nil{return irUnsupported(i.Span,"unproved ordinary canonical io.ReaderAt invocation: %s",err)}
-                if proof==nil||proof.source!=call||!typedIRReaderAtIdentical(proof.receiverType,named)||!typedIRReaderAtIdentical(proof.signature,sig){
+                if proof==nil||proof.source!=call||proof.method!=key||!typedIRReaderAtIdentical(proof.receiverType,named)||!typedIRReaderAtIdentical(proof.signature,sig){
                     return irUnsupported(i.Span,"different actual canonical io.ReaderAt invocation")
                 }
                 if err=q.recordStandardUse(f.Package,p.SymbolID(obj));err!=nil{return err}

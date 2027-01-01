@@ -2,8 +2,10 @@ package compiler
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"reflect"
+	"sort"
 	"strings"
 )
 
@@ -246,4 +248,62 @@ func(m *typedIRReadableModuleEmission) finish(rootPath,root string,out map[strin
 		return fmt.Errorf("actual generated asset inventory changes frozen readable module naming plan")
 	}
 	return nil
+}
+
+// layoutReceipt is emitted only after finish has validated the actual root,
+// frozen naming plan, original wrapper bytes, and complete counterpart
+// ownership. Reuse the existing layout schema's package/file mapping. The
+// typed-IR backend does not claim the legacy symbol-level name mapping.
+func(m *typedIRReadableModuleEmission) layoutReceipt(manifest []Entry,out map[string][]byte)([]byte,error){
+    if m==nil||m.program==nil||m.plan==nil||m.program.readableModulePlan!=m.plan{
+        return nil,fmt.Errorf("different actual readable layout receipt owner")
+    }
+    if len(manifest)!=len(m.plan.files){return nil,fmt.Errorf("different actual readable layout manifest census")}
+    entries:=make(map[string]Entry,len(manifest))
+    for _,entry:=range manifest{
+        if _,exists:=entries[entry.Go];exists{return nil,fmt.Errorf("duplicate actual readable manifest source")}
+        entries[entry.Go]=entry
+    }
+    layout:=rustLayout{Schema:"go2rust-rust-layout/v1",Layout:"readable",
+        Packages:[]rustLayoutPackage{},Files:[]rustLayoutFile{},Symbols:[]rustLayoutSymbol{}}
+    seenModules:=make(map[string]bool)
+    seenFiles:=make(map[IRFileID]bool)
+    for index:=1;index<len(m.program.Packages);index++{
+        pkg:=m.program.Packages[index]
+        alias:=m.plan.packages[pkg.ID]
+        wrapperPath:="src/"+alias+".rs"
+        wrapper:=out[wrapperPath]
+        if pkg.ID!=IRPackageID(index)||alias==""||seenModules[alias]||len(wrapper)==0||!bytes.Equal(m.owned[wrapperPath],wrapper){
+            return nil,fmt.Errorf("different actual readable layout package owner")
+        }
+        seenModules[alias]=true
+        layout.Packages=append(layout.Packages,rustLayoutPackage{GoPackage:pkg.Path,RustModule:alias})
+        leaves:=make(map[string]bool)
+        for _,fid:=range pkg.Files{
+            if fid==0||int(fid)>=len(m.program.Files)||seenFiles[fid]{return nil,fmt.Errorf("different actual readable layout file owner")}
+            file:=m.program.Files[fid]
+            leaf:=m.plan.files[fid]
+            entry,ok:=entries[file.Path]
+            rel:=strings.TrimSuffix(file.Path,".go")+".rs"
+            rustPath:="src/go/"+rel
+            counterpart:=out[rustPath]
+            marker:="#[path = "+quote("go/"+rel)+"]\nmod "+leaf+";\n"
+            if file.ID!=fid||file.Package!=pkg.ID||leaf==""||leaves[leaf]||!ok||
+                entry.Rust!=rustPath||entry.Package!=pkg.Path||len(counterpart)==0||
+                !bytes.Equal(m.owned[rustPath],counterpart)||bytes.Count(wrapper,[]byte(marker))!=1{
+                return nil,fmt.Errorf("different actual readable layout source counterpart %q",file.Path)
+            }
+            delete(entries,file.Path)
+            seenFiles[fid]=true;leaves[leaf]=true
+            layout.Files=append(layout.Files,rustLayoutFile{Go:file.Path,Rust:entry.Rust,RustModule:alias+"::"+leaf,GoPackage:pkg.Path})
+        }
+    }
+    if len(entries)!=0||len(seenModules)!=len(m.plan.packages)||len(seenFiles)!=len(m.plan.files){
+        return nil,fmt.Errorf("different complete actual readable layout mapping")
+    }
+    sort.Slice(layout.Packages,func(i,j int)bool{return layout.Packages[i].GoPackage<layout.Packages[j].GoPackage})
+    sort.Slice(layout.Files,func(i,j int)bool{return layout.Files[i].Go<layout.Files[j].Go})
+    raw,err:=json.MarshalIndent(&layout,"","  ")
+    if err!=nil{return nil,err}
+    return append(raw,'\n'),nil
 }

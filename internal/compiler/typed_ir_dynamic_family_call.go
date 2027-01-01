@@ -26,6 +26,13 @@ type typedIRDynamicFamilyCall struct{
 }
 
 func typedIRCheckedDynamicFamilyCall(q *typedIRInterfacePlanner,caller *IRFunction,i IRInstr)(*typedIRDynamicFamilyCall,error){
+    return typedIRCheckedDynamicFamilyInvocation(q,caller,i,0,false)
+}
+
+// Import-owner receipts may supply their independently authenticated
+// demanded key and permit a standalone result-discarding call. The
+// ordinary result-family proof retains its original strict result arity.
+func typedIRCheckedDynamicFamilyInvocation(q *typedIRInterfacePlanner,caller *IRFunction,i IRInstr,expectedKey typedIRMethodID,allowDiscard bool)(*typedIRDynamicFamilyCall,error){
     fail:=func()(*typedIRDynamicFamilyCall,error){return nil,fmt.Errorf("unproved actual direct interface result edge")}
     if q==nil||q.program==nil||q.familyBindings==nil||q.familyBindings.Program!=q.program||
         q.familyBindings.Graph==nil||caller==nil||caller.Instance==0||q.program.Function(caller.Symbol)!=caller||
@@ -90,7 +97,8 @@ func typedIRCheckedDynamicFamilyCall(q *typedIRInterfacePlanner,caller *IRFuncti
     if signature==nil||!types.Identical(signature,ref.Signature)||
         !types.Identical(signature,directFamilySignature(p,sym.Type))||
         !types.Identical(signature,directFamilySignature(p,i.Type))||
-        len(i.Inputs)!=signature.Params().Len()+1||len(i.Results)!=signature.Results().Len()||
+        len(i.Inputs)!=signature.Params().Len()+1||
+        (len(i.Results)!=signature.Results().Len()&&!(allowDiscard&&expectedKey!=0&&len(i.Results)==0))||
         (i.Ellipsis&&!signature.Variadic()){return fail()}
 
     // Authenticate the already-bound original checked method symbol.
@@ -108,11 +116,12 @@ func typedIRCheckedDynamicFamilyCall(q *typedIRInterfacePlanner,caller *IRFuncti
     key:=typedIRMethodID(0)
     identity:=types.Id(actualMethod.Pkg(),actualMethod.Name())
     for _,m:=range q.methods{
+        if expectedKey!=0&&m.ID!=expectedKey{continue}
         if m.IDName!=identity||!types.Identical(m.Signature,signature){continue}
         if key!=0||m.ID==0{return fail()}
         key=m.ID
     }
-    if key==0||!q.demanded[key]{return fail()}
+    if key==0||(expectedKey!=0&&key!=expectedKey)||!q.demanded[key]{return fail()}
 
     receiver:=i.Inputs[0]
     recvPos:=positions[receiver]

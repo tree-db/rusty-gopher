@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -71,6 +72,13 @@ func TestTypedIRReadableModuleProductActualOrdinaryMultiPackageSource(t *testing
 	}
 	if !bytes.Equal(old.Compiler.files["go2rust-manifest.json"],now.Compiler.files["go2rust-manifest.json"]){
 		t.Fatal("ordinary file/source manifest changed under module alias opt-in")
+	}
+	if _,exists:=old.Compiler.files["go2rust-rust-layout.json"];exists{t.Fatal("default output claims readable layout")}
+	var layout rustLayout
+	if err:=json.Unmarshal(now.Compiler.files["go2rust-rust-layout.json"],&layout);err!=nil||layout.Schema!="go2rust-rust-layout/v1"||layout.Layout!="readable"||len(layout.Symbols)!=0||len(layout.Packages)!=len(packages)||len(layout.Files)!=len(files){t.Fatalf("different actual readable layout receipt: %v",err)}
+	for _,row:=range layout.Packages{if packages[row.GoPackage]!=row.RustModule{t.Fatal("different actual readable package mapping",row)}}
+	for _,row:=range layout.Files{
+		if row.Rust!="src/go/"+strings.TrimSuffix(row.Go,".go")+".rs"||row.RustModule!=packages[row.GoPackage]+"::"+files[row.Go]||len(now.Compiler.files[row.Rust])==0{t.Fatal("different actual readable file receipt",row)}
 	}
 	legacyEmitter:=irRustEmitter{p:old.IRProgram}
 	nowEmitter:=irRustEmitter{p:now.IRProgram}
@@ -161,6 +169,13 @@ func TestTypedIRReadableModuleProductRejectsFinalInventoryDrift(t *testing.T){
 	}
 	root:=string(out["src/main.rs"])
 	if err:=m.finish("src/main.rs",root,out);err!=nil{t.Fatalf("actual final emitted inventory refused: %v",err)}
+	actual,err:=m.layoutReceipt(p.Compiler.manifest,out);if err!=nil||!bytes.Equal(actual,out["go2rust-rust-layout.json"]){t.Fatalf("different actual readable receipt bytes: %v",err)}
+	copied:=append([]Entry(nil),p.Compiler.manifest...)
+	copied[0].Rust="src/go/other.rs"
+	if got,err:=m.layoutReceipt(copied,out);err==nil||got!=nil{t.Fatal("copied counterpart mapping retarget admitted")}
+	copied=append([]Entry(nil),p.Compiler.manifest...);copied[0].Package="wrong.owner"
+	if got,err:=m.layoutReceipt(copied,out);err==nil||got!=nil{t.Fatal("copied package mapping retarget admitted")}
+	if got,err:=m.layoutReceipt(p.Compiler.manifest,out);err!=nil||!bytes.Equal(got,actual){t.Fatal("restored actual receipt refused",err)}
 	const alias="readable_module_product"
 	wrapper:="src/"+alias+".rs"
 	raw:=out[wrapper]
