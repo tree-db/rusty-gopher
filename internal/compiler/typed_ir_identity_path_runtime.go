@@ -13,7 +13,7 @@ import (
 // remain byte-for-byte unchanged. No emitted Go instruction is replaced,
 // no alias/address/borrow or startup proof is acquired here.
 const typedIRIdentityPathOldBlockSHA="dd691cd3f46bf93bd8317066659d68b3d5c825d23724fdf7c2d30dab3724f0be"
-const typedIRIdentityPathReplacementSHA="63ca47377e0809c252799482db88a50273fbd79daac81fe5044d0369e65210fc"
+const typedIRIdentityPathReplacementSHA="90f156dd037d6999fd9d52c3ebe95d0310ef43418ce809938ae2e7af5b4adc53"
 const typedIRIdentityPathReplacement=`// Private experimental identity path representation. One checked projection
 // stays inline; longer paths are immutable and structurally compared.
 #[derive(Clone)]
@@ -64,9 +64,19 @@ impl IdentityPath {
                 if steps.len() == 1 {
                     return Self::one(merged);
                 }
+                match steps {
+                    [first, _] => return Self::Shared(Rc::new([first.clone(), merged])),
+                    [first, second, _] => return Self::Shared(Rc::new([first.clone(), second.clone(), merged])),
+                    _ => {}
+                }
                 let mut copy = steps.to_vec();
                 *copy.last_mut().expect("nonempty identity path") = merged;
                 return Self::Shared(Rc::from(copy));
+            }
+            match steps {
+                [first] => return Self::Shared(Rc::new([first.clone(), step])),
+                [first, second] => return Self::Shared(Rc::new([first.clone(), second.clone(), step])),
+                _ => {}
             }
             let mut copy = Vec::with_capacity(steps.len().checked_add(1).expect("identity path length overflow"));
             copy.extend_from_slice(steps);
@@ -118,23 +128,23 @@ impl Identity {
 // stages. Each expected digest is the uniquely replaced complete asset,
 // not an input derived from the candidate output.
 var typedIRIdentityPathAssets=map[string]string{
- "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523":"1613404501c05e63b321bcee37d5021eeae404f3d33f1ec639aec5d19829a170", // raw
- "375ad39fc1059fea7076ba17b669177f4b64c0b7c032e718cf86a11d00eb098f":"af7946723948cd02d1c4993282b2dbb373045b5407ff370b17943f75fc0abcec", // direct
- "0d8042aa61cf2f64632301854bef36851dc1b5e7db12ef0bfec7a55bfe1bea11":"6e8d3a7062639d49b5f3b54ad79e4090866ca7d0ef94f2112439938925161e57", // range
- "2c712e64a4d58f2cd38e69ba3466bb80bd92bde65593bb0acc88c805d4afb681":"d7ed66382ac2d9b8c7c559fe16bf05b51061735ccbf72e645ccb8810ab985484", // raw+field
- "cfd74297e7117220c3ee2141bf98e6a69381eacae9b98de3b983c8bef6a35322":"f77376c3e1b370b95d931e47891e7e9501f237ce01dd15ab2f6bcc239478bc18", // direct+field
- "622c967312b0c9bcce006f24d877206c59720cee508aa8e73e33664cbe2d0e55":"397e70a36516e81a59cce1730479f01d8ee2c1cd4b24a0400c1ae37e08ea9d7e", // range+field
- "42366c0c59579eb94971b14eff0b958c1e9bf41855b99c782b0562e39e81a2e3":"df0edabaced931f07fe0442d8e0a3e1865f3782bd8636d70b62e06626d7d0a5d", // raw+store
- "c169614665a3780234fa337e1d16b24c201943ba8da8ee5c71b2435a83c21356":"54b39e2c8da4b0a878b3b0853253756cae6259408f3030219e41ef0d26f70b57", // direct+store
- "7b91923bc8ccff9a3728f854e03c2b2b80406c84f8623b93048eee6a52b2883e":"b5b343eab05df2d97c4678cc87142a8c38d93d518b3b05af5702bc5b05fa6b3f", // range+store
- "be1c7c2bc49d8604a409d366ad358df943175a12e508c5b3d1267818fe80b456":"c80ae641d151f0290ba09b1dcc75729fc19c5138ad7473920c34fa0750c6072b", // raw+field+store
- "209316fc2186b4799cbba089821f2802368d069fe1682df19f8ae618e67457e3":"08ab40c6c1181289ad41cf324426d3a2151544ba364ba46b4d8c349d5ac02fc3", // direct+field+store
- "7d4531051f67dae6d9b7d4a20bca220f4d39c9f97cb275ca9cd9d83c3b4f8e4f":"efbeca119d3244826b818a910a3c32364e29cc63b5cdd69743728c749335a4ce", // range+field+store
+ "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523":"bbca6cf30267dc169171cf37f7a39e3e709f97ec155b9467be231e9cab972c10", // raw
+ "375ad39fc1059fea7076ba17b669177f4b64c0b7c032e718cf86a11d00eb098f":"f8cdf706e357c4c7e479efce25f8cef9f4e924b2d7b37b91f68c7ccf20c7f412", // direct
+ "0d8042aa61cf2f64632301854bef36851dc1b5e7db12ef0bfec7a55bfe1bea11":"fcb22c87a493829916f4241f464eb45bd0a684b3cf9391304dc318cca93ce284", // range
+ "2c712e64a4d58f2cd38e69ba3466bb80bd92bde65593bb0acc88c805d4afb681":"3f0cf5d61a1cf2ee8b60d94674806ab97fab1d5689dfeb922d7262eac7922435", // raw+field
+ "cfd74297e7117220c3ee2141bf98e6a69381eacae9b98de3b983c8bef6a35322":"6556bee3159e11eb4d216da14e84f9a6618ecead7de70b70aaae17683f0af7c1", // direct+field
+ "622c967312b0c9bcce006f24d877206c59720cee508aa8e73e33664cbe2d0e55":"a4ed1aca1a01e08031244ea334f0d05329748c2f895534481fb5d3bac9a1d163", // range+field
+ "42366c0c59579eb94971b14eff0b958c1e9bf41855b99c782b0562e39e81a2e3":"93fe7dd13ecb9bc96624eda27d5ddb5eb9b77ee86498b363c62e838a39a4a816", // raw+store
+ "c169614665a3780234fa337e1d16b24c201943ba8da8ee5c71b2435a83c21356":"ec5d4d2b85debcf7c0ce431347ae79d8109591e04e11a1252649a1995c9f0cba", // direct+store
+ "7b91923bc8ccff9a3728f854e03c2b2b80406c84f8623b93048eee6a52b2883e":"b8f08bdd6c5ccf9cc3e883fb491df4485ee69802c06d3d62727110e195a1e15f", // range+store
+ "be1c7c2bc49d8604a409d366ad358df943175a12e508c5b3d1267818fe80b456":"54bc73c1c02882710bd988c19d6028355685b5bb4af3e7dbeeb7c95145a848e6", // raw+field+store
+ "209316fc2186b4799cbba089821f2802368d069fe1682df19f8ae618e67457e3":"a06ed76741a3d5167dbbe5e40a8ecb10f34a7bbf911e50cd0568383d0dd0ecc1", // direct+field+store
+ "7d4531051f67dae6d9b7d4a20bca220f4d39c9f97cb275ca9cd9d83c3b4f8e4f":"e08018b82d41c657541d6f8d9d26ecc531d9eac524f417f0e0a06b804a8554b9", // range+field+store
 }
 
 func typedIRIdentityPathRuntime(before string)(string,bool){
  want:=typedIRIdentityPathAssets[typedIRManualDigest([]byte(before))]
- if want==""||len(typedIRIdentityPathReplacement)!=3157||
+ if want==""||len(typedIRIdentityPathReplacement)!=3683||
   typedIRManualDigest([]byte(typedIRIdentityPathReplacement))!=typedIRIdentityPathReplacementSHA{return "",false}
  const start=1053
  const end=2307
