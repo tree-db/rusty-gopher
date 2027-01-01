@@ -24,6 +24,7 @@ type irRustEmitter struct {
 	fn *IRFunction
 	immediateSliceReads *typedIRImmediateSliceReadPlan // one actual ordinary emission; nil preserves old runtime
 	immediateFieldReads *typedIRImmediateFieldReadPlan // actual serial direct pointer-field value rows only
+	immediateFieldStores *typedIRImmediateFieldStorePlan // actual serial immediate discarded pointer-field Stores
 	readableLocals bool
 	readableStatics *typedIRReadableStaticNames // one immutable actual package census per emission
 	localTemplate *typedIRReadableLocalTemplate // one actual ordinary function only
@@ -1092,6 +1093,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	e.ordinaryResource=ordinaryResource
 	if library==nil{e.immediateSliceReads=newTypedIRImmediateSliceReadPlan(e)}
 	if library==nil{e.immediateFieldReads=newTypedIRImmediateFieldReadPlan(e)}
+	if library==nil{e.immediateFieldStores=newTypedIRImmediateFieldStorePlan(e)}
 	c:=p.Compiler
 	out:=map[string][]byte{}
 	var root strings.Builder
@@ -1393,6 +1395,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	}
 	if err:=e.immediateSliceReads.finish(out);err!=nil{return err}
 	if err:=e.immediateFieldReads.finish(out);err!=nil{return err}
+	if err:=e.immediateFieldStores.finish(out);err!=nil{return err}
 	if sourceMap!=nil{
 		// Maintenance and authenticated archive source append their
 		// exact ownership receipts after ordinary emission. Finish the
