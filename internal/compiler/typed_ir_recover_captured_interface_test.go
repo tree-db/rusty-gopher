@@ -410,6 +410,41 @@ func TestTypedIRCapturedNamedScalarCopiedIdentity(t *testing.T){
  oldUse:=pkg.Info.Uses[underlying];targetNamed,ok:=types.Unalias(target.Go).(*types.Named);if !ok{t.Fatal("missing other named target")}
  pkg.Info.Uses[underlying]=targetNamed.Obj();reject();pkg.Info.Uses[underlying]=oldUse;restore()
  delete(pkg.Info.Uses,underlying);reject();pkg.Info.Uses[underlying]=oldUse;restore()
+ // Exact current nominal declaration identities must survive neither a
+ // same-underlying M/N Defs exchange nor a missing conversion target.
+ var targetDeclID *ast.Ident
+ for key,obj:=range pkg.Info.Defs{if obj==targetNamed.Obj(){if targetDeclID!=nil{t.Fatal("duplicated assertion target declaration")};targetDeclID=key}}
+ if targetDeclID==nil||targetDeclID==id{t.Fatal("missing other exact named declaration")}
+ targetDef:=pkg.Info.Defs[targetDeclID]
+ pkg.Info.Defs[id],pkg.Info.Defs[targetDeclID]=targetDef,oldObj
+ reject();pkg.Info.Defs[id],pkg.Info.Defs[targetDeclID]=oldObj,targetDef;restore()
+ binding,ok:=c.binding.(*ast.ValueSpec)
+ if !ok||binding==nil||len(binding.Values)!=1{t.Fatal("missing actual captured named binding")}
+ conversion,ok:=ast.Unparen(binding.Values[0]).(*ast.CallExpr)
+ if !ok||len(conversion.Args)!=1{t.Fatal("missing actual named conversion")}
+ conversionID,ok:=ast.Unparen(conversion.Fun).(*ast.Ident)
+ if !ok||pkg.Info.Uses[conversionID]!=n.Obj(){t.Fatal("missing actual conversion target")}
+ conversionUse:=pkg.Info.Uses[conversionID]
+ delete(pkg.Info.Uses,conversionID);reject();pkg.Info.Uses[conversionID]=conversionUse;restore()
+ pkg.Info.Uses[conversionID]=targetNamed.Obj();reject();pkg.Info.Uses[conversionID]=conversionUse;restore()
+ // Exact checked source specialization is independently current even
+ // when the physical call and graph cached reference remain unchanged.
+ indexed,ok:=ast.Unparen(c.transfer.source.Fun).(*ast.IndexExpr)
+ if !ok||c.transfer.ident==nil{t.Fatal("missing actual explicit generic transfer")}
+ fnID:=c.transfer.ident
+ ci,ok:=pkg.Info.Instances[fnID]
+ if !ok||ci.TypeArgs==nil||ci.TypeArgs.Len()!=1{t.Fatal("missing current checker instance")}
+ delete(pkg.Info.Instances,fnID);reject();pkg.Info.Instances[fnID]=ci;restore()
+ alternate,err:=types.Instantiate(nil,c.leaf.origin.Type(),[]types.Type{c.dynamic},true)
+ if err!=nil||alternate==nil||types.Identical(alternate,ci.Type){t.Fatal("missing actual distinct nominal specialization",err)}
+ wrongInstance:=ci;wrongInstance.Type=alternate
+ pkg.Info.Instances[fnID]=wrongInstance;reject();pkg.Info.Instances[fnID]=ci;restore()
+ typeID,ok:=ast.Unparen(indexed.Index).(*ast.Ident)
+ if !ok||pkg.Info.Uses[typeID]!=targetNamed.Obj(){t.Fatal("missing exact explicit source argument")}
+ typeUse:=pkg.Info.Uses[typeID];typeTV:=pkg.Info.Types[typeID]
+ copiedType:=typeTV;copiedType.Type=c.dynamic
+ pkg.Info.Uses[typeID]=n.Obj();pkg.Info.Types[typeID]=copiedType
+ reject();pkg.Info.Uses[typeID]=typeUse;pkg.Info.Types[typeID]=typeTV;restore()
  ret,ok:=c.leaf.owner.Body.List[0].(*ast.ReturnStmt)
  if !ok||len(ret.Results)!=1{t.Fatal("missing actual return")}
  assertion,ok:=ast.Unparen(ret.Results[0]).(*ast.TypeAssertExpr)
@@ -418,6 +453,11 @@ func TestTypedIRCapturedNamedScalarCopiedIdentity(t *testing.T){
  targetExpr:=ast.Unparen(assertion.Type)
  tv,ok:=leafPkg.Info.Types[targetExpr]
  if !ok||!tv.IsType(){t.Fatal("missing actual target type record")}
+ targetID,ok:=targetExpr.(*ast.Ident)
+ if !ok||leafPkg.Info.Uses[targetID]==nil{t.Fatal("missing actual assertion type-name binding")}
+ targetUse:=leafPkg.Info.Uses[targetID]
+ delete(leafPkg.Info.Uses,targetID);reject();leafPkg.Info.Uses[targetID]=targetUse;restore()
+ leafPkg.Info.Uses[targetID]=targetNamed.Obj();reject();leafPkg.Info.Uses[targetID]=targetUse;restore()
  delete(leafPkg.Info.Types,targetExpr);reject();leafPkg.Info.Types[targetExpr]=tv;restore()
  tv,ok=leafPkg.Info.Types[assertion]
  if !ok||!tv.IsValue(){t.Fatal("missing actual assertion result record")}

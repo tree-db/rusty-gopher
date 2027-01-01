@@ -87,6 +87,8 @@ func typedIRRecoverTransparentSourceCallCarrierMode(p *IRProgram,q *typedIRInter
         (!typedIRRecoveryObservationType(inst.Signature.Params().At(0).Type())&&nonempty==nil)||
         !typedIRRecoverTransparentScalar(inst.Signature.Results().At(0).Type())&&
         (!captured||!discard||!typedIRRecoverCapturedScalar(p,q,target,inst.Signature.Results().At(0).Type(),false)){return fail()}
+    if captured&&nonempty==nil&&!typedIRRecoverTransparentScalar(inst.Signature.Results().At(0).Type())&&
+        !typedIRRecoverCapturedNamedTransfer(p,source,call,id,inst,target,i){return fail()}
     if nonempty!=nil&&(!captured||!discard||target!=nonempty.leaf||f!=nonempty.target||
         !typedIRRecoverExactInstruction(p,nonempty.transfer,i)||
         !typedIRRecoverTransparentSame(inst.Signature.Params().At(0).Type(),nonempty.carrier)||
@@ -150,6 +152,7 @@ func typedIRRecoverTransparentLeafProofCarrierMode(p *IRProgram,q *typedIRInterf
         if !captured||!targetOK||!targetRecord.IsType()||!resultOK||!resultRecord.IsValue()||
             targetRecord.Type==nil||resultRecord.Type==nil{return fail()}
         checkedTarget,checkedResult=targetRecord.Type,resultRecord.Type
+        if !typedIRRecoverCapturedCurrentType(checkedResult)||!typedIRRecoverCapturedAssertionTypeUse(source,inst,expr.Type,checkedTarget){return fail()}
     }
     if checkedTarget==nil||checkedResult==nil{return fail()}
     target,err:=b.Graph.ActualType(f.Instance,checkedTarget)

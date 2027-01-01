@@ -238,6 +238,11 @@ func TestCUninstalledNonemptyIdentity(t *testing.T){
   pkg.Info.Uses[typeID]=types.Unalias(dyn.Go).(*types.Named).Obj();pkg.Info.Types[typeID]=copiedTV
   reject("explicit-current-type-argument-retarget",func(){pkg.Info.Uses[typeID]=typeUse;pkg.Info.Types[typeID]=typeTV})
   funTV:=pkg.Info.Types[indexed];delete(pkg.Info.Types,indexed);reject("explicit-current-call-signature-delete",func(){pkg.Info.Types[indexed]=funTV})
+  ret,ok:=r.leaf.Body.List[0].(*ast.ReturnStmt);if !ok||len(ret.Results)!=1{t.Fatal("actual leaf return")}
+  assertion,ok:=ast.Unparen(ret.Results[0]).(*ast.TypeAssertExpr);if !ok||assertion.Type==nil{t.Fatal("actual leaf assertion")}
+  targetID,ok:=ast.Unparen(assertion.Type).(*ast.Ident);if !ok||pkg.Info.Uses[targetID]==nil{t.Fatal("actual assertion type-name binding")}
+  use:=pkg.Info.Uses[targetID];delete(pkg.Info.Uses,targetID);reject("current-assertion-type-use-delete",func(){pkg.Info.Uses[targetID]=use})
+  pkg.Info.Uses[targetID]=targetNamed.Obj();reject("current-assertion-type-use-retarget",func(){pkg.Info.Uses[targetID]=use})
   priorPlaces:=r.owner.Places
   copiedPlace:=priorPlaces[ownerBlock.Instrs[r.box.index+2].Places[0]];copiedPlace.ID=IRPlaceID(len(priorPlaces))
   r.owner.Places=append(append([]IRPlace(nil),priorPlaces...),copiedPlace)

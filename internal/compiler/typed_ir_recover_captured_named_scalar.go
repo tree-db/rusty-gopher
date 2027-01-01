@@ -34,7 +34,7 @@ func typedIRRecoverCapturedScalar(p *IRProgram,q *typedIRInterfacePlanner,f *IRF
    for _,spec:=range gen.Specs{
     ts,ok:=spec.(*ast.TypeSpec)
     if !ok||ts.Name==nil||source.Info.Defs[ts.Name]!=obj{continue}
-    if ts.Assign.IsValid()||ts.TypeParams!=nil&&ts.TypeParams.NumFields()!=0||ts.Type==nil{return false}
+    if ts.Name.Name!=obj.Name()||ts.Name.Pos()!=obj.Pos()||ts.Assign.IsValid()||ts.TypeParams!=nil&&ts.TypeParams.NumFields()!=0||ts.Type==nil{return false}
     id,ok:=ast.Unparen(ts.Type).(*ast.Ident)
     if !ok||id==nil{return false}
     tv,known:=source.Info.Types[id]
@@ -75,6 +75,104 @@ func typedIRRecoverCapturedScalar(p *IRProgram,q *typedIRInterfacePlanner,f *IRF
  return count==1
 }
 
+
+// Fresh source type-name occurrences are required only by the added
+// nominal carrier. A copied TypeAndValue is not lexical type identity.
+func typedIRRecoverCapturedCurrentType(t types.Type)bool{
+ if t==nil{return false}
+ v:=reflect.ValueOf(t)
+ return v.Kind()==reflect.Ptr&&!v.IsNil()
+}
+func typedIRRecoverCapturedTypeUse(source *Package,id *ast.Ident,want types.Type)bool{
+ if source==nil||source.Info==nil||source.Type==nil||id==nil||!typedIRRecoverCapturedCurrentType(want){return false}
+ obj,ok:=source.Info.Uses[id].(*types.TypeName)
+ tv,has:=source.Info.Types[id]
+ if !ok||obj==nil||id.Name!=obj.Name()||!has||!tv.IsType()||
+    !typedIRRecoverCapturedCurrentType(obj.Type())||!typedIRRecoverCapturedCurrentType(tv.Type)||
+    !types.Identical(obj.Type(),want)||!types.Identical(tv.Type,want){return false}
+ scope:=source.Type.Scope().Innermost(id.Pos())
+ if scope==nil{return false}
+ _,actual:=scope.LookupParent(id.Name,id.Pos())
+ return actual==obj
+}
+func typedIRRecoverCapturedNamedConversion(source *Package,expr ast.Expr,want types.Type)bool{
+ call,ok:=ast.Unparen(expr).(*ast.CallExpr)
+ if !ok||call==nil||call.Ellipsis.IsValid()||len(call.Args)!=1{return false}
+ id,ok:=ast.Unparen(call.Fun).(*ast.Ident)
+ if !ok||!typedIRRecoverCapturedTypeUse(source,id,want){return false}
+ tv,known:=source.Info.Types[call]
+ return known&&tv.IsValue()&&tv.Value!=nil&&typedIRRecoverCapturedCurrentType(tv.Type)&&types.Identical(tv.Type,want)
+}
+// A fresh checker instance and explicit type arguments must independently
+// agree with the already resolved physical callable for a nominal result.
+// Nongeneric direct named-result leaves retain their checked source call.
+func typedIRRecoverCapturedNamedTransfer(p *IRProgram,source *Package,call *ast.CallExpr,id *ast.Ident,inst *typedIRInstance,target *IRFunction,i IRInstr)bool{
+ if p==nil||source==nil||source.Type==nil||source.Info==nil||call==nil||id==nil||inst==nil||inst.Origin==nil||
+    inst.Signature==nil||target==nil||target.Decl==nil||target.Decl.Name==nil||inst.Decl!=target.Decl||inst.Package!=source||
+    id.Name!=inst.Origin.Name()||source.Info.Uses[id]!=inst.Origin||target.Decl.Name.Name!=inst.Origin.Name()||
+    target.Decl.Name.Pos()!=inst.Origin.Pos()||source.Info.Defs[target.Decl.Name]!=inst.Origin||inst.Origin.Pkg()!=source.Type||
+    inst.Origin.Parent()!=source.Type.Scope()||source.Type.Scope().Lookup(inst.Origin.Name())!=inst.Origin{return false}
+ scope:=source.Type.Scope().Innermost(id.Pos())
+ if scope==nil{return false}
+ _,actual:=scope.LookupParent(id.Name,id.Pos())
+ if actual!=inst.Origin{return false}
+ sig,ok:=inst.Origin.Type().(*types.Signature)
+ physical,physicalOK:=typedIRRecoverFormalType(p,i.Type).(*types.Signature)
+ fun:=ast.Unparen(call.Fun);ftv,has:=source.Info.Types[fun]
+ checked,checkedOK:=ftv.Type.(*types.Signature)
+ if !ok||sig==nil||sig.Recv()!=nil||typedIRParamLen(sig.RecvTypeParams())!=0||
+    !physicalOK||physical==nil||!has||!ftv.IsValue()||!checkedOK||checked==nil||
+    !types.Identical(physical,inst.Signature)||!types.Identical(checked,inst.Signature){return false}
+ count:=typedIRParamLen(sig.TypeParams())
+ if count==0{
+  _,hasInstance:=source.Info.Instances[id]
+  return fun==id&&!hasInstance&&len(inst.Args)==0&&types.Identical(sig,inst.Signature)
+ }
+ var args []ast.Expr
+ switch x:=fun.(type){
+ case *ast.IndexExpr:if ast.Unparen(x.X)!=id{return false};args=[]ast.Expr{x.Index}
+ case *ast.IndexListExpr:if ast.Unparen(x.X)!=id{return false};args=x.Indices
+ default:return false
+ }
+ ci,exists:=source.Info.Instances[id]
+ ciSig,ciOK:=ci.Type.(*types.Signature)
+ if !exists||ci.TypeArgs==nil||ci.TypeArgs.Len()!=count||len(args)!=count||len(inst.Args)!=count||
+    !ciOK||ciSig==nil||!types.Identical(ciSig,inst.Signature){return false}
+ for j,arg:=range args{
+  argID,ok:=ast.Unparen(arg).(*ast.Ident)
+  if !ok||!typedIRRecoverCapturedCurrentType(ci.TypeArgs.At(j))||
+     !typedIRRecoverCapturedTypeUse(source,argID,inst.Args[j])||!types.Identical(ci.TypeArgs.At(j),inst.Args[j]){return false}
+ }
+ rebuilt,err:=types.Instantiate(nil,sig,inst.Args,true)
+ fresh,ok:=rebuilt.(*types.Signature)
+ return err==nil&&ok&&fresh!=nil&&types.Identical(fresh,inst.Signature)
+}
+// Bind the original assertion target identifier before specialization.
+// If it names a type parameter, the checked object must be the exact
+// origin's source declaration and signature parameter, not the result's
+// cached concrete type or another same-underlying nominal name.
+func typedIRRecoverCapturedAssertionTypeUse(source *Package,inst *typedIRInstance,expr ast.Expr,want types.Type)bool{
+ id,ok:=ast.Unparen(expr).(*ast.Ident)
+ if !ok||!typedIRRecoverCapturedTypeUse(source,id,want){return false}
+ tp,parameter:=want.(*types.TypeParam)
+ if !parameter{return true}
+ if tp==nil||inst==nil||inst.Origin==nil||inst.Decl==nil||inst.Decl.Type==nil||inst.Decl.Type.TypeParams==nil{return false}
+ sig,ok:=inst.Origin.Type().(*types.Signature)
+ if !ok||sig==nil{return false}
+ obj:=tp.Obj()
+ if obj==nil||source.Info.Uses[id]!=obj{return false}
+ count:=0
+ for j:=0;j<typedIRParamLen(sig.TypeParams());j++{if sig.TypeParams().At(j)==tp{count++}}
+ if count!=1{return false}
+ declarations:=0
+ for _,field:=range inst.Decl.Type.TypeParams.List{for _,name:=range field.Names{
+  if source.Info.Defs[name]==obj{
+   if name.Name!=obj.Name()||name.Pos()!=obj.Pos(){return false}
+   declarations++
+  }
+ }}
+ return declarations==1
+}
 
 // A complete nominal method roster may be retained as identity data;
 // this does not grant a method body, a dynamic call or method dispatch.
