@@ -124,6 +124,32 @@ func prepareTypedIRInheritedFileNeutral(q *typedIRInterfacePlanner) (*typedIRInh
 	if err != nil {
 		return nil, nil
 	}
+	if formatted {
+		// A selected fmt import alone does not nominate this new provider.
+		// Preserve the original stream refusal for an actual carrier that
+		// has no entered canonical Fprintf field consumer (e.g. only an
+		// unrelated fmt.Println). Full source/physical/format/stock proof
+		// below is still independently required on every nominated case.
+		canonical, err := q.actualStockPackage("fmt")
+		if err != nil || canonical == nil || !canonical.Complete() ||
+			!typedIRProcessExitDirectImport(g.source, canonical) {
+			return nil, nil
+		}
+		origin, _ := canonical.Scope().Lookup("Fprintf").(*types.Func)
+		if origin == nil || origin.Pkg() != canonical || origin.Origin() != origin {
+			return nil, nil
+		}
+		nominated := false
+		for _, use := range g.uses {
+			if use.target.Origin == origin {
+				nominated = true
+				break
+			}
+		}
+		if !nominated {
+			return nil, nil
+		}
+	}
 	o, err := authenticateTypedIRInheritedFileSource(p, b, g)
 	if err != nil {
 		return nil, err
