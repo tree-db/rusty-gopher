@@ -43,11 +43,15 @@ func typedIRRecoverCapturedFormalFrame(f *IRFunction)bool{
 }
 func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f,helper *IRFunction,
  literal *ast.FuncLit,formation,transfer typedIRRecoverSite)(*typedIRRecoverCapturedFormalReceipt,bool){
+ return typedIRRecoverCapturedFormalCellProof(p,q,f,helper,literal,formation,transfer,false,false)
+}
+func typedIRRecoverCapturedFormalCellProof(p *IRProgram,q *typedIRInterfacePlanner,f,helper *IRFunction,
+ literal *ast.FuncLit,formation,transfer typedIRRecoverSite,multi,mixed bool)(*typedIRRecoverCapturedFormalReceipt,bool){
  fail:=func()(*typedIRRecoverCapturedFormalReceipt,bool){return nil,false}
  if p==nil||q==nil||q.program!=p||q.familyBindings==nil||q.familyBindings.Program!=p||q.familyBindings.Graph==nil||
     !typedIRRecoverCapturedFormalFrame(f)||!typedIRRecoverFormalFrame(helper)||p.Function(f.Symbol)!=f||
     p.Function(helper.Symbol)!=helper||f.Symbol!=p.Entry||f.Closure!=0||f.Decl==nil||f.Decl.Body!=f.Body||
-    len(f.Captures)!=0||len(f.CapturedCells)!=1||f.Package!=helper.Package||literal==nil||
+    len(f.Captures)!=0||(!multi&&len(f.CapturedCells)!=1)||(multi&&(len(f.CapturedCells)<2||len(f.CapturedCells)>16))||f.Package!=helper.Package||literal==nil||
     formation.owner!=f||transfer.owner!=f||formation.block!=1||transfer.block!=1||
     formation.index<0||transfer.index!=formation.index+1||transfer.index>=len(f.Blocks[1].Instrs){return fail()}
  b:=q.familyBindings
@@ -68,7 +72,11 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
  if closure==nil||closure.Literal!=literal||closure.Range!=nil||closure.Parent!=0||len(closure.Captures)!=1{return fail()}
  capture:=closure.Captures[0]
  declaration,ok:=capture.Declaration.(*ast.Ident)
- slot:=f.CapturedCells[0]
+ slot:=target.Captures[0]
+ owned:=0
+ for _,cell:=range f.CapturedCells{if cell==slot{owned++}}
+ if owned!=1||multi&&!typedIRRecoveryObservationType(capture.Type)||mixed&&!multi{return fail()}
+ if mixed&&(declaration==nil||capture.Var==nil||capture.Type==nil||declaration.Name!=capture.Var.Name()||declaration.Pos()!=capture.Var.Pos()){return fail()}
  if !ok||declaration==nil||capture.Var==nil||capture.Iteration!=typedIRCaptureOrdinary||
     capture.Owner!=f.Decl||!capture.SharedCell||b.Graph.captureFrame(f.Instance,capture)!=f.Decl||
     target.Captures[0]!=slot||slot==0||int(slot)>=len(p.Symbols)||pkg.Info.Defs[declaration]!=capture.Var||
@@ -76,7 +84,7 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
  obj:=capture.Var
  row:=p.Symbols[slot]
  if row.ID!=slot||row.Object!=obj||row.Kind!=IRSymbolVar||row.Global||row.External||
-    !types.Identical(typedIRRecoverFormalType(p,row.Type),capture.Type){return fail()}
+    !types.Identical(typedIRRecoverFormalType(p,row.Type),capture.Type)||mixed&&row.Package!=f.Package{return fail()}
  var nonempty *typedIRRecoverNonemptyIdentityReceipt
  if !types.Identical(capture.Type,types.Typ[types.Int])&&!typedIRRecoveryObservationType(capture.Type){
   witness,ok:=typedIRRecoverNonemptyIdentity(p,q)
@@ -118,7 +126,7 @@ func typedIRRecoverCapturedFormalProof(p *IRProgram,q *typedIRInterfacePlanner,f
  if !ok||capturedPlace.Span!=p.SpanNode(literal)||!mark(formation)||!mark(transfer){return fail()}
  receipt.places[formation]=capturedPlace
  if typedIRRecoveryObservationType(capture.Type)||nonempty!=nil{
-  if !typedIRRecoverCapturedInterfaceCarrier(p,q,receipt,mark)||!typedIRRecoverCapturedFormalObserver(p,q,helper,mark){return fail()}
+  if !typedIRRecoverCapturedInterfaceCarrierMode(p,q,receipt,mark,multi,mixed)||!typedIRRecoverCapturedFormalObserver(p,q,helper,mark){return fail()}
   return receipt,true
  }
  writes:=map[IRSpan]typedIRRecoverCapturedFormalWrite{}
@@ -424,6 +432,7 @@ func(s *typedIRRecoverFormalPlan) ordinaryCapturedFormation(p *IRProgram,k typed
 // unrelated effects and does not borrow this cell receipt as authority.
 func(s *typedIRRecoverFormalPlan) capturedClosed(plan *typedIRRecoverPlan,frames map[*IRFunction]*typedIRRecoverFrame,pending map[*IRFunction]*typedIRRecoverErrorProjection)bool{
  if s==nil||len(s.captured)==0{return true}
+ if len(s.captured)>1{return s.multiCapturedClosed(plan,frames,pending)}
  if plan==nil||plan.program!=s.program||plan.formals!=s||len(s.captured)!=1||len(s.capturedOwners)!=1||
     plan.combinedInit!=nil||plan.sliceIndexes!=nil||
     len(plan.constantReceivers)+len(plan.interfaceFrames)+len(plan.interfaceTrapSites)+len(plan.errorProjections)+len(pending)+

@@ -36,6 +36,7 @@ type typedIRRecoverTransparentPlan struct {
     leaves map[*IRFunction]*typedIRRecoverTransparentLeaf
     transfers map[typedIRRecoverSite]*typedIRRecoverTransparentTransfer
     carrier *typedIRRecoverCapturedInterfaceReceipt
+    mixed bool
 }
 func typedIRRecoverTransparentScalar(t types.Type) bool {
     if !typedIRRecoverCapturedCurrentType(t){return false}
@@ -216,7 +217,7 @@ func prepareTypedIRRecoverTransparent(p *IRProgram,q *typedIRInterfacePlanner)*t
     source:=p.SourcePackage(1)
     if source==nil||source.Type==nil||source.Info==nil||len(source.Type.Imports())!=0||
         len(source.Info.InitOrder)!=0||len(p.Packages[1].InitOrder)!=0||len(p.Packages[1].InitFuncs)!=0{return nil}
-    r:=&typedIRRecoverTransparentPlan{p,q,map[*IRFunction]*typedIRRecoverInterfaceFrame{},map[*IRFunction]*typedIRRecoverTransparentLeaf{},map[typedIRRecoverSite]*typedIRRecoverTransparentTransfer{},nil}
+    r:=&typedIRRecoverTransparentPlan{p,q,map[*IRFunction]*typedIRRecoverInterfaceFrame{},map[*IRFunction]*typedIRRecoverTransparentLeaf{},map[typedIRRecoverSite]*typedIRRecoverTransparentTransfer{},nil,false}
     for _,f:=range p.Functions{
         if leaf,ok:=typedIRRecoverTransparentLeafProof(p,q,f);ok{r.leaves[f]=leaf}
     }
@@ -273,7 +274,10 @@ func prepareTypedIRRecoverTransparent(p *IRProgram,q *typedIRInterfacePlanner)*t
 func(r *typedIRRecoverTransparentPlan) current(p *IRProgram,q *typedIRInterfacePlanner)bool{
     if r==nil||r.program!=p||r.planner!=q{return false}
     var fresh *typedIRRecoverTransparentPlan
-    if r.carrier!=nil{
+    if r.mixed{
+        partition,ok:=typedIRRecoverMixedPartition(p,q,nil);if !ok||partition==nil{return false}
+        fresh=typedIRRecoverCapturedInterfaceTransparent(p,q,partition.formal)
+    }else if r.carrier!=nil{
         formal,ok:=prepareTypedIRRecoverFormalWithCaptured(p,q,true);if !ok{return false}
         fresh=typedIRRecoverCapturedInterfaceTransparent(p,q,formal)
     }else{fresh=prepareTypedIRRecoverTransparent(p,q)}

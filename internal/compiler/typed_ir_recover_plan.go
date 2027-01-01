@@ -490,7 +490,13 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
     // nonnil captured ordinary literal is admitted only by its own
     // checked complete private cell/formal receipt.
     formals,formalOK=prepareTypedIRRecoverFormalWithCaptured(p,q,true)
-    if !formalOK||formals==nil||len(formals.captured)+len(formals.ordinaryLiterals)==0{return nil}
+    if !formalOK||formals==nil||len(formals.captured)+len(formals.ordinaryLiterals)==0{
+       // A distinct complete mixed partition is selected only after the old
+       // named and captured routes fail. Its two roles remain independent.
+       partition,yes:=typedIRRecoverMixedPartition(p,q,nil)
+       if !yes||partition==nil||partition.formal==nil{return nil}
+       formals=partition.formal
+    }
  }
  if formals!=nil&&(combined!=nil||sliceIndexes!=nil||dataMakes!=nil||len(indexSites)!=0){return nil}
  s:=&typedIRRecoverPlan{program:p,formals:formals,constantReceivers:map[*IRFunction]*typedIRRecoverConstantReceiver{},combinedInit:combined,sliceIndexes:sliceIndexes,literals:map[*IRFunction]typedIRRecoverLiteral{},formations:map[typedIRRecoverSite]typedIRRecoverLiteral{},registrations:map[typedIRRecoverSite]typedIRRecoverLiteral{},literalValues:map[*IRFunction]map[IRValueID]bool{},recoverCalls:map[typedIRRecoverSite]IRInstr{},panicCalls:map[typedIRRecoverSite]IRInstr{},defers:map[typedIRRecoverSite]IRInstr{},nilCalls:map[typedIRRecoverSite]IRInstr{},divisions:map[typedIRRecoverSite]IRInstr{},shifts:map[typedIRRecoverSite]IRInstr{},named:map[*IRFunction]bool{},namedRegistrations:map[typedIRRecoverSite]*IRFunction{},errorProjections:map[*IRFunction]*typedIRRecoverErrorProjection{},errorProjectionSites:map[typedIRRecoverSite]*typedIRRecoverErrorProjection{},interfaceFrames:map[*IRFunction]*typedIRRecoverInterfaceFrame{},interfaceTrapSites:map[typedIRRecoverSite]*typedIRRecoverInterfaceTrap{}}
