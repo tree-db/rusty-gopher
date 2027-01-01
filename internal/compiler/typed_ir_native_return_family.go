@@ -197,6 +197,12 @@ func typedIRNativeReturnedClosedEffects(q *typedIRInterfacePlanner)error{
 // The default scanner remains unchanged. Only the separately retained
 // exact ParseUint Printf effects transaction supplies this site callback.
 func typedIRNativeReturnedClosedEffectsWithNumErrorPrintf(q *typedIRInterfacePlanner,accept func(*IRFunction,IRInstr)error)error{
+    return typedIRNativeReturnedClosedEffectsScan(q,accept,nil)
+}
+func typedIRNativeReturnedClosedEffectsWithNumErrorUnit(q *typedIRInterfacePlanner,accept func(*IRFunction,IRInstr)error)error{
+    return typedIRNativeReturnedClosedEffectsScan(q,nil,accept)
+}
+func typedIRNativeReturnedClosedEffectsScan(q *typedIRInterfacePlanner,accept,unit func(*IRFunction,IRInstr)error)error{
     const unsupported="native returned family requires closed selected interface effects"
     if q==nil||q.program==nil||q.familyBindings==nil{return fmt.Errorf(unsupported)}
     p:=q.program
@@ -250,6 +256,15 @@ func typedIRNativeReturnedClosedEffectsWithNumErrorPrintf(q *typedIRInterfacePla
                     if err!=nil||edge==nil||edge.target==nil{return irUnsupported(op.Span,unsupported+": unproved indirect invocation")}
                 }
                 if external&&hasInput{
+                    if unit!=nil{
+                        fn,_:=p.Symbols[op.Symbol].Object.(*types.Func)
+                        if fn!=nil&&fn.Pkg()!=nil&&(fn.Pkg()==p.TestingPackage&&fn.Name()=="Errorf"||fn.Pkg().Path()=="fmt"&&fn.Name()=="Sprintf"){
+                            // Only the separate unit source/effects transaction can
+                            // authenticate these actual receiver/pack/producer sites.
+                            if e:=unit(f,op);e!=nil{return e}
+                            continue
+                        }
+                    }
                     plan,err:=q.standardInterfaceCall(op.Symbol)
                     if err!=nil||plan==nil||
                         op.Callee!=0||op.Receiver!=IRReceiverNone||checkTypedIRStockExternalInstance(p,q.familyBindings,op)!=nil{

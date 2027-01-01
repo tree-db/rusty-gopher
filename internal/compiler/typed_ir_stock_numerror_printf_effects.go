@@ -91,11 +91,19 @@ func typedIRNumErrorTupleSampledInt(p *IRProgram,f *IRFunction,s *Package,x ast.
 // checked call/return result ordinals, not the spelling of a wrapper.
 // This observation must never make a closed-effects or provider grant.
 func typedIRDirectNumErrorTupleSource(q *typedIRInterfacePlanner,caller *IRFunction,load IRInstr,value IRValueID)(*typedIRNumErrorTupleSourceReceipt,error){
+ return typedIRDirectNumErrorTupleSourceInProfile(q,caller,load,value,false)
+}
+func typedIRDirectNumErrorUnitTupleSource(q *typedIRInterfacePlanner,caller *IRFunction,load IRInstr,value IRValueID)(*typedIRNumErrorTupleSourceReceipt,error){
+ return typedIRDirectNumErrorTupleSourceInProfile(q,caller,load,value,true)
+}
+func typedIRDirectNumErrorTupleSourceInProfile(q *typedIRInterfacePlanner,caller *IRFunction,load IRInstr,value IRValueID,unit bool)(*typedIRNumErrorTupleSourceReceipt,error){
  fail:=func(s string)(*typedIRNumErrorTupleSourceReceipt,error){return nil,fmt.Errorf("returned NumError tuple %s",s)}
  if q==nil||q.program==nil||q.familyBindings==nil||caller==nil{return fail("actual planner/bindings")}
  p,b:=q.program,q.familyBindings
- if !typedIRLocalErrorOrdinaryProfile(p,b)||p.pureSDKDiagnostic!=nil||p.exampleSourceProofMode||b.Graph.constantEarlyReturnProgram!=p||!b.Graph.constantEarlyReturnOrdinaryGraph()||
-  b.Graph.expanded!=len(b.Graph.instances)||p.Function(caller.Symbol)!=caller||caller.Receiver!=0||caller.Closure!=0||caller.InitOwner{return fail("complete ordinary caller")}
+ if unit{
+  if !typedIRNumErrorUnitRoot(q,caller){return fail("actual checked original unit caller")}
+ }else if !typedIRLocalErrorOrdinaryProfile(p,b)||p.pureSDKDiagnostic!=nil||p.exampleSourceProofMode||b.Graph.constantEarlyReturnProgram!=p||!b.Graph.constantEarlyReturnOrdinaryGraph(){return fail("complete ordinary caller")}
+ if b.Graph.expanded!=len(b.Graph.instances)||p.Function(caller.Symbol)!=caller||caller.Receiver!=0||caller.Closure!=0||caller.InitOwner{return fail("complete ordinary caller")}
  for j,f:=range b.Graph.instances{if f==nil||f.ID!=IRInstanceID(j+1)||f.constantEarlyReturn!=nil{return fail("actual unreduced instance graph")}}
  source:=p.SourcePackage(caller.Package)
  if source==nil||source.Info==nil||source.Type==nil||caller.Decl==nil||caller.Body!=caller.Decl.Body{return fail("actual caller source")}
@@ -127,7 +135,7 @@ func typedIRDirectNumErrorTupleSource(q *typedIRInterfacePlanner,caller *IRFunct
   !typedIRNumErrorTupleType(p,caller,outer.op.Results[0],types.Typ[types.Uint64])||!typedIRNumErrorTupleType(p,caller,outer.op.Results[1],errType)||
   int(outer.op.Symbol)>=len(p.Symbols)||p.Symbols[outer.op.Symbol].External||outer.op.Type==0||int(outer.op.Type)>=len(p.Types){return fail("actual local call ordinal 1")}
  local,_:=p.Symbols[outer.op.Symbol].Object.(*types.Func)
- if local==nil||local.Pkg()==nil||p.packageIDs[local.Pkg()]==0||local.Pkg()==source.Type||
+ if local==nil||local.Pkg()==nil||p.packageIDs[local.Pkg()]==0||(local.Pkg()==source.Type)!=unit||
   !irStdSignature(typedIRStockCallableSignature(local.Type()),false,[]types.Type{types.Typ[types.String]},[]types.Type{types.Typ[types.Uint64],errType})||
   !types.Identical(p.Types[outer.op.Type].Go,local.Type()){return fail("actual local receiverless tuple declaration")}
  var assigned *ast.AssignStmt
@@ -136,7 +144,11 @@ func typedIRDirectNumErrorTupleSource(q *typedIRInterfacePlanner,caller *IRFunct
  ast.Inspect(caller.Body,func(n ast.Node)bool{
   st,ok:=n.(*ast.AssignStmt);if !ok||st.Tok!=token.DEFINE||len(st.Lhs)!=2||len(st.Rhs)!=1||p.SpanNode(st)!=store.Span{return true}
   id,ok:=st.Lhs[1].(*ast.Ident);if !ok||source.Info.Defs[id]!=obj||p.SpanNode(id)!=caller.Places[store.Places[write.Ordinal]].Span{return true}
-  call,ok:=ast.Unparen(st.Rhs[0]).(*ast.CallExpr);if !ok||len(call.Args)!=1||p.SpanNode(call)!=outer.op.Span||!typedIRNumErrorTupleSourceSelector(source,call,local){return true}
+  call,ok:=ast.Unparen(st.Rhs[0]).(*ast.CallExpr);if !ok||len(call.Args)!=1||p.SpanNode(call)!=outer.op.Span{return true}
+  if unit{
+   id,ok:=ast.Unparen(call.Fun).(*ast.Ident)
+   if !ok||call.Ellipsis.IsValid()||source.Info.Uses[id]!=local||!typedIRPrivatePointerLocalLexical(source,id,local)||local.Pkg()!=source.Type||local.Origin()!=local||source.Type.Scope().Lookup(local.Name())!=local||!types.Identical(source.Info.TypeOf(call.Fun),local.Type()){return true}
+  }else if !typedIRNumErrorTupleSourceSelector(source,call,local){return true}
   ref,ok:=b.Graph.Resolve(caller.Instance,call.Fun)
   if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin!=local||ref.Instance!=outer.op.Instance||
    ref.Signature==nil||!types.Identical(ref.Signature,local.Type()){return true}
@@ -144,10 +156,14 @@ func typedIRDirectNumErrorTupleSource(q *typedIRInterfacePlanner,caller *IRFunct
   return true
  })
  if matches!=1||assigned==nil||callerCall==nil{return fail("exact source assignment local result ordinal")}
- callerArg,ok:=ast.Unparen(callerCall.Args[0]).(*ast.Ident)
- if !ok{return fail("actual sampled caller string source")}
- argObj,_:=source.Info.Uses[callerArg].(*types.Var)
- if !typedIRNumErrorTupleSampledIdent(p,b,caller,source,callerArg,outer.op.Inputs[0],argObj){return fail("actual sampled caller string")}
+ if unit{
+  if !typedIRNumErrorUnitSample(q,caller,source,callerCall.Args[0],outer.op.Inputs[0],types.Typ[types.String]){return fail("actual sampled unit caller string")}
+ }else{
+  callerArg,ok:=ast.Unparen(callerCall.Args[0]).(*ast.Ident)
+  if !ok{return fail("actual sampled caller string source")}
+  argObj,_:=source.Info.Uses[callerArg].(*types.Var)
+  if !typedIRNumErrorTupleSampledIdent(p,b,caller,source,callerArg,outer.op.Inputs[0],argObj){return fail("actual sampled caller string")}
+ }
  callee:=p.Function(outer.op.Symbol)
  if callee==nil||callee.Instance!=outer.op.Instance||b.functions[callee.Instance]!=callee.Symbol||
   callee.Receiver!=0||callee.Closure!=0||len(callee.Captures)!=0||len(callee.CapturedCells)!=0||
