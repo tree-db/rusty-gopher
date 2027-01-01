@@ -310,6 +310,7 @@ type IRPackage struct {
 	InitFunction IRSymbolID // generated generic package initializer, when lowered
 }
 type IRProgram struct {
+	pureSDKDiagnostic *typedIRPureSDKDiagnosticSource // private checked physical selected-source origin only
 	Compiler *Compiler
 	readableModulePlan *typedIRReadableModulePlan // temporary ordinary opt-in emission transaction only
 	archiveSource *typedIROrdinaryArchivedSource // authenticated original module archive/parser origin, ordinary only
@@ -522,6 +523,14 @@ func newTypedIRProgramWithOwnedLifecycle(c *Compiler,d *typedIRDependencyCapsule
 	dispositions *typedIRSelectedSourceDispositions,partition *typedIRSelectedPrivateInitializerPartition,
 	ordinary *typedIRManualOrdinaryResourceInput,archive *typedIROrdinaryArchivedSource,localResource *typedIRManualLocalResourceSource,
 	owned *typedIROwnedV7Input,captured ...map[*ast.File][]byte)(*IRProgram,error) {
+    return newTypedIRProgramWithOwnedLifecycleAndPureSDKDiagnostic(c,d,dispositions,partition,ordinary,archive,localResource,owned,nil,captured...)
+}
+func newTypedIRProgramWithOwnedLifecycleAndPureSDKDiagnostic(c *Compiler,d *typedIRDependencyCapsuleLocalDisposition,
+    dispositions *typedIRSelectedSourceDispositions,partition *typedIRSelectedPrivateInitializerPartition,
+    ordinary *typedIRManualOrdinaryResourceInput,archive *typedIROrdinaryArchivedSource,localResource *typedIRManualLocalResourceSource,
+    owned *typedIROwnedV7Input,pureSDK *typedIRPureSDKDiagnosticSource,captured ...map[*ast.File][]byte)(*IRProgram,error) {
+    if pureSDK!=nil&&(d!=nil||dispositions!=nil||partition!=nil||ordinary!=nil||archive!=nil||localResource!=nil||owned!=nil||len(captured)!=1||pureSDK.compiler!=c){return nil,fmt.Errorf("different exact private SDK program source registry")}
+
 	ownedArchive:=archive!=nil&&archive.graph!=nil&&archive.graph.ownedSource!=nil
 	if ownedArchive!=(owned!=nil&&owned.archiveSourceIntent()||archive!=nil&&archive.ownedAuthor&&owned==nil){return nil,fmt.Errorf("different explicit archived owned source registry")}
 	if owned!=nil&&(archive!=nil&&!ownedArchive||localResource!=nil||d!=nil||dispositions!=nil||partition!=nil||ordinary!=nil||len(captured)!=1){
@@ -557,7 +566,7 @@ func newTypedIRProgramWithOwnedLifecycle(c *Compiler,d *typedIRDependencyCapsule
 			return nil,fmt.Errorf("different explicit local nominal resource original source registry")
 		}
 	}
-	p:=&IRProgram{Compiler:c,Packages:make([]IRPackage,1),Files:make([]IRFile,1),Types:make([]IRType,1),
+	p:=&IRProgram{Compiler:c,pureSDKDiagnostic:pureSDK,Packages:make([]IRPackage,1),Files:make([]IRFile,1),Types:make([]IRType,1),
 		Symbols:make([]IRSymbol,1),IntBits:64,packageIDs:map[*types.Package]IRPackageID{},fileIDs:map[*ast.File]IRFileID{},
 		symbolIDs:map[types.Object]IRSymbolID{},funcBySymbol:map[IRSymbolID]*IRFunction{},localSourceDisposition:d,
 		selectedSourceDispositions:dispositions,privateInitializerPartition:partition,manualOrdinaryResources:ordinary,archiveSource:archive,manualLocalResourceSource:localResource,ownedV7:owned}
@@ -582,6 +591,7 @@ func newTypedIRProgramWithOwnedLifecycle(c *Compiler,d *typedIRDependencyCapsule
 			var source []byte
 			if len(captured)!=0 {raw,ok:=captured[0][a];if !ok{return nil,fmt.Errorf("missing exact parser source for %s",name)};source=append([]byte(nil),raw...)}
 			physical:=name
+			if pureSDK!=nil&&a==pureSDK.file{if q!=pureSDK.owner||name!=pureSDK.virtual||filepath.ToSlash(rel)!=pureSDK.logical||!bytes.Equal(source,pureSDK.raw){return nil,fmt.Errorf("different exact private SDK parser origin")};physical=pureSDK.physical}
 			if archive!=nil{
 				origin,archived:=archive.origins[a]
 				if q.Module==nil||q.Module.Main==archived{return nil,fmt.Errorf("missing or unexpected archive file origin: %s",rel)}
