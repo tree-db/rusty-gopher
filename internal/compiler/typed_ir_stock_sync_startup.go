@@ -42,6 +42,7 @@ func typedIRSyncNotifyListSizes() (int64,int64) {
 func prepareTypedIRSyncStartup(s *preparedTypedIRStock)(*typedIRSyncStartup,error){
     if s==nil||s.waitGroup==nil{return nil,nil}
     bad:=func()(*typedIRSyncStartup,error){return nil,fmt.Errorf("unproved represented ordinary sync startup owner")}
+    if s.flagBool!=nil{return bad()} // no combined ordinary caller/startup grant
     w,p:=s.waitGroup,s.program
     if p==nil||s.owner==nil||s.profile==nil||s.owner.program!=p||(s.owner.stock!=nil&&s.owner.stock!=s)||w.transaction!=s||
         w.stock==nil||w.source==nil||p.packageIDs[w.stock]!=0||p.archiveSource!=nil||

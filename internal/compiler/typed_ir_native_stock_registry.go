@@ -78,6 +78,7 @@ type preparedTypedIRStock struct {
     varints *typedIRVarintProvider
     utf8 *typedIRUTF8Provider
     processExit *typedIRProcessExitProvider
+    flagBool *typedIRFlagBoolProvider
     slices *preparedTypedIRSlicesEqual
     endianUsed bool
     randUsed bool
@@ -102,8 +103,17 @@ func(s *preparedTypedIRStock) initializationActions()[]typedIRStockStartupAction
     if s==nil{return nil}
     var actions []typedIRStockStartupAction
     if s.iterStartup!=nil{actions=append(actions,s.iterStartup)}
+    if s.flagBool!=nil&&s.flagBool.ready{actions=append(actions,s.flagBool)}
     if s.syncStartup!=nil{actions=append(actions,s.syncStartup)}
     return actions
+}
+
+// The represented sync caller owns a closed sole-importer profile.
+// Flag's separately authenticated startup requires exactly iter then flag;
+// neither proof authorizes a simultaneous independently prepared caller.
+func(s *preparedTypedIRStock) checkIndependentSyncFlagStartup()error{
+    if s!=nil&&s.flagBool!=nil&&s.syncStartup!=nil{return fmt.Errorf("combined represented sync and flag startup callers are outside the checked ordinary profiles")}
+    return nil
 }
 
 // Several actual native providers can use the same selected stock
@@ -333,10 +343,14 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     // same selected stock graph and physical production inventory.
     s.errorWrapping,err=prepareTypedIRErrorWrapping(s)
     if err!=nil{return nil,err}
+    s.flagBool,err=prepareTypedIRFlagBoolProvider(s)
+    if err!=nil{return nil,err}
+    if err=s.checkIndependentSyncFlagStartup();err!=nil{return nil,err}
     s.processExit,err=prepareTypedIRProcessExit(s)
     if err!=nil{return nil,err}
     if err=q.nativeReturned.revalidate(s);err!=nil{return nil,err}
     q.stock=s
+    if s.flagBool!=nil{if err=s.flagBool.finalize(s);err!=nil{q.stock=nil;return nil,err}}
     return s,nil
 }
 
@@ -419,6 +433,9 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     if s.utf8!=nil{
         if code,handled,err:=s.utf8.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
+    if s.flagBool!=nil{
+        if code,handled,err:=s.flagBool.instruction(e,i);handled||err!=nil{return code,handled,err}
+    }
     if s.processExit!=nil{
         if code,handled,err:=s.processExit.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
@@ -433,6 +450,7 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
 // their own exact selected-source rechecks.
 func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlanner,root *strings.Builder,out map[string][]byte)error{
     if !s.matches(p,q){return fmt.Errorf("stock runtime assets have different prepared owner")}
+    if err:=s.checkIndependentSyncFlagStartup();err!=nil{return err}
     // Recheck any indexed PutUvarint frames once at the final actual
     // stock emission boundary, not by scanning once per call site.
     if s.varints!=nil{if err:=s.varints.recheckPutIndexes();err!=nil{return err}}
@@ -450,6 +468,7 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         out[path]=receipt
         if err:=s.processExit.appendArgsAsset(s,root,out);err!=nil{return err}
     }
+    if s.flagBool!=nil{if err:=s.flagBool.appendAssets(s,root,out);err!=nil{return err}}
     noopReceipt,err:=s.noopStartup.finalReceipt(p,q);if err!=nil{return err}
     if len(noopReceipt)!=0{
         path:="go2rust-stock-noop-init.json"
