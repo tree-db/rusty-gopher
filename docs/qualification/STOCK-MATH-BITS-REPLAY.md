@@ -68,9 +68,37 @@ other rebuilt direct imports still fail closed. An altered `os.File.Write`
 with unchanged Go list topology changes the actual Go transcript in the
 verifier; the compiler rejects the altered stock source closure.
 
-The whole unchanged suite with `--tests include` now stops instead at
-`runtime [math/bits.test]`; the related `testing` remap is not admitted
-either. Existing unit-file selection still cannot select an external
-test package. The unselected original files contain real `runtime.Error`
-recovery, `unsafe.Sizeof`, unsigned-slice formatting and benchmarks.
-Nothing here replaces those checks or executes benchmarks in native Rust.
+## Rebuilt runtime and testing imports reach source checking
+
+The full selection previously stopped at `runtime [math/bits.test]`.
+The checked stock augmentation now also admits the external owner's
+actual `runtime` and `testing` exports for type checking. It verifies
+the active source closure, requires each dependency that reaches the
+augmented library to use its rebuilt variant, and checks the Go build ID
+in each imported archive's package definition. A second listing uses
+the selected SDK directly, a fresh private build cache and no external
+cache helper. Both package definitions must match that build byte for
+byte. The importer retains only the privately built definitions, then
+the compiler removes the temporary cache. This costs one cold build
+for a selection that needs the verified rebuilt exports. The owner sees the
+named `runtime.Error` interface from that rebuilt export. The boundary
+requires the pinned Linux amd64 v1 stock inputs, CGO off, and empty
+effective `GOFLAGS` so source overlays cannot change those inputs.
+
+    python3 -IB scripts/verify/verify-rebuilt-runtime-testing.py "$compiler"
+
+The verifier uses the unmodified stock files, then checks refusal for
+ordinary or missing exports, a missing build ID, an altered active
+dependency edge and a comment added to testing.go in a private SDK copy.
+The independent `verify-rebuilt-fmt.sh` continues to
+check its 28 original Examples and formatter refusal cases.
+
+With `--tests unit-examples` and the heap profile, the full original
+selection now stops in `math/bits/bits_test.go:1317:1` at the test table
+initializer. The current lowering requires one bounded integer range.
+The original uses an index loop with nested shift loops. With
+`--tests include`, the compiler first requires explicit benchmark replay
+for `BenchmarkLeadingZeros`. Both refusals are before Rust output.
+The 62-root Rust parity gate is still open. Recovery behavior, layout
+expressions such as `unsafe.Sizeof`, unsigned-slice formatting in the
+remaining originals, and benchmark execution require separate evidence.

@@ -26,6 +26,8 @@ import (
 )
 
 type GoPackage struct {
+	BuildID string
+
 	DefaultGODEBUG string
 	ImportPath, Name, Dir, Export, ForTest string
 	Match                                  []string
@@ -58,6 +60,8 @@ type Package struct {
 	externalTables    map[*types.Var]*externalTableInit
 	externalStringInits map[*types.Var][]byte
 	externalInitDecls map[*ast.FuncDecl]bool
+
+	rebuiltRuntimeTesting map[string]rebuiltTestExport
 }
 type Compiler struct {
 	selectedLibrary *Package
