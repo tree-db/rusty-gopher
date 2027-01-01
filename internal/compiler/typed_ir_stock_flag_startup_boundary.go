@@ -41,6 +41,7 @@ type typedIRFlagStartupBoundary struct{
     stringsSelection typedIRMathPureSelection
     priorIter *typedIRIterStartup
     priorIterDue []IRPackageID
+    redundant *typedIRFlagRedundantStrconv // one separately sealed relative source-only startup edge
 }
 
 func typedIRFlagBoundaryCanonicalStock(p *IRProgram,path string)(*types.Package,error){
@@ -352,11 +353,27 @@ func(r *typedIRFlagStartupBoundary) rejoinOwners(s *preparedTypedIRStock,expecte
         r.stringsSelection!=now.stringsSelection{
         return fmt.Errorf("different actual flag startup source/dependency boundary")
     }
+    var redundant *typedIRFlagRedundantStrconv
     for _,edge:=range r.edges{
+        // A single missing ordinary strconv operation edge can instead
+        // retain a separately proved relative startup-only receipt. Its
+        // own physical stock use remains absent. Never recurse through
+        // the relative emitter predicate to prove this very edge.
+        if edge.dep.Path()=="strconv"&&!s.owner.standardUses[edge.source][edge.dep]{
+            if redundant==nil{
+                candidate,proofErr:=prepareTypedIRFlagRedundantStrconv(r,s,edge)
+                if proofErr==nil&&candidate!=nil{redundant=candidate;continue}
+            }
+            return fmt.Errorf("missing independently admitted flag startup baseline edge: %s -> %s",edge.source.Path(),edge.dep.Path())
+        }
         if !s.owner.ownsStandardImport(edge.source,edge.dep){
             return fmt.Errorf("missing independently admitted flag startup baseline edge: %s -> %s",edge.source.Path(),edge.dep.Path())
         }
     }
+    if expected!=nil||r.priorIter!=nil{
+        if !r.redundant.same(redundant){return fmt.Errorf("different final flag relative strconv startup receipt")}
+    }
+    if expected==nil{r.redundant=redundant}
     if expected==nil{
         if r.priorIter!=nil&&(r.priorIter!=prior||!reflect.DeepEqual(r.priorIterDue,due)){
             return fmt.Errorf("different repeated flag startup pre-registration predecessor")

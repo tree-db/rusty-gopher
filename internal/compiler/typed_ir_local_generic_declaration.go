@@ -8,19 +8,203 @@ import (
  "reflect"
 )
 
-// Original RHS and ordered constraint nodes and extents captured by the
-// successful source checker. Equal checked types or a valid neighboring
-// occurrence cannot change ownership.
+// Original parser-owned TypeSpec capture at successful source checking.
+// Every subtree node, direct child slot, extent and enclosing lexical
+// owner is immutable for this declaration-only proof. Equal checked types
+// or a valid neighboring checked occurrence cannot change ownership.
 type typedIRLocalGenericRHSSource struct{
- rhs ast.Expr
- pos,end token.Pos
- params *ast.FieldList
- constraints []typedIRLocalGenericConstraintSource
+ file *ast.File
+ declaration *ast.FuncDecl
+ lexical ast.Node
+ path []typedIRLocalGenericASTSourceNode // exact function body through TypeSpec
+ subtree []typedIRLocalGenericASTSourceNode
 }
-type typedIRLocalGenericConstraintSource struct{
- field *ast.Field
- expr ast.Expr
+type typedIRLocalGenericASTSourceNode struct {
+ node ast.Node
+ parent,field,index int
  pos,end token.Pos
+}
+
+// Recover the exact direct AST child slot generically. ast.Inspect gives
+// the language AST's actual child traversal; the field and slice index
+// distinguish different roles even when their traversal order is equal.
+func typedIRLocalGenericASTChild(parent,child ast.Node)(field,index int,ok bool){
+ field,index=-1,-1
+ v:=reflect.ValueOf(parent)
+ if v.Kind()!=reflect.Ptr||v.IsNil(){return field,index,false}
+ v=v.Elem()
+ if v.Kind()!=reflect.Struct{return field,index,false}
+ found:=0
+ match:=func(x reflect.Value,i,j int){
+  if !x.CanInterface(){return}
+  if n,yes:=x.Interface().(ast.Node);yes&&n==child{field,index=i,j;found++}
+ }
+ for i:=0;i<v.NumField();i++{
+  x:=v.Field(i)
+  if x.Kind()==reflect.Slice{
+   for j:=0;j<x.Len();j++{match(x.Index(j),i,j)}
+  }else{match(x,i,-1)}
+ }
+ return field,index,found==1
+}
+
+// Only actual language AST nodes participate; non-child checker objects
+// are not traversed or treated as source identity. Invalid copied ASTs
+// fail closed within this observation, without changing other lowering.
+func typedIRLocalGenericASTSubtree(root ast.Node)(rows []typedIRLocalGenericASTSourceNode,ok bool){
+ defer func(){if recover()!=nil{rows=nil;ok=false}}()
+ stack:=[]int{}
+ seen:=map[ast.Node]bool{}
+ valid:=true
+ ast.Inspect(root,func(n ast.Node)bool{
+  if n==nil{
+   if len(stack)==0{valid=false;return false}
+   stack=stack[:len(stack)-1];return false
+  }
+  if !valid{return false}
+  v:=reflect.ValueOf(n)
+  if v.Kind()!=reflect.Ptr||v.IsNil()||seen[n]{valid=false;return false}
+  seen[n]=true
+  row:=typedIRLocalGenericASTSourceNode{node:n,parent:-1,field:-1,index:-1,pos:n.Pos(),end:n.End()}
+  if len(stack)>0{
+   row.parent=stack[len(stack)-1]
+   var found bool
+   row.field,row.index,found=typedIRLocalGenericASTChild(rows[row.parent].node,n)
+   if !found{valid=false;return false}
+  }
+  stack=append(stack,len(rows))
+  rows=append(rows,row)
+  return true
+ })
+ return rows,valid&&len(stack)==0&&len(rows)>0
+}
+func typedIRLocalGenericASTPath(nodes []ast.Node)([]typedIRLocalGenericASTSourceNode,bool){
+ rows:=make([]typedIRLocalGenericASTSourceNode,0,len(nodes))
+ for i,n:=range nodes{
+  if n==nil{return nil,false}
+  row:=typedIRLocalGenericASTSourceNode{node:n,parent:i-1,field:-1,index:-1,pos:n.Pos(),end:n.End()}
+  if i>0{
+   var ok bool
+   row.field,row.index,ok=typedIRLocalGenericASTChild(nodes[i-1],n)
+   if !ok{return nil,false}
+  }
+  rows=append(rows,row)
+ }
+ return rows,len(rows)>0
+}
+func typedIRLocalGenericASTEqual(a,b []typedIRLocalGenericASTSourceNode)bool{
+ if len(a)==0||len(a)!=len(b){return false}
+ for i:=range a{if a[i]!=b[i]{return false}}
+ return true
+}
+
+// Snapshot only checked generic TypeSpecs, in their genuine parser tree,
+// immediately after cfg.Check and before publishing the checked package.
+// No package-level or initializer-closure authority is added.
+func typedIRCaptureLocalGenericSources(files []*ast.File,info *types.Info)map[*ast.TypeSpec]typedIRLocalGenericRHSSource{
+ if info==nil{return nil}
+ wanted:=map[*ast.TypeSpec]bool{}
+ for n,scope:=range info.Scopes{
+  if spec,ok:=n.(*ast.TypeSpec);ok&&spec!=nil&&scope!=nil&&spec.TypeParams!=nil&&spec.Type!=nil{wanted[spec]=true}
+ }
+ if len(wanted)==0{return nil}
+ out:=map[*ast.TypeSpec]typedIRLocalGenericRHSSource{}
+ for _,file:=range files{
+  if file==nil{continue}
+  stack:=[]ast.Node{}
+  ast.Inspect(file,func(n ast.Node)bool{
+   if n==nil{stack=stack[:len(stack)-1];return false}
+   if spec,ok:=n.(*ast.TypeSpec);ok&&wanted[spec]{
+    if _,duplicate:=out[spec];duplicate{out[spec]=typedIRLocalGenericRHSSource{}}else{
+     var decl *ast.FuncDecl
+     var lexical ast.Node
+     start:=-1
+     for j,ancestor:=range stack{
+      switch x:=ancestor.(type){
+      case *ast.FuncDecl:decl=x;lexical=x;start=j+1
+      case *ast.FuncLit:lexical=x
+      }
+     }
+     if decl!=nil&&start>=0&&start<len(stack)&&stack[start]==decl.Body{
+      pathNodes:=append(append([]ast.Node(nil),stack[start:]...),spec)
+      path,pathOK:=typedIRLocalGenericASTPath(pathNodes)
+      subtree,subtreeOK:=typedIRLocalGenericASTSubtree(spec)
+      if pathOK&&subtreeOK{
+       out[spec]=typedIRLocalGenericRHSSource{file:file,declaration:decl,lexical:lexical,path:path,subtree:subtree}
+      }else{out[spec]=typedIRLocalGenericRHSSource{}}
+     }
+    }
+   }
+   stack=append(stack,n)
+   return true
+  })
+ }
+ return out
+}
+
+// One existing per-template body walk now authenticates the exact original
+// ancestry, not merely membership. Do not cache a possibly mutated AST.
+func typedIRCurrentLocalGenericSource(pkg *Package,decl *ast.FuncDecl,spec *ast.TypeSpec,original typedIRLocalGenericRHSSource)(ok bool){
+ defer func(){if recover()!=nil{ok=false}}()
+ if pkg==nil||decl==nil||decl.Body==nil||original.file==nil||original.declaration!=decl||original.lexical==nil{return false}
+ files,decls:=0,0
+ for _,file:=range pkg.Files{if file==original.file{files++}}
+ for _,d:=range original.file.Decls{if d==decl{decls++}}
+ if files!=1||decls!=1{return false}
+ subtree,valid:=typedIRLocalGenericASTSubtree(spec)
+ if !valid||!typedIRLocalGenericASTEqual(subtree,original.subtree){return false}
+ stack:=[]ast.Node{}
+ seen:=map[ast.Node]bool{}
+ validTree:=true
+ matches:=0
+ pathOK:=false
+ ast.Inspect(decl.Body,func(n ast.Node)bool{
+  if n==nil{stack=stack[:len(stack)-1];return false}
+  if seen[n]{validTree=false;return false}
+  seen[n]=true
+  if n==spec{
+   matches++
+   nodes:=append(append([]ast.Node(nil),stack...),spec)
+   path,valid:=typedIRLocalGenericASTPath(nodes)
+   var lexical ast.Node=decl
+   for _,parent:=range stack{if lit,ok:=parent.(*ast.FuncLit);ok{lexical=lit}}
+   pathOK=valid&&lexical==original.lexical&&typedIRLocalGenericASTEqual(path,original.path)
+  }
+  stack=append(stack,n)
+  return true
+ })
+ return validTree&&matches==1&&pathOK
+}
+
+// The actual shell may be a literal or a synthetic range callback even
+// when it shares the enclosing instance ID. Recover the nearest current
+// callback from original ancestry, never another same-instance body.
+func typedIRLocalGenericLoweringOwner(l *irASTLower,inst *typedIRInstance,original typedIRLocalGenericRHSSource)bool{
+ if l==nil||l.fn==nil||l.binding==nil||l.binding.Graph==nil||inst==nil||original.declaration!=inst.Decl{return false}
+ q:=l.binding.Graph
+ owner:=IRClosureID(0)
+ var literal *ast.FuncLit
+ var r *ast.RangeStmt
+ for i:=len(original.path)-2;i>=0;i--{
+  switch x:=original.path[i].node.(type){
+  case *ast.FuncLit:
+   if original.path[i+1].node!=x.Body||original.lexical!=x{return false}
+   literal=x;owner=q.closureIDs[inst.ID][x]
+   if owner==0{return false}
+  case *ast.RangeStmt:
+   if original.path[i+1].node!=x.Body{continue}
+   id:=q.rangeIDs[inst.ID][x]
+   if id==0{continue}
+   r=x;owner=id
+  }
+  if owner!=0{break}
+ }
+ if owner!=l.fn.Closure{return false}
+ if owner==0{return original.lexical==inst.Decl&&l.fn.Decl==inst.Decl&&!l.fn.InitOwner}
+ c:=q.Closure(owner)
+ if c==nil||c.Instance!=inst.ID||c.Package!=inst.Package||l.fn.InitOwner{return false}
+ if literal!=nil{return c.Literal==literal&&c.Range==nil}
+ return r!=nil&&c.Range==r&&c.Literal==nil&&c.LexicalOwner==original.lexical
 }
 
 // A checked local generic declaration is a type template, not an immediate
@@ -33,6 +217,7 @@ func typedIRLocalGenericDeclarationOnly(l *irASTLower,spec *ast.TypeSpec)(bool,e
     inst.Manual!=nil||inst.LocalResource!=nil||inst.Package!=l.p||l.program!=l.binding.Program{return false,nil}
  if spec.Assign.IsValid(){return false,nil} // generic aliases are separate
  if err:=typedIRCheckedLocalGenericDeclaration(l.binding,inst,spec);err!=nil{return true,err}
+ if !typedIRLocalGenericLoweringOwner(l,inst,l.p.typedIRLocalGenericRHS[spec]){return true,fmt.Errorf("different current local generic type template owner")}
  return true,nil
 }
 
@@ -173,21 +358,10 @@ func typedIRCheckedLocalGenericDeclaration(b *typedIRInstanceBindings,inst *type
     b.Program.SourcePackage(b.Program.packageIDs[inst.Package.Type])!=inst.Package{return fail()}
  pkg:=inst.Package
  original,registered:=pkg.typedIRLocalGenericRHS[spec]
- if !registered||original.rhs!=spec.Type||!original.pos.IsValid()||original.end<=original.pos||
-    original.pos!=spec.Type.Pos()||original.end!=spec.Type.End()||
-    original.params!=spec.TypeParams||len(original.constraints)!=len(spec.TypeParams.List){return fail()}
- for i,field:=range spec.TypeParams.List{
-  constraint:=original.constraints[i]
-  if field==nil||field.Type==nil||constraint.field!=field||constraint.expr!=field.Type||
-     !constraint.pos.IsValid()||constraint.end<=constraint.pos||
-     constraint.pos!=field.Type.Pos()||constraint.end!=field.Type.End(){return fail()}
- }
+ if !registered||!typedIRCurrentLocalGenericSource(pkg,inst.Decl,spec,original){return fail()}
  obj,ok:=pkg.Info.Defs[spec.Name].(*types.TypeName)
  if !ok||obj==nil||obj.IsAlias()||obj.Name()!=spec.Name.Name||obj.Pos()!=spec.Name.Pos()||
     obj.Pkg()!=pkg.Type||obj.Parent()==nil||obj.Parent().Lookup(obj.Name())!=obj{return fail()}
- matches:=0
- for node:=range ast.Preorder(inst.Decl.Body){if node==spec{matches++}}
- if matches!=1{return fail()}
  // Type template in a concrete generic function is still owned by that
  // exact lexical declaration. In a nongeneric enclosing function the
  // checked Go Named origin is already the actual nominal identity.

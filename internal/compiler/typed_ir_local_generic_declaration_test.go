@@ -551,3 +551,161 @@ func main(){
  reject("Nested",func(){pkg.Info.Instances[generic]=checked})
  t.Logf("LOCAL_GENERIC_STRUCTURAL_RHS_ACTUAL templates=%d copied=%d physical=1 restored",len(specs),copies)
 }
+
+
+// Full original source ownership is independent of successful Go type
+// identity and of current body membership. These copied mutations keep
+// the actual checked source nodes and types, but borrow their ancestry.
+func TestTypedIRLocalGenericDeclarationOriginalOwnership(t *testing.T){
+ t.Setenv("CGO_ENABLED","0")
+ typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
+ const source=`package main
+func first(){
+ type Pair[A,B any] int
+ type Indexed[T any] Pair[int,string]
+ type Other[T any] Pair[int,string]
+ type Record[T any] struct{ V int }
+ type Peer[T any] struct{ V int }
+ type Move[T any] int
+}
+func second(){ type Keep[T any] int }
+func seq(yield func(int)bool){if !yield(1){return}}
+func main(){
+ first()
+ second()
+ f:=func(){ type Closure[T any] int }
+ f()
+ for x:=range seq { type Range[T any] int; _=x }
+}
+`
+ p,err:=typedIRLocalGenericDeclarationSource(t,source,"e01678c821c1aa7595adde73cc1997eb3930bf9b7906cd964d7b70e3882e8ca5")
+ if err!=nil{t.Fatal(err)}
+ b,err:=prepareTypedIRReachableFunctions(p)
+ if err!=nil||b==nil||b.Graph==nil{t.Fatal("actual source ownership graph",err)}
+ if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal("actual ordinary ownership lowering",err)}
+ if err=verifyTypedIR(p);err!=nil{t.Fatal("actual source ownership physical graph",err)}
+ pkg:=p.SourcePackage(p.Symbols[p.Entry].Package)
+ if pkg==nil||pkg.Type==nil||pkg.Info==nil{t.Fatal("actual checked owner source")}
+ owners:=map[string]*typedIRInstance{}
+ specs:=map[string]*ast.TypeSpec{}
+ specOwners:=map[string]*typedIRInstance{}
+ for _,inst:=range b.Graph.Instances(){
+  if inst.Package!=pkg||inst.Origin==nil||inst.Decl==nil||inst.Decl.Body==nil{continue}
+  name:=inst.Origin.Name()
+  if owners[name]!=nil||pkg.Type.Scope().Lookup(name)!=inst.Origin{t.Fatal("different actual ordinary function owner",name)}
+  owners[name]=inst
+  for node:=range ast.Preorder(inst.Decl.Body){
+   spec,ok:=node.(*ast.TypeSpec)
+   if !ok||spec.TypeParams==nil{continue}
+   name:=spec.Name.Name
+   if specs[name]!=nil||typedIRCheckedLocalGenericDeclaration(b,inst,spec)!=nil{t.Fatal("actual template source ownership",name)}
+   specs[name],specOwners[name]=spec,inst
+  }
+ }
+ if len(owners)!=4||len(specs)!=9||owners["first"]==nil||owners["second"]==nil||owners["seq"]==nil||owners["main"]==nil{t.Fatal("actual complete ordinary owner/template roster",len(owners),len(specs))}
+ closure:=specs["Closure"]
+ if closure==nil||specOwners["Closure"]!=owners["main"]{t.Fatal("missing actual lexical closure template")}
+ originalClosure:=pkg.typedIRLocalGenericRHS[closure]
+ lit,ok:=originalClosure.lexical.(*ast.FuncLit)
+ if !ok||lit==nil||originalClosure.declaration!=owners["main"].Decl{t.Fatal("missing checker-owned closure ancestry")}
+ closureID:=b.Graph.closureIDs[owners["main"].ID][lit]
+ if closureID==0{t.Fatal("missing actual reachable closure")}
+ var closureFn *IRFunction
+ for _,f:=range p.Functions{if f!=nil&&f.Instance==owners["main"].ID&&f.Closure==closureID{if closureFn!=nil{t.Fatal("duplicate reachable closure shell")};closureFn=f}}
+ if closureFn==nil||!typedIRLocalGenericLoweringOwner(&irASTLower{binding:b,fn:closureFn},owners["main"],originalClosure){t.Fatal("different actual closure lowering owner")}
+ if typedIRLocalGenericLoweringOwner(&irASTLower{binding:b,fn:p.Function(p.Entry)},owners["main"],originalClosure){t.Fatal("same-instance enclosing function claimed closure template")}
+ rangeSpec:=specs["Range"]
+ if rangeSpec==nil||specOwners["Range"]!=owners["main"]{t.Fatal("missing actual synthetic range callback template")}
+ originalRange:=pkg.typedIRLocalGenericRHS[rangeSpec]
+ if originalRange.lexical!=owners["main"].Decl{t.Fatal("different original lexical range owner")}
+ var loop *ast.RangeStmt
+ for _,parent:=range originalRange.path{if x,ok:=parent.node.(*ast.RangeStmt);ok{if loop!=nil{t.Fatal("duplicate actual surrounding range")};loop=x}}
+ if loop==nil{t.Fatal("missing actual enclosing range")}
+ rangeClosure:=b.Graph.RangeClosure(owners["main"].ID,loop)
+ if rangeClosure==nil||rangeClosure.Range!=loop||rangeClosure.Literal!=nil{t.Fatal("missing actual synthetic range callback")}
+ var rangeFn *IRFunction
+ for _,f:=range p.Functions{if f!=nil&&f.Instance==owners["main"].ID&&f.Closure==rangeClosure.ID{if rangeFn!=nil{t.Fatal("duplicate actual range shell")};rangeFn=f}}
+ if rangeFn==nil||!typedIRLocalGenericLoweringOwner(&irASTLower{binding:b,fn:rangeFn},owners["main"],originalRange){t.Fatal("different actual range lowering owner")}
+ if typedIRLocalGenericLoweringOwner(&irASTLower{binding:b,fn:closureFn},owners["main"],originalRange)||
+    typedIRLocalGenericLoweringOwner(&irASTLower{binding:b,fn:rangeFn},owners["main"],originalClosure){t.Fatal("different same-instance callback claimed template")}
+ restored:=func(){
+  t.Helper()
+  for name,spec:=range specs{
+   if e:=typedIRCheckedLocalGenericDeclaration(b,specOwners[name],spec);e!=nil{t.Fatal("actual restored template",name,e)}
+  }
+  if e:=verifyTypedIR(p);e!=nil{t.Fatal("actual restored physical graph",e)}
+ }
+ // Two genuinely checked same-type 'int' argument nodes in different
+ // Pair[int,string] RHSs may not exchange owners. Root pointers and
+ // root extents, Uses, Types, and Instances are left untouched.
+ indexed,other:=specs["Indexed"],specs["Other"]
+ if indexed==nil||other==nil||specOwners["Indexed"]!=owners["first"]||specOwners["Other"]!=owners["first"]{t.Fatal("missing actual indexed template pair")}
+ ix,iok:=indexed.Type.(*ast.IndexListExpr);ox,ook:=other.Type.(*ast.IndexListExpr)
+ if !iok||!ook||ix==nil||ox==nil||len(ix.Indices)!=2||len(ox.Indices)!=2{t.Fatal("actual indexed RHS source geometry")}
+ arg1,arg2:=ix.Indices[0],ox.Indices[0]
+ checkSameInt:=func(a,b ast.Expr){
+  t.Helper()
+  ai,aok:=a.(*ast.Ident);bi,bok:=b.(*ast.Ident)
+  if !aok||!bok||ai==nil||bi==nil||ai==bi||ai.Name!="int"||bi.Name!="int"||
+     pkg.Info.Uses[ai]!=types.Universe.Lookup("int")||pkg.Info.Uses[bi]!=types.Universe.Lookup("int")||
+     !types.Identical(pkg.Info.TypeOf(ai),types.Typ[types.Int])||!types.Identical(pkg.Info.TypeOf(bi),types.Typ[types.Int]){t.Fatal("distinct actual equal int source occurrences")}
+ }
+ checkSameInt(arg1,arg2)
+ ip,ie,op,oe:=ix.Pos(),ix.End(),ox.Pos(),ox.End()
+ ix.Indices[0],ox.Indices[0]=arg2,arg1
+ sameRoot:=ix.Pos()==ip&&ix.End()==ie&&ox.Pos()==op&&ox.End()==oe
+ e1:=typedIRCheckedLocalGenericDeclaration(b,owners["first"],indexed)
+ e2:=typedIRCheckedLocalGenericDeclaration(b,owners["first"],other)
+ ix.Indices[0],ox.Indices[0]=arg1,arg2
+ if !sameRoot||e1==nil||e2==nil{t.Fatal("borrowed indexed child admitted",e1,e2)}
+ restored()
+
+ record,peer:=specs["Record"],specs["Peer"]
+ if record==nil||peer==nil||specOwners["Record"]!=owners["first"]||specOwners["Peer"]!=owners["first"]{t.Fatal("missing actual structural template pair")}
+ rs,rok:=record.Type.(*ast.StructType);ps,pok:=peer.Type.(*ast.StructType)
+ if !rok||!pok||rs==nil||ps==nil||rs.Fields==nil||ps.Fields==nil||len(rs.Fields.List)!=1||len(ps.Fields.List)!=1{t.Fatal("actual structural RHS source geometry")}
+ rf,pf:=rs.Fields.List[0],ps.Fields.List[0]
+ if rf==nil||pf==nil{t.Fatal("actual structural field owners")}
+ rt,pt:=rf.Type,pf.Type
+ checkSameInt(rt,pt)
+ rp,re,pp,pe:=rs.Pos(),rs.End(),ps.Pos(),ps.End()
+ rf.Type,pf.Type=pt,rt
+ sameRoot=rs.Pos()==rp&&rs.End()==re&&ps.Pos()==pp&&ps.End()==pe
+ e1=typedIRCheckedLocalGenericDeclaration(b,owners["first"],record)
+ e2=typedIRCheckedLocalGenericDeclaration(b,owners["first"],peer)
+ rf.Type,pf.Type=rt,pt
+ if !sameRoot||e1==nil||e2==nil{t.Fatal("borrowed structural child admitted",e1,e2)}
+ restored()
+
+ // Move an entire intact DeclStmt, including the checked TypeSpec and
+ // every original subtree node, to a different nongeneric function.
+ move:=specs["Move"]
+ from,to:=owners["first"],owners["second"]
+ if move==nil||specOwners["Move"]!=from||from==to||len(from.Args)!=0||len(to.Args)!=0{t.Fatal("actual distinct nongeneric owners")}
+ obj,ok:=pkg.Info.Defs[move.Name].(*types.TypeName)
+ if !ok||obj==nil||b.Graph.templateLocalOwners[obj]!=nil{t.Fatal("actual nongeneric checked declaration origin")}
+ oldFrom,oldTo:=from.Decl.Body.List,to.Decl.Body.List
+ slot:=-1
+ var moved *ast.DeclStmt
+ for i,stmt:=range oldFrom{
+  ds,ok:=stmt.(*ast.DeclStmt);if !ok||ds==nil{continue}
+  gd,ok:=ds.Decl.(*ast.GenDecl);if !ok||gd==nil||len(gd.Specs)!=1||gd.Specs[0]!=move{continue}
+  if slot!=-1{t.Fatal("duplicate actual move declaration")}
+  slot,moved=i,ds
+ }
+ if slot<0||moved==nil{t.Fatal("missing actual move declaration")}
+ before,valid:=typedIRLocalGenericASTSubtree(move)
+ if !valid||!typedIRLocalGenericASTEqual(before,pkg.typedIRLocalGenericRHS[move].subtree){t.Fatal("different actual checked move subtree")}
+ newFrom:=append([]ast.Stmt(nil),oldFrom[:slot]...)
+ newFrom=append(newFrom,oldFrom[slot+1:]...)
+ newTo:=append(append([]ast.Stmt(nil),oldTo...),moved)
+ from.Decl.Body.List,to.Decl.Body.List=newFrom,newTo
+ after,valid:=typedIRLocalGenericASTSubtree(move)
+ unchanged:=valid&&typedIRLocalGenericASTEqual(before,after)
+ e1=typedIRCheckedLocalGenericDeclaration(b,to,move)
+ e2=typedIRCheckedLocalGenericDeclaration(b,from,move)
+ from.Decl.Body.List,to.Decl.Body.List=oldFrom,oldTo
+ if !unchanged||e1==nil||e2==nil{t.Fatal("intact moved declaration admitted",e1,e2)}
+ restored()
+ t.Log("LOCAL_GENERIC_ORIGINAL_OWNERSHIP_ACTUAL templates=9 functions=4 closure=1 range=1 copied=3 restored")
+}
