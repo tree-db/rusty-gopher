@@ -208,7 +208,7 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     if directBytes{
         bytesProfile,err=authenticateTypedIRBytesSource(profile);if err!=nil{return nil,err}
     }
-    s.bytesProvider,err=prepareTypedIRBytesProvider(p,bytesProfile);if err!=nil{return nil,err}
+    s.bytesProvider,err=prepareTypedIRBytesProvider(p,bytesProfile,b);if err!=nil{return nil,err}
     // The two actual binary varint free functions have their own
     // direct-site proof. Endian methods retain their existing owner.
     s.varints,err=prepareTypedIRVarintProvider(p,profile);if err!=nil{return nil,err}
@@ -517,6 +517,9 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         if previous==nil||current.root!=previous.root||current.dir!=previous.dir||current.bytealgDir!=previous.bytealgDir{
             return fmt.Errorf("different prepared bytes/bytealg source owner")
         }
+    }
+    if s.bytesProvider!=nil{
+        if err:=s.bytesProvider.revalidateTrimPrefix();err!=nil{return err}
     }
     if s.stringIndex!=nil{
         if err:=s.stringIndex.revalidate();err!=nil{return err}

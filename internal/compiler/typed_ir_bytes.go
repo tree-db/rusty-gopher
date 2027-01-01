@@ -239,6 +239,7 @@ func typedIRBytesSignature(fn *types.Func)(typedIRBytesOperation,bool,error){
     case "HasPrefix","HasSuffix","Contains":op=typedIRBytesOperation{name:fn.Name(),result:types.Typ[types.Bool],second:byts}
     case "Compare","Index":op=typedIRBytesOperation{name:fn.Name(),result:types.Typ[types.Int],second:byts}
     case "IndexByte":op=typedIRBytesOperation{name:fn.Name(),result:types.Typ[types.Int],second:types.Typ[types.Uint8]}
+    case "TrimPrefix":op=typedIRBytesOperation{name:fn.Name(),result:byts,second:byts}
     default:return op,false,nil
     }
     sig,ok:=fn.Type().(*types.Signature)
@@ -257,6 +258,7 @@ type typedIRBytesProvider struct {
     owners map[*types.Package]bool
     profile *typedIRBytesSourceProfile
     searchSource *typedIRBytesSearchSourceProfile
+    trimPrefixSites []*typedIRBytesTrimPrefixReceipt
 }
 
 func(q *typedIRBytesProvider) symbol(id IRSymbolID)types.Object{
@@ -301,6 +303,7 @@ func(q *typedIRBytesProvider) checkCall(f *IRFunction,i IRInstr)(typedIRBytesOpe
     if len(i.Results)==1&&!q.valueMatches(f,i.Results[0],op.result){
         return op,irUnsupported(i.Span,"canonical bytes comparison result type differs")
     }
+    if op.name=="TrimPrefix"{if err:=q.checkTrimPrefix(f,i);err!=nil{return op,err}}
     return op,nil
 }
 
@@ -317,8 +320,8 @@ func(q *typedIRBytesProvider) rejectsStockType(t types.Type)bool{
     return false
 }
 
-func prepareTypedIRBytesProvider(p *IRProgram,profile *typedIRBytesSourceProfile)(*typedIRBytesProvider,error){
-    if p==nil||len(p.Packages)==0{return nil,fmt.Errorf("missing typed IR program")}
+func prepareTypedIRBytesProvider(p *IRProgram,profile *typedIRBytesSourceProfile,bindings ...*typedIRInstanceBindings)(*typedIRBytesProvider,error){
+    if p==nil||len(p.Packages)==0||len(bindings)>1{return nil,fmt.Errorf("missing typed IR program")}
     q:=&typedIRBytesProvider{program:p,profile:profile,owners:map[*types.Package]bool{}}
     imported:=map[*types.Package]bool{}
     for _,pkg:=range p.Packages[1:]{
@@ -337,6 +340,8 @@ func prepareTypedIRBytesProvider(p *IRProgram,profile *typedIRBytesSourceProfile
     for _,t:=range p.Types[1:]{
         if q.rejectsStockType(t.Go){return nil,fmt.Errorf("native bytes comparison does not own stock named storage type")}
     }
+    type trimPending struct{ f *IRFunction; block IRBlockID; row int }
+    var pending []trimPending
     for _,f:=range p.Functions{
         source:=p.SourcePackage(f.Package)
         if source==nil||source.Type==nil{return nil,fmt.Errorf("bytes comparison use lacks actual source owner")}
@@ -345,10 +350,11 @@ func prepareTypedIRBytesProvider(p *IRProgram,profile *typedIRBytesSourceProfile
                 return nil,irUnsupported(place.Span,"bytes stock state use is not an approved comparison")
             }
         }
-        for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+        for _,block:=range f.Blocks[1:]{for row,i:=range block.Instrs{
             obj:=q.symbol(i.Symbol)
             if obj==nil||obj.Pkg()!=q.stock{continue}
             if !imported[source.Type]{return nil,irUnsupported(i.Span,"bytes comparison lacks actual caller import")}
+            if obj.Name()=="TrimPrefix"{pending=append(pending,trimPending{f,block.ID,row});continue}
             if typedIRBytesSearchName(obj.Name())&&i.Op==IRCall&&q.searchSource==nil{
                 if !typedIRMathPureOrdinaryCommand(p,p.StockProfile){
                     return nil,irUnsupported(i.Span,"byte search requires an ordinary checked stock command")
@@ -360,6 +366,15 @@ func prepareTypedIRBytesProvider(p *IRProgram,profile *typedIRBytesSourceProfile
             if _,err:=q.checkCall(f,i);err!=nil{return nil,err}
             q.owners[source.Type]=true
         }}
+    }
+    // Independently admitted operations alone create/retain this import.
+    // The new descriptor-returning TrimPrefix cannot add an owner.
+    for _,site:=range pending{
+        if len(bindings)!=1{return nil,fmt.Errorf("missing actual checked byte TrimPrefix graph")}
+        proof,err:=q.proveTrimPrefix(bindings[0],site.f,site.block,site.row)
+        if err!=nil{return nil,err}
+        q.trimPrefixSites=append(q.trimPrefixSites,proof)
+        if _,err:=q.checkCall(site.f,site.f.Blocks[site.block].Instrs[site.row]);err!=nil{return nil,err}
     }
     return q,nil
 }
@@ -397,6 +412,7 @@ func(q *typedIRBytesProvider) instruction(e irRustEmitter,i IRInstr)(string,bool
         t,err:=e.valueType(i.Results[0]);if err!=nil{return "",true,err}
         rust,err:=e.rustType(t);if err!=nil{return "",true,err}
         want:="i64";if types.Identical(op.result,types.Typ[types.Bool]){want="bool"}
+        if op.name=="TrimPrefix"{want="crate::go_memory::Slice<u8>"}
         if rust!=want{return "",true,irUnsupported(i.Span,"bytes comparison result Rust representation differs")}
     }
     prefix:=fmt.Sprintf("{ let __rg_a = (%s).clone(); let __rg_b = (%s).clone(); let __rg_na = __rg_a.len(); let __rg_nb = __rg_b.len(); ",e.value(i.Inputs[0]),e.value(i.Inputs[1]))
@@ -415,6 +431,8 @@ func(q *typedIRBytesProvider) instruction(e irRustEmitter,i IRInstr)(string,bool
     case "Index","Contains":
         search:="if __rg_nb == 0 { 0i64 } else if __rg_na < __rg_nb { -1i64 } else { let mut __rg_found = -1i64; for __rg_start in 0..=(__rg_na - __rg_nb) { let mut __rg_match = true; for __rg_i in 0..__rg_nb { if __rg_a.get(__rg_start + __rg_i) != __rg_b.get(__rg_i) { __rg_match = false; break; } } if __rg_match { __rg_found = __rg_start as i64; break; } } __rg_found }"
         if op.name=="Index"{expression=prefix+search+" }"}else{expression=prefix+"("+search+") >= 0i64 }"}
+    case "TrimPrefix":
+        expression=typedIRBytesTrimPrefixExpression(e.value(i.Inputs[0]),e.value(i.Inputs[1]))
     case "IndexByte":
         // The actual second operand is a sampled byte, not a slice.
         // Empty input naturally returns the not-found sentinel. The
