@@ -79,7 +79,7 @@ func TestTypedIRRepresentedSyncFlagMixedSourceRemainsHeld(t *testing.T){
         if err:=os.WriteFile(filepath.Join(dir,name),[]byte(body),0600);err!=nil{t.Fatal(err)}
     }
     p,err:=loadTypedIR(dir,".","omit")
-    if err!=nil{t.Logf("actual earlier mixed source refusal: %v",err);return}
+    if err!=nil{t.Fatalf("mixed startup fixture did not load: %v",err)}
     if p==nil{t.Fatal("missing actual mixed source program")}
     f:=p.Function(p.Entry)
     if f==nil||p.SourcePackage(f.Package)==nil||p.SourcePackage(f.Package).Type==nil{t.Fatal("missing actual mixed source owner")}
