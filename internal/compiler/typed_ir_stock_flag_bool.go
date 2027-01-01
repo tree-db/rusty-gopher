@@ -178,6 +178,11 @@ func(r *typedIRFlagBoolProvider) appendAssets(s *preparedTypedIRStock,root *stri
    "active":relative.active.Path(),"relative_stock_closure_count":relative.closureCount,
    "dormant_source_call_emitted":false,"stock_action_added":false}
  }
+ if dormant:=r.boundary.dormantFmt;dormant!=nil{
+  data["dormant_source_startup_edge"]=map[string]any{"source":dormant.source.edge.source.Path(),"stock":"fmt",
+   "active":dormant.effects.active.Path(),"original_stock_closure_count":len(dormant.effects.earlierClosure),
+   "source_import_retained":true,"dormant_source_call_emitted":false,"stock_action_added":false}
+ }
  raw,err:=json.Marshal(data)
  if err!=nil{return err}
  out[receipt]=append(raw,'\n')
