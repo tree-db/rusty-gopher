@@ -103,6 +103,7 @@ func(l *typedIRLoader) check(path string)(*types.Package,error){
 	// its parser child slots and lexical function ancestry before publication.
 	p.typedIRLocalGenericRHS=typedIRCaptureLocalGenericSources(p.Files,p.Info)
 	p.typedIRProcessOriginal=typedIRCaptureProcessOriginalSources(p,checked)
+	if original,ok:=typedIRCaptureStockOriginalCalls(p,checked,typedIRStockOriginalSelectors());ok{p.typedIRStockOriginalCalls=original}
 	// The shared lexical-storage plan uses each actual checked file version:
 	// old loop declarations share their cell, modern ones refresh it.
 	for _,source:=range p.Files{
