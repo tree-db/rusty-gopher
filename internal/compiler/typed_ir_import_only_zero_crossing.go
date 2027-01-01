@@ -139,6 +139,10 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     // Direct process termination belongs only to the ordinary command
     // provider; this fixed capsule cannot observe or authorize it.
     if s.processExit!=nil{return nil,fmt.Errorf("actual os.Exit provider is outside dependency capsule scope")}
+    // The ordinary flag command action is not a fixed-capsule owner.
+    // Recognize the field only when absent, including during preparation:
+    // a provisional descriptor has no authority to add a capsule role.
+    if s.flagBool!=nil{return nil,fmt.Errorf("actual flag.Bool/Parse provider is outside dependency capsule scope")}
     // The ordinary pure Math projection contributes no observer role
     // in a fixed dependency capsule. Only an actually inert descriptor
     // belonging to this exact program may be present.
@@ -178,7 +182,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     knownStock:=map[string]bool{"program":true,"owner":true,"bindings":true,"profile":true,
         "ioStartup":true,"runtimeTarget":true,"errorWrapping":true,"noopStartup":true,"iterStartup":true,
         "pushIter":true,"sorts":true,"sortInts":true,"order":true,"bits":true,"mathPure":true,"bytesProvider":true,"stringIndex":true,"varints":true,
-        "slices":true,"endianUsed":true,"randUsed":true,"atomics":true,"utf8":true,"processExit":true,"waitGroup":true}
+        "slices":true,"endianUsed":true,"randUsed":true,"atomics":true,"utf8":true,"processExit":true,"flagBool":true,"waitGroup":true}
     stockType:=reflect.TypeOf(*s)
     if stockType.NumField()!=len(knownStock){return nil,fmt.Errorf("unclassified prepared stock provider component")}
     for j:=0;j<stockType.NumField();j++{if !knownStock[stockType.Field(j).Name]{return nil,fmt.Errorf("unclassified prepared stock provider field")}}
