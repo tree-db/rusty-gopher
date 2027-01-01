@@ -23,9 +23,8 @@ func main(){var a list.List;println(a.Len())}
 `
 
 func TestTypedIRUninstalledNominalSourceProof(t *testing.T){
- typedIRErrorsJoinRequireOrdinaryProfile(t,true)
  sizes:=types.SizesFor("gc","amd64")
- const language="go1.26"
+ const language="go1.23"
  raw:=[]byte(typedIRNominalProofNeutral)
  fs,file,src,info,err:=typedIRNominalSourceCheck(raw,"example.invalid/nominal","neutral.go",sizes,language)
  if err!=nil{t.Fatal(err)}
@@ -84,16 +83,18 @@ func TestTypedIRUninstalledNominalSourceProof(t *testing.T){
   tv=info.Types[recv.Type];delete(info.Types,recv.Type);reject("receiver checked type missing",func(){info.Types[recv.Type]=tv})
  })
  t.Run("actual-selected-stock-list",func(t *testing.T){
+  t.Setenv("CGO_ENABLED","0")
+  typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
   dir:=t.TempDir();input:=map[string]string{"main.go":typedIRNominalProofStockCaller,"go.mod":"module example.invalid/nominal-owner-proof\n\ngo 1.26.3\n"}
   for name,raw:=range input{if err:=os.WriteFile(filepath.Join(dir,name),[]byte(raw),0600);err!=nil{t.Fatal(err)}}
   defer func(){entries,err:=os.ReadDir(dir);if err!=nil||len(entries)!=len(input){t.Fatal("exact input roster inverse",err)};for name,want:=range input{b,e:=os.ReadFile(filepath.Join(dir,name));if e!=nil||string(b)!=want{t.Fatal("exact input inverse",name,e)}};t.Log("NOMINAL PROOF exact stock caller input inverse")}()
   p,err:=loadTypedIR(dir,".","omit")
-  if err!=nil||p==nil||p.Compiler==nil||p.StockProfile==nil||p.GoSizes==nil{t.Logf("NOMINAL PROOF STOP stage=actual loader detail=%v",err);return}
+  if err!=nil||p==nil||p.Compiler==nil||p.StockProfile==nil||p.GoSizes==nil{t.Fatalf("NOMINAL PROOF failed actual loader: %v",err)}
   const path="container/list"
   const digest="88d1eadd6ac199fe42872bf52ff71264235fa51b0c5034be3d099fcfddcf640e"
   spec:=typedIRStockInventorySpec{path:path,name:"list",selected:[]string{"list.go"},sources:map[string]string{"list.go":digest}}
   inventory,err:=authenticateTypedIRStockInventory(p.StockProfile,spec)
-  if err!=nil||inventory==nil{t.Logf("NOMINAL PROOF STOP stage=selected inventory detail=%v",err);return}
+  if err!=nil||inventory==nil{t.Fatalf("NOMINAL PROOF failed selected inventory: %v",err)}
   defer func(){again,e:=authenticateTypedIRStockInventory(p.StockProfile,spec);if e!=nil||again==nil||!inventory.same(again)||len(p.Compiler.files)!=0||p.checkSourceSnapshot()!=nil{t.Fatal("exact selected source inverse",e)};t.Log("NOMINAL PROOF exact selected source inverse")}()
   var owner *types.Package
   for _,pkg:=range p.Packages[1:]{if pkg.Source==nil||pkg.Source.Type==nil{t.Fatal("missing actual source owner")};for _,dep:=range pkg.Source.Type.Imports(){if dep!=nil&&dep.Path()==path{if owner!=nil&&owner!=dep{t.Fatal("different canonical export owners")};owner=dep}}}
@@ -101,9 +102,9 @@ func TestTypedIRUninstalledNominalSourceProof(t *testing.T){
   raw,err:=typedIRPrivateInitReadPinned(inventory.dir,"list.go",digest)
   if err!=nil||len(raw)!=6428{t.Fatal("actual selected original SDK bytes",err)}
   fs,file,src,info,err:=typedIRNominalSourceCheck(raw,path,filepath.Join(inventory.dir,"list.go"),p.GoSizes,p.StockProfile.GoVersion)
-  if err!=nil||src==nil||src==owner||p.packageIDs[src]!=0{t.Logf("NOMINAL PROOF STOP stage=actual independent checker detail=%v",err);return}
+  if err!=nil||src==nil||src==owner||p.packageIDs[src]!=0{t.Fatalf("NOMINAL PROOF failed actual independent checker: %v",err)}
   proof,err:=typedIRNominalSourceCertificate(raw,fs,file,src,owner,info,p.GoSizes,p.StockProfile.GoVersion)
-  if err!=nil||proof==nil{t.Logf("NOMINAL PROOF STOP stage=actual selected certificate detail=%v",err);return}
+  if err!=nil||proof==nil{t.Fatalf("NOMINAL PROOF failed actual selected certificate: %v",err)}
   if proof.Roots!=2||proof.Fields!=6||proof.Methods!=22||proof.Functions!=1||len(proof.Rows)==0{t.Fatal("different actual selected complete proof",proof)}
   t.Logf("NOMINAL PROOF actual selected accepted roots=%d fields=%d methods=%d functions=%d ledger=%d sourceIndependent=true output0",proof.Roots,proof.Fields,proof.Methods,proof.Functions,len(proof.Rows))
  })

@@ -31,7 +31,8 @@ func main() {
 `
 
 func TestTypedIRPrivateSDKNominalSourceAdmission(t *testing.T){
- typedIRErrorsJoinRequireOrdinaryProfile(t,true)
+ t.Setenv("CGO_ENABLED","0")
+ typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
  for _,readable:=range []bool{false,true}{layout:="default";if readable{layout="readable"}
  t.Run(layout,func(t *testing.T){
   if len(typedIRPrivateSDKNominalCaller)!=577||typedIRManualDigest([]byte(typedIRPrivateSDKNominalCaller))!="bb534a875e622adda7a5485bc571e16f269eeeea8694fd4559665de3a50cbe40"{t.Fatal("different exact caller source")}
@@ -39,7 +40,7 @@ func TestTypedIRPrivateSDKNominalSourceAdmission(t *testing.T){
   for name,raw:=range input{if err:=os.WriteFile(filepath.Join(dir,name),[]byte(raw),0600);err!=nil{t.Fatal(err)}}
   defer func(){entries,err:=os.ReadDir(dir);if err!=nil||len(entries)!=len(input){t.Fatal("different source input inverse",err)};for name,want:=range input{got,err:=os.ReadFile(filepath.Join(dir,name));if err!=nil||string(got)!=want{t.Fatal("different source input inverse",name,err)}};t.Log("NOMINAL SDK exact source input inverse")}()
   p,err:=loadTypedIRWithPrivateSDKSourceSpecDiagnostic(dir,".","omit","","","",false,nil,"","",false,nil,false,nil,"container/list")
-  if err!=nil{t.Logf("NOMINAL SDK SOURCE ADMISSION STOP %s: %v",layout,err);return}
+  if err!=nil{t.Fatalf("NOMINAL SDK source admission failed %s: %v",layout,err)}
   if p==nil||p.Entry==0||p.Compiler==nil||p.pureSDKDiagnostic==nil||p.archiveSource!=nil||p.checkSourceSnapshot()!=nil{t.Fatal("different actual nominal private source program")}
   s:=p.pureSDKDiagnostic;r:=s.nominalProof
   id,fid:=p.packageIDs[s.checked],p.fileIDs[s.file]
@@ -70,7 +71,7 @@ func TestTypedIRPrivateSDKNominalSourceAdmission(t *testing.T){
   t.Log("NOMINAL SDK eight copied current source/owner/root/receiver controls refused/restored")
   if readable{p.Compiler.typedIRReadableLocals=true;p.Compiler.typedIRReadableModules=true}
   q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
-  if err!=nil{t.Logf("NOMINAL SDK ORDINARY PREPARE STOP %s: %v",layout,err);return}
+  if err!=nil{t.Fatalf("NOMINAL SDK ordinary preparation failed %s: %v",layout,err)}
   if q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil||s.checkProgram(p)!=nil||p.checkSourceSnapshot()!=nil||len(p.Compiler.files)!=0{t.Fatal("different actual ordinary nominal SDK source graph")}
   for _,f:=range p.Functions{
    if f==nil||len(f.Blocks)<2{t.Fatal("different actual verified frame")}
