@@ -103,7 +103,11 @@ func typedIRRecoverTransparentLeafProofMode(p *IRProgram,q *typedIRInterfacePlan
     return typedIRRecoverTransparentLeafProofCarrierMode(p,q,f,captured,nil)
 }
 func typedIRRecoverTransparentLeafProofCarrierMode(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,captured bool,nonempty *typedIRRecoverNonemptyIdentityReceipt)(*typedIRRecoverTransparentLeaf,bool){
+    return typedIRRecoverTransparentLeafProofNominalMode(p,q,f,captured,nonempty,false)
+}
+func typedIRRecoverTransparentLeafProofNominalMode(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,captured bool,nonempty *typedIRRecoverNonemptyIdentityReceipt,nominalBox bool)(*typedIRRecoverTransparentLeaf,bool){
     fail:=func()(*typedIRRecoverTransparentLeaf,bool){return nil,false}
+    if nominalBox&&(!captured||nonempty!=nil){return fail()}
     if p==nil||q==nil||q.familyBindings==nil||!typedIRStaticCallableFamilyBody(q.familyBindings,f)||
         f.InitOwner||f.Receiver!=0||f.Closure!=0||len(f.Captures)!=0||len(f.CapturedCells)!=0||
         f.ManualAdapter!=0||f.localResource!=nil||f.RangeDeferOwner!=0||f.Decl==nil||f.Decl.Type==nil||
@@ -146,7 +150,7 @@ func typedIRRecoverTransparentLeafProofCarrierMode(p *IRProgram,q *typedIRInterf
         return true
     })
     checkedTarget,checkedResult:=source.Info.TypeOf(expr.Type),source.Info.TypeOf(expr)
-    if !typedIRRecoverTransparentScalar(result){
+    if nominalBox||!typedIRRecoverTransparentScalar(result){
         targetRecord,targetOK:=source.Info.Types[ast.Unparen(expr.Type)]
         resultRecord,resultOK:=source.Info.Types[expr]
         if !captured||!targetOK||!targetRecord.IsType()||!resultOK||!resultRecord.IsValue()||

@@ -319,10 +319,8 @@ func typedIRRecoverInterfaceDataFrameWithCarrier(p *IRProgram,q *typedIRInterfac
  if !typedIRRecoverScalar(dynamicType)&&!typedIRRecoverInterfaceZeroRecord(dynamicType,source.Type){return fail()}
  if transfers!=nil&&!typedIRRecoverTransparentScalar(dynamicType){return fail()}
  if capture!=nil&&!typedIRRecoverCapturedScalar(p,q,f,dynamicType,true){return fail()}
- if capture!=nil&&nonempty==nil&&!typedIRRecoverTransparentScalar(dynamicType){
-  if _,conversion:=ast.Unparen(concreteSource).(*ast.CallExpr);conversion&&
-     !typedIRRecoverCapturedNamedConversion(source,concreteSource,dynamicType){return fail()}
- }
+ if capture!=nil&&nonempty==nil&&!typedIRRecoverTransparentScalar(dynamicType)&&
+    !typedIRRecoverCapturedNamedConversion(source,concreteSource,dynamicType){return fail()}
  dynamicName,ok:=typedIRRecoverInterfaceTypeName(dynamicType);if !ok{return fail()}
  // The existing checked concrete type and demand census remain the
  // ordinary interface ABI authority; no guessed dynamic tag.

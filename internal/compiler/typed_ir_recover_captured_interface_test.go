@@ -4,6 +4,7 @@ import(
  "bytes"
  "go/ast"
  "go/constant"
+ "go/token"
  "go/types"
  "strings"
  "testing"
@@ -329,6 +330,18 @@ func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
 func read[T any](v any)T{return v.(T)}
 func main(){var a any=N(17);invoke(func(){println("before");x:=read[N](a);println(x);println("after leaf")});println("after caller")}
 `},
+  {"named-folded-initializer",`package main
+type N int
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T any](v any)T{return v.(T)}
+func main(){var a any=N(16)+N(1);invoke(func(){read[N](a)})}
+`},
+  {"named-nested-initializer",`package main
+type N int
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T any](v any)T{return v.(T)}
+func main(){var a any=N(N(16)+N(1));invoke(func(){read[N](a)})}
+`},
  }
  for _,row:=range cases{t.Run(row.name,func(t *testing.T){
   p:=readableStraightActualSource(t,row.source)
@@ -342,6 +355,37 @@ func main(){var a any=N(17);invoke(func(){println("before");x:=read[N](a);printl
    return
   }
   if plan!=nil{t.Fatal("unproved named carrier admitted")}
+  if row.name=="named-folded-initializer"||row.name=="named-nested-initializer"{
+   pkg:=p.SourcePackage(1)
+   if pkg==nil||pkg.Info==nil{t.Fatal("missing actual folded source")}
+   var expr ast.Expr
+   var child *ast.Ident
+   for _,file:=range pkg.Files{ast.Inspect(file,func(node ast.Node)bool{
+    if vs,ok:=node.(*ast.ValueSpec);ok&&len(vs.Names)==1&&vs.Names[0].Name=="a"&&len(vs.Values)==1{expr=ast.Unparen(vs.Values[0])}
+    return true
+   })}
+   if expr==nil{t.Fatal("missing original folded binding")}
+   ast.Inspect(expr,func(node ast.Node)bool{
+    call,ok:=node.(*ast.CallExpr);if !ok||len(call.Args)!=1{return true}
+    if _,ok:=ast.Unparen(call.Args[0]).(*ast.BasicLit);!ok{return true}
+    id,ok:=ast.Unparen(call.Fun).(*ast.Ident)
+    if ok&&id.Name=="N"&&child==nil{child=id};return true
+   })
+   tv,has:=pkg.Info.Types[expr]
+   if !has||tv.Value==nil||tv.Value.Kind()!=constant.Int||tv.Value.ExactString()!="17"||child==nil||pkg.Info.Uses[child]==nil{t.Fatal("missing current checked folded value and nested type use")}
+   frame:=p.Function(p.Entry)
+   physical:=0
+   if frame==nil{t.Fatal("missing actual folded owner")}
+   for _,block:=range frame.Blocks[1:]{for _,op:=range block.Instrs{
+    if op.Op==IRConst&&op.Span==p.SpanNode(expr)&&op.Constant!=nil&&op.Constant.Kind()==constant.Int&&
+       op.Constant.ExactString()=="17"&&types.Identical(typedIRRecoverFormalType(p,op.Type),tv.Type){physical++}
+   }}
+   if physical!=1||typedIRRecoverCapturedNamedConversion(pkg,expr,tv.Type){t.Fatal("different actual folded physical constant or unsupported source admitted")}
+   old:=pkg.Info.Uses[child];delete(pkg.Info.Uses,child)
+   bad:=typedIRRecoverCapturedNamedConversion(pkg,expr,tv.Type)||prepareTypedIRRecover(p,q)!=nil
+   pkg.Info.Uses[child]=old
+   if bad||verifyTypedIR(p)!=nil||prepareTypedIRRecover(p,q)!=nil{t.Fatal("nested-use deletion borrowed unsupported folded source or restore failed")}
+  }
  })}
  t.Run("ordinary-shared-leaf",func(t *testing.T){
   p:=readableStraightActualSource(t,`package main
@@ -427,6 +471,23 @@ func TestTypedIRCapturedNamedScalarCopiedIdentity(t *testing.T){
  conversionUse:=pkg.Info.Uses[conversionID]
  delete(pkg.Info.Uses,conversionID);reject();pkg.Info.Uses[conversionID]=conversionUse;restore()
  pkg.Info.Uses[conversionID]=targetNamed.Obj();reject();pkg.Info.Uses[conversionID]=conversionUse;restore()
+ literal,ok:=ast.Unparen(conversion.Args[0]).(*ast.BasicLit)
+ if !ok||literal.Kind!=token.INT{t.Fatal("missing direct lexical integer conversion")}
+ literalTV,has:=pkg.Info.Types[literal]
+ if !has||literalTV.Value==nil{t.Fatal("missing exact checked scalar token")}
+ delete(pkg.Info.Types,literal);reject();pkg.Info.Types[literal]=literalTV;restore()
+ lexical:=literal.Value;literal.Value="18";reject();literal.Value=lexical;restore()
+ outerTV,has:=pkg.Info.Types[conversion]
+ if !has||outerTV.Value==nil{t.Fatal("missing current conversion value")}
+ var sample *IRInstr
+ for at,op:=range c.ownerData.operations{
+  if op.Op==IRConst&&op.Span==p.SpanNode(conversion){sample=&at.owner.Blocks[at.block].Instrs[at.index]}
+ }
+ if sample==nil||sample.Constant==nil{t.Fatal("missing current physical folded scalar")}
+ oldSample:=sample.Constant;copiedLiteral,copiedOuter:=literalTV,outerTV
+ copiedLiteral.Value=constant.MakeInt64(18);copiedOuter.Value=copiedLiteral.Value
+ pkg.Info.Types[literal],pkg.Info.Types[conversion],sample.Constant=copiedLiteral,copiedOuter,copiedLiteral.Value
+ reject();pkg.Info.Types[literal],pkg.Info.Types[conversion],sample.Constant=literalTV,outerTV,oldSample;restore()
  // Exact checked source specialization is independently current even
  // when the physical call and graph cached reference remain unchanged.
  indexed,ok:=ast.Unparen(c.transfer.source.Fun).(*ast.IndexExpr)
@@ -467,6 +528,62 @@ func TestTypedIRCapturedNamedScalarCopiedIdentity(t *testing.T){
  row:=&p.Types[dynamic.ID];oldRow:=*row;row.Go=target.Go
  if typedIRRecoverCapturedScalar(p,q,c.ownerData.owner,c.dynamic,true){t.Fatal("physical named row retarget accepted")}
  *row=oldRow;restore()
+ t.Run("named-box-basic-target",func(t *testing.T){
+  const source=`package main
+type M int
+func invoke(f func()){defer func(){println("caught",recover()!=nil)}();f()}
+func read[T any](v any)T{return v.(T)}
+func main(){var a any=M(17);invoke(func(){println("before");read[int](a);println("after leaf")});println("after caller")}
+`
+  for _,layout:=range []string{"default","readable"}{t.Run(layout,func(t *testing.T){
+   p:=readableStraightActualSource(t,source)
+   p.Compiler.typedIRReadableModules=layout=="readable"
+   p.Compiler.typedIRReadableLocals=layout=="readable"
+   q,s,err:=typedIRErrorsJoinPrepareOrdinary(p)
+   if err!=nil||q==nil||s==nil||verifyTypedIR(p)!=nil{t.Fatal("actual named-to-basic source",err)}
+   plan:=prepareTypedIRRecover(p,q)
+   if plan==nil||plan.formals==nil||plan.transparent==nil||plan.transparent.carrier==nil{t.Fatal("actual named-to-basic carrier refused")}
+   c:=plan.transparent.carrier
+   n,ok:=c.dynamic.(*types.Named)
+   if !ok||n==nil||c.leaf==nil||!types.Identical(c.leaf.result,types.Typ[types.Int])||
+      c.transfer==nil||len(c.transfer.call.Results)!=0||types.Identical(c.dynamic,c.leaf.result){t.Fatal("different actual nominal-box/basic-result mismatch")}
+   pkg:=p.SourcePackage(c.ownerData.owner.Package)
+   if pkg==nil||pkg.Info==nil{t.Fatal("missing actual current source")}
+   reject:=func(){t.Helper();fresh,ok:=prepareTypedIRRecoverFormalWithCaptured(p,q,true);if ok||fresh!=nil||plan.formals.current(p,q)||plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("copied named-to-basic metadata retained recovery authority")}}
+   restore:=func(){t.Helper();if verifyTypedIR(p)!=nil||!plan.formals.current(p,q)||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual named-to-basic carrier not restored")}}
+   restore()
+   ind,ok:=ast.Unparen(c.transfer.source.Fun).(*ast.IndexExpr)
+   if !ok||c.transfer.ident==nil{t.Fatal("missing actual explicit basic transfer")}
+   id,ok:=ast.Unparen(ind.Index).(*ast.Ident)
+   if !ok||pkg.Info.Uses[id]!=types.Universe.Lookup("int"){t.Fatal("missing exact lexical basic argument")}
+   fn:=c.transfer.ident;ci,has:=pkg.Info.Instances[fn]
+   if !has||ci.TypeArgs==nil||ci.TypeArgs.Len()!=1{t.Fatal("missing exact current basic checker instance")}
+   delete(pkg.Info.Instances,fn);reject();pkg.Info.Instances[fn]=ci;restore()
+   alternate,err:=types.Instantiate(nil,c.leaf.origin.Type(),[]types.Type{c.dynamic},true)
+   if err!=nil||alternate==nil||types.Identical(alternate,ci.Type){t.Fatal("different exact alternate nominal specialization",err)}
+   wrong:=ci;wrong.Type=alternate;pkg.Info.Instances[fn]=wrong;reject();pkg.Info.Instances[fn]=ci;restore()
+   oldName,oldUse,oldTV:=id.Name,pkg.Info.Uses[id],pkg.Info.Types[id]
+   copied:=oldTV;copied.Type=c.dynamic
+   id.Name=n.Obj().Name();pkg.Info.Uses[id]=n.Obj();pkg.Info.Types[id]=copied
+   reject();id.Name=oldName;pkg.Info.Uses[id]=oldUse;pkg.Info.Types[id]=oldTV;restore()
+   ret,ok:=c.leaf.owner.Body.List[0].(*ast.ReturnStmt)
+   if !ok||len(ret.Results)!=1{t.Fatal("missing actual basic leaf return")}
+   assertion,ok:=ast.Unparen(ret.Results[0]).(*ast.TypeAssertExpr)
+   if !ok{t.Fatal("missing actual checked basic-target assertion")}
+   target,ok:=ast.Unparen(assertion.Type).(*ast.Ident)
+   if !ok||pkg.Info.Uses[target]==nil{t.Fatal("missing actual lexical type parameter")}
+   use:=pkg.Info.Uses[target];delete(pkg.Info.Uses,target);reject();pkg.Info.Uses[target]=use;restore()
+   pkg.Info.Uses[target]=n.Obj();reject();pkg.Info.Uses[target]=use;restore()
+   tv,has:=pkg.Info.Types[assertion]
+   if !has||!tv.IsValue(){t.Fatal("missing current checked basic assertion value")}
+   delete(pkg.Info.Types,assertion);reject();pkg.Info.Types[assertion]=tv;restore()
+   if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual named-to-basic ordinary source refused",err)}
+   if len(p.Files)!=2||!bytes.Equal(p.Files[1].Source,[]byte(source)){t.Fatal("different complete named-to-basic source")}
+   body:=p.Compiler.files["src/go/"+strings.TrimSuffix(p.Files[1].Path,".go")+".rs"]
+   if len(body)==0{t.Fatal("missing actual named-to-basic mapped source")}
+   typedIRCapturedInterfaceCheckMapped(t,body)
+  })}
+ })
 }
 
 const typedIRCapturedDormantMethodTwoSignatures=`package main

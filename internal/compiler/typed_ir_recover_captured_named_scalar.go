@@ -2,6 +2,7 @@ package compiler
 
 import (
  "go/ast"
+ "go/constant"
  "go/token"
  "go/types"
  "reflect"
@@ -101,10 +102,35 @@ func typedIRRecoverCapturedNamedConversion(source *Package,expr ast.Expr,want ty
  id,ok:=ast.Unparen(call.Fun).(*ast.Ident)
  if !ok||!typedIRRecoverCapturedTypeUse(source,id,want){return false}
  tv,known:=source.Info.Types[call]
- return known&&tv.IsValue()&&tv.Value!=nil&&typedIRRecoverCapturedCurrentType(tv.Type)&&types.Identical(tv.Type,want)
+ if !known||!tv.IsValue()||tv.Value==nil||!typedIRRecoverCapturedCurrentType(tv.Type)||!types.Identical(tv.Type,want){return false}
+ // An outer folded constant is not a proof of its inner source uses.
+ // Only the original direct scalar token conversion is owned here;
+ // signed, nested, arithmetic and named-constant expressions remain held.
+ arg:=ast.Unparen(call.Args[0])
+ var value constant.Value
+ switch x:=arg.(type){
+ case *ast.BasicLit:
+  if x==nil||(x.Kind!=token.INT&&x.Kind!=token.STRING){return false}
+  value=constant.MakeFromLiteral(x.Value,x.Kind,0)
+ case *ast.Ident:
+  if x==nil||(x.Name!="true"&&x.Name!="false"){return false}
+  obj,ok:=types.Universe.Lookup(x.Name).(*types.Const)
+  scope:=source.Type.Scope().Innermost(x.Pos())
+  if !ok||obj==nil||scope==nil||source.Info.Uses[x]!=obj{return false}
+  _,actual:=scope.LookupParent(x.Name,x.Pos())
+  if actual!=obj{return false}
+  value=obj.Val()
+ default:return false
+ }
+ checked,has:=source.Info.Types[arg]
+ if value==nil||value.Kind()==constant.Unknown||!has||!checked.IsValue()||checked.Value==nil||
+    !typedIRRecoverCapturedCurrentType(checked.Type)||!types.Identical(checked.Type,want)||
+    checked.Value.Kind()!=value.Kind()||tv.Value.Kind()!=value.Kind(){return false}
+ return constant.Compare(value,token.EQL,checked.Value)&&constant.Compare(value,token.EQL,tv.Value)
 }
 // A fresh checker instance and explicit type arguments must independently
-// agree with the already resolved physical callable for a nominal result.
+// agree with the already resolved physical callable for either nominal box
+// or nominal assertion result.
 // Nongeneric direct named-result leaves retain their checked source call.
 func typedIRRecoverCapturedNamedTransfer(p *IRProgram,source *Package,call *ast.CallExpr,id *ast.Ident,inst *typedIRInstance,target *IRFunction,i IRInstr)bool{
  if p==nil||source==nil||source.Type==nil||source.Info==nil||call==nil||id==nil||inst==nil||inst.Origin==nil||

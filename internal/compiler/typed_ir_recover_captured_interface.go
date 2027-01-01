@@ -59,7 +59,14 @@ func typedIRRecoverCapturedInterfaceCarrier(p *IRProgram,q *typedIRInterfacePlan
   if i.Op!=IRCall{continue}
   source,id,callee,yes:=typedIRRecoverTransparentSourceCallCarrierMode(p,q,target,i,true,c.nonempty)
   if !yes{continue}
-  candidate,yes:=typedIRRecoverTransparentLeafProofCarrierMode(p,q,callee,true,c.nonempty)
+  // A named boxed value requires fresh explicit transfer and leaf source
+  // identity even when the cached result is a predeclared basic type.
+  nominalBox:=c.nonempty==nil&&!typedIRRecoverTransparentScalar(c.dynamic)
+  if nominalBox{
+   inst:=q.familyBindings.Graph.Instance(callee.Instance)
+   if !typedIRRecoverCapturedNamedTransfer(p,pkg,source,id,inst,callee,i){return false}
+  }
+  candidate,yes:=typedIRRecoverTransparentLeafProofNominalMode(p,q,callee,true,c.nonempty,nominalBox)
   if !yes||candidate==nil{return false}
   transferSite=typedIRRecoverSite{target,1,j};transferCall=source;ident=id;leaf=candidate;transferOp=i;count++
  }
