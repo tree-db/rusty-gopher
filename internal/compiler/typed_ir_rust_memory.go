@@ -1311,8 +1311,10 @@ func (e irRustEmitter) memoryRangeNext(i IRInstr) (string, bool, error) {
 	} else if i.Index != 2 {
 		return "", true, fmt.Errorf("typed memory: index-only array/slice range should be a count loop")
 	}
-	return fmt.Sprintf("match %s.next() { Some((key, value)) => { %s = true; %s = key; %s = value; }, None => { %s = false; } }\n",
-		iter, present, e.value(i.Results[1]), e.value(i.Results[2]), present), true, nil
+	legacy:=fmt.Sprintf("match %s.next() { Some((key, value)) => { %s = true; %s = key; %s = value; }, None => { %s = false; } }\n",
+		iter, present, e.value(i.Results[1]), e.value(i.Results[2]), present)
+	if fast,ok:=e.memoryImmediateSliceRangeRead(i,legacy);ok{return fast,true,nil}
+	return legacy,true,nil
 }
 
 // Closure environments own the same addressable Go roots as their callers.
