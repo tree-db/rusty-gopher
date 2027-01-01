@@ -155,7 +155,7 @@ func typedIRMapRangeNoGrowthGraph(p *IRProgram,q *typedIRInterfacePlanner,src *P
         var safe bool
         switch pkg.Path(){
         case "fmt":safe=typedIRPlainPanicSimpleSprintfLeaf(p,q,src.Type,pkg)
-        case "sort":safe=typedIRPlainPanicSortIntsLeaf(p,q,src.Type,pkg)
+        case "sort":safe=typedIRCallbackFreeOrderedSortLeaf(p,q,src.Type,pkg,true)
         case "math":safe=typedIRPlainPanicNaNLeaf(p,q,src.Type,pkg)
         }
         if !safe{return false}

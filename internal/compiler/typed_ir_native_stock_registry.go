@@ -236,7 +236,7 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
         for _,block:=range f.Blocks[1:]{
             for index,i:=range block.Instrs{
                 if err=s.bindDeferredFmt(f,i);err!=nil{return nil,err}
-                if s.sortInts.origin!=nil&&s.sortInts.symbol(i.Symbol)==s.sortInts.origin{
+                if origin,_:=s.sortInts.operation(s.sortInts.symbol(i.Symbol));origin!=nil{
                     if _,err=s.sortInts.checkSite(f,block.ID,index);err!=nil{return nil,err}
                     if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                 }

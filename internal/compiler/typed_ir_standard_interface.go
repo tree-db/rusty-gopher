@@ -341,6 +341,12 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
     if dep.Path()=="strconv"&&!q.standardUses[source][dep]{
         return q.stock!=nil&&q.stock.matches(q.program,q)&&q.stock.flagBool.ownsRedundantStrconv(source,dep)
     }
+    // The earlier actual fmt import is explicitly retained. Consume
+    // only the final flag startup-only receipt when no earlier physical
+    // fmt operation was independently recorded.
+    if dep.Path()=="fmt"&&!q.standardUses[source][dep]{
+        return q.stock!=nil&&q.stock.matches(q.program,q)&&q.stock.flagBool.ownsDormantFmt(source,dep)
+    }
     if !q.standardUses[source][dep]{return false}
     if dep.Path()=="io"&&(q.stock==nil||!q.stock.matches(q.program,q)||!q.stock.ioStartup.owns(q.program,dep)){
         return false
