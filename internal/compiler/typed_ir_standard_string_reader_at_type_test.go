@@ -688,3 +688,28 @@ func main(){
     }
     if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual converged source emission",e)}
 }
+
+func TestTypedIRImportOnlyReaderAtPendingMustBeInactive(t *testing.T){
+    p:=&IRProgram{}
+    q:=&typedIRInterfacePlanner{program:p}
+    s:=&preparedTypedIRStock{program:p,owner:q}
+    q.stock=s
+    inactive:=func(){
+        t.Helper()
+        rows,err:=typedIRImportOnlyKnownProviders(p,q)
+        if err!=nil||len(rows)!=2||rows[0].role!="interface"||rows[0].owner!=q||
+            rows[1].role!="stock"||rows[1].owner!=s{
+            t.Fatalf("different fixed capsule inactive ReaderAt pending census: %v %v",rows,err)
+        }
+    }
+    inactive()
+    for _,pending:=range []*typedIRReaderAtUnprovedImport{{},{refusal:fmt.Errorf("copied unresolved ordinary import")}}{
+        s.readerAtPending=pending
+        if rows,err:=typedIRImportOnlyKnownProviders(p,q);err==nil||rows!=nil||
+            !strings.Contains(err.Error(),"provisional ReaderAt import witness is outside dependency capsule scope"){
+            t.Fatalf("ordinary pending ReaderAt witness entered fixed capsule: %v %v",rows,err)
+        }
+        s.readerAtPending=nil
+        inactive()
+    }
+}

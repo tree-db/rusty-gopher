@@ -144,6 +144,9 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     // Recognize the field only when absent, including during preparation:
     // a provisional descriptor has no authority to add a capsule role.
     if s.flagBool!=nil{return nil,fmt.Errorf("actual flag.Bool/Parse provider is outside dependency capsule scope")}
+    // A provisional ordinary ReaderAt import witness is not a fixed
+    // capsule provider or source authority. Recognize only its absence.
+    if s.readerAtPending!=nil{return nil,fmt.Errorf("actual provisional ReaderAt import witness is outside dependency capsule scope")}
     // The ordinary pure Math projection contributes no observer role
     // in a fixed dependency capsule. Only an actually inert descriptor
     // belonging to this exact program may be present.
@@ -183,7 +186,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     knownStock:=map[string]bool{"program":true,"owner":true,"bindings":true,"profile":true,
         "ioStartup":true,"runtimeTarget":true,"errorWrapping":true,"noopStartup":true,"iterStartup":true,
         "pushIter":true,"sorts":true,"sortInts":true,"order":true,"bits":true,"mathPure":true,"bytesProvider":true,"stringIndex":true,"varints":true,
-        "slices":true,"endianUsed":true,"randUsed":true,"atomics":true,"utf8":true,"processExit":true,"flagBool":true,"waitGroup":true,"syncStartup":true}
+        "slices":true,"endianUsed":true,"randUsed":true,"atomics":true,"utf8":true,"processExit":true,"flagBool":true,"waitGroup":true,"syncStartup":true,"readerAtPending":true}
     stockType:=reflect.TypeOf(*s)
     if stockType.NumField()!=len(knownStock){return nil,fmt.Errorf("unclassified prepared stock provider component")}
     for j:=0;j<stockType.NumField();j++{if !knownStock[stockType.Field(j).Name]{return nil,fmt.Errorf("unclassified prepared stock provider field")}}

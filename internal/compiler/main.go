@@ -52,6 +52,7 @@ type Package struct {
 	Info              *types.Info
 	Files             []*ast.File
 	State             int
+	typedIRLocalGenericRHS map[*ast.TypeSpec]typedIRLocalGenericRHSSource
 	rebuiltFmt        *rebuiltFmtEdge
 	externalOwner     *Package
 	externalTables    map[*types.Var]*externalTableInit
