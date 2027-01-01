@@ -780,3 +780,110 @@ func main(){
  reject("Aliased",func(){pkg.Info.Uses[alias]=use})
  t.Logf("LOCAL_GENERIC_INTERFACE_CONSTRAINTS_ACTUAL templates=%d copied=%d restored",len(specs),copies)
 }
+
+
+// Concrete single-term shorthand is checked by Go as an implicit interface.
+// Preserve the original source type identity independently, including
+// distinct named types with identical underlying storage.
+func TestTypedIRLocalGenericDeclarationShorthandConstraints(t *testing.T){
+ t.Setenv("CGO_ENABLED","0")
+ typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
+ const source=`package main
+type Meter int
+type Other int
+type Alias = Meter
+func main(){
+ type Unused[T int] struct{ V T }
+ type Basic[T int] struct{ V T }
+ type Named[T Meter] struct{ V T }
+ type Aliased[T Alias] struct{ V T }
+ var a Basic[int]
+ var b Named[Meter]
+ var c Aliased[Meter]
+ _=a
+ _=b
+ _=c
+}
+`
+ p,err:=typedIRLocalGenericDeclarationSource(t,source,"111bd412b745b14d26c51f777362eecd399b47a1707de73e5167c72781cb2842")
+ if err!=nil{t.Fatal(err)}
+ b,err:=prepareTypedIRReachableFunctions(p)
+ if err!=nil||b==nil{t.Fatal("actual shorthand graph",err)}
+ if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal("actual shorthand constraints",err)}
+ if err=verifyTypedIR(p);err!=nil{t.Fatal("actual shorthand graph verifier",err)}
+ pkg:=p.SourcePackage(p.Symbols[p.Entry].Package)
+ if pkg==nil||pkg.Type==nil||pkg.Info==nil{t.Fatal("actual checked source")}
+ origin,ok:=pkg.Type.Scope().Lookup("main").(*types.Func)
+ if !ok||origin==nil{t.Fatal("actual main origin")}
+ var inst *typedIRInstance
+ for _,x:=range b.Graph.Instances(){if x.Origin==origin{if inst!=nil{t.Fatal("duplicate entry")};inst=x}}
+ if inst==nil||inst.Decl==nil||inst.Decl.Body==nil{t.Fatal("actual entry frame")}
+ specs:=map[string]*ast.TypeSpec{};locals:=map[string]*types.Var{}
+ for node:=range ast.Preorder(inst.Decl.Body){
+  switch x:=node.(type){
+  case *ast.TypeSpec:
+   if x.TypeParams!=nil{
+    if specs[x.Name.Name]!=nil||typedIRCheckedLocalGenericDeclaration(b,inst,x)!=nil{t.Fatal("actual shorthand template",x.Name.Name)}
+    specs[x.Name.Name]=x
+   }
+  case *ast.ValueSpec:
+   for _,id:=range x.Names{v,ok:=pkg.Info.Defs[id].(*types.Var);if !ok||v==nil||locals[id.Name]!=nil{t.Fatal("actual concrete source declaration")};locals[id.Name]=v}
+  }
+ }
+ if len(specs)!=4||specs["Unused"]==nil||specs["Basic"]==nil||specs["Named"]==nil||specs["Aliased"]==nil||len(locals)!=3{t.Fatal("actual shorthand roster")}
+ for _,name:=range []string{"Unused","Basic","Named","Aliased"}{
+  s:=specs[name]
+  obj,ok:=pkg.Info.Defs[s.Name].(*types.TypeName)
+  if !ok||obj==nil{t.Fatal("actual generic template owner",name)}
+  nominal,ok:=obj.Type().(*types.Named)
+  if !ok||nominal==nil||nominal.TypeParams().Len()!=1{t.Fatal("actual type parameter",name)}
+  src:=pkg.Info.TypeOf(s.TypeParams.List[0].Type)
+  bound,ok:=nominal.TypeParams().At(0).Constraint().(*types.Interface)
+  if !ok||bound==nil||!bound.IsImplicit()||bound.NumEmbeddeds()!=1||!types.Identical(bound.EmbeddedType(0),src)||
+     !typedIRLocalGenericDeclarationEffectiveConstraint(src,bound){t.Fatal("actual implicit type set",name)}
+ }
+ physical:=func()[]IRTypeID{
+  t.Helper()
+  var result []IRTypeID
+  for _,name:=range []string{"a","b","c"}{
+   v:=locals[name];slot:=b.locals[inst.ID][v]
+   if slot==0||int(slot)>=len(p.Symbols)||p.Symbols[slot].Object!=v{t.Fatal("actual concrete shorthand slot",name)}
+   id:=p.Symbols[slot].Type
+   if id==0||int(id)>=len(p.Types)||!typedIRLocalGenericDeclarationTypePresent(p.Types[id].Go)||
+      !types.Identical(p.Types[id].Go,v.Type()){t.Fatal("actual concrete shorthand physical type",name)}
+   result=append(result,id)
+  }
+  if result[0]==result[1]||result[0]==result[2]||result[1]==result[2]{t.Fatal("different concrete shorthand nominal owners")}
+  return result
+ }
+ // Distinct actual effective checked type sets: equal storage is not equal
+ // membership. The independently observed named and basic constraints
+ // must not be exchangeable, even without mutating live checker objects.
+ basicSpec,namedSpec:=specs["Basic"],specs["Named"]
+ namedBound:=pkg.Info.Defs[namedSpec.Name].Type().(*types.Named).TypeParams().At(0).Constraint()
+ basicBound:=pkg.Info.Defs[basicSpec.Name].Type().(*types.Named).TypeParams().At(0).Constraint()
+ if typedIRLocalGenericDeclarationEffectiveConstraint(pkg.Info.TypeOf(basicSpec.TypeParams.List[0].Type),namedBound)||
+    typedIRLocalGenericDeclarationEffectiveConstraint(pkg.Info.TypeOf(namedSpec.TypeParams.List[0].Type),basicBound){t.Fatal("different actual effective constraint type sets collapsed")}
+ ids:=physical();copies:=0
+ reject:=func(name string,restore func()){
+  t.Helper()
+  e:=typedIRCheckedLocalGenericDeclaration(b,inst,specs[name]);restore()
+  if e==nil||typedIRCheckedLocalGenericDeclaration(b,inst,specs[name])!=nil||verifyTypedIR(p)!=nil{t.Fatal("copied shorthand admitted or inverse failed",name,e)}
+  got:=physical();for i:=range ids{if ids[i]!=got[i]{t.Fatal("physical shorthand inverse",name)}}
+  copies++
+ }
+ basic:=specs["Basic"].TypeParams.List[0].Type.(*ast.Ident)
+ tv,ok:=pkg.Info.Types[basic];if !ok||!tv.IsType(){t.Fatal("actual basic source type")}
+ delete(pkg.Info.Types,basic);reject("Basic",func(){pkg.Info.Types[basic]=tv})
+ named:=specs["Named"].TypeParams.List[0].Type.(*ast.Ident)
+ before,ok:=pkg.Info.Types[named];use:=pkg.Info.Uses[named]
+ other,ok2:=pkg.Type.Scope().Lookup("Other").(*types.TypeName)
+ if !ok||!ok2||other==nil||use==nil||types.Identical(before.Type,other.Type())||!types.Identical(before.Type.Underlying(),other.Type().Underlying()){t.Fatal("actual distinct equal-layout source constraint")}
+ retarget:=before;retarget.Type=other.Type();pkg.Info.Types[named]=retarget;pkg.Info.Uses[named]=other
+ reject("Named",func(){pkg.Info.Types[named]=before;pkg.Info.Uses[named]=use})
+ alias:=specs["Aliased"].TypeParams.List[0].Type.(*ast.Ident);aliasUse:=pkg.Info.Uses[alias]
+ if aliasUse==nil{t.Fatal("actual alias source owner")}
+ pkg.Info.Uses[alias]=pkg.Type.Scope().Lookup("Meter")
+ reject("Aliased",func(){pkg.Info.Uses[alias]=aliasUse})
+ t.Logf("LOCAL_GENERIC_SHORTHAND_CONSTRAINTS_ACTUAL templates=%d physical=%d copied=%d restored",len(specs),len(ids),copies)
+}

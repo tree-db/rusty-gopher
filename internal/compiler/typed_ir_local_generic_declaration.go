@@ -356,6 +356,30 @@ func typedIRLocalGenericDeclarationStructuralRHS(fset *token.FileSet,pkg *Packag
  return true
 }
 
+// Go's checked TypeParam.Constraint wraps a concrete source type in
+// an implicit single-embedded-type interface (go/types TypeParam.iface).
+// This is a source type-set normalization only; it creates no physical
+// concrete type demand, and the exact original source occurrence has
+// already been independently rejoined by the declaration RHS proof.
+func typedIRLocalGenericDeclarationEffectiveConstraint(source,checked types.Type)bool{
+ if !typedIRLocalGenericDeclarationTypePresent(source)||!typedIRLocalGenericDeclarationTypePresent(checked){return false}
+ actual:=types.Unalias(source)
+ if !typedIRLocalGenericDeclarationTypePresent(actual){return false}
+ if _,ok:=actual.(*types.TypeParam);ok{return false}
+ u:=actual.Underlying()
+ if !typedIRLocalGenericDeclarationTypePresent(u){return false}
+ if basic,ok:=u.(*types.Basic);ok&&basic.Kind()==types.Invalid{return false}
+ if _,ok:=u.(*types.Interface);ok{return types.Identical(source,checked)}
+ effective,ok:=checked.(*types.Interface)
+ if !ok||effective==nil||!effective.IsImplicit()||effective.NumExplicitMethods()!=0||
+    effective.NumEmbeddeds()!=1||!typedIRLocalGenericDeclarationTypePresent(effective.EmbeddedType(0))||
+    !types.Identical(effective.EmbeddedType(0),source){return false}
+ expected:=types.NewInterfaceType(nil,[]types.Type{source})
+ expected.MarkImplicit()
+ expected.Complete()
+ return types.Identical(expected,effective)
+}
+
 func typedIRCheckedLocalGenericDeclaration(b *typedIRInstanceBindings,inst *typedIRInstance,spec *ast.TypeSpec)error{
  fail:=func()error{return fmt.Errorf("different current local generic type template")}
  if b==nil||!typedIRLocalGenericDeclarationOrdinary(b.Program)||b.Program.Compiler==nil||b.Program.Compiler.fs==nil||b.Graph==nil||inst==nil||inst.Package==nil||inst.Decl==nil||inst.Decl.Body==nil||
@@ -390,16 +414,15 @@ func typedIRCheckedLocalGenericDeclaration(b *typedIRInstanceBindings,inst *type
   if constraint==nil{return fail()}
   tv,present:=pkg.Info.Types[constraint]
   if !present||!tv.IsType()||!typedIRLocalGenericDeclarationTypePresent(tv.Type){return fail()}
-  // Explicit checked interfaces, including constraint-only interfaces, have
-  // no physical storage demand here. Named/qualified aliases and inline
-  // expressions rejoin the same fresh lexical/type proof as a template RHS.
-  if _,ok:=tv.Type.Underlying().(*types.Interface);!ok{return fail()}
+  // Named/qualified aliases, explicit interfaces and concrete shorthand
+  // source types rejoin the same exact lexical/type proof as a template RHS.
+  // The checked effective type set is independently normalized below.
   if !typedIRLocalGenericDeclarationRHS(b.Program.Compiler.fs,pkg,scope,constraint,tv.Type){return fail()}
   for _,id:=range field.Names{
    if id==nil||j>=named.TypeParams().Len(){return fail()}
    param:=named.TypeParams().At(j)
    if param==nil||param.Index()!=j||!typedIRLocalGenericDeclarationTypePresent(param.Constraint())||
-      !types.Identical(param.Constraint(),tv.Type){return fail()}
+      !typedIRLocalGenericDeclarationEffectiveConstraint(tv.Type,param.Constraint()){return fail()}
    p:=param.Obj()
    if p==nil||p.Name()!=id.Name||p.Pos()!=id.Pos()||p.Pkg()!=pkg.Type||pkg.Info.Defs[id]!=p||
       !types.Identical(p.Type(),param){return fail()}
