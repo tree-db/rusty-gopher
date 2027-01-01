@@ -14,7 +14,7 @@ import (
     "sort"
 )
 
-type typedIRDiagnosticOptions struct { Path, Scope string; ArchiveModuleLimit typedIRArchiveModuleLimit; ArchiveCensusOnly bool; ArchiveFocus string; ArchiveLocalBody bool; ArchiveLocalFragment bool; ArchiveLocalFragmentAppendProfile string; ArchiveFocusCutsOnly bool; ArchiveFocusClosure string; ArchiveFocusClosureLocalIR bool; ArchiveFocusClosureFragmentProfile string; ArchiveFocusCutLocalIR bool; ArchiveFocusCutFragment bool }
+type typedIRDiagnosticOptions struct { Path, Scope string; StartupObligations bool; ArchiveModuleLimit typedIRArchiveModuleLimit; ArchiveCensusOnly bool; ArchiveFocus string; ArchiveLocalBody bool; ArchiveLocalFragment bool; ArchiveLocalFragmentAppendProfile string; ArchiveFocusCutsOnly bool; ArchiveFocusClosure string; ArchiveFocusClosureLocalIR bool; ArchiveFocusClosureFragmentProfile string; ArchiveFocusCutLocalIR bool; ArchiveFocusCutFragment bool }
 
 type typedIRDiagnosticFailure struct {
     Stage string `json:"stage"`
@@ -62,6 +62,7 @@ type typedIRDiagnosticReport struct {
     ArchiveAdmission *typedIRArchiveAdmissionReport `json:"archive_source_admission,omitempty"` // actual source preflight census, not checked type/IR coverage
     Emission *typedIRDiagnosticEmissionReport `json:"emission,omitempty"` // actual body-local Rust render results, not Cargo results
     InterfaceFmt *typedIRDiagnosticInterfaceFmtReport `json:"interface_fmt,omitempty"` // actual independent checked formatter domain sites, not provider or emission
+    StartupObligations *typedIRDiagnosticStartupObligationReport `json:"startup_obligations,omitempty"` // observed source and existing action spans; no provider or emission authority
 }
 type typedIRDiagnosticTxn struct {
     opts typedIRDiagnosticOptions
@@ -81,6 +82,7 @@ type typedIRDiagnosticTxn struct {
     bindings *typedIRInstanceBindings
     emission *typedIRDiagnosticEmissionReport
     interfaceFmt *typedIRDiagnosticInterfaceFmtReport
+    startup *typedIRDiagnosticStartupCapture
     instances map[string][]typedIRDiagnosticInstance
     directManualCandidates map[*types.Func]bool
     manualReferenceOwners map[string][]string
@@ -126,6 +128,7 @@ func(t *typedIRDiagnosticTxn) ensureOutput()error{
 
 func prepareTypedIRDiagnostics(src,out string,opts typedIRDiagnosticOptions)(*typedIRDiagnosticTxn,error){
     if _,err:=opts.ArchiveModuleLimit.effective();err!=nil{return nil,err}
+    if opts.StartupObligations&&(opts.Path==""||opts.Scope!="selected"||opts.ArchiveModuleLimit!=0||opts.ArchiveCensusOnly||opts.ArchiveFocus!=""||opts.ArchiveLocalBody||opts.ArchiveLocalFragment||opts.ArchiveLocalFragmentAppendProfile!=""||opts.ArchiveFocusCutsOnly||opts.ArchiveFocusClosure!=""||opts.ArchiveFocusClosureLocalIR||opts.ArchiveFocusClosureFragmentProfile!=""||opts.ArchiveFocusCutLocalIR||opts.ArchiveFocusCutFragment){return nil,fmt.Errorf("startup obligations require ordinary selected diagnostic failure reporting")}
     if opts.ArchiveModuleLimit!=0&&(opts.Path==""||opts.Scope!="selected"){return nil,fmt.Errorf("expanded archive source requires selected ordinary diagnostics")}
     if opts.ArchiveCensusOnly&&opts.ArchiveModuleLimit==0{return nil,fmt.Errorf("archive admission census-only reporting requires the explicit expanded selected archive source profile")}
     if opts.ArchiveFocus!=""&&(!opts.ArchiveCensusOnly||!typedIRArchiveDiagnosticFocusID(opts.ArchiveFocus)){return nil,fmt.Errorf("focused archive source calls require census-only reporting and an exact checked declaration ID")}
@@ -271,7 +274,7 @@ func(t *typedIRDiagnosticTxn) checkArchivePaths() error {
 }
 
 func(t *typedIRDiagnosticTxn) graphPending(){
-    if t!=nil{t.graphCurrent=false}
+    if t!=nil{t.graphCurrent=false;if t.opts.StartupObligations{t.startupGraphPending()}}
 }
 func(t *typedIRDiagnosticTxn) graphReady(b *typedIRInstanceBindings){
     if t==nil{return}
@@ -369,6 +372,11 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
     if err:=t.snapshot();err!=nil{
         r.Limits=append(r.Limits,"no checked declaration inventory: "+err.Error())
         return r
+    }
+    if t.opts.StartupObligations{
+        if startup,err:=t.startupObligationReport(normal);err!=nil{
+            r.Limits=append(r.Limits,"no verified startup obligation observation: "+err.Error())
+        }else if startup!=nil{r.StartupObligations=startup}
     }
     if t.emission!=nil&&t.stage=="emit"{
         r.Emission=t.emission
