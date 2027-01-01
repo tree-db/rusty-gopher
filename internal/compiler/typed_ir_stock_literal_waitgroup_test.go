@@ -218,6 +218,22 @@ func typedIRLiteralWaitGroupBlockingRuntime(t *testing.T,p *IRProgram,owner *typ
  if waitCount!=1||doneCount!=1{t.Fatal("different exact blocking callable sites")}
  waitInput,waitExpr:=typedIRLiteralWaitGroupCallable(t,entry,wait)
  doneInput,doneExpr:=typedIRLiteralWaitGroupCallable(t,readableStraightFunctionText(t,p,worker),done)
+ // The copied callables retain the real ordinary startup readiness check.
+ // Use the exact actual emitted owner asset and its sole emitted action,
+ // not a replacement function or a test-only ready-state bypass.
+ const ready="crate::go_sync_startup::ordinary_sync_startup().require_ready()"
+ const startupLine="crate::go_sync_startup::ordinary_sync_startup().start(32, 32).expect(\"invalid checked sync startup\");"
+ if strings.Count(waitExpr,ready)!=1||strings.Count(doneExpr,ready)!=1{t.Fatal("different actual emitted WaitGroup startup readiness")}
+ startup:=p.Compiler.files["src/go_sync_startup.rs"]
+ if len(startup)==0||string(startup)!=string(typedIRSyncStartupRust){t.Fatal("different actual emitted sync startup runtime")}
+ actualStartup:="";startupCount:=0
+ for path,raw:=range p.Compiler.files{
+  if !strings.HasSuffix(path,".rs")||path=="src/go_sync_startup.rs"{continue}
+  for _,line:=range strings.Split(string(raw),"\n"){
+   if strings.TrimSpace(line)==startupLine{actualStartup=strings.TrimSpace(line);startupCount++}
+  }
+ }
+ if startupCount!=1||actualStartup!=startupLine{t.Fatal("missing sole actual emitted sync startup action")}
  const loop="while *count != 0 { count = receiver.1.wait(count).expect(\"WaitGroup wait\"); }"
  const call="count = receiver.1.wait(count).expect(\"WaitGroup wait\");"
  const hook="hook.send(Event::Entered(*count)).unwrap(); "
@@ -229,12 +245,13 @@ func typedIRLiteralWaitGroupBlockingRuntime(t *testing.T,p *IRProgram,owner *typ
  // An independently copied missing Wait body must be caught by the same
  // runtime observation, not just by an exact-source marker assertion.
  copied:=strings.Replace(waitExpr,loop,"",1)
- if copied==waitExpr||strings.Contains(copied,call){t.Fatal("missing independent no-op Wait control")}
+ if copied==waitExpr||strings.Contains(copied,call)||strings.Count(copied,ready)!=1||strings.Count(observed,ready)!=1{t.Fatal("missing independent no-op Wait control or changed emitted startup readiness")}
  driver:=strings.NewReplacer(
   "@WAIT_INPUT@",waitInput,"@WAIT@",observed,"@COPIED@",copied,
-  "@DONE_INPUT@",doneInput,"@DONE@",doneExpr,
+  "@DONE_INPUT@",doneInput,"@DONE@",doneExpr,"@STARTUP@",actualStartup,
  ).Replace(`#![allow(dead_code,unused_variables,unused_mut)]
 mod go_callable;
+mod go_sync_startup;
 use std::sync::{Arc,Mutex,Condvar,mpsc};
 use std::time::Duration;
 
@@ -293,12 +310,13 @@ fn observe(copied: bool) -> bool {
     true
 }
 fn main() {
+    @STARTUP@
     assert!(observe(false),"actual Wait returned before final Done");
     assert!(!observe(true),"copied no-op Wait passed the same observation");
     println!("wait blocked, wakeup rechecked, final done, no-op refused");
 }
 `)
- if strings.Contains(driver,"@"){t.Fatal("unresolved blocking runtime source markers")}
+ if strings.Contains(driver,"@")||strings.Count(driver,actualStartup)!=1||strings.Count(driver,ready)!=3{t.Fatal("unresolved blocking runtime markers or changed startup execution")}
  callable:=p.Compiler.files["src/go_callable.rs"]
  if len(callable)==0||string(callable)!=string(typedIRCallableRuntime()){t.Fatal("different actual emitted callable runtime")}
  work:=t.TempDir()
@@ -309,7 +327,7 @@ fn main() {
  }
  probe:=filepath.Join(rt.root,"probe")
  if err:=os.Mkdir(probe,0700);err!=nil{t.Fatal(err)}
- files:=map[string][]byte{"main.rs":[]byte(driver),"go_callable.rs":callable}
+ files:=map[string][]byte{"main.rs":[]byte(driver),"go_callable.rs":callable,"go_sync_startup.rs":startup}
  typedIRNeutralFragmentWrite(t,probe,files)
  for _,profile:=range []struct{name,opt string}{{"debug","0"},{"release","3"}}{
   binary:=filepath.Join(probe,profile.name)

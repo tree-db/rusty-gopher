@@ -384,6 +384,22 @@ func main(){
  reject(indexed,func(){pkg.Info.Instances[ib]=first;pkg.Info.Types[i]=it})
  delete(pkg.Info.Instances,ib)
  reject(indexed,func(){pkg.Info.Instances[ib]=first})
+ // Both borrowed nodes have genuine current Types/Uses/Instances, so the
+ // old same-layout checks alone cannot prove they belong to these TypeSpecs.
+ directRHS,otherRHS:=direct.Type,other.Type
+ indexedRHS,alternativeRHS:=indexed.Type,alternative.Type
+ direct.Type=otherRHS
+ reject(direct,func(){direct.Type=directRHS})
+ indexed.Type=alternativeRHS
+ reject(indexed,func(){indexed.Type=indexedRHS})
+ // A paired swap keeps every checked RHS occurrence unique in the body.
+ direct.Type,other.Type=otherRHS,directRHS
+ reject(direct,func(){direct.Type,other.Type=directRHS,otherRHS})
+ indexed.Type,alternative.Type=alternativeRHS,indexedRHS
+ reject(indexed,func(){indexed.Type,alternative.Type=indexedRHS,alternativeRHS})
+ // Original node identity is insufficient if its original source extent changes.
+ oldPos:=d.NamePos;d.NamePos=o.NamePos
+ reject(direct,func(){d.NamePos=oldPos})
  t.Logf("LOCAL_GENERIC_NOMINAL_RHS_ACTUAL templates=%d copied=%d restored",len(specs),copies)
 }
 

@@ -8,6 +8,13 @@ import (
  "reflect"
 )
 
+// Original RHS node and source extent, captured by the successful source checker.
+// Equal checked types or a valid neighboring occurrence cannot change ownership.
+type typedIRLocalGenericRHSSource struct{
+ rhs ast.Expr
+ pos,end token.Pos
+}
+
 // A checked local generic declaration is a type template, not an immediate
 // storage demand. Keep the existing actual-type path for every concrete use.
 func typedIRLocalGenericDeclarationOnly(l *irASTLower,spec *ast.TypeSpec)(bool,error){
@@ -157,6 +164,9 @@ func typedIRCheckedLocalGenericDeclaration(b *typedIRInstanceBindings,inst *type
     spec.TypeParams==nil||spec.Assign.IsValid()||b.Graph.Instance(inst.ID)!=inst||inst.sub.owner!=inst.Decl||
     b.Program.SourcePackage(b.Program.packageIDs[inst.Package.Type])!=inst.Package{return fail()}
  pkg:=inst.Package
+ original,registered:=pkg.typedIRLocalGenericRHS[spec]
+ if !registered||original.rhs!=spec.Type||!original.pos.IsValid()||original.end<=original.pos||
+    original.pos!=spec.Type.Pos()||original.end!=spec.Type.End(){return fail()}
  obj,ok:=pkg.Info.Defs[spec.Name].(*types.TypeName)
  if !ok||obj==nil||obj.IsAlias()||obj.Name()!=spec.Name.Name||obj.Pos()!=spec.Name.Pos()||
     obj.Pkg()!=pkg.Type||obj.Parent()==nil||obj.Parent().Lookup(obj.Name())!=obj{return fail()}
