@@ -499,6 +499,7 @@ func(l *irASTLower) declarations(g *ast.GenDecl){
         for _,spec:=range g.Specs{
             t,ok:=spec.(*ast.TypeSpec);if !ok{l.bad(spec,"unproved local type declaration")}
             o:=l.p.Info.Defs[t.Name];if o==nil{l.bad(t,"unbound local type")}
+            if template,err:=typedIRLocalGenericDeclarationOnly(l,t);err!=nil{l.bad(t,err.Error())}else if template{continue}
             l.typeID(o.Type(),t)
         }
     case token.CONST:
