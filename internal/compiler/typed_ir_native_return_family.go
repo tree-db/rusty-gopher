@@ -180,7 +180,7 @@ func(p *typedIRNativeReturnProof) revalidate(s *preparedTypedIRStock)error{
     // Ordinary Sprintln can independently admit dynamic formatter
     // arguments. Rejoin the complete closed-effects proof after the
     // native return transaction is finalized, not just its producer.
-    return typedIRNativeReturnedClosedEffects(p.q)
+    return typedIRRevalidateNativeReturnedClosedEffects(p,s)
 }
 
 // The provider's nonnil result is only safe to format implicitly
@@ -191,6 +191,12 @@ func(p *typedIRNativeReturnProof) revalidate(s *preparedTypedIRStock)error{
 // the actual selected checked IR. Further providers require their own
 // effect evidence, not the static error or any type.
 func typedIRNativeReturnedClosedEffects(q *typedIRInterfacePlanner)error{
+    return typedIRNativeReturnedClosedEffectsWithNumErrorPrintf(q,nil)
+}
+
+// The default scanner remains unchanged. Only the separately retained
+// exact ParseUint Printf effects transaction supplies this site callback.
+func typedIRNativeReturnedClosedEffectsWithNumErrorPrintf(q *typedIRInterfacePlanner,accept func(*IRFunction,IRInstr)error)error{
     const unsupported="native returned family requires closed selected interface effects"
     if q==nil||q.program==nil||q.familyBindings==nil{return fmt.Errorf(unsupported)}
     p:=q.program
@@ -253,6 +259,9 @@ func typedIRNativeReturnedClosedEffects(q *typedIRInterfacePlanner)error{
                     case typedIRStdPrint,typedIRStdPrintln:
                         // The existing direct formatter and stock
                         // transaction still validate its actual operands.
+                    case typedIRStdPrintf:
+                        if accept==nil{return irUnsupported(op.Span,unsupported+": unproved opaque interface operation")}
+                        if e:=accept(f,op);e!=nil{return e}
                     case typedIRStdSprint:
                         // Only the separately checked direct predeclared
                         // scalar pack is non-aliasing with any returned
