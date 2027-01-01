@@ -195,6 +195,85 @@ func typedIRReaderAtLocalSample(b *typedIRInstanceBindings,f *IRFunction,source 
         reflect.DeepEqual(producer,IRInstr{Op:IRLoad,Type:v.Type,Span:occurrence,Places:[]IRPlaceID{pl.ID},Results:[]IRValueID{id}})
 }
 
+// Rejoin a direct field receiver on an actual current addressable local
+// value of a nongeneric named record. This is the same lexical/occurrence
+// split as the identifier receipt, with an independently checked field
+// path and exact parent Place. No arbitrary expression, pointer/deref,
+// promoted field, global or nonlocal base is admitted here.
+func typedIRReaderAtFieldSample(b *typedIRInstanceBindings,f *IRFunction,source *Package,field *ast.SelectorExpr,id IRValueID,want types.Type,occurrence IRSpan) bool {
+    if b==nil||b.Program==nil||f==nil||source==nil||source.Info==nil||source.Type==nil||
+        field==nil||id==0||int(id)>=len(f.Values){return false}
+    p:=b.Program
+    ident,_:=ast.Unparen(field.X).(*ast.Ident)
+    if ident==nil{return false}
+    obj,_:=source.Info.Uses[ident].(*types.Var)
+    if obj==nil||obj.Name()!=ident.Name||obj.Pkg()!=source.Type{return false}
+    named,_:=obj.Type().(*types.Named)
+    if !typedIRReaderAtTypeOK(named,0)||named.Obj().Pkg()!=source.Type{return false}
+    baseTV,ok:=source.Info.Types[ident]
+    if !ok||!baseTV.Addressable()||!typedIRReaderAtIdentical(baseTV.Type,named){return false}
+    scope:=source.Type.Scope().Innermost(ident.Pos())
+    if scope==nil{return false}
+    _,actual:=scope.LookupParent(ident.Name,ident.Pos())
+    if actual!=obj{return false}
+    record,_:=named.Underlying().(*types.Struct)
+    selected:=source.Info.Selections[field]
+    if record==nil||selected==nil||selected.Kind()!=types.FieldVal||selected.Indirect()||
+        len(selected.Index())!=1||!typedIRReaderAtIdentical(selected.Recv(),named){return false}
+    index:=selected.Index()[0]
+    if index<0||index>=record.NumFields(){return false}
+    member:=record.Field(index)
+    if member==nil||!member.IsField()||member.Embedded()||member.Pkg()!=source.Type||member.Name()!=field.Sel.Name||
+        selected.Obj()!=member||source.Info.Uses[field.Sel]!=member||
+        !typedIRReaderAtIdentical(member.Type(),want)||!typedIRReaderAtIdentical(selected.Type(),want){return false}
+    fieldTV,ok:=source.Info.Types[field]
+    if !ok||!fieldTV.Addressable()||!typedIRReaderAtIdentical(fieldTV.Type,want){return false}
+    lexical:=p.SpanNode(field)
+    baseLexical:=p.SpanNode(ident)
+    if lexical.File==0||baseLexical.File!=lexical.File||baseLexical==lexical||
+        lexical.Start>baseLexical.Start||lexical.End<baseLexical.End||
+        occurrence.File!=lexical.File||occurrence==lexical||
+        occurrence.Start>lexical.Start||occurrence.End<lexical.End{return false}
+    v:=f.Values[id]
+    if v.ID!=id||v.Span!=occurrence||!typedIRReaderAtIdentical(typedIRMethodSiteType(p,v.Type),want){return false}
+    var producer IRInstr
+    producers:=0
+    for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{for _,result:=range op.Results{
+        if result==id{producer=op;producers++}
+    }}}
+    if producers!=1||producer.Op!=IRLoad||len(producer.Places)!=1||producer.Places[0]==0||int(producer.Places[0])>=len(f.Places){return false}
+    pl:=f.Places[producer.Places[0]]
+    if pl.Parent==0||int(pl.Parent)>=len(f.Places)||pl.Parent==pl.ID||
+        !reflect.DeepEqual(pl,IRPlace{ID:producer.Places[0],Kind:IRPlaceField,Parent:pl.Parent,Type:v.Type,Field:[]int{index},Span:lexical})||
+        !reflect.DeepEqual(producer,IRInstr{Op:IRLoad,Type:v.Type,Span:occurrence,Places:[]IRPlaceID{pl.ID},Results:[]IRValueID{id}}){return false}
+    parent:=f.Places[pl.Parent]
+    slot:=b.locals[f.Instance][obj]
+    if slot==0||int(slot)>=len(p.Symbols)||!typedIRReaderAtIdentical(typedIRMethodSiteType(p,parent.Type),named){return false}
+    sym:=p.Symbols[slot]
+    if sym.ID!=slot||sym.Object!=obj||sym.Kind!=IRSymbolVar||sym.Global||sym.External||sym.Package!=f.Package||sym.Type!=parent.Type{return false}
+    // The ordinary value receiver is its own physical formal slot;
+    // reuse the existing generic checked-symbol Place proof after
+    // the exact current checked type domain and lexical object guards.
+    owned:=f.Receiver==slot
+    for _,group:=range [][]IRSymbolID{f.Params,f.Locals}{
+        n:=0;for _,s:=range group{if s==slot{n++}}
+        if n>1{return false};owned=owned||n==1
+    }
+    for _,group:=range [][]IRSymbolID{f.Captures,f.CapturedCells,f.Results}{
+        for _,s:=range group{if s==slot{return false}}
+    }
+    if !owned||!typedIRRecursivePromotedSymbolPlace(p,f,source,pl.Parent,ident,named){return false}
+    return reflect.DeepEqual(parent,IRPlace{ID:pl.Parent,Kind:IRPlaceSymbol,Type:parent.Type,Symbol:slot,Span:baseLexical})
+}
+
+func typedIRReaderAtReceiverSample(b *typedIRInstanceBindings,f *IRFunction,source *Package,expr ast.Expr,id IRValueID,want types.Type,occurrence IRSpan) bool {
+    switch x:=ast.Unparen(expr).(type){
+    case *ast.Ident:return typedIRReaderAtLocalSample(b,f,source,x,id,want,occurrence)
+    case *ast.SelectorExpr:return typedIRReaderAtFieldSample(b,f,source,x,id,want,occurrence)
+    default:return false
+    }
+}
+
 // Prevalidate the exact new dynamic source edge and its current local
 // sample before entering the shared dynamic-family routine. That older
 // routine is unchanged and is safe only on live checked type rows.
@@ -231,8 +310,7 @@ func typedIRReaderAtDynamicPrecheck(q *typedIRInterfacePlanner,b *typedIRInstanc
         ref.Selection!=selection||ref.ReceiverBase!=selector.X||ref.ReceiverMode!=typedIRInterfaceReceiver||
         len(ref.ReceiverPath)!=0||!typedIRReaderAtIdentical(ref.ReceiverType,named)||
         !typedIRReaderAtIdentical(ref.DeclaredReceiver,named)||!typedIRReaderAtIdentical(ref.Signature,sig){return fail()}
-    ident,_:=ast.Unparen(selector.X).(*ast.Ident)
-    if !typedIRReaderAtLocalSample(b,f,source,ident,i.Inputs[0],named,i.Span){return nil,fmt.Errorf("unproved ordinary io.ReaderAt lexical/occurrence receiver sample")}
+    if !typedIRReaderAtReceiverSample(b,f,source,selector.X,i.Inputs[0],named,i.Span){return nil,fmt.Errorf("unproved ordinary io.ReaderAt lexical/occurrence receiver sample")}
     if !typedIRReaderAtIdentical(typedIRMethodSiteType(p,i.Type),sig)||
         !typedIRReaderAtIdentical(typedIRMethodSiteType(p,p.Symbols[i.Symbol].Type),sig){return fail()}
     for j,id:=range i.Inputs[1:]{
@@ -262,9 +340,21 @@ func (q *typedIRInterfacePlanner) prepareStockIOReaderAtContract(b *typedIRInsta
     p:=q.program
     pkg,err:=q.actualStockPackage("io");if err!=nil||pkg==nil{return err}
     hasDirect:=false
+    // This new proof is an import-owner receipt, not a replacement
+    // for the existing shared interface dispatcher. Preserve source
+    // packages that already have an independently recorded actual io
+    // operation (for example the checked canonical EOF load), and
+    // snapshot that roster before any new ownership is recorded here.
+    priorIO:=map[*types.Package]bool{}
     for _,source:=range p.Packages[1:]{
         if source.Source==nil||source.Source.Type==nil{continue}
-        for _,dep:=range source.Source.Type.Imports(){if dep==pkg{hasDirect=true;break}}
+        for _,dep:=range source.Source.Type.Imports(){
+            if dep==pkg{
+                hasDirect=true
+                if q.standardUses[source.Source.Type][pkg]{priorIO[source.Source.Type]=true}
+                break
+            }
+        }
     }
     if !hasDirect{return nil}
     if b==nil||b.Program!=p||b.Graph==nil||q.familyBindings!=b{return fmt.Errorf("missing actual ordinary ReaderAt graph")}
@@ -283,7 +373,7 @@ func (q *typedIRInterfacePlanner) prepareStockIOReaderAtContract(b *typedIRInsta
     }
     for _,f:=range p.Functions{
         source:=p.SourcePackage(f.Package)
-        if source==nil||source.Type==nil{continue}
+        if source==nil||source.Type==nil||priorIO[source.Type]{continue}
         direct:=false
         for _,dep:=range source.Type.Imports(){if dep==pkg{direct=true;break}}
         if !direct{continue}

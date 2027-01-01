@@ -1,0 +1,257 @@
+package compiler
+
+// Source and existing-process-owner receipt for the restricted writable
+// inherited stream flag profile. This is NOT a general File/Writer,
+// formatter, allocator, panic, or process startup receipt. In particular,
+// closed-pipe EPIPE/SIGPIPE parity is outside the explicit writable
+// stdout/stderr contract. The caller must still own the bounded flag
+// runtime, actual sentinel/Usage startup and exact output/exit continuation.
+import (
+    "crypto/sha256"
+    "fmt"
+    "go/ast"
+    "go/parser"
+    "go/token"
+    "go/types"
+    "reflect"
+    "sort"
+    "strconv"
+    "strings"
+)
+
+type typedIRFlagWritableEffects struct {
+    plan *typedIRFlagBoolSourcePlan
+    stderr *types.Var
+    fmtPkg,errorsPkg,ioPkg *types.Package
+    flagInventory *typedIRStockInventoryReceipt
+    streamCensus string
+}
+
+type typedIRFlagEffectCall struct{
+    line int
+    caller,pkg,callee string
+    arity int
+}
+
+// The independently pinned original body is authoritative, including
+// the non-selected alternatives (duplicate registration, arbitrary
+// Flag.Value callbacks, non-bool values, custom Usage and output).
+// This table is a typed source-object join, not a name-only grant.
+var typedIRFlagEffectCalls=[]typedIRFlagEffectCall{
+    {101,"","errors","New",1},
+    {105,"","errors","New",1},
+    {109,"","errors","New",1},
+    {311,"newTextValue","fmt","Sprintf",3},
+    {516,"set","fmt","Sprintf",3},
+    {611,"PrintDefaults","fmt","Fprintf",3},
+    {635,"PrintDefaults","fmt","Fprintf",3},
+    {637,"PrintDefaults","fmt","Fprintf",3},
+    {640,"PrintDefaults","fmt","Fprint",3},
+    {646,"PrintDefaults","fmt","Fprintln",1},
+    {648,"PrintDefaults","fmt","Fprintln",2},
+    {686,"defaultUsage","fmt","Fprintf",2},
+    {688,"defaultUsage","fmt","Fprintf",3},
+    {707,"","fmt","Fprintf",3},
+    {1031,"Var","fmt","Sprintf",3},
+    {1051,"sprintf","fmt","Sprintf",2},
+    {1052,"sprintf","fmt","Fprintln",2},
+    {1061,"failf","errors","New",1},
+    {1169,"Parse","os","Exit",1},
+    {1171,"Parse","os","Exit",1},
+}
+
+func typedIRFlagWritableStockCensus(p *IRProgram) (string,error){
+    bad:=func(path string)(string,error){return "",fmt.Errorf("unproved actual selected flag stderr stock observation %s",path)}
+    profile:=p.StockProfile
+    // Same complete physical inventory envelope as ordinary process Args
+    // and Exit; no synthetic alternate checker or stock package waiver.
+    paths:=[]string{}
+    for path,meta:=range profile.packages{
+        if !meta.Standard||!meta.Goroot{return bad(path)}
+        if path!="unsafe"{paths=append(paths,path)}
+    }
+    sort.Strings(paths)
+    hash:=sha256.New()
+    foundFlag,foundOS:=false,false
+    for _,path:=range paths{
+        meta:=profile.packages[path]
+        actual,err:=typedIRPrivateInitActualStockMetadata(profile,path,meta.Name)
+        if err!=nil{return "",err}
+        for _,name:=range append(append([]string{},actual.GoFiles...),actual.SFiles...){
+            raw,err:=typedIRProcessExitReadFile(actual.Dir,name)
+            if err!=nil{return "",err}
+            member:=path+"/"+name
+            switch member{
+            case "flag/flag.go":
+                if foundFlag||externalSHA(raw)!=typedIRFlagBoolStockDigest{return bad(member)}
+                foundFlag=true
+            case "os/file.go":
+                if foundOS||externalSHA(raw)!="85a4adcd383c9947d6133b65ccd01e95b68ce1d07b8474b7b7aad8ca9f3b8139"{return bad(member)}
+                foundOS=true
+            }
+            if strings.HasSuffix(name,".go"){
+                f,err:=parser.ParseFile(token.NewFileSet(),name,raw,parser.ParseComments|parser.SkipObjectResolution)
+                if err!=nil{return "",err}
+                aliases:=map[string]bool{}
+                for _,spec:=range f.Imports{
+                    dep,err:=strconv.Unquote(spec.Path.Value)
+                    if err!=nil{return "",err}
+                    if dep!="os"{continue}
+                    alias:="os"
+                    if spec.Name!=nil{alias=spec.Name.Name}
+                    if alias=="."||alias=="_"{return bad(member)}
+                    aliases[alias]=true
+                }
+                invalid:=false
+                count:=0
+                ast.Inspect(f,func(n ast.Node)bool{
+                    if invalid{return false}
+                    if path=="os"{
+                        if id,ok:=n.(*ast.Ident);ok&&id.Name=="Stderr"{
+                            // Only the exact pinned declaration and its
+                            // syscall.Stderr initializer contact.
+                            if member!="os/file.go"{invalid=true}else{count++}
+                        }
+                    }
+                    if sel,ok:=n.(*ast.SelectorExpr);ok&&sel.Sel.Name=="Stderr"{
+                        if id,ok:=sel.X.(*ast.Ident);ok&&aliases[id.Name]{
+                            // Exact checked canonical Output return below.
+                            if member!="flag/flag.go"{invalid=true}else{count++}
+                        }
+                    }
+                    return !invalid
+                })
+                for _,group:=range f.Comments{for _,comment:=range group.List{
+                    if strings.HasPrefix(comment.Text,"//go:linkname")&&strings.Contains(comment.Text,"os.Stderr"){invalid=true}
+                }}
+                if invalid||member=="flag/flag.go"&&count!=1||member=="os/file.go"&&count!=2{return bad(member)}
+            }else if strings.Contains(string(raw),"os.Stderr")||strings.Contains(string(raw),"os·Stderr"){return bad(member)}
+            fmt.Fprintf(hash,"%s\x00%x\n",member,sha256.Sum256(raw))
+        }
+    }
+    if !foundFlag||!foundOS{return bad("missing exact flag/os source")}
+    return fmt.Sprintf("%x",hash.Sum(nil)),nil
+}
+
+func prepareTypedIRFlagWritableEffects(plan *typedIRFlagBoolSourcePlan)(*typedIRFlagWritableEffects,error){
+    bad:=func(detail string)(*typedIRFlagWritableEffects,error){return nil,fmt.Errorf("unproved ordinary flag writable effects: %s",detail)}
+    if plan==nil{return bad("missing actual flag source/IR nomination")}
+    if err:=plan.revalidate();err!=nil{return nil,err}
+    p:=plan.p
+    for path,want:=range map[string]*types.Package{"flag":plan.canonical,"os":plan.os,"fmt":plan.console}{
+        canon,err:=typedIRFlagBoundaryCanonicalStock(p,path)
+        if err!=nil||canon!=want{return bad("different canonical "+path+" owner")}
+    }
+    ep,err:=typedIRFlagBoundaryCanonicalStock(p,"errors");if err!=nil{return nil,err}
+    ioPkg,err:=typedIRFlagBoundaryCanonicalStock(p,"io");if err!=nil{return nil,err}
+    std,_:=plan.os.Scope().Lookup("Stderr").(*types.Var)
+    file,_:=plan.os.Scope().Lookup("File").(*types.TypeName)
+    writer,_:=ioPkg.Scope().Lookup("Writer").(*types.TypeName)
+    if std==nil||file==nil||writer==nil||std.Pkg()!=plan.os||file.Pkg()!=plan.os||writer.Pkg()!=ioPkg||
+        !types.Identical(std.Type(),types.NewPointer(file.Type())){return bad("canonical *os.File stderr identity")}
+    wi,ok:=writer.Type().Underlying().(*types.Interface)
+    if !ok||!types.Implements(std.Type(),wi){return bad("canonical io.Writer membership")}
+    // Current source profile permits no other selected source use of
+    // this mutable handle (including assignment, capture and method value).
+    for _,row:=range p.Packages[1:]{
+        src:=row.Source
+        if src==nil||src.Type==nil||src.Info==nil||p.SourcePackage(row.ID)!=src||len(row.Files)!=len(src.Files){return bad("missing actual local source owner")}
+        for _,obj:=range src.Info.Uses{if obj==std{return bad("additional actual source stderr observer")}}
+    }
+    spec:=typedIRStockInventorySpec{path:"flag",name:"flag",selected:[]string{"flag.go"},sources:map[string]string{"flag.go":typedIRFlagBoolStockDigest}}
+    inv,err:=authenticateTypedIRStockInventory(p.StockProfile,spec)
+    if err!=nil{return nil,err}
+    if !inv.same(plan.stock.inventory){return bad("different actual flag stock inventory")}
+    fs,files,err:=typedIRPrivateInitParseSelected(p.StockProfile,spec,inv)
+    if err!=nil{return nil,err}
+    if len(files)!=1{return bad("different selected flag source member")}
+    info:=&types.Info{Types:map[ast.Expr]types.TypeAndValue{},Defs:map[*ast.Ident]types.Object{},Uses:map[*ast.Ident]types.Object{},Selections:map[*ast.SelectorExpr]*types.Selection{},Implicits:map[ast.Node]types.Object{}}
+    config:=types.Config{Importer:p.Compiler.ext,GoVersion:p.StockProfile.GoVersion,Sizes:p.GoSizes}
+    checked,err:=config.Check("flag",fs,files,info)
+    if err!=nil{return nil,err}
+    if checked==nil||!checked.Complete()||checked==plan.canonical{return bad("missing independent stock source checker")}
+    importOwners:=map[string]*types.Package{"fmt":plan.console,"errors":ep,"os":plan.os,"io":ioPkg}
+    parents:=parentNodes(files[0])
+    var seen []typedIRFlagEffectCall
+    var stderrUses,usageCalls,failCalls,outputCalls int
+    var invalid bool
+    ast.Inspect(files[0],func(node ast.Node)bool{
+        if invalid{return false}
+        sel,ok:=node.(*ast.SelectorExpr);if !ok{return true}
+        obj:=info.Uses[sel.Sel]
+        if obj==nil{return true}
+        var enclosing *ast.FuncDecl
+        for x:=ast.Node(sel);x!=nil;x=parents[x]{
+            if fn,ok:=x.(*ast.FuncDecl);ok{enclosing=fn;break}
+        }
+        caller:=""
+        if enclosing!=nil{caller=enclosing.Name.Name}
+        if obj==std{
+            call,ok:=parents[sel].(*ast.ReturnStmt)
+            if !ok||len(call.Results)!=1||caller!="Output"||enclosing.Recv==nil||fs.Position(sel.Pos()).Line!=433||info.Selections[sel]!=nil{
+                invalid=true;return false
+            }
+            id,ok:=sel.X.(*ast.Ident);if !ok{invalid=true;return false}
+            pn,ok:=info.Uses[id].(*types.PkgName)
+            if !ok||pn.Imported()!=plan.os{invalid=true;return false}
+            stderrUses++;return true
+        }
+        fn,ok:=obj.(*types.Func);if !ok||fn.Pkg()==nil{return true}
+        if fn.Pkg()==checked{
+            switch fn.Name(){
+            case "usage","failf","Output":
+                if s:=info.Selections[sel];s==nil||s.Obj()!=fn{return true}
+                call,ok:=parents[sel].(*ast.CallExpr)
+                if !ok||call.Fun!=sel{invalid=true;return false}
+                switch fn.Name(){case "usage":usageCalls++;case "failf":failCalls++;case "Output":outputCalls++}
+            }
+            return true
+        }
+        path:=fn.Pkg().Path()
+        target:=path=="fmt"&&(fn.Name()=="Fprint"||fn.Name()=="Fprintf"||fn.Name()=="Fprintln"||fn.Name()=="Sprintf")||
+            path=="errors"&&fn.Name()=="New"||path=="os"&&fn.Name()=="Exit"
+        if !target{return true}
+        canon:=importOwners[path]
+        id,ok:=sel.X.(*ast.Ident);if !ok{invalid=true;return false}
+        pn,ok:=info.Uses[id].(*types.PkgName)
+        call,called:=parents[sel].(*ast.CallExpr)
+        if canon==nil||canon!=fn.Pkg()||canon.Scope().Lookup(fn.Name())!=fn||!ok||pn.Imported()!=canon||
+            info.Selections[sel]!=nil||!called||call.Fun!=sel{
+            invalid=true;return false
+        }
+        seen=append(seen,typedIRFlagEffectCall{fs.Position(sel.Pos()).Line,caller,path,fn.Name(),len(call.Args)})
+        return true
+    })
+    if invalid||stderrUses!=1||usageCalls!=2||failCalls!=6||outputCalls!=7||!reflect.DeepEqual(seen,typedIRFlagEffectCalls){
+        return bad("different canonical typed formatter/error/Usage/source-call roster")
+    }
+    // Pin the previous established process exit hook/source envelope
+    // independently of the new flag-owned runtime callback. No selected
+    // new output descriptor, user callback, closed pipe or allocation
+    // observer is admitted by this receipt.
+    census,err:=typedIRFlagWritableStockCensus(p)
+    if err!=nil{return nil,err}
+    return &typedIRFlagWritableEffects{plan:plan,stderr:std,fmtPkg:plan.console,errorsPkg:ep,ioPkg:ioPkg,flagInventory:inv,streamCensus:census},nil
+}
+
+func(r *typedIRFlagWritableEffects) revalidate(plan *typedIRFlagBoolSourcePlan)error{
+    if r==nil||r.plan!=plan{return fmt.Errorf("different actual flag writable effect nomination")}
+    n,err:=prepareTypedIRFlagWritableEffects(plan)
+    if err!=nil{return err}
+    if n.stderr!=r.stderr||n.fmtPkg!=r.fmtPkg||n.errorsPkg!=r.errorsPkg||n.ioPkg!=r.ioPkg||
+        !n.flagInventory.same(r.flagInventory)||n.streamCensus!=r.streamCensus{return fmt.Errorf("different actual flag writable effect source receipt")}
+    return nil
+}
+
+func(r *typedIRFlagWritableEffects) revalidateFinal(s *preparedTypedIRStock,plan *typedIRFlagBoolSourcePlan)error{
+    if err:=r.revalidate(plan);err!=nil{return err}
+    if s==nil||!s.matches(plan.p,s.owner)||s.bindings!=plan.b||s.flagBool==nil||s.flagBool.plan!=plan||s.flagBool.effects!=r||
+        s.processExit==nil||!s.processExit.exit||s.processExit.transaction!=s||s.processExit.os!=plan.os||s.processExit.console!=plan.console||
+        s.processExit.args==nil||s.processExit.args.flagObserver!=s.flagBool||s.processExit.args.variable!=plan.stock.osArgs||
+        !s.owner.ownsStandardImport(plan.p.SourcePackage(plan.entry.Package).Type,plan.console){
+        return fmt.Errorf("missing independent existing flag writable-stream / process-exit owner")
+    }
+    proof,err:=authenticateTypedIRProcessExitSource(s.profile)
+    if err!=nil||proof!=s.processExit.sourceProof{return fmt.Errorf("different actual flag process-exit source/hook proof")}
+    return nil
+}

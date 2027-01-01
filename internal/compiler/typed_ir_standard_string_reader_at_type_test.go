@@ -157,3 +157,208 @@ func main(){
     if e:=emitTypedIR(p,q);e!=nil{t.Fatal("restored actual ordinary ReadAt source emission",e)}
     if len(p.Compiler.files["src/go/main.rs"])==0||len(p.Compiler.files["src/go_native_string_reader.rs"])==0{t.Fatal("missing restored actual emitted counterparts")}
 }
+
+func TestTypedIRReaderAtActualFieldSourceCopies(t *testing.T) {
+    typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
+    p:=typedIRStringIndexTestProgram(t,`package main
+
+import "io"
+
+type localReader struct {
+    b byte
+    calls int
+}
+
+func (r *localReader) ReadAt(p []byte, off int64) (int,error) {
+    r.calls++
+    if len(p)==0 { return 0,nil }
+    p[0]=byte(int64(r.b)+off)
+    return 1,nil
+}
+
+type readerPair struct {
+    first io.ReaderAt
+    second io.ReaderAt
+}
+
+func (rr readerPair) invoke(other readerPair, p []byte, off int64) (int,error) {
+    if other.second==nil { println("unexpected nil alternate") }
+    return rr.first.ReadAt(p,off)
+}
+
+func main() {
+    a:=&localReader{b:50}
+    z:=&localReader{b:80}
+    rr:=readerPair{first:a,second:z}
+    other:=readerPair{first:z,second:a}
+    p:=[]byte{9,9,9}
+    n,e:=rr.invoke(other,p[1:2],3)
+    println("field-read",n,e==nil,p[0],p[1],p[2],a.calls,z.calls)
+    n,e=other.invoke(rr,p[0:1],2)
+    println("different-parent",n,e==nil,p[0],p[1],p[2],a.calls,z.calls)
+}
+`)
+    q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
+    if e!=nil||q==nil||stock==nil||q.familyBindings==nil{t.Fatal("actual field-only ordinary ReaderAt source",e)}
+    b:=q.familyBindings
+    var f *IRFunction
+    var i IRInstr
+    var method *types.Func
+    count:=0
+    for _,fn:=range p.Functions{for _,block:=range fn.Blocks{for _,op:=range block.Instrs{
+        if op.Op!=IRCallInterface||op.Symbol==0||int(op.Symbol)>=len(p.Symbols){continue}
+        m,_:=p.Symbols[op.Symbol].Object.(*types.Func)
+        if m==nil||m.Pkg()==nil||m.Pkg().Path()!="io"||m.Name()!="ReadAt"{continue}
+        count++;f,i,method=fn,op,m
+    }}}
+    if count!=1||method==nil{t.Fatal("different actual canonical field ReadAt census",count)}
+    obj,_:=method.Pkg().Scope().Lookup("ReaderAt").(*types.TypeName)
+    if obj==nil{t.Fatal("missing actual canonical ReaderAt")}
+    named,_:=obj.Type().(*types.Named)
+    sig:=typedIRSignatureWithoutReceiver(method.Type())
+    check:=func()(*ast.CallExpr,error){return typedIRReaderAtDynamicPrecheck(q,b,f,i,method,named,sig)}
+    call,e:=check()
+    if e!=nil||call==nil{t.Fatal("actual field-only canonical receiver",e)}
+    source:=p.SourcePackage(f.Package)
+    sel,_:=ast.Unparen(call.Fun).(*ast.SelectorExpr)
+    if source==nil||sel==nil{t.Fatal("missing actual field call source")}
+    field,_:=ast.Unparen(sel.X).(*ast.SelectorExpr)
+    if field==nil{t.Fatal("missing actual lexical field receiver")}
+    base,_:=ast.Unparen(field.X).(*ast.Ident)
+    priorSel:=source.Info.Selections[field]
+    if base==nil||priorSel==nil||len(priorSel.Index())!=1||priorSel.Index()[0]!=0{t.Fatal("missing actual first field source")}
+    var other *ast.SelectorExpr
+    for _,astFile:=range source.Files{ast.Inspect(astFile,func(n ast.Node)bool{
+        candidate,ok:=n.(*ast.SelectorExpr)
+        if !ok||candidate.Sel.Name!="second"{return true}
+        id,_:=ast.Unparen(candidate.X).(*ast.Ident)
+        if id!=nil&&id.Name=="other"{other=candidate}
+        return true
+    })}
+    if other==nil{t.Fatal("missing actual alternative checked field")}
+    otherSel:=source.Info.Selections[other]
+    otherBase,_:=ast.Unparen(other.X).(*ast.Ident)
+    if otherSel==nil||otherBase==nil||len(otherSel.Index())!=1||otherSel.Index()[0]!=1||
+        !typedIRReaderAtIdentical(otherSel.Recv(),priorSel.Recv())||
+        !typedIRReaderAtIdentical(otherSel.Type(),priorSel.Type()){t.Fatal("different actual alternative field type")}
+    restore:=func(refusal error){
+        t.Helper()
+        if _,e:=check();e!=nil{t.Fatal("restored actual field receiver refused",e)}
+        if refusal==nil{t.Fatal("copied actual field receiver admitted")}
+    }
+    source.Info.Selections[field]=otherSel
+    _,e=check();source.Info.Selections[field]=priorSel;restore(e)
+    priorUse:=source.Info.Uses[field.Sel]
+    source.Info.Uses[field.Sel]=source.Info.Uses[other.Sel]
+    _,e=check();source.Info.Uses[field.Sel]=priorUse;restore(e)
+    priorBase:=source.Info.Uses[base]
+    source.Info.Uses[base]=source.Info.Uses[otherBase]
+    _,e=check();source.Info.Uses[base]=priorBase;restore(e)
+    tv,ok:=source.Info.Types[field]
+    if !ok{t.Fatal("missing checked field type")}
+    delete(source.Info.Types,field)
+    _,e=check();source.Info.Types[field]=tv;restore(e)
+    var nilNamed *types.Named
+    copiedTV:=tv;copiedTV.Type=nilNamed;source.Info.Types[field]=copiedTV
+    _,e=check();source.Info.Types[field]=tv;restore(e)
+    value:=i.Inputs[0]
+    var loadBlock IRBlockID
+    loadIndex:=-1
+    var pid IRPlaceID
+    for _,block:=range f.Blocks{for k,op:=range block.Instrs{
+        if op.Op==IRLoad&&len(op.Results)==1&&op.Results[0]==value&&len(op.Places)==1{
+            if pid!=0{t.Fatal("duplicate actual receiver load")}
+            pid,loadBlock,loadIndex=op.Places[0],block.ID,k
+        }
+    }}
+    if pid==0||loadBlock==0||loadIndex<0||int(pid)>=len(f.Places){t.Fatal("missing actual field receiver load")}
+    original:=f.Places[pid]
+    if original.Kind!=IRPlaceField||len(original.Field)!=1||original.Field[0]!=0||original.Parent==0||int(original.Parent)>=len(f.Places){
+        t.Fatal("missing actual field place/parent")
+    }
+    parent:=f.Places[original.Parent]
+    otherObject,_:=source.Info.Uses[otherBase].(*types.Var)
+    if otherObject==nil{t.Fatal("missing actual alternative base")}
+    otherSlot:=b.locals[f.Instance][otherObject]
+    if otherSlot==0||int(otherSlot)>=len(p.Symbols)||otherSlot==parent.Symbol||
+        p.Symbols[otherSlot].Type!=parent.Type||parent.Symbol!=f.Receiver{t.Fatal("different receiver/alternate physical slots")}
+    copyPlace:=original;copyPlace.Field=[]int{1};f.Places[pid]=copyPlace
+    _,e=check();f.Places[pid]=original;restore(e)
+    copyParent:=parent;copyParent.Symbol=otherSlot;f.Places[original.Parent]=copyParent
+    _,e=check();f.Places[original.Parent]=parent;restore(e)
+    copyPlace=original;copyPlace.Span=i.Span;f.Places[pid]=copyPlace
+    _,e=check();f.Places[pid]=original;restore(e)
+    copyParent=parent;copyParent.Span=original.Span;f.Places[original.Parent]=copyParent
+    _,e=check();f.Places[original.Parent]=parent;restore(e)
+    priorLoad:=f.Blocks[loadBlock].Instrs[loadIndex]
+    copyLoad:=priorLoad;copyLoad.Span=original.Span;f.Blocks[loadBlock].Instrs[loadIndex]=copyLoad
+    _,e=check();f.Blocks[loadBlock].Instrs[loadIndex]=priorLoad;restore(e)
+}
+
+func TestTypedIRReaderAtPriorOwnedLegacyDispatchForms(t *testing.T) {
+    typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
+    p:=typedIRStringIndexTestProgram(t,`package main
+
+import "io"
+
+type localReader struct {
+    b byte
+    calls int
+}
+
+func (r *localReader) ReadAt(p []byte, off int64) (int,error) {
+    r.calls++
+    if off<0 { return 0,io.EOF }
+    if len(p)==0 { return 0,nil }
+    p[0]=byte(int64(r.b)+off)
+    return 1,nil
+}
+
+type port interface { io.ReaderAt }
+
+func args(p []byte, off int64) ([]byte,int64) { return p,off }
+
+func main() {
+    r:=&localReader{b:70}
+    var at io.ReaderAt=r
+    p:=[]byte{9,9,9,9}
+    // An independently checked canonical io.EOF load owns this import
+    // before the new ReaderAt-only admission is considered.
+    _,e:=at.ReadAt(p[0:1],-1)
+    println("prior-eof",e==io.EOF,r.calls,p[0])
+    at.ReadAt(p[0:1],1)
+    println("discard",p[0],r.calls)
+    n,e:=at.ReadAt(args(p[1:2],2))
+    println("tuple",n,e==nil,p[1],r.calls)
+    var embedded port=r
+    n,e=embedded.ReadAt(p[2:3],3)
+    println("embedded",n,e==nil,p[2],r.calls)
+    captured:=func(dst []byte,off int64)(int,error){return at.ReadAt(dst,off)}
+    n,e=captured(p[3:4],4)
+    println("capture",n,e==nil,p[3],r.calls)
+    bound:=at.ReadAt
+    n,e=bound(p[0:1],5)
+    println("method-value",n,e==nil,p[0],r.calls)
+    methodExpr:=io.ReaderAt.ReadAt
+    n,e=methodExpr(at,p[1:2],6)
+    println("method-expression",n,e==nil,p[1],r.calls)
+}
+`)
+    q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
+    if e!=nil||q==nil||stock==nil||q.familyBindings==nil||stock.ioStartup==nil{
+        t.Fatal("preexisting independently authorized io.ReaderAt dispatcher",e)
+    }
+    var calls,discarded,refs int
+    for _,fn:=range p.Functions{for _,block:=range fn.Blocks{for _,op:=range block.Instrs{
+        if op.Symbol==0||int(op.Symbol)>=len(p.Symbols){continue}
+        m,_:=p.Symbols[op.Symbol].Object.(*types.Func)
+        if m==nil||m.Pkg()==nil||m.Pkg().Path()!="io"||m.Name()!="ReadAt"{continue}
+        switch op.Op{
+        case IRCallInterface:
+            calls++
+            if len(op.Results)==0{discarded++}
+        case IRMethodRef:refs++
+        }
+    }}}
+    if calls!=5||discarded!=1||refs!=2{t.Fatal("actual prior-owned dispatch form census",calls,discarded,refs)}
+}
