@@ -1194,6 +1194,42 @@ func TestTypedIRCheckedByteRegionExpressionBudget(t *testing.T){
  }{t.Run(row.name,func(t *testing.T){
   if reserve(row.limit,row.sizes...)!=row.refused{t.Fatal("different symbolic expression budget")}
  })}
+ // Exercise the production constructor byte limit with two bounded
+ // diagnostic strings, not recursively expanded terms. The scalar type
+ // and term are ordinary supported constants; only the diagnostic text
+ // is synthetic to isolate the constructors' byte accounting.
+ limit:=typedIRByteRegionExprByteLimit
+ checkBoundary:=func(name string, overhead int, build func(typedIRByteRegionValue)typedIRByteRegionValue, check func(typedIRByteRegionValue,typedIRByteRegionValue)){
+  t.Run(name,func(t *testing.T){
+   input:=typedIRByteRegionConst("u32",3)
+   input.expr=strings.Repeat("x",limit-overhead)
+   out:=build(input)
+   if len(out.expr)!=limit{t.Fatalf("constructor expression size %d, want %d",len(out.expr),limit)}
+   check(input,out)
+   input.expr+="x"
+   refused:=false
+   func(){
+    defer func(){if v:=recover();v!=nil{
+     reason,ok:=v.(typedIRByteRegionRefusal)
+     if !ok||string(reason)!="excessive symbolic scalar expression"{panic(v)}
+     refused=true
+    }}()
+    _=build(input)
+   }()
+   if !refused{t.Fatal("constructor accepted one byte over the expression budget")}
+  })
+ }
+ checkBoundary("conversion-production-limit",len("byte()"),
+  func(in typedIRByteRegionValue)typedIRByteRegionValue{return typedIRByteRegionConvert(in,"byte")},
+  func(in,out typedIRByteRegionValue){
+   if out.expr!="byte("+in.expr+")"||out.term==nil||out.term.left!=in.term{t.Fatal("different conversion diagnostic or term")}
+  })
+ rhs:=typedIRByteRegionConst("u32",4)
+ checkBoundary("binary-production-limit",len("(+c4:u32)"),
+  func(in typedIRByteRegionValue)typedIRByteRegionValue{return typedIRByteRegionBin(token.ADD,in,rhs,"u32")},
+  func(in,out typedIRByteRegionValue){
+   if out.expr!="("+in.expr+"+c4:u32)"||out.term==nil||out.term.left!=in.term||out.term.right!=rhs.term{t.Fatal("different binary diagnostic or term")}
+  })
  // Existing supported constructor semantics and exact canonical
  // diagnostics stay unchanged for tiny actual typed operands.
  a:=typedIRByteRegionConst("int",3)
