@@ -100,7 +100,16 @@ func TestTypedIRPlainScalarSlotsActualSource(t *testing.T) {
 			t.Fatalf("actual stable scalar location disappeared %s",e.local(id))
 		}
 	}
-	if string(p.Compiler.files["src/go_memory.rs"])!=genericMemoryRuntime{t.Fatal("scalar-only optimization changed the memory asset")}
+	// Two independent original slice value reads in this actual mixed
+	// command select the already-qualified direct-read derived runtime.
+	// Scalar locals must compose with that separate actual row census.
+	if len(typedIRImmediateSliceReadRow.FindAllStringIndex(body,-1))!=2{
+		t.Fatal("mixed scalar proof lost the two actual immediate slice value reads")
+	}
+	wantRuntime,ok:=typedIRImmediateSliceReadRuntime(genericMemoryRuntime)
+	if !ok||string(p.Compiler.files["src/go_memory.rs"])!=wantRuntime{
+		t.Fatal("mixed scalar/direct slice read chose a different runtime asset")
+	}
 }
 
 func TestTypedIRPlainScalarSlotsNativeParity(t *testing.T){
@@ -193,7 +202,11 @@ func main(){
 			t.Fatal("actual ordinary peer did not retain the scalar fast path",native)
 		}
 	}
-	if string(p.Compiler.files["src/go_memory.rs"])!=genericMemoryRuntime{
+	// This separate actual source uses only a range and clear, not an
+	// immediate indexed slice load. Scalar slots alone must not select
+	// the versioned immediate-read runtime.
+	if len(typedIRImmediateSliceReadRow.FindAllStringIndex(rust,-1))!=0||
+		string(p.Compiler.files["src/go_memory.rs"])!=genericMemoryRuntime{
 		t.Fatal("generic plus ordinary scalar-only proof changed the historical memory runtime")
 	}
 }

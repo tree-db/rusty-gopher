@@ -1066,6 +1066,9 @@ func (e irRustEmitter) memoryInstruction(i IRInstr) (string, bool, error) {
 		if !handled || err != nil {
 			return "", handled, err
 		}
+		if fast, ok := e.memoryImmediateSliceRead(i, expr); ok {
+			expr = fast
+		}
 		return bind(expr)
 	case IRStore:
 		if len(i.Places) != 1 || len(i.Inputs) != 1 {
