@@ -3,6 +3,7 @@ package compiler
 import (
  "fmt"
  "go/ast"
+ "go/token"
  "go/types"
  "reflect"
 )
@@ -35,8 +36,8 @@ func typedIRLocalGenericDeclarationTypePresent(t types.Type)bool{
 // Rejoin a direct type-name RHS before comparing its underlying layout.
 // For an indexed name, the actual checked instance and explicit source
 // argument occurrences must reproduce the same nominal type. Structural
-// type literals continue through the existing checked underlying proof.
-func typedIRLocalGenericDeclarationRHS(pkg *Package,scope *types.Scope,expr ast.Expr,want types.Type)bool{
+// type literals require a fresh lexical type-and-occurrence receipt too.
+func typedIRLocalGenericDeclarationRHS(fset *token.FileSet,pkg *Package,scope *types.Scope,expr ast.Expr,want types.Type)bool{
  if pkg==nil||pkg.Info==nil||pkg.Type==nil||scope==nil||expr==nil||!typedIRLocalGenericDeclarationTypePresent(want){return false}
  expr=ast.Unparen(expr)
  name:=func(base ast.Expr)(*ast.Ident,*types.TypeName){
@@ -76,9 +77,7 @@ func typedIRLocalGenericDeclarationRHS(pkg *Package,scope *types.Scope,expr ast.
   if x==nil{return false}
   base,arguments=x.X,x.Indices
  default:
-  // The existing exact checked underlying type is the structural
-  // receipt. This helper adds nominal/source-instance freshness only.
-  return true
+  return typedIRLocalGenericDeclarationStructuralRHS(fset,pkg,expr,want)
  }
  id,obj:=name(base)
  if id==nil||obj==nil||!typedIRLocalGenericDeclarationTypePresent(obj.Type())||len(arguments)==0{return false}
@@ -102,16 +101,57 @@ func typedIRLocalGenericDeclarationRHS(pkg *Package,scope *types.Scope,expr ast.
   actual:=checked.TypeArgs.At(i)
   if !ok||!tv.IsType()||!typedIRLocalGenericDeclarationTypePresent(tv.Type)||
      !typedIRLocalGenericDeclarationTypePresent(actual)||!types.Identical(tv.Type,actual)||
-     !typedIRLocalGenericDeclarationRHS(pkg,scope,arg,tv.Type){return false}
+     !typedIRLocalGenericDeclarationRHS(fset,pkg,scope,arg,tv.Type){return false}
   args[i]=tv.Type
  }
  actual,err:=types.Instantiate(nil,obj.Type(),args,true)
  return err==nil&&typedIRLocalGenericDeclarationTypePresent(actual)&&types.Identical(actual,want)
 }
 
+// Fresh CheckExpr uses the actual checked lexical position, including the
+// local type-parameter scope. It does not impose a new structural grammar.
+// Compare fresh anonymous types by Go identity, not freshly created field
+// Def pointers. Every nested lexical reference and explicit instance must
+// be current, rather than borrowing the checked outer layout.
+func typedIRLocalGenericDeclarationStructuralRHS(fset *token.FileSet,pkg *Package,expr ast.Expr,want types.Type)bool{
+ if fset==nil||pkg==nil||pkg.Type==nil||pkg.Info==nil||expr==nil||
+    !typedIRLocalGenericDeclarationTypePresent(want)||!expr.Pos().IsValid()||expr.End()<=expr.Pos(){return false}
+ file:=fset.File(expr.Pos())
+ if file==nil||fset.File(expr.End()-1)!=file{return false}
+ fresh:=&types.Info{Types:map[ast.Expr]types.TypeAndValue{},Uses:map[*ast.Ident]types.Object{},Instances:map[*ast.Ident]types.Instance{}}
+ if err:=types.CheckExpr(fset,pkg.Type,expr.Pos(),expr,fresh);err!=nil{return false}
+ checked,ok:=fresh.Types[expr]
+ if !ok||!checked.IsType()||!typedIRLocalGenericDeclarationTypePresent(checked.Type)||!types.Identical(checked.Type,want){return false}
+ sameType:=func(a,b types.Type)bool{
+  return typedIRLocalGenericDeclarationTypePresent(a)&&typedIRLocalGenericDeclarationTypePresent(b)&&types.Identical(a,b)
+ }
+ for node:=range ast.Preorder(expr){
+  if id,ok:=node.(*ast.Ident);ok{
+   if fresh.Uses[id]!=pkg.Info.Uses[id]{return false}
+   actual,actualOK:=fresh.Instances[id]
+   prior,priorOK:=pkg.Info.Instances[id]
+   if actualOK!=priorOK{return false}
+   if actualOK{
+    if !sameType(actual.Type,prior.Type)||typedIRArgLen(actual.TypeArgs)!=typedIRArgLen(prior.TypeArgs){return false}
+    for j:=0;j<typedIRArgLen(actual.TypeArgs);j++{
+     if !sameType(actual.TypeArgs.At(j),prior.TypeArgs.At(j)){return false}
+    }
+   }
+  }
+  if child,ok:=node.(ast.Expr);ok{
+   actual,actualOK:=fresh.Types[child]
+   prior,priorOK:=pkg.Info.Types[child]
+   if actualOK&&actual.IsType()||priorOK&&prior.IsType(){
+    if !actualOK||!priorOK||!actual.IsType()||!prior.IsType()||!sameType(actual.Type,prior.Type){return false}
+   }
+  }
+ }
+ return true
+}
+
 func typedIRCheckedLocalGenericDeclaration(b *typedIRInstanceBindings,inst *typedIRInstance,spec *ast.TypeSpec)error{
  fail:=func()error{return fmt.Errorf("different current local generic type template")}
- if b==nil||!typedIRLocalGenericDeclarationOrdinary(b.Program)||b.Graph==nil||inst==nil||inst.Package==nil||inst.Decl==nil||inst.Decl.Body==nil||
+ if b==nil||!typedIRLocalGenericDeclarationOrdinary(b.Program)||b.Program.Compiler==nil||b.Program.Compiler.fs==nil||b.Graph==nil||inst==nil||inst.Package==nil||inst.Decl==nil||inst.Decl.Body==nil||
     inst.Package.Info==nil||inst.Package.Type==nil||inst.sub==nil||inst.Origin==nil||inst.External||inst.InitOwner||
     inst.Manual!=nil||inst.LocalResource!=nil||spec==nil||spec.Name==nil||spec.Name.Name=="_"||spec.Type==nil||
     spec.TypeParams==nil||spec.Assign.IsValid()||b.Graph.Instance(inst.ID)!=inst||inst.sub.owner!=inst.Decl||
@@ -136,7 +176,7 @@ func typedIRCheckedLocalGenericDeclaration(b *typedIRInstanceBindings,inst *type
  if !known||!rhs.IsType()||!typedIRLocalGenericDeclarationTypePresent(rhs.Type)||
     !typedIRLocalGenericDeclarationTypePresent(named.Underlying())||
     !types.Identical(rhs.Type.Underlying(),named.Underlying())||
-    !typedIRLocalGenericDeclarationRHS(pkg,scope,spec.Type,rhs.Type){return fail()}
+    !typedIRLocalGenericDeclarationRHS(b.Program.Compiler.fs,pkg,scope,spec.Type,rhs.Type){return fail()}
  j:=0
  for _,field:=range spec.TypeParams.List{
   if field==nil||len(field.Names)==0||field.Type==nil{return fail()}

@@ -386,3 +386,123 @@ func main(){
  reject(indexed,func(){pkg.Info.Instances[ib]=first})
  t.Logf("LOCAL_GENERIC_NOMINAL_RHS_ACTUAL templates=%d copied=%d restored",len(specs),copies)
 }
+
+
+// Structural and indexed-structural occurrences have to rejoin the live
+// checker independently, including nested type parameter, named operand,
+// array length and generic instance metadata.
+func TestTypedIRLocalGenericDeclarationStructuralRHS(t *testing.T){
+ t.Setenv("CGO_ENABLED","0")
+ typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
+ const source=`package main
+func main(){
+ type Left int
+ type Right int
+ const Width=2
+ type Generic[T any] int
+ type Record[T any] struct{ V T; N Left }
+ type Array[T any] [Width]Left
+ type Indexed[T any] Generic[struct{ V T; N Left }]
+ type Nested[T any] struct{ N Generic[Left] }
+ type Empty[T any] struct{}
+ var a Record[int]
+ _=a
+}
+`
+ p,err:=typedIRLocalGenericDeclarationSource(t,source,"4577b450c22ffdda6e229582940c8d4544ad52104991099ac192941665f06fd9")
+ if err!=nil{t.Fatal(err)}
+ b,err:=prepareTypedIRReachableFunctions(p)
+ if err!=nil||b==nil{t.Fatal("actual ordinary graph",err)}
+ if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal("actual structural template lower",err)}
+ if err=verifyTypedIR(p);err!=nil{t.Fatal("actual physical verifier",err)}
+ pkg:=p.SourcePackage(p.Symbols[p.Entry].Package)
+ if pkg==nil||pkg.Info==nil||pkg.Type==nil{t.Fatal("actual checked source")}
+ origin,ok:=pkg.Type.Scope().Lookup("main").(*types.Func)
+ if !ok||origin==nil{t.Fatal("actual entry origin")}
+ var inst *typedIRInstance
+ for _,x:=range b.Graph.Instances(){if x.Origin==origin{if inst!=nil{t.Fatal("duplicate actual entry")};inst=x}}
+ if inst==nil||inst.Decl==nil||inst.Decl.Body==nil{t.Fatal("actual entry frame")}
+ specs:=map[string]*ast.TypeSpec{}
+ var right *types.TypeName
+ var materialized *types.Var
+ for node:=range ast.Preorder(inst.Decl.Body){
+  switch x:=node.(type){
+  case *ast.TypeSpec:
+   if x.Name.Name=="Right"{right,_=pkg.Info.Defs[x.Name].(*types.TypeName)}
+   if x.TypeParams!=nil{
+    if typedIRCheckedLocalGenericDeclaration(b,inst,x)!=nil||specs[x.Name.Name]!=nil{t.Fatal("actual structural RHS template",x.Name.Name)}
+    specs[x.Name.Name]=x
+   }
+  case *ast.ValueSpec:
+   for _,id:=range x.Names{if id.Name=="a"{materialized,_=pkg.Info.Defs[id].(*types.Var)}}
+  }
+ }
+ if len(specs)!=6||right==nil||materialized==nil{t.Fatal("actual structural RHS roster",len(specs))}
+ actualLocal:=func()IRTypeID{
+  t.Helper()
+  sym:=b.locals[inst.ID][materialized]
+  if sym==0||int(sym)>=len(p.Symbols)||p.Symbols[sym].Object!=materialized{t.Fatal("actual concrete structural symbol")}
+  id:=p.Symbols[sym].Type
+  if id==0||int(id)>=len(p.Types)||!typedIRLocalGenericDeclarationTypePresent(p.Types[id].Go)||
+     !types.Identical(p.Types[id].Go,materialized.Type()){t.Fatal("actual concrete structural type")}
+  return id
+ }
+ physical:=actualLocal()
+ occurrence:=func(spec,name string)*ast.Ident{
+  t.Helper()
+  x:=specs[spec]
+  if x==nil{t.Fatal("missing actual template",spec)}
+  var found *ast.Ident
+  for node:=range ast.Preorder(x.Type){
+   if id,ok:=node.(*ast.Ident);ok&&id.Name==name{
+    if found!=nil{t.Fatal("duplicate actual lexical child",spec,name)}
+    found=id
+   }
+  }
+  if found==nil||pkg.Info.Uses[found]==nil{t.Fatal("missing actual lexical child",spec,name)}
+  return found
+ }
+ copies:=0
+ reject:=func(spec string,restore func()){
+  t.Helper()
+  e:=typedIRCheckedLocalGenericDeclaration(b,inst,specs[spec])
+  restore()
+  if e==nil||typedIRCheckedLocalGenericDeclaration(b,inst,specs[spec])!=nil||verifyTypedIR(p)!=nil||actualLocal()!=physical{
+   t.Fatal("copied structural RHS admitted or actual restore refused",spec,e)
+  }
+  copies++
+ }
+ left:=occurrence("Record","Left")
+ leftUse,ok:=pkg.Info.Uses[left].(*types.TypeName)
+ if !ok||leftUse==nil||leftUse==right||types.Identical(leftUse.Type(),right.Type())||
+    !types.Identical(leftUse.Type().Underlying(),right.Type().Underlying()){t.Fatal("actual distinct same-layout nominal child")}
+ delete(pkg.Info.Uses,left)
+ reject("Record",func(){pkg.Info.Uses[left]=leftUse})
+ pkg.Info.Uses[left]=right
+ reject("Record",func(){pkg.Info.Uses[left]=leftUse})
+ oldName:=left.Name;left.Name=right.Name()
+ reject("Record",func(){left.Name=oldName})
+ param:=occurrence("Record","T")
+ paramUse:=pkg.Info.Uses[param]
+ delete(pkg.Info.Uses,param)
+ reject("Record",func(){pkg.Info.Uses[param]=paramUse})
+ width:=occurrence("Array","Width")
+ widthUse:=pkg.Info.Uses[width]
+ delete(pkg.Info.Uses,width)
+ reject("Array",func(){pkg.Info.Uses[width]=widthUse})
+ element:=occurrence("Array","Left")
+ prior,ok:=pkg.Info.Types[element]
+ if !ok||!prior.IsType(){t.Fatal("actual nested checked array element")}
+ stale:=prior;stale.Type=right.Type();pkg.Info.Types[element]=stale
+ reject("Array",func(){pkg.Info.Types[element]=prior})
+ indexed:=occurrence("Indexed","Left")
+ indexedUse:=pkg.Info.Uses[indexed]
+ delete(pkg.Info.Uses,indexed)
+ reject("Indexed",func(){pkg.Info.Uses[indexed]=indexedUse})
+ generic:=occurrence("Nested","Generic")
+ checked,ok:=pkg.Info.Instances[generic]
+ if !ok{t.Fatal("actual nested explicit generic instance")}
+ delete(pkg.Info.Instances,generic)
+ reject("Nested",func(){pkg.Info.Instances[generic]=checked})
+ t.Logf("LOCAL_GENERIC_STRUCTURAL_RHS_ACTUAL templates=%d copied=%d physical=1 restored",len(specs),copies)
+}
