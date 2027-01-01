@@ -271,3 +271,28 @@ func Say(){fmt.Println("other")}
   })
  }
 }
+
+func TestTypedIRImportOnlyProcessStreamsMustBeInactive(t *testing.T){
+ p:=&IRProgram{}
+ q:=&typedIRInterfacePlanner{program:p}
+ s:=&preparedTypedIRStock{program:p,owner:q}
+ q.stock=s
+ inactive:=func(){
+  t.Helper()
+  rows,err:=typedIRImportOnlyKnownProviders(p,q)
+  if err!=nil||len(rows)!=2||rows[0].role!="interface"||rows[0].owner!=q||
+    rows[1].role!="stock"||rows[1].owner!=s{
+   t.Fatalf("different fixed capsule inactive inherited stream census: %v %v",rows,err)
+  }
+ }
+ inactive()
+ for _,provider:=range []*typedIRProcessStreams{{},{q:q}}{
+  q.processStreams=provider
+  if rows,err:=typedIRImportOnlyKnownProviders(p,q);err==nil||rows!=nil||
+   !strings.Contains(err.Error(),"ordinary inherited stream provider is outside dependency capsule scope"){
+   t.Fatalf("ordinary inherited stream provider entered fixed capsule: %v %v",rows,err)
+  }
+ }
+ q.processStreams=nil
+ inactive()
+}
