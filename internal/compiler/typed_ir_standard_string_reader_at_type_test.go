@@ -5,6 +5,7 @@ import (
     "go/token"
     "go/types"
     "os"
+    "path/filepath"
     "testing"
 )
 
@@ -443,4 +444,67 @@ func main(){
     }}
     if e:=emitTypedIR(p,q);e!=nil{t.Fatal("actual ordinary restored source emission",e)}
     if len(p.Compiler.files["src/go/main.rs"])==0{t.Fatal("missing emitted ordinary counterpart")}
+}
+
+// The original TreeDB method's independent io.EOF ownership can bypass
+// the new importer-only proof. Exercise that proof directly on the same
+// unmodified source and actual field receiver without changing admission.
+func TestTypedIRReaderAtOriginalTreeDBFieldReceipt(t *testing.T) {
+    typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
+    typedIRMathPureTestProfile(t)
+    fixture:=filepath.Join("..","..","testdata","typed_ir","treedb_original_remote_readerat")
+    dir:=t.TempDir()
+    if e:=os.Mkdir(filepath.Join(dir,"readonly"),0700);e!=nil{t.Fatal(e)}
+    for _,name:=range []string{"go.mod","main.go","readonly/vlog.go","readonly/qualification_readerat.go"}{
+        data,e:=os.ReadFile(filepath.Join(fixture,name))
+        if e!=nil{t.Fatal(e)}
+        if e=os.WriteFile(filepath.Join(dir,name),data,0600);e!=nil{t.Fatal(e)}
+    }
+    p,e:=loadTypedIR(dir,".","omit")
+    if e!=nil||p==nil{t.Fatal("actual unchanged original TreeDB source",e)}
+    q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
+    if e!=nil||q==nil||stock==nil||stock.ioStartup==nil||q.familyBindings==nil{t.Fatal("actual independently owned original io startup",e)}
+    var f *IRFunction
+    var ins IRInstr
+    var method *types.Func
+    count:=0
+    for _,fn:=range p.Functions{for _,block:=range fn.Blocks{for _,op:=range block.Instrs{
+        if op.Op!=IRCallInterface||op.Symbol==0||int(op.Symbol)>=len(p.Symbols){continue}
+        m,_:=p.Symbols[op.Symbol].Object.(*types.Func)
+        if m==nil||m.Pkg()==nil||m.Pkg().Path()!="io"||m.Name()!="ReadAt"{continue}
+        count++;f,ins,method=fn,op,m
+    }}}
+    if count!=1||f==nil||method==nil{t.Fatal("different actual original ReaderAt occurrence census",count)}
+    obj,_:=method.Pkg().Scope().Lookup("ReaderAt").(*types.TypeName)
+    if obj==nil{t.Fatal("missing actual canonical ReaderAt")}
+    named,_:=obj.Type().(*types.Named)
+    sig:=typedIRSignatureWithoutReceiver(method.Type())
+    check:=func()(*ast.CallExpr,error){return typedIRReaderAtDynamicPrecheck(q,q.familyBindings,f,ins,method,named,sig)}
+    call,e:=check()
+    if e!=nil||call==nil{t.Fatal("actual unchanged original field receiver proof",e)}
+    sel,_:=ast.Unparen(call.Fun).(*ast.SelectorExpr)
+    if sel==nil{t.Fatal("missing original method selector")}
+    field,_:=ast.Unparen(sel.X).(*ast.SelectorExpr)
+    if field==nil||field.Sel.Name!="r"{t.Fatal("missing original rr.r receiver")}
+    base,_:=ast.Unparen(field.X).(*ast.Ident)
+    if base==nil||base.Name!="rr"{t.Fatal("missing original receiver identifier")}
+    source:=p.SourcePackage(f.Package)
+    if source==nil||source.Info==nil{t.Fatal("missing actual original checked package")}
+    selection:=source.Info.Selections[field]
+    if selection==nil||len(selection.Index())!=1||selection.Index()[0]!=0{t.Fatal("missing original field ordinal")}
+    value:=ins.Inputs[0]
+    var pid IRPlaceID
+    for _,block:=range f.Blocks{for _,op:=range block.Instrs{
+        if op.Op==IRLoad&&len(op.Results)==1&&op.Results[0]==value&&len(op.Places)==1{
+            if pid!=0{t.Fatal("duplicate actual original receiver load")}
+            pid=op.Places[0]
+        }
+    }}
+    if pid==0||int(pid)>=len(f.Places){t.Fatal("missing original field load")}
+    prior:=f.Places[pid]
+    if prior.Kind!=IRPlaceField||len(prior.Field)!=1||prior.Field[0]!=0{t.Fatal("missing original field place")}
+    copied:=prior;copied.Field=[]int{1};f.Places[pid]=copied
+    bad,refusal:=check();f.Places[pid]=prior
+    restored,restoreErr:=check()
+    if bad!=nil||refusal==nil||restored!=call||restoreErr!=nil{t.Fatal("original field copy/refusal/restore",refusal,restoreErr)}
 }

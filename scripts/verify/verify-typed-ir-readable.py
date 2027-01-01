@@ -562,7 +562,16 @@ def verify_readable_layout(generated, manifest):
         leaves.add(module)
     if actual != expected or set(packages) != {package for _, package in expected.values()}:
         raise RuntimeError("readable layout contradicts canonical linked file mapping")
-    return {"layout": data["layout"], "sha256": hashlib.sha256(raw).hexdigest(), "files": len(actual)}
+    return {"layout": data["layout"], "sha256": hashlib.sha256(raw).hexdigest(), "files": len(actual),
+            "wrapper_paths": sorted("src/" + module + ".rs" for module in modules)}
+
+
+def require_readable_linked_wrappers(generated, verified_layout, linked):
+    # Require actual executable dependency evidence for the authenticated
+    # emitted root and all package wrappers, not only the counterparts.
+    for relative in ["src/main.rs", *verified_layout["wrapper_paths"]]:
+        if Path(os.path.normpath(generated / relative)) not in linked:
+            raise RuntimeError(f"actual readable root/wrapper not linked: {relative}")
 
 
 def main():
@@ -660,7 +669,7 @@ def main():
                              "--source", source, "--package", args.package,
                              "--tests", args.tests, "--postprocess", "none",
                              "--out", generated,
-                             *(["--rust-layout", args.rust_layout] if args.rust_layout else []),
+                             *(["--rust-layout", args.rust_layout, "--rust-layout-receipt"] if args.rust_layout else []),
                              *(["--append-profile", args.append_profile] if args.append_profile else [])], source, env, proof)
     if args.append_profile:
         heap = json.loads((generated / "go2rust-append-profile.json").read_text())
@@ -746,6 +755,7 @@ def main():
                 raise RuntimeError(f"{mode}: actual sequential test harness/runtime is not linked")
         else:
             linked = bound_dependency_sources(dep, dependency, exe, generated)
+        require_readable_linked_wrappers(generated, verified_layout, linked)
         for relative in rust_paths:
             if Path(os.path.normpath(generated / relative)) not in linked:
                 raise RuntimeError(f"{mode}: source counterpart not linked: {relative}")

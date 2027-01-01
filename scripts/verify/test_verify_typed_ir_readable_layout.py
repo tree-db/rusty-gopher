@@ -7,7 +7,9 @@ import runpy
 import tempfile
 import unittest
 
-verify = runpy.run_path(str(Path(__file__).with_name("verify-typed-ir-readable.py")))["verify_readable_layout"]
+helpers = runpy.run_path(str(Path(__file__).with_name("verify-typed-ir-readable.py")))
+verify = helpers["verify_readable_layout"]
+require_linked = helpers["require_readable_linked_wrappers"]
 
 
 class ReadableReceiptTest(unittest.TestCase):
@@ -32,6 +34,16 @@ class ReadableReceiptTest(unittest.TestCase):
             original = verify(root, manifest)
             self.assertEqual(original["layout"], "readable")
             self.assertEqual(original["files"], 1)
+            self.assertEqual(original["wrapper_paths"], ["src/entry.rs"])
+            linked = {root / "src/main.rs", wrapper, root / "src/go/main.rs"}
+            require_linked(root, original, linked)
+            for missing in (wrapper, root / "src/main.rs"):
+                with self.subTest(missing_linked=missing.name):
+                    copied = linked - {missing}
+                    with self.assertRaises(RuntimeError):
+                        require_linked(root, original, copied)
+                    self.assertEqual(verify(root, manifest), original)
+                    require_linked(root, original, linked)
             wrapper.write_text('#[path = "go/wrong.rs"]\nmod main;\n')
             with self.assertRaises(RuntimeError):
                 verify(root, manifest)
