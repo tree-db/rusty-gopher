@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Read-only manifest generator for exact ordinary source bundles or retained source pairs.
+No compiler, Cargo, network, subprocess, extraction, or writes. JSON stdout.
+"""
+import argparse, hashlib, io, json, os, pathlib, stat, sys, tarfile
+if sys.flags.optimize: raise SystemExit('validation requires Python without -O')
+P=pathlib.Path
+def pin(b):
+    return {"bytes":len(b),"sha256":hashlib.sha256(b).hexdigest(),"git":hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()}
+def read(p,limit=64*1024*1024):
+    assert p.is_absolute() and p.resolve(strict=True)==p
+    before=p.lstat(); assert stat.S_ISREG(before.st_mode) and before.st_nlink==1 and before.st_size<=limit
+    key=lambda x:(x.st_dev,x.st_ino,x.st_uid,x.st_mode,x.st_nlink,x.st_size,x.st_mtime_ns,x.st_ctime_ns)
+    fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW)
+    try:
+        assert key(os.fstat(fd))==key(before)
+        with os.fdopen(fd,"rb",closefd=False) as f:b=f.read(limit+1)
+        assert len(b)==before.st_size and key(os.fstat(fd))==key(before)
+    finally:os.close(fd)
+    assert key(p.lstat())==key(before)
+    return b
+def parents(names):
+    return {str(p) for n in names for p in pathlib.PurePosixPath(n).parents if str(p)!="."}
+def triple(b):
+    p=pin(b);return [p["bytes"],p["sha256"],p["git"]]
+def safe_name(n):
+    assert n and not n.startswith("/") and all(x not in ("",".","..") for x in n.split("/"))
+def bundle(root):
+    assert root.is_dir() and not root.is_symlink() and root.resolve(strict=True)==root
+    rows={};dirs=set(); total=0
+    for p in root.rglob("*"):
+        assert len(rows)+len(dirs)<8192
+        n=p.relative_to(root).as_posix();safe_name(n);st=p.lstat()
+        assert not p.is_symlink()
+        if stat.S_ISDIR(st.st_mode):dirs.add(n);continue
+        assert n!="runner.py" # pass only exact original input files, not runner
+        assert n not in rows; b=read(p,8*1024*1024); total+=len(b); assert total<=256*1024*1024
+        rows[n]=triple(b)
+    assert rows and dirs==parents(rows) and len(rows)<=8192
+    return {"kind":"input_bundle","PINS":rows}
+def archive(p):
+    data=read(p); rows={}; payload={}; dirs=set(); seen=set(); total=0
+    with tarfile.open(fileobj=io.BytesIO(data),mode="r:gz") as t:
+        for m in t:
+            assert len(seen)<8192
+            n=m.name.rstrip("/");safe_name(n);assert n not in seen;seen.add(n)
+            if m.isdir():
+                assert m.size==0;dirs.add(n);continue
+            assert m.isfile() and m.mode==0o600 and 0<=m.size<=8*1024*1024
+            total+=m.size; assert total<=256*1024*1024
+            b=t.extractfile(m).read(); assert len(b)==m.size
+            rows[n]={**pin(b),"mode":m.mode};payload[n]=b
+    assert dirs==parents(rows) and seen==set(rows)|dirs
+    sums="".join(rows[n]["sha256"]+"  "+n+"\n" for n in sorted(rows) if n!="SHA256SUMS").encode()
+    assert payload["SHA256SUMS"]==sums
+    receipt=json.loads(payload["receipt.json"]); outputs=receipt["source"]; natives=receipt["native"]
+    assert receipt["no_rust"] is True and receipt["no_sdk_adoption"] is True
+    if "case" in receipt:
+        tag=receipt["case"]; safe_name(tag); assert "/" not in tag and set(outputs)=={"default","readable"}
+        outputs={tag:outputs}; natives={tag:natives}; prefixes={tag:""}
+        schema="single-flat"
+    else:
+        assert set(outputs)==set(natives) and outputs
+        for tag in outputs: safe_name(tag); assert "/" not in tag
+        prefixes={tag:tag+"/" for tag in outputs};schema="case-tagged"
+    cases={}; generated=set()
+    for tag,layouts in sorted(outputs.items()):
+        assert set(layouts)=={"default","readable"}
+        src_prefix=prefixes[tag]+"source/"; inputs={n.removeprefix(src_prefix):triple(b) for n,b in payload.items() if n.startswith(src_prefix)}
+        case_pins=receipt["source_pins"]
+        # Standard single-source receipts may use a flat or per-case map.
+        if tag in case_pins and isinstance(case_pins[tag],dict):case_pins=case_pins[tag]
+        assert inputs==case_pins
+        native=natives[tag]
+        status=payload[prefixes[tag]+"native.status"];out=payload[prefixes[tag]+"native.stdout"];err=payload[prefixes[tag]+"native.stderr"]
+        assert status==(str(native["status"])+"\n").encode() and triple(out)[:2]==native["stdout"] and triple(err)[:2]==native["stderr"]
+        layout_data={}
+        for layout,r in sorted(layouts.items()):
+            prefix=prefixes[tag]+"generated/"+layout+"/"
+            physical={n.removeprefix(prefix):x for n,x in rows.items() if n.startswith(prefix)}
+            assert r["status"]==0 and r["accepted"] is True and physical==r["files"]
+            rs=sorted(n for n in physical if n.endswith(".rs"));assert len(rs)==r["rust_files"]
+            generated.update(prefix+n for n in physical)
+            layout_data[layout]={"files":len(physical),"rust":len(rs),"rust_paths":rs,"roles":r["roles"],"typed_ir":r["typed_ir"]}
+        cases[tag]={"source_pins":inputs,"native":native,"layouts":layout_data}
+    assert set(rows)=={"receipt.json","SHA256SUMS"}|generated|{prefixes[tag]+"source/"+n for tag,c in cases.items() for n in c["source_pins"]}|{prefixes[tag]+"native."+ext for tag in cases for ext in ("status","stdout","stderr")}
+    return {"kind":"retained_pair","schema":schema,"archive":pin(data),"regular":len(rows),"dirs":len(dirs),"members":len(seen),"generated":len(generated),"expected":[{"name":n,**x} for n,x in sorted(rows.items())],"checksum":pin(sums),"receipt":pin(payload["receipt.json"]),"base":receipt["base"],"tree":receipt["tree"],"cases":cases}
+def main():
+    a=argparse.ArgumentParser(description="Generate exact ordinary acceptance artifact pins without executing a compiler or extracting an archive.",epilog="Pass an absolute canonical path. The JSON output is a manifest of observed bytes, not a runtime qualification. Validate the actual staged runner prebuild guard separately.");g=a.add_mutually_exclusive_group(required=True);g.add_argument("--archive",type=P,help="retained source-pair.tar.gz (case-tagged or single-flat)");g.add_argument("--input-bundle",type=P,help="original input directory without runner; exact recursive files and parent directories")
+    q=a.parse_args(); print(json.dumps(archive(q.archive) if q.archive else bundle(q.input_bundle),sort_keys=True,indent=2))
+if __name__=="__main__":main()
