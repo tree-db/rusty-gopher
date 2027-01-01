@@ -1,0 +1,295 @@
+{
+  "schema": "rusty-gopher-qualification/v1",
+  "scope": "Ordinary compile-time local generic type declarations, with concrete demanded named types in existing ordinary owners. The exact no-reflection program exercises pointer-backed concrete int/string instances, alias/copy/rebind and shadowed local owner, and a dormant family inside a generic function. No general local generic reflective descriptor identity or range-complex capability claim.",
+  "source": {
+    "historicalBase": "9d791e9727278940dba500ad3e65e36be4527b53",
+    "historicalTree": "385ec1db8c5435dc61e56d296834ad007a98be77",
+    "privateCandidate": "e28efe54d5495adc057016317e443b16f7713871",
+    "fixture": {
+      "module": "example.test/local-generic-pointer-owner",
+      "files": {
+        "main.go": [
+          1056,
+          "bf841968666fd44389eb8c57eab5d458dd0784b2f196023958b2a0e891e32bd3",
+          "926625d197946f589fc88165d7bb878234c8c937"
+        ],
+        "go.mod": [
+          59,
+          "2e84ad9f7f6887972bd9c324dbaa5e0d866993e3a1478af5e40570da474c47bb",
+          "ab6cbc839ba807b4341446f5b98df2354d4095a8"
+        ]
+      }
+    },
+    "ordinaryLayouts": [
+      {
+        "layout": "default",
+        "status": 0,
+        "files": 19,
+        "rustFiles": 13,
+        "manifest_sha256": "1f57990e157511c601a0571e87590a6f61315345108ed43cd4993a31da939770",
+        "typed_ir_sha256": "d9b8e6d7ca9f65fad1be8bbdf795515c5cb850e686e66cc171adc250e0e90833",
+        "counterpart_sha256": "cde03787ae5da9f00879fd67115174b14074f2ab2b0979c21bcd592bcce44749",
+        "typedIR": {
+          "backend": "typed-ir",
+          "blocks": 48,
+          "closure_bodies": 0,
+          "concrete_instances": 3,
+          "declared_functions": 2,
+          "files": 1,
+          "functions": 3,
+          "legacy_fallback": false,
+          "operations": 213,
+          "original_test_roots": 0,
+          "package_initializers": 0,
+          "packages": 1,
+          "schema": "go2rust-typed-ir/v1"
+        }
+      },
+      {
+        "layout": "readable",
+        "status": 0,
+        "files": 19,
+        "rustFiles": 13,
+        "manifest_sha256": "1f57990e157511c601a0571e87590a6f61315345108ed43cd4993a31da939770",
+        "typed_ir_sha256": "d9b8e6d7ca9f65fad1be8bbdf795515c5cb850e686e66cc171adc250e0e90833",
+        "counterpart_sha256": "6382bd8c8a3b435045230f852d60a65d9de8f038611ed5e72f739c74a277eb11",
+        "typedIR": {
+          "backend": "typed-ir",
+          "blocks": 48,
+          "closure_bodies": 0,
+          "concrete_instances": 3,
+          "declared_functions": 2,
+          "files": 1,
+          "functions": 3,
+          "legacy_fallback": false,
+          "operations": 213,
+          "original_test_roots": 0,
+          "package_initializers": 0,
+          "packages": 1,
+          "schema": "go2rust-typed-ir/v1"
+        }
+      }
+    ],
+    "completeSourceInverse": true
+  },
+  "native": {
+    "goVersion": "go1.26.3",
+    "status": 0,
+    "stdout": [
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "stderr": [
+      41,
+      "64787295e8c48b002ae663c7de15d7896832442ab41ff7b9dbc1551ff3d10e67"
+    ],
+    "actual_stderr": "13 23 23 13 13\nred black red black\n37 37\n",
+    "rows": 3
+  },
+  "linked": {
+    "historicalOnly": true,
+    "standardTools": "Linux x86_64, pinned Rust/Cargo 1.93.1 and readelf; no recursive distribution provenance claim",
+    "archive": {
+      "bytes": 131910,
+      "sha256": "e8a5eb5a2b6dea8947abb140ff3aa92b634bddf64bf99bdf3439724f514c6677",
+      "members": 71,
+      "regular": 62
+    },
+    "modes": [
+      {
+        "layout": "default",
+        "profile": "debug",
+        "actualFresh": true,
+        "opt_level": "0",
+        "debug_assertions": true,
+        "status": 0,
+        "stdout": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        "stderr": [
+          41,
+          "64787295e8c48b002ae663c7de15d7896832442ab41ff7b9dbc1551ff3d10e67"
+        ],
+        "binary_sha256": "bff04aee091e8087377198fcdcd901c71b16e82379222dd817f660a38a66ff80",
+        "dep_info": [
+          1290,
+          "0ee33cea0d5b0cc3e56bc9e100c27d8a46e6fd08d61ac58016aca345ee1c5e2a"
+        ],
+        "relative_rust_paths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "source_counterpart": "cde03787ae5da9f00879fd67115174b14074f2ab2b0979c21bcd592bcce44749",
+        "needed": [
+          "libgcc_s.so.1",
+          "libc.so.6",
+          "ld-linux-x86-64.so.2"
+        ],
+        "native_equal": true,
+        "go_runtime_absent": true
+      },
+      {
+        "layout": "default",
+        "profile": "release",
+        "actualFresh": true,
+        "opt_level": "3",
+        "debug_assertions": false,
+        "status": 0,
+        "stdout": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        "stderr": [
+          41,
+          "64787295e8c48b002ae663c7de15d7896832442ab41ff7b9dbc1551ff3d10e67"
+        ],
+        "binary_sha256": "f084ff9dbd6004f0b0862a831a5650137c6f350b6ac672a389ba6a6b8531103e",
+        "dep_info": [
+          1294,
+          "a5b754e6e5119bc1b75f2ccc7fe4f65d9687d1c9c9c0fa27c6c7e32ce2825f19"
+        ],
+        "relative_rust_paths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "source_counterpart": "cde03787ae5da9f00879fd67115174b14074f2ab2b0979c21bcd592bcce44749",
+        "needed": [
+          "libgcc_s.so.1",
+          "libc.so.6",
+          "ld-linux-x86-64.so.2"
+        ],
+        "native_equal": true,
+        "go_runtime_absent": true
+      },
+      {
+        "layout": "readable",
+        "profile": "debug",
+        "actualFresh": true,
+        "opt_level": "0",
+        "debug_assertions": true,
+        "status": 0,
+        "stdout": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        "stderr": [
+          41,
+          "64787295e8c48b002ae663c7de15d7896832442ab41ff7b9dbc1551ff3d10e67"
+        ],
+        "binary_sha256": "f0a139cd329d46047a54dbba886b6d14216ff703ef72cfb7557c1a3b99273a70",
+        "dep_info": [
+          1316,
+          "cd008b67108a8d6a1a3baf7ce76369cd776778fdbb06dac59c1dfc570038018a"
+        ],
+        "relative_rust_paths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/local_generic_pointer_owner.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "source_counterpart": "6382bd8c8a3b435045230f852d60a65d9de8f038611ed5e72f739c74a277eb11",
+        "needed": [
+          "libgcc_s.so.1",
+          "libc.so.6",
+          "ld-linux-x86-64.so.2"
+        ],
+        "native_equal": true,
+        "go_runtime_absent": true
+      },
+      {
+        "layout": "readable",
+        "profile": "release",
+        "actualFresh": true,
+        "opt_level": "3",
+        "debug_assertions": false,
+        "status": 0,
+        "stdout": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        "stderr": [
+          41,
+          "64787295e8c48b002ae663c7de15d7896832442ab41ff7b9dbc1551ff3d10e67"
+        ],
+        "binary_sha256": "5297e7314935e06da7f5e6bb223507d22e7e094b1f325fd3dacc4ef28c6e74f0",
+        "dep_info": [
+          1320,
+          "a147939313f7ffef8614dbfdb2dfb225ae86afa4255a1d9b7bda6b8a64248f0a"
+        ],
+        "relative_rust_paths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/local_generic_pointer_owner.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "source_counterpart": "6382bd8c8a3b435045230f852d60a65d9de8f038611ed5e72f739c74a277eb11",
+        "needed": [
+          "libgcc_s.so.1",
+          "libc.so.6",
+          "ld-linux-x86-64.so.2"
+        ],
+        "native_equal": true,
+        "go_runtime_absent": true
+      }
+    ],
+    "allPassed": true,
+    "completeArchiveInverse": true,
+    "noSourceNativeReplay": true
+  },
+  "untouchedOriginalDiagnostic": {
+    "upstream": "golang/go/go1.26.3/test/typeparam/nested.go",
+    "fixture": {
+      "bytes": 3085,
+      "sha256": "d5877d1c406147c4e9a7b549acc5e17daea98b4858322998e5f176d1cf584113",
+      "git": "cdb8bfb57424fbd24172778c7b02159268a742d6"
+    },
+    "historicalEarlierBase": "69f3fb624ab89a0f985c463027caf1bc57679ea7",
+    "priorFirstGate": "unbound type parameter _ at line97:7",
+    "historicalDeclarationOnlyBase": "ddd3ed85319ba6ae7a34a465ef090ef4e3ad1cf8",
+    "actualFirstGate": "range complex ownership refusal at line113:2",
+    "qualified": "graph observation only; no complete original source, linked runtime, reflection, or range change",
+    "license": "licenses/go-1.26.3/LICENSE"
+  },
+  "releaseGate": "Historical measured private candidate is not current public qualification. Fresh hosted Core and normal reviews required."
+}
