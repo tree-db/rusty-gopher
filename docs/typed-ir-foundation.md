@@ -658,3 +658,41 @@ initializer/call-site proof, both complete Rust prerequisite sets and
 actual native/Go-free Rust debug/release output. All earlier ordinary
 and independent proof cases remain unchanged. This is not yet a
 multi-package or whole Go dependency startup claim.
+
+
+### Explicit SDK source package ownership
+
+For a fresh ordinary typed-IR command, `--sdk-source-package IMPORT_PATH`
+asks the compiler to attempt to translate one actual selected, no-import
+Go SDK dependency from its own Go source. The flag is an import path,
+not an approved-package list or a request to replace an existing native
+provider. It does not change default stock handling or the separate
+versioned `--sdk-source-spec` option.
+
+This initial route requires an actual canonical local Go 1.26.3 toolchain,
+Linux/amd64 v1, CGO disabled, explicit `GOENV=off`, no Go flags or
+experiments, and the ordinary offline dependency profile. Use
+`--backend typed-ir --package . --tests omit --postprocess none` with a
+fresh output directory outside both the input and the SDK root. The
+default Rust layout and `--rust-layout readable-modules` are supported
+for this route; combined readable locals/modules are not part of this
+qualification.
+
+The compiler checks actual Go driver selected and compiled source order,
+physical source/tool and independent export bytes, the ordinary checked
+source/package and initializer ownership, and that no active stock
+provider or startup owner is replaced. Multiple SDK source owners,
+imports inside the selected SDK package, embedded or assembly source,
+unsupported source directives, opaque reverse importers and other
+incompatible capabilities are refused. Ordinary unsupported expressions,
+effects and types are still refused by the existing typed-IR verifier
+and renderer. There is no silent fallback or new provider authority.
+
+Successful output includes `go2rust-sdk-source-owner.json`, the ordinary
+Go/Rust counterpart manifest, and Go licenses. The receipt records
+actual selected source/tool/export identities and ordinary initialization
+order; it is not a signature of a local SDK distribution or a promise
+that every caller of the package is supported. The generic source owner
+uses the same ordinary code generation and initialization scheduler as
+other packages. Actual native/Go-free Rust parity qualification applies
+to the tested complete callers and profiles, not every possible caller.

@@ -594,7 +594,7 @@ func newTypedIRProgramWithOwnedLifecycleAndPureSDKDiagnostic(c *Compiler,d *type
 			var source []byte
 			if len(captured)!=0 {raw,ok:=captured[0][a];if !ok{return nil,fmt.Errorf("missing exact parser source for %s",name)};source=append([]byte(nil),raw...)}
 			physical:=name
-			if pureSDK!=nil&&a==pureSDK.file{if q!=pureSDK.owner||name!=pureSDK.virtual||filepath.ToSlash(rel)!=pureSDK.logical||!bytes.Equal(source,pureSDK.raw){return nil,fmt.Errorf("different exact private SDK parser origin")};physical=pureSDK.physical}
+			if pureSDK!=nil{origin,selected:=pureSDK.sourceOrigin(a);if selected{if q!=pureSDK.owner||name!=origin.virtual||filepath.ToSlash(rel)!=origin.logical||!bytes.Equal(source,origin.raw){return nil,fmt.Errorf("different exact private SDK parser origin")};physical=origin.physical}else if q==pureSDK.owner{return nil,fmt.Errorf("missing exact private SDK selected parser origin")}}
 			if archive!=nil{
 				origin,archived:=archive.origins[a]
 				if q.Module==nil||q.Module.Main==archived{return nil,fmt.Errorf("missing or unexpected archive file origin: %s",rel)}

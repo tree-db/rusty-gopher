@@ -102,6 +102,11 @@ func(l *typedIRLoader) check(path string)(*types.Package,error){
 	// Capture the exact original checker-owned generic declaration subtree,
 	// its parser child slots and lexical function ancestry before publication.
 	p.typedIRLocalGenericRHS=typedIRCaptureLocalGenericSources(p.Files,p.Info)
+	// Only the explicit initialized private source owner gets a source-only
+	// Types view. Checker-generated detached keys cannot reach ordinary IR.
+	if s:=l.pureSDK;s!=nil&&s.initializedIntent!=nil&&s.owner==p{
+		if err:=s.initializedProjection.project(p.Files,p.Info);err!=nil{return nil,err}
+	}
 	// The shared lexical-storage plan uses each actual checked file version:
 	// old loop declarations share their cell, modern ones refresh it.
 	for _,source:=range p.Files{
@@ -328,8 +333,29 @@ func loadTypedIRWithPrivatePureSDKDiagnostic(src,selector,tests,externalManifest
     return loadTypedIRWithPrivateSDKSourceSpecDiagnostic(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,owned,author,libraryDiagnostic,key,archiveDiagnostics...)
 }
 func loadTypedIRWithPrivateSDKSourceSpecDiagnostic(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string,allowArchives bool,owned *typedIROwnedV7Input,author bool,libraryDiagnostic *typedIRInitializedLibraryDiagnosticProfile,sdkKey string,archiveDiagnostics ...*typedIRDiagnosticTxn)(*IRProgram,error){
-    pureSDK:=sdkKey!=""
-    if pureSDK{if _,ok:=typedIRPureSDKSpecForKey(sdkKey);!ok{return nil,fmt.Errorf("unknown exact private SDK source corpus")}}
+    return loadTypedIRWithPrivateSDKSourceIntentDiagnostic(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,owned,author,libraryDiagnostic,sdkKey,nil,"",archiveDiagnostics...)
+}
+
+// Private input-owned source transaction; the legacy public key parser is
+// unchanged and cannot reach this new branch.
+func loadTypedIRWithPrivateInitializedSDKSource(src,selector string,intent *typedIRSDKInitializedSourceIntent)(*IRProgram,error){
+    frozen,err:=typedIRSDKFreezeInitializedIntent(intent)
+    if err!=nil{return nil,err}
+    return loadTypedIRWithPrivateSDKSourceIntentDiagnostic(src,selector,"omit","","","",false,nil,"","",false,nil,false,nil,"",frozen,"")
+}
+
+// The product request carries only an import path. Actual source intent is
+// derived from this loader's frozen real SDK/source selection, not callers.
+func loadTypedIRWithSDKSourcePackage(src,selector,path string)(*IRProgram,error){
+    if !typedIRSDKInitSelectionPath(path){return nil,fmt.Errorf("different selected SDK dependency path")}
+    return loadTypedIRWithPrivateSDKSourceIntentDiagnostic(src,selector,"omit","","","",false,nil,"","",false,nil,false,nil,"",nil,path)
+}
+
+func loadTypedIRWithPrivateSDKSourceIntentDiagnostic(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string,allowArchives bool,owned *typedIROwnedV7Input,author bool,libraryDiagnostic *typedIRInitializedLibraryDiagnosticProfile,sdkKey string,sdkIntent *typedIRSDKInitializedSourceIntent,sdkRequested string,archiveDiagnostics ...*typedIRDiagnosticTxn)(*IRProgram,error){
+    pureSDK:=sdkKey!=""||sdkIntent!=nil||sdkRequested!=""
+    if sdkRequested!=""&&(!typedIRSDKInitSelectionPath(sdkRequested)||sdkKey!=""||sdkIntent!=nil){return nil,fmt.Errorf("conflicting selected SDK source owners")}
+    if sdkKey!=""{if sdkIntent!=nil{return nil,fmt.Errorf("conflicting SDK source intents")};if _,ok:=typedIRPureSDKSpecForKey(sdkKey);!ok{return nil,fmt.Errorf("unknown exact private SDK source corpus")}}
+    if sdkIntent!=nil{frozen,err:=typedIRSDKFreezeInitializedIntent(sdkIntent);if err!=nil{return nil,err};sdkIntent=frozen}
 
     if pureSDK&&(tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||localV3Pending||maintenanceModules!=nil||sourceManifest!=""||ordinaryManifest!=""||allowArchives||owned!=nil||author||libraryDiagnostic!=nil||len(archiveDiagnostics)!=0){return nil,fmt.Errorf("different exact private SDK diagnostic profile")}
 
@@ -421,6 +447,18 @@ func loadTypedIRWithPrivateSDKSourceSpecDiagnostic(src,selector,tests,externalMa
 	if err!=nil{return nil,err}
 	var environment typedIRGoEnvironment
 	if err=json.Unmarshal(raw,&environment);err!=nil{return nil,err}
+    sdkToolDigest:=""
+    if sdkRequested!=""{
+        if !typedIRExampleGOENVDisabled(probe.Env,environment.GOENV){return nil,fmt.Errorf("selected SDK package requires explicit GOENV=off")}
+        sdkToolDigest,err=typedIRSDKInitCaptureLauncher(environment,probe.Path)
+        if err!=nil{return nil,err}
+    }
+    if sdkIntent!=nil{
+        // The selected source intent binds the actual pinned launcher
+        // before any selected source metadata or checker is accepted.
+        if !typedIRExampleGOENVDisabled(probe.Env,environment.GOENV)||environment.GOROOT!=sdkIntent.GoRoot{return nil,fmt.Errorf("different explicit initialized SDK Go environment")}
+        if err:=typedIRSDKInitCheckGoTool(sdkIntent,probe.Path);err!=nil{return nil,err}
+    }
 	if fixedSourceProfile&&(environment.GOPROXY!="off"||environment.GONOPROXY!="none"||environment.GOSUMDB!="off"||environment.GOVCS!="*:off"){
 		if maintenanceProfile{return nil,fmt.Errorf("manual maintenance requires effective cache-only Go dependency resolution")}
 		return nil,fmt.Errorf("explicit external manual source requires effective cache-only Go dependency resolution")
@@ -684,7 +722,13 @@ func loadTypedIRWithPrivateSDKSourceSpecDiagnostic(src,selector,tests,externalMa
 	}
 	if pureSDK{
         if archive!=nil||l.external==nil{return nil,fmt.Errorf("different exact private SDK diagnostic loader")}
-        l.pureSDK,err=prepareTypedIRPureSDKDiagnosticSource(l,environment,list,stockMetadata,stockCompiled,sdkKey)
+        if sdkRequested!=""{
+            sdkIntent,err=typedIRSDKInitCaptureSelectedIntent(environment,probe.Path,sdkToolDigest,list,stockMetadata,stockCompiled,sdkRequested)
+            if err!=nil{return nil,err}
+        }
+        if sdkIntent!=nil{
+            l.pureSDK,err=prepareTypedIRInitializedSDKSource(l,environment,list,stockMetadata,stockCompiled,sdkIntent)
+        }else{l.pureSDK,err=prepareTypedIRPureSDKDiagnosticSource(l,environment,list,stockMetadata,stockCompiled,sdkKey)}
         if err!=nil{return nil,err}
         // Check and corroborate the canonical real source before any user
         // package can obtain an import object.
@@ -839,7 +883,7 @@ func(p *IRProgram) checkSourceSnapshot()error{
 	for _,f:=range p.Files[1:]{
 		if f.Source==nil{return fmt.Errorf("missing physical parser bytes: %s",f.Path)}
 		if p.archiveSource!=nil&&p.archiveSource.origins[f.AST].owner!=""{continue}
-		if p.pureSDKDiagnostic!=nil&&f.AST==p.pureSDKDiagnostic.file{continue}
+		if p.pureSDKDiagnostic!=nil{if _,ok:=p.pureSDKDiagnostic.sourceOrigin(f.AST);ok{continue}}
 		actual,err:=filepath.EvalSymlinks(f.Physical)
 		if err!=nil||actual!=f.Physical||!in(p.Compiler.root,actual){return fmt.Errorf("source path changed during translation: %s",f.Path)}
 		info,err:=os.Stat(actual);if err!=nil||!info.Mode().IsRegular(){return fmt.Errorf("source file changed during translation: %s",f.Path)}
@@ -882,14 +926,21 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 }
 
 func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest,ordinaryManifest string,readableLocals,readableModules bool,manualOptions ...string)int{
-    return runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest,maintenance,diagnostics,rustSourceMap,sourceManifest,ordinaryManifest,readableLocals,readableModules,"",manualOptions...)
+    return runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest,maintenance,diagnostics,rustSourceMap,sourceManifest,ordinaryManifest,readableLocals,readableModules,"","",manualOptions...)
 }
 func runTypedIRWithSDKSourceSpec(src,selector,out,selection string,readable bool)int{
     if typedIRSDKSourceSelectionKey(selection)==""{fail("typed-ir-sdk-source-spec","unknown exact versioned SDK source spec")}
-    return runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,"none","","omit","","","",typedIRMaintenanceOptions{},typedIRDiagnosticOptions{},false,"","",readable,readable,selection)
+    return runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,"none","","omit","","","",typedIRMaintenanceOptions{},typedIRDiagnosticOptions{},false,"","",readable,readable,selection,"")
 }
-func runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest,ordinaryManifest string,readableLocals,readableModules bool,sdkSelection string,manualOptions ...string)int{
+func runTypedIRWithSDKSourcePackage(src,selector,out,selection string,readableModules bool)int{
+    if !typedIRSDKInitSelectionPath(selection){fail("typed-ir-sdk-source-package","different selected SDK dependency path")}
+    return runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,"none","","omit","","","",typedIRMaintenanceOptions{},typedIRDiagnosticOptions{},false,"","",false,readableModules,"",selection)
+}
+func runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest,ordinaryManifest string,readableLocals,readableModules bool,sdkSelection,sdkRequested string,manualOptions ...string)int{
     sdkKey:=""
+    if sdkRequested!=""{
+        if sdkSelection!=""||!typedIRSDKInitSelectionPath(sdkRequested)||selector==""||mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance!=(typedIRMaintenanceOptions{})||diagnostics!=(typedIRDiagnosticOptions{})||rustSourceMap||sourceManifest!=""||ordinaryManifest!=""||readableLocals||len(manualOptions)!=0{fail("typed-ir-sdk-source-package","SDK source package requires isolated ordinary command profile")}
+    }
     if sdkSelection!=""{
         sdkKey=typedIRSDKSourceSelectionKey(sdkSelection)
         if sdkKey==""||selector==""||mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance!=(typedIRMaintenanceOptions{})||diagnostics!=(typedIRDiagnosticOptions{})||rustSourceMap||sourceManifest!=""||ordinaryManifest!=""||readableLocals!=readableModules||len(manualOptions)!=0{fail("typed-ir-sdk-source-spec","SDK source spec requires isolated ordinary command profile")}
@@ -997,7 +1048,13 @@ func runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appen
 		externalManifest==""&&capsuleManifest==""&&nativeManifest==""&&len(manualOptions)<=1
 	var program *IRProgram
 	var err error
-	if sdkKey!=""{
+	if sdkRequested!=""{
+		if owned!=nil||diagnosticTxn!=nil||maintenanceModules!=nil||localV3Pending{fail("typed-ir-sdk-source-package","different actual isolated SDK loader input")}
+		program,err=loadTypedIRWithSDKSourcePackage(src,selector,sdkRequested)
+		if err!=nil{fail("typed-ir-sdk-source-package",err.Error())}
+		if program==nil||program.Entry==0||program.IntBits!=64||len(program.TestRoots)!=0||program.archiveSource!=nil||program.pureSDKDiagnostic==nil||program.pureSDKDiagnostic.path!=sdkRequested||program.pureSDKDiagnostic.initializedIntent==nil{fail("typed-ir-sdk-source-package","missing actual selected SDK package owner")}
+		out,err=program.pureSDKDiagnostic.publicOutput(program,out);if err!=nil{fail("typed-ir-sdk-source-package",err.Error())}
+	}else if sdkKey!=""{
 		if owned!=nil||diagnosticTxn!=nil||maintenanceModules!=nil||localV3Pending{fail("typed-ir-sdk-source-spec","different actual isolated SDK loader input")}
 		program,err=loadTypedIRWithPrivateSDKSourceSpecDiagnostic(src,selector,tests,"","","",false,nil,"","",false,nil,false,nil,sdkKey)
 		if err!=nil{fail("typed-ir-sdk-source-spec",err.Error())}
@@ -1236,6 +1293,11 @@ func runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appen
             if err=program.archiveSource.prepareResourceForeignUse(program,bindings,interfaces);err!=nil{typedIRReport(program,err)}
         }
 	}
+	if sdkRequested!=""{
+		sdk:=program.pureSDKDiagnostic
+		if sdk==nil||sdk.path!=sdkRequested||sdk.initializedIntent==nil{fail("typed-ir-sdk-source-package","different selected SDK ordinary prepared owner")}
+		if err=sdk.commitInitializedOrdinary(program,interfaces);err!=nil{typedIRReport(program,err)}
+	}
 	progress.phase("rust.emit")
 	var deferredSourceMap, deferredArchiveMap *typedIRRustSourceMapCapture
 	if diagnosticTxn!=nil{diagnosticTxn.stage="emit"}
@@ -1250,6 +1312,9 @@ func runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appen
 		}
 		if err=emitTypedIRWithDiagnostics(program,interfaces,diagnosticTxn,capture);err!=nil{typedIRReport(program,err)}
 	}else if err=emitTypedIRWithDiagnostics(program,interfaces,diagnosticTxn);err!=nil{typedIRReport(program,err)}
+	if sdkRequested!=""{
+		if err=program.pureSDKDiagnostic.commitInitializedPublicOutput(program,sdkRequested);err!=nil{fail("typed-ir-sdk-source-package",err.Error())}
+	}
 	progress.phase("output.source_custody")
 	if diagnosticTxn!=nil{diagnosticTxn.stage="custody"}
 	if heapReceipt!=nil{program.Compiler.files["go2rust-append-profile.json"]=heapReceipt}
@@ -1320,7 +1385,13 @@ func runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appen
 		}
 	}else if deferredArchiveMap!=nil{fail("typed-ir-rust-source-map","missing actual deferred archive source-map custody")}
 	progress.phase("output.publish")
-	if sdkKey!=""{
+	if sdkRequested!=""{
+		sdk:=program.pureSDKDiagnostic
+		if err=sdk.addInitializedPublicReceipt(program,sdkRequested);err!=nil{fail("typed-ir-sdk-source-package",err.Error())}
+		if err=program.Compiler.publishFilesChecked(out,mode,func()error{
+			return sdk.validateInitializedPublicPublication(program,sdkRequested,out)
+		});err!=nil{fail("typed-ir-publication",err.Error())}
+	}else if sdkKey!=""{
 		sdk:=program.pureSDKDiagnostic
 		if err=sdk.addPublicReceipt(program,sdkSelection);err!=nil{fail("typed-ir-sdk-source-spec",err.Error())}
 		if err=program.Compiler.publishFilesChecked(out,mode,func()error{

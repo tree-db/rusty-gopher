@@ -246,12 +246,12 @@ func planTypedIRReadableModules(p *IRProgram, bindings *typedIRInstanceBindings,
 			// Do not derive an alias from a mutable/forged IR display path.
 			physicalSource:=p.Compiler.fs.PositionFor(f.AST.Pos(),false).Filename
 			rel,err:=filepath.Rel(p.Compiler.root,physicalSource)
-			if sdk:=p.pureSDKDiagnostic;sdk!=nil&&f.AST==sdk.file{
-                // Exact private selected SDK source origin; the checked
-                // parser owns the reserved logical name and the receipt
-                // owns the separately authentic physical SDK file.
-                if err!=nil||sdk.checkProgram(p)!=nil||physicalSource!=sdk.virtual||
-                    f.Physical!=sdk.physical||filepath.ToSlash(rel)!=sdk.logical||f.Path!=sdk.logical{
+			if origin,selected:=p.pureSDKDiagnostic.sourceOrigin(f.AST);selected{
+                // Exact selected SDK source origin, including sibling
+                // files. The parser owns the reserved logical name and
+                // the receipt owns the separately authentic physical file.
+                if err!=nil||p.pureSDKDiagnostic.checkProgram(p)!=nil||physicalSource!=origin.virtual||
+                    f.Physical!=origin.physical||filepath.ToSlash(rel)!=origin.logical||f.Path!=origin.logical{
                     return nil,fmt.Errorf("readable module plan selected SDK parser origin differs for file %d",fid)
                 }
             }else if err!=nil||f.Physical!=physicalSource||filepath.ToSlash(rel)!=f.Path{
