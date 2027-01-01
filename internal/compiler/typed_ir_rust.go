@@ -1111,6 +1111,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	}
 	if e.recoverPlan!=nil||e.fmtRecovery!=nil{root.WriteString("mod go_recover;\n");out["src/go_recover.rs"]=[]byte(typedIRRecoverRuntime)}
 	testMode:=len(p.TestRoots)!=0
+	var relativeTestingFmt *typedIRTestingFmtRelativeStartupReceipt
 	exampleMode:=p.exampleCapture!=nil
 	if exampleMode{root.WriteString("mod go_typed_example;\n");out["src/go_typed_example.rs"]=[]byte(typedIRExampleCaptureRuntime)}
 	if testMode{
@@ -1145,6 +1146,14 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 					return fmt.Errorf("unowned actual fixed dependency capsule import: %s",dep.Path())
 				}
 			}else if !p.archiveSource.ownsArchivedPointerImport(pkg.Source,dep)&&!interfaces.ownsStandardImport(pkg.Source.Type,dep)&&!p.testingOwnsStandardImport(pkg.Source.Type,dep)&&!p.manualUnsafeRegions.owns(pkg.Source.Type,dep)&&!p.ownsExternalManualImport(pkg.Source.Type,dep)&&!(p.manualOrdinaryResources!=nil&&p.manualOrdinaryResources.host.owns(pkg.Source.Type,dep)){
+				// The existing final guard remains unchanged for all other
+				// packages and modes. Only one elected ordinary original Test
+				// source can consume its actual relative testing baseline.
+				if relativeTestingFmt==nil&&testMode&&!exampleMode&&library==nil&&diagnostics==nil&&sourceMap==nil&&dep.Path()=="fmt"{
+					if candidate,proofErr:=prepareTypedIRTestingFmtRelativeStartup(e,pkg.Source,dep);proofErr==nil&&candidate!=nil{
+						if consumeErr:=candidate.consume(e,pkg.Source,dep);consumeErr==nil{relativeTestingFmt=candidate;continue}
+					}
+				}
 				return fmt.Errorf("typed-ir external package initialization not yet lowered: %s",dep.Path())
 			}
 		}
@@ -1287,7 +1296,9 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		if err:=p.exampleCapture.writeMain(e,&root);err!=nil{return err}
 		rootPath="src/go_example_main.rs"
 	}else if testMode{
+		testMainStart:=root.Len()
 		if err:=e.writeOriginalTestMain(&root);err!=nil{return err}
+		if relativeTestingFmt!=nil{if err:=relativeTestingFmt.observeMain(e,root.String()[testMainStart:]);err!=nil{return err}}
 		rootPath="src/go_test_main.rs"
 	}else if p.Entry!=0{
 		fn:=p.Function(p.Entry);if fn==nil||len(fn.Params)!=0||len(fn.Results)!=0||fn.Receiver!=0{return fmt.Errorf("invalid command entry signature")}
@@ -1385,6 +1396,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		if err:=readableModules.finish(rootPath,root.String(),out);err!=nil{return err}
 	}
 	if exampleMode{if err:=p.exampleCapture.finish(out);err!=nil{return err}}
+	if err:=relativeTestingFmt.finish(e,out);err!=nil{return err}
 	c.files=out
 	return nil
 }
