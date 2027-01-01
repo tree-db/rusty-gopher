@@ -220,7 +220,7 @@ func TestTypedIRImportOnlySortIntsMustBeInactive(t *testing.T){
   }
  }
  inactive()
- s.sortInts=&typedIRStockSortIntsProvider{stock:s,owners:map[*types.Package]bool{},sites:map[*IRFunction][]*typedIRCheckedExternalFunctionSite{}}
+ s.sortInts=&typedIRStockSortIntsProvider{stock:s,owners:map[*types.Package]bool{},sites:map[*IRFunction][]*typedIRCheckedExternalFunctionSite{},operands:map[*IRFunction][]typedIRStockSortOperandReceipt{}}
  inactive()
  source:=types.NewPackage("example.invalid/source","source")
  for _,provider:=range []*typedIRStockSortIntsProvider{
@@ -228,6 +228,7 @@ func TestTypedIRImportOnlySortIntsMustBeInactive(t *testing.T){
   {stock:s,origin:types.NewFunc(0,types.NewPackage("sort","sort"),"Ints",types.NewSignatureType(nil,nil,nil,nil,nil,false))},
   {stock:s,owners:map[*types.Package]bool{source:true}},
   {stock:s,sites:map[*IRFunction][]*typedIRCheckedExternalFunctionSite{&IRFunction{}:nil}},
+  {stock:s,operands:map[*IRFunction][]typedIRStockSortOperandReceipt{&IRFunction{}:{{}}}},
   {stock:s,receipts:[]*typedIRStockInventoryReceipt{{}}},
  }{
   s.sortInts=provider
@@ -235,6 +236,7 @@ func TestTypedIRImportOnlySortIntsMustBeInactive(t *testing.T){
    t.Fatalf("active or misbound ordinary sort.Ints provider entered capsule: %v %v",rows,err)
   }
  }
+ t.Log("EXACT_STOCK_SORT_INACTIVE_CAPSULE_ORPHAN_OPERAND_REFUSED")
 }
 
 func TestTypedIRStockCommentOnlySelectedAssemblyCustody(t *testing.T){

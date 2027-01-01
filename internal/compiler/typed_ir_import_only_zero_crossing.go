@@ -122,7 +122,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     // The ordinary sort.Ints projection has no observer role in the
     // fixed capsule. Only the exact inactive prepared descriptor is
     // permitted, never a source/operation/startup receipt.
-    if r:=s.sortInts;r!=nil&&(r.stock!=s||r.origin!=nil||len(r.owners)!=0||len(r.sites)!=0||len(r.receipts)!=0){
+    if r:=s.sortInts;r!=nil&&(r.stock!=s||r.origin!=nil||len(r.owners)!=0||len(r.sites)!=0||len(r.operands)!=0||len(r.receipts)!=0){
         return nil,fmt.Errorf("actual stock sort.Ints provider is outside dependency capsule scope")
     }
     // The ordinary UTF-8 provider is not an admitted provider in this

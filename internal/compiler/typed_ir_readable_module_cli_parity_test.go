@@ -51,7 +51,8 @@ type typedIRReadableNamingParityFixture struct{
  expectedStderr string
  expectedExit int // ordinary success (zero default) or canonical fatal (2)
  canonicalRecover bool // exact separately declared ordinary recovery runtime asset
- canonicalStockFmt bool // fresh command with independently authenticated stock iter startup
+ canonicalStockFmt bool // existing fresh formatter command with independently authenticated stock iter startup
+ canonicalStockIterStartup bool // fresh ordinary command with independently authenticated stock iter startup
  canonicalNativeNoInline bool // exact fresh native Go test directive -gcflags=-l only
  expectedSourceRefusal *typedIRReadableNamingSourceRefusal // exact source-only regression, never native/Rust
  retainedNative *typedIRReadableRetainedNativeObservation
@@ -232,10 +233,12 @@ func sequence(yield func(int)bool){
 func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableNamingParityFixture){
  t.Helper()
  if fixture.expectedExit!=0&&fixture.expectedExit!=2{t.Fatal("different ordinary runtime exit contract")}
- if fixture.canonicalNativeNoInline&&(fixture.expectedExit!=0||fixture.canonicalRecover||fixture.canonicalStockFmt||fixture.retainedNative!=nil||fixture.expectedSourceRefusal!=nil){
+ if fixture.canonicalStockFmt&&fixture.canonicalStockIterStartup{t.Fatal("duplicate fresh stock iter startup qualification contract")}
+ canonicalStockIterStartup:=fixture.canonicalStockFmt||fixture.canonicalStockIterStartup
+ if fixture.canonicalNativeNoInline&&(fixture.expectedExit!=0||fixture.canonicalRecover||canonicalStockIterStartup||fixture.retainedNative!=nil||fixture.expectedSourceRefusal!=nil){
   t.Fatal("different exact fresh native noinline qualification contract")
  }
- if fixture.canonicalStockFmt&&(fixture.retainedNative!=nil||fixture.expectedSourceRefusal!=nil){t.Fatal("different fresh stock formatter qualification contract")}
+ if canonicalStockIterStartup&&(fixture.retainedNative!=nil||fixture.expectedSourceRefusal!=nil){t.Fatal("different fresh stock iter startup qualification contract")}
  if fixture.canonicalRecover&&(fixture.retainedNative!=nil||fixture.expectedSourceRefusal!=nil){t.Fatal("different fresh ordinary recovery qualification contract")}
  if refusal:=fixture.expectedSourceRefusal;refusal!=nil{
   if fixture.expectedExit!=0||fixture.expectedStderr!=""||fixture.retainedNative!=nil||fixture.verifySources!=nil||refusal.Code==""||refusal.Detail==""||!refusal.exactLocation(){
@@ -540,9 +543,9 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
     t.Fatal("different actual canonical emitted channel runtime")
    }
   }
-  if fixture.canonicalStockFmt||(fixture.retainedNative!=nil&&fixture.retainedNative.canonicalStockFmt){
-   // This exact stock formatter command adds the independently
-   // selected iter private startup and no-work receipts, never
+  if canonicalStockIterStartup||(fixture.retainedNative!=nil&&fixture.retainedNative.canonicalStockFmt){
+   // This exact stock command adds the independently selected
+   // iter private startup and checked no-work receipt absence, never
    // arbitrary generated extras. Compare canonical checked asset
    // emission against both physically generated CLI layouts.
    assets:=func()map[string][]byte{
@@ -568,7 +571,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
     if err=emitTypedIR(checked,planner);err!=nil{t.Fatal("actual retained stock fmt canonical asset emission",err)}
     return checked.Compiler.files
    }()
-   // The actual checked formatter's stock private iter initializer
+   // The actual checked command's stock private iter initializer
    // is selected; this source has no separate no-work import edge
    // receipt. Its independently prepared absence and the physical
    // census must agree, never silently admit an optional extra.
@@ -661,7 +664,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
   }
   required:=[]string{"src/main.rs"}
   if fixture.canonicalRecover{required=append(required,"src/go_recover.rs")}
-  if fixture.canonicalStockFmt{required=append(required,"src/go_iter_startup.rs")}
+  if canonicalStockIterStartup{required=append(required,"src/go_iter_startup.rs")}
   for _,row:=range manifest.Files{required=append(required,row.Rust)}
   required=append(required,wrappers...)
   for _,profile:=range []string{"debug","release"}{
