@@ -32,6 +32,7 @@ type typedIRProcessArgsFolded struct {
 type typedIRProcessArgs struct {
  transaction *preparedTypedIRStock
  flagObserver *typedIRFlagBoolProvider // exact same prepared flag action; nil preserves old proof
+ internalFlag *flagCommandSourcePlan // exact private role; zero direct source/IR Args observations
  variable *types.Var
  allowed map[*ast.Ident]bool
  source map[ast.Expr]*Package
@@ -294,7 +295,7 @@ func prepareTypedIRProcessArgs(s *preparedTypedIRStock,stock,console *types.Pack
 
 func(q *typedIRProcessArgs) same(other *typedIRProcessArgs)bool{
  if q==nil||other==nil{return q==other}
- if q.transaction!=other.transaction||q.flagObserver!=other.flagObserver||q.variable!=other.variable||q.root!=other.root||q.classes!=other.classes||q.proof!=other.proof||
+ if q.transaction!=other.transaction||q.flagObserver!=other.flagObserver||q.internalFlag!=other.internalFlag||q.variable!=other.variable||q.root!=other.root||q.classes!=other.classes||q.proof!=other.proof||
   len(q.allowed)!=len(other.allowed)||len(q.source)!=len(other.source)||len(q.folded)!=len(other.folded)||len(q.spans)!=len(other.spans)||len(q.physical)!=len(other.physical){return false}
  for id,ok:=range q.allowed{if other.allowed[id]!=ok{return false}}
  for expr,source:=range q.source{if other.source[expr]!=source{return false}}
