@@ -145,6 +145,7 @@ class ReadableReceiptTest(unittest.TestCase):
                            + '#[path = "go/a/f.rs"]\nmod replacement;\n',
                            original_wrapper + '#[cfg(any())]\nmod r#leaf;\n',
                            original_wrapper + '#[path = "go/a/f.rs"]\nmod second;\n',
+                           original_wrapper + '#[path = "./go/a/f.rs"]\nmod second;\n',
                            original_wrapper.replace("mod leaf;", "pub(crate) mod leaf;"),
                            original_wrapper.replace("mod leaf;", "mod leaf {}")):
                 wrapper.write_text(copied)

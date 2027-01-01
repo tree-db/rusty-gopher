@@ -635,8 +635,8 @@ def readable_top_level_rust_tokens(raw):
     return stack[0][1]
 
 
-def readable_module_items(raw, *, public, path=None):
-    """Return only unique, unconditional emitted out-of-line modules.
+def readable_module_declarations(raw):
+    """Collect the complete top-level module declaration roster.
 
     Track the complete outer attribute list on each declaration, including
     rejected declarations of the same alias. A flat dependency set cannot
@@ -674,6 +674,11 @@ def readable_module_items(raw, *, public, path=None):
             first -= 2
         declarations.setdefault(name, []).append(
             (spelling, visibility, outer, ending))
+    return declarations
+
+
+def readable_module_items(raw, *, public, path=None):
+    declarations = readable_module_declarations(raw)
     expected_visibility = "public" if public else "private"
     expected_outer = [] if path is None else [
         ("[", ("path", "=", readable_rust_path_literal(path)))]
@@ -688,6 +693,28 @@ def readable_module_items(raw, *, public, path=None):
             return []
     return [name for name, rows in declarations.items()
             if rows == [(name, expected_visibility, expected_outer, ";")]]
+
+
+def require_readable_wrapper_module_bijection(raw, expected):
+    # Generated package wrappers contain only the planned out-of-line
+    # source modules and their reexports. Authenticate the complete
+    # module declaration roster, not just each requested spelling.
+    # Require the one canonical relative target per alias; even an
+    # alternative spelling resolving to the same file is an extra
+    # declaration, and cannot hide in a flat linked dependency set.
+    declarations = readable_module_declarations(raw)
+    canonical = {}
+    targets = set()
+    for alias, relative in expected.items():
+        normalized = os.path.normpath(relative)
+        if (normalized != relative or not relative.startswith("go/")
+                or normalized in targets or os.path.isabs(relative)):
+            raise RuntimeError("duplicate or noncanonical readable wrapper target")
+        targets.add(normalized)
+        canonical[alias] = [(alias, "private",
+                            [("[", ("path", "=", readable_rust_path_literal(normalized)))], ";")]
+    if declarations != canonical:
+        raise RuntimeError("readable wrapper module declarations disagree with actual canonical counterpart bijection")
 
 
 def verify_readable_layout(generated, manifest):
@@ -718,6 +745,7 @@ def verify_readable_layout(generated, manifest):
         modules.add(module)
     actual = {}
     leaves = set()
+    wrapper_modules = {module: {} for module in modules}
     for row in data["files"]:
         go, rust, package = row["go"], row["rust"], row["go_package"]
         module = row["rust_module"]
@@ -730,11 +758,14 @@ def verify_readable_layout(generated, manifest):
         wrapper = generated / ("src/" + parts[0] + ".rs")
         counterpart = generated / rust
         if (not counterpart.resolve().is_relative_to(generated.resolve()) or counterpart.is_symlink()
-                or not counterpart.is_file()
-                or readable_module_items(wrapper.read_bytes(), public=False, path=rust.removeprefix("src/")).count(parts[1]) != 1):
+                or not counterpart.is_file()):
             raise RuntimeError("missing actual readable wrapper/counterpart mapping")
+        wrapper_modules[parts[0]][parts[1]] = rust.removeprefix("src/")
         actual[go] = (rust, package)
         leaves.add(module)
+    for module, mapping in wrapper_modules.items():
+        wrapper = generated / ("src/" + module + ".rs")
+        require_readable_wrapper_module_bijection(wrapper.read_bytes(), mapping)
     if actual != expected or set(packages) != {package for _, package in expected.values()}:
         raise RuntimeError("readable layout contradicts canonical linked file mapping")
     return {"layout": data["layout"], "sha256": hashlib.sha256(raw).hexdigest(), "files": len(actual),
