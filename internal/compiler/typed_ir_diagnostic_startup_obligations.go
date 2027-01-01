@@ -141,6 +141,12 @@ func (t *typedIRDiagnosticTxn) observeStartupPreInventoryResult(b *typedIRInstan
 	}
 	c.preInventoryBindings = b
 	c.preInventory = captureTypedIRDiagnosticPreInventoryProcess(t.program, b)
+	// Explicit opt-in only, at this same exact initial archived refusal.
+	// Geometry failure is a detached bounded observation, not a change
+	// to the already collected initial diagnostic or ordinary failure.
+	if c.preInventory != nil && c.preInventory.Complete {
+		c.preInventory.CarrierGeometry = captureTypedIRDiagnosticInheritedCarrierGeometry(t.program, b)
+	}
 }
 
 func (t *typedIRDiagnosticTxn) startupGraphPending() {
