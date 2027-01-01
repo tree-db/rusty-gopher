@@ -224,6 +224,7 @@ func prepareTypedIRDirectFamilies(q *typedIRInterfacePlanner)*typedIRDirectFamil
             m=directFamilyFrameMode(q.program,f,false,true)
         }
         if m!=nil{
+            typedIRRefineDirectLocalErrorLoads(q,m)
             m.storage=newTypedIRDirectStorage(q.program,m)
             s.functions[f]=m;s.order=append(s.order,m)
         }

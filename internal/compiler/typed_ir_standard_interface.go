@@ -520,6 +520,7 @@ type typedIRFmtDomain struct {
     active map[IRValueID]bool
     definite map[IRValueID]bool
     spec *typedIRFmtSpec
+    localErrorPrintlnLoad IRValueID
 }
 // Sprint is a distinct direct ordinary operation, not a permission
 // to forward a []any header or invoke arbitrary formatting callbacks.
@@ -1291,7 +1292,12 @@ func(q *typedIRInterfacePlanner) proveNativeFmtDomainWithSprintPhase(fn *IRFunct
     if !formatted{
         if sprint{if !i.Ellipsis{if err:=proof.directSprintPack(i);err!=nil{return err}}}else if sprintln{
             if err:=proof.directSprintlnPack(i,directLine);err!=nil{return err}
-        }else if err:=proof.packed(i.Inputs[0]);err!=nil{return err}
+        }else{
+            if plan.kind==typedIRStdPrintln&&q.nativeReturnBuilding&&typedIRLocalErrorOrdinaryProfile(q.program,q.familyBindings){
+                proof.localErrorPrintlnLoad=proof.directPrintlnLocalErrorLoad(i)
+            }
+            if err:=proof.packed(i.Inputs[0]);err!=nil{return err}
+        }
         if q.fmtPieces==nil{q.fmtPieces=make(map[typedIRFmtSite][]typedIRFmtPiece)}
         // Presence is an actual admitted plain formatting site even
         // though there are no directive pieces. Native testing uses
@@ -1429,6 +1435,7 @@ func (d *typedIRFmtDomain) value(v IRValueID)error{
             return fmt.Errorf("native fmt dynamic value from escaped/nonlocal storage is not yet proved")
         }
         if !d.nilFmtSupported()&&!d.definite[v]&&!d.checkedInterfaceLocalAssignment(v,place.Symbol){return fmt.Errorf("typed fmt possibly nil local argument is not yet proved")}
+        if selected,ok:=d.checkedFmtLocalErrorCallWrite(v,place.Symbol);ok{return d.value(selected)}
         // A nonescaping local is initially nil. Every typed Store to
         // that exact slot must belong to the supported dynamic family.
         for _,source:=range d.writes[place.Symbol]{
