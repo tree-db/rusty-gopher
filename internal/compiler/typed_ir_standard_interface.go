@@ -335,6 +335,12 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
     if dep.Path()=="os"&&q.stock!=nil&&q.stock.matches(q.program,q)&&q.stock.processExit!=nil&&q.stock.processExit.foldedOwners[source]>0{
         return q.stock.processExit.ownsFoldedStandardImport(q.stock,source,dep)
     }
+    // One ordinary finalized flag command can carry a separately
+    // checked redundant source-only relative strconv edge. No operation
+    // ledger entry or general strconv startup bypass is created.
+    if dep.Path()=="strconv"&&!q.standardUses[source][dep]{
+        return q.stock!=nil&&q.stock.matches(q.program,q)&&q.stock.flagBool.ownsRedundantStrconv(source,dep)
+    }
     if !q.standardUses[source][dep]{return false}
     if dep.Path()=="io"&&(q.stock==nil||!q.stock.matches(q.program,q)||!q.stock.ioStartup.owns(q.program,dep)){
         return false
