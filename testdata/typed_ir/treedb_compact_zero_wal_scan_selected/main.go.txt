@@ -1,0 +1,60 @@
+package main
+
+import "errors"
+
+var sameText = errors.New("commitlog: corrupt record")
+
+func visitShared(label string, payload []byte, keyOffset int) {
+	calls := 0
+	var retained []byte
+	err := scanRawKVZeroBatchPayload(payload, func(op RawKVOp, key, value []byte) error {
+		first := -1
+		if len(key) != 0 {
+			first = int(key[0])
+		}
+		println(label, int(op), len(key), len(value), int(value[0]), first)
+		if calls == 0 {
+			retained = value
+			if len(key) != 0 {
+				key[0] = 90
+			}
+		}
+		calls++
+		value[0] = byte(6 + calls)
+		return nil
+	})
+	println(label, err == nil, calls, int(retained[0]), int(payload[keyOffset]))
+}
+
+func visitStop(payload []byte) {
+	calls := 0
+	err := scanRawKVZeroBatchPayload(payload, func(op RawKVOp, key, value []byte) error {
+		calls++
+		return sameText
+	})
+	println("stop", calls, err == sameText, err == ErrCorrupt)
+}
+
+func visitMalformed(label string, payload []byte) {
+	calls := 0
+	err := scanRawKVZeroBatchPayload(payload, func(op RawKVOp, key, value []byte) error {
+		calls++
+		return nil
+	})
+	println(label, calls, err == ErrCorrupt)
+}
+
+func main() {
+	v2 := []byte{2, 0, 2, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0, 'a', 'b', 0, 0, 0, 0}
+	v3 := []byte{3, 0, 2, 0, 0, 0, 3, 0, 0, 0, 1, 0, 'x', 1, 0, 'y'}
+	visitShared("v2", v2, 14)
+	visitShared("v3", v3, 12)
+	visitStop(v3)
+	println("nilvisit", scanRawKVZeroBatchPayload(v2, nil) == nil, scanRawKVZeroBatchPayload(v3, nil) == nil)
+	println("empty", scanRawKVZeroBatchPayload([]byte{3, 0, 0, 0, 0, 0, 1, 0, 0, 0}, nil) == nil)
+	visitMalformed("short", []byte{3, 0})
+	visitMalformed("zerolen", []byte{3, 0, 0, 0, 0, 0, 0, 0, 0, 0})
+	visitMalformed("count", []byte{3, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0, 0})
+	visitMalformed("keylen", []byte{3, 0, 2, 0, 0, 0, 1, 0, 0, 0, 1, 0, 'x', 2, 0, 'y'})
+	visitMalformed("trailing", []byte{3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 'z'})
+}

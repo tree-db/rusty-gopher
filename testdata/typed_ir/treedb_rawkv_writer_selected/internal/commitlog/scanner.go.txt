@@ -1,0 +1,12 @@
+package commitlog
+
+func rawKVOperationSliceScanner(ops []RawKVOperation) RawKVBatchOperationScanner {
+	return func(emit func(RawKVOperation) error) error {
+		for i := range ops {
+			if err := emit(ops[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}

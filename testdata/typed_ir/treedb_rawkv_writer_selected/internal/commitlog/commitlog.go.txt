@@ -1,0 +1,8 @@
+package commitlog
+
+import "errors"
+
+var (
+	ErrCorrupt                                 = errors.New("commitlog: corrupt record")
+	ErrRecordTooLarge                          = errors.New("commitlog: record too large")
+)

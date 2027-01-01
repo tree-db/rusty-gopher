@@ -1,0 +1,106 @@
+package main
+
+import (
+	"encoding/binary"
+	"errors"
+)
+
+const (
+	rawKVZeroBatchPayloadV2               = uint16(2)
+	rawKVZeroBatchPayloadV3               = uint16(3)
+	rawKVZeroBatchHeaderSize              = 2 + 4 + 4
+	rawKVZeroOpHeaderSize                 = 4
+	rawKVZeroOpHeaderSizeV3               = 2
+)
+
+type RawKVOp byte
+
+const (
+	RawKVOpSet RawKVOp = iota + 1
+	RawKVOpDelete
+	RawKVOpSetRID
+	RawKVOpDeleteRange
+	RawKVOpSetMaterializedRID
+)
+
+var (
+	ErrCorrupt                                 = errors.New("commitlog: corrupt record")
+	ErrRecordTooLarge                          = errors.New("commitlog: record too large")
+	ErrCommandWALUnsupportedVersion            = errors.New("commitlog: command wal unsupported version")
+)
+
+func rawKVZeroOpHeaderSizeForVersion(version uint16) int {
+	if version == rawKVZeroBatchPayloadV3 {
+		return rawKVZeroOpHeaderSizeV3
+	}
+	return rawKVZeroOpHeaderSize
+}
+
+func readCompactZeroKeyLen(payload []byte, off int, version uint16) (int, int, error) {
+	switch version {
+	case rawKVZeroBatchPayloadV3:
+		if off+rawKVZeroOpHeaderSizeV3 > len(payload) {
+			return 0, off, ErrCorrupt
+		}
+		return int(binary.LittleEndian.Uint16(payload[off : off+rawKVZeroOpHeaderSizeV3])), off + rawKVZeroOpHeaderSizeV3, nil
+	case rawKVZeroBatchPayloadV2:
+		if off+rawKVZeroOpHeaderSize > len(payload) {
+			return 0, off, ErrCorrupt
+		}
+		keyLen := binary.LittleEndian.Uint32(payload[off : off+rawKVZeroOpHeaderSize])
+		if uint64(keyLen) > uint64(^uint(0)>>1) {
+			return 0, off, ErrRecordTooLarge
+		}
+		return int(keyLen), off + rawKVZeroOpHeaderSize, nil
+	default:
+		return 0, off, ErrCommandWALUnsupportedVersion
+	}
+}
+
+func scanRawKVZeroBatchPayload(payload []byte, visit func(op RawKVOp, key, value []byte) error) error {
+	if len(payload) < rawKVZeroBatchHeaderSize {
+		return ErrCorrupt
+	}
+	count := binary.LittleEndian.Uint32(payload[2:6])
+	valueLen := binary.LittleEndian.Uint32(payload[6:10])
+	version := binary.LittleEndian.Uint16(payload[0:2])
+	opHeaderSize := rawKVZeroOpHeaderSizeForVersion(version)
+	if valueLen == 0 {
+		return ErrCorrupt
+	}
+	if count > uint32((len(payload)-rawKVZeroBatchHeaderSize)/opHeaderSize) {
+		return ErrCorrupt
+	}
+	if uint64(valueLen) > uint64(^uint(0)>>1) {
+		return ErrRecordTooLarge
+	}
+	var zeroValue []byte
+	if visit != nil {
+		zeroValue = make([]byte, int(valueLen))
+	}
+	off := rawKVZeroBatchHeaderSize
+	for i := uint32(0); i < count; i++ {
+		keyLen, nextOff, err := readCompactZeroKeyLen(payload, off, version)
+		if err != nil {
+			return err
+		}
+		off = nextOff
+		if keyLen > len(payload)-off {
+			return ErrCorrupt
+		}
+		key := payload[off : off+keyLen]
+		off += keyLen
+		if key == nil {
+			return ErrCorrupt
+		}
+		if visit != nil {
+			if err := visit(RawKVOpSet, key, zeroValue); err != nil {
+				return err
+			}
+		}
+	}
+	if off != len(payload) {
+		return ErrCorrupt
+	}
+	return nil
+}
