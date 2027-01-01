@@ -24,6 +24,22 @@ func typedIRByteRegionNeed(ok bool, detail string){
  if !ok{panic(typedIRByteRegionRefusal(detail))}
 }
 const typedIRByteRegionLimit = int64(1000000)
+const typedIRByteRegionRenderBudget = 2048
+// The diagnostic expression is expanded independently by both checked
+// proofs. Bound its bytes before allocating any composed string. Each
+// canonical term has small fixed syntax; this ceiling leaves generous
+// room per renderer visit without replacing the renderer's own limit.
+const typedIRByteRegionExprByteLimit = 32 * typedIRByteRegionRenderBudget
+
+func typedIRByteRegionReserveExpr(limit int, sizes ...int){
+ typedIRByteRegionNeed(limit>=0,"excessive symbolic scalar expression")
+ for _,n:=range sizes{
+  // Subtraction after the range check avoids overflow and does not
+  // allocate the concatenation merely to discover that it is too big.
+  typedIRByteRegionNeed(n>=0&&n<=limit,"excessive symbolic scalar expression")
+  limit-=n
+ }
+}
 
 // A symbolic scalar carries a typed expression, plus an independently
 // derived interval only when available. A window is an original argument
@@ -75,6 +91,7 @@ func typedIRByteRegionConvert(x typedIRByteRegionValue,typ string)typedIRByteReg
  typedIRByteRegionNeed((x.typ=="int"&&typ=="u32"&&typedIRByteRegionIndex(x))||
   (x.typ=="u32"&&typ=="byte")||(x.typ=="byte"&&typ=="u64"),"unsupported scalar conversion")
  typedIRByteRegionNeed(x.term!=nil,"missing conversion operand tree")
+ typedIRByteRegionReserveExpr(typedIRByteRegionExprByteLimit,len(typ),2,len(x.expr))
  return typedIRByteRegionValue{typ:typ,expr:fmt.Sprintf("%s(%s)",typ,x.expr),term:&typedIRByteRegionTerm{kind:"convert",typ:typ,left:x.term}}
 }
 func typedIRByteRegionBin(op token.Token,a,b typedIRByteRegionValue,typ string)typedIRByteRegionValue{
@@ -83,7 +100,9 @@ func typedIRByteRegionBin(op token.Token,a,b typedIRByteRegionValue,typ string)t
   if b.typ=="untyped"{b=typedIRByteRegionConvert(b,a.typ)}
  }
  typedIRByteRegionNeed(a.term!=nil&&b.term!=nil,"missing binary operand tree")
- out:=typedIRByteRegionValue{typ:typ,expr:fmt.Sprintf("(%s%s%s:%s)",a.expr,op.String(),b.expr,typ),term:&typedIRByteRegionTerm{kind:"binary",typ:typ,op:op,left:a.term,right:b.term}}
+ operator:=op.String()
+ typedIRByteRegionReserveExpr(typedIRByteRegionExprByteLimit,3,len(a.expr),len(operator),len(b.expr),len(typ))
+ out:=typedIRByteRegionValue{typ:typ,expr:fmt.Sprintf("(%s%s%s:%s)",a.expr,operator,b.expr,typ),term:&typedIRByteRegionTerm{kind:"binary",typ:typ,op:op,left:a.term,right:b.term}}
  if op==token.LSS{
   typedIRByteRegionNeed(a.typ=="int"&&b.typ=="int"&&typ=="bool","unsupported condition")
   return out
@@ -829,7 +848,7 @@ func typedIRByteRegionRenderHelper(name string,proof *typedIRByteRegionProof)(st
     let rg_data: &mut [u8] = rg_lease.as_mut_slice();
     for rg_i in 0i64..rg_n {
 `)
- read:=map[int]bool{};max:=[2]int64{};budget:=2048
+ read:=map[int]bool{};max:=[2]int64{};budget:=typedIRByteRegionRenderBudget
  written,observed:=false,false
  for ordinal,e:=range proof.effects{
   if e.window<0||e.window>1||e.index.term==nil||e.index.term.typ!="int"||!typedIRByteRegionIndex(e.index)||e.value.typ!="byte"||e.value.term==nil||e.value.term.typ!="byte"{

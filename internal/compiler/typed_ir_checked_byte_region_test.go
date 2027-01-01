@@ -9,6 +9,7 @@ import (
  "crypto/sha256"
  "encoding/json"
  "fmt"
+ "go/token"
  "os"
  "path/filepath"
  "regexp"
@@ -1168,4 +1169,37 @@ func TestTypedIRCheckedByteRegionSourceMapFallbackInverse(t *testing.T){
   copied:=*bad.immediateSliceReads;copied.runtime+="\n";bad.immediateSliceReads=&copied
   if prepareTypedIRByteRegionEmission(bad)!=nil{t.Fatal("changed ordinary runtime acquired region transaction")}
  })}
+}
+
+// A small arithmetic-only budget test: no large source, no stress
+ // construction, and no runtime or optimizer performance measurement.
+func TestTypedIRCheckedByteRegionExpressionBudget(t *testing.T){
+ reserve:=func(limit int,sizes ...int)(refused bool){
+  defer func(){if v:=recover();v!=nil{
+   reason,ok:=v.(typedIRByteRegionRefusal)
+   if !ok||string(reason)!="excessive symbolic scalar expression"{panic(v)}
+   refused=true
+  }}()
+  typedIRByteRegionReserveExpr(limit,sizes...)
+  return false
+ }
+ for _,row:=range []struct{name string;limit int;sizes []int;refused bool}{
+  {"under",8,[]int{2,3,2},false},
+  {"exact",8,[]int{2,3,3},false},
+  {"over",8,[]int{2,3,4},true},
+  {"empty",0,[]int{0},false},
+  {"invalid",8,[]int{-1},true},
+  {"invalid-limit",-1,nil,true},
+  {"large-count-only",8,[]int{int(^uint(0)>>1),1},true},
+ }{t.Run(row.name,func(t *testing.T){
+  if reserve(row.limit,row.sizes...)!=row.refused{t.Fatal("different symbolic expression budget")}
+ })}
+ // Existing supported constructor semantics and exact canonical
+ // diagnostics stay unchanged for tiny actual typed operands.
+ a:=typedIRByteRegionConst("int",3)
+ b:=typedIRByteRegionConvert(a,"u32")
+ c:=typedIRByteRegionBin(token.ADD,b,typedIRByteRegionConst("u32",4),"u32")
+ if b.expr!="u32(c3)"||b.term==nil||b.term.left!=a.term||
+    c.expr!="(u32(c3)+c4:u32)"||c.term==nil||c.term.left!=b.term||
+    c.term.right==nil||c.term.right.literal!=4{t.Fatal("different small typed expression")}
 }
