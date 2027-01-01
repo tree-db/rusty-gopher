@@ -8,10 +8,18 @@ import (
  "reflect"
 )
 
-// Original RHS node and source extent, captured by the successful source checker.
-// Equal checked types or a valid neighboring occurrence cannot change ownership.
+// Original RHS and ordered constraint nodes and extents captured by the
+// successful source checker. Equal checked types or a valid neighboring
+// occurrence cannot change ownership.
 type typedIRLocalGenericRHSSource struct{
  rhs ast.Expr
+ pos,end token.Pos
+ params *ast.FieldList
+ constraints []typedIRLocalGenericConstraintSource
+}
+type typedIRLocalGenericConstraintSource struct{
+ field *ast.Field
+ expr ast.Expr
  pos,end token.Pos
 }
 
@@ -166,7 +174,14 @@ func typedIRCheckedLocalGenericDeclaration(b *typedIRInstanceBindings,inst *type
  pkg:=inst.Package
  original,registered:=pkg.typedIRLocalGenericRHS[spec]
  if !registered||original.rhs!=spec.Type||!original.pos.IsValid()||original.end<=original.pos||
-    original.pos!=spec.Type.Pos()||original.end!=spec.Type.End(){return fail()}
+    original.pos!=spec.Type.Pos()||original.end!=spec.Type.End()||
+    original.params!=spec.TypeParams||len(original.constraints)!=len(spec.TypeParams.List){return fail()}
+ for i,field:=range spec.TypeParams.List{
+  constraint:=original.constraints[i]
+  if field==nil||field.Type==nil||constraint.field!=field||constraint.expr!=field.Type||
+     !constraint.pos.IsValid()||constraint.end<=constraint.pos||
+     constraint.pos!=field.Type.Pos()||constraint.end!=field.Type.End(){return fail()}
+ }
  obj,ok:=pkg.Info.Defs[spec.Name].(*types.TypeName)
  if !ok||obj==nil||obj.IsAlias()||obj.Name()!=spec.Name.Name||obj.Pos()!=spec.Name.Pos()||
     obj.Pkg()!=pkg.Type||obj.Parent()==nil||obj.Parent().Lookup(obj.Name())!=obj{return fail()}

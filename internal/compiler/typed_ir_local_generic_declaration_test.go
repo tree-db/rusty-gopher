@@ -400,6 +400,35 @@ func main(){
  // Original node identity is insufficient if its original source extent changes.
  oldPos:=d.NamePos;d.NamePos=o.NamePos
  reject(direct,func(){d.NamePos=oldPos})
+ // Constraint nodes with equal checked any identity are still owned by
+ // their original parameter fields, not interchangeable checked uses.
+ df,of:=direct.TypeParams.List[0],other.TypeParams.List[0]
+ ix,ax:=indexed.TypeParams.List[0],alternative.TypeParams.List[0]
+ constraint:=func(field *ast.Field)*ast.Ident{
+  t.Helper()
+  id,ok:=ast.Unparen(field.Type).(*ast.Ident)
+  if !ok||id==nil||id.Name!="any"||pkg.Info.Uses[id]!=types.Universe.Lookup("any"){
+   t.Fatal("actual equal constraint lexical binding")
+  }
+  return id
+ }
+ dc,oc,ic,ac:=constraint(df),constraint(of),constraint(ix),constraint(ax)
+ dtv,otv,itv,atv:=pkg.Info.Types[dc],pkg.Info.Types[oc],pkg.Info.Types[ic],pkg.Info.Types[ac]
+ if dc==oc||ic==ac||!dtv.IsType()||!otv.IsType()||!itv.IsType()||!atv.IsType()||
+    !typedIRLocalGenericDeclarationTypePresent(dtv.Type)||!typedIRLocalGenericDeclarationTypePresent(otv.Type)||
+    !typedIRLocalGenericDeclarationTypePresent(itv.Type)||!typedIRLocalGenericDeclarationTypePresent(atv.Type)||
+    !types.Identical(dtv.Type,otv.Type)||!types.Identical(itv.Type,atv.Type){t.Fatal("distinct checked equal constraint occurrences")}
+ dct,oct,ict,act:=df.Type,of.Type,ix.Type,ax.Type
+ df.Type=oct
+ reject(direct,func(){df.Type=dct})
+ ix.Type=act
+ reject(indexed,func(){ix.Type=ict})
+ df.Type,of.Type=oct,dct
+ reject(direct,func(){df.Type,of.Type=dct,oct})
+ ix.Type,ax.Type=act,ict
+ reject(indexed,func(){ix.Type,ax.Type=ict,act})
+ constraintPos:=dc.NamePos;dc.NamePos=oc.NamePos
+ reject(direct,func(){dc.NamePos=constraintPos})
  t.Logf("LOCAL_GENERIC_NOMINAL_RHS_ACTUAL templates=%d copied=%d restored",len(specs),copies)
 }
 

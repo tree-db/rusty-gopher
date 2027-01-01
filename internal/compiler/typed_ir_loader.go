@@ -99,13 +99,18 @@ func(l *typedIRLoader) check(path string)(*types.Package,error){
 	if logical:=l.logical[path];logical!=""{checkedPath=logical}
 	checked,err:=cfg.Check(checkedPath,l.c.fs,p.Files,p.Info)
 	if err!=nil{return nil,err}
-	// Save original checked generic declaration RHS ownership before the
-	// checked package is published. Scopes records the actual checker nodes,
-	// not a second walk of a potentially changed declaration during lowering.
+	// Save original checked generic declaration RHS and constraint ownership
+	// before the checked package is published. Scopes records the actual checker
+	// nodes, not a second walk of a potentially changed declaration during lowering.
 	for node:=range p.Info.Scopes{
 		if spec,ok:=node.(*ast.TypeSpec);ok&&spec!=nil&&spec.TypeParams!=nil&&spec.Type!=nil{
 			if p.typedIRLocalGenericRHS==nil{p.typedIRLocalGenericRHS=make(map[*ast.TypeSpec]typedIRLocalGenericRHSSource)}
-			p.typedIRLocalGenericRHS[spec]=typedIRLocalGenericRHSSource{rhs:spec.Type,pos:spec.Type.Pos(),end:spec.Type.End()}
+			original:=typedIRLocalGenericRHSSource{rhs:spec.Type,pos:spec.Type.Pos(),end:spec.Type.End(),params:spec.TypeParams}
+			for _,field:=range spec.TypeParams.List{
+				if field==nil||field.Type==nil{continue}
+				original.constraints=append(original.constraints,typedIRLocalGenericConstraintSource{field:field,expr:field.Type,pos:field.Type.Pos(),end:field.Type.End()})
+			}
+			p.typedIRLocalGenericRHS[spec]=original
 		}
 	}
 	// The shared lexical-storage plan uses each actual checked file version:
