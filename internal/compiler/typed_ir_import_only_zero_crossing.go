@@ -164,6 +164,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     add("stock.errorWrapping",s.errorWrapping)
     add("stock.noopStartup",s.noopStartup)
     add("stock.iterStartup",s.iterStartup)
+    add("stock.flagBool",s.flagBool)
     add("stock.pushIter",s.pushIter)
     add("stock.sorts",s.sorts)
     add("stock.order",s.order)
