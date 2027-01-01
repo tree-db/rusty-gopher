@@ -301,7 +301,9 @@ func TestTypedIRLocalGenericDeclarationOrdinary(t *testing.T){
   b,err:=prepareTypedIRReachableFunctions(p)
   if err!=nil||b==nil{t.Fatal("untouched fixture graph",err)}
   err=lowerTypedIRInstances(p,b)
-  const downstream="main.go:113:2: typed IR: typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"
+  // The range physical-metadata feature advances this untouched program
+  // to the independent concrete local generic family demand in F.
+  const downstream="main.go:73:14: typed IR: generic local type with its own type parameters is not yet lowered: T"
   if err==nil||!strings.HasSuffix(err.Error(),downstream){t.Fatal("different untouched fixture downstream lowering result",err)}
   t.Log("LOCAL_GENERIC_DECLARATION_ORIGINAL_LOWER_STOP",err)
  })
