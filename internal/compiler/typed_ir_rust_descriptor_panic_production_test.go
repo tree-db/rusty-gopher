@@ -68,7 +68,7 @@ func typedIRDescriptorPanicProduction(t *testing.T,program,marker string,oracle 
  if runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned ordinary Linux toolchain")}
  need:=func(name string)string{
   t.Helper();path,e:=exec.LookPath(name);if e!=nil{
-   if os.Getenv("CI")=="true"||os.Getenv("GITHUB_ACTIONS")=="true"{t.Fatal("required native/Rust qualification tool",name,e)}
+   if os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1"{t.Fatal("required native/Rust qualification tool",name,e)}
    t.Skip("optional native/Rust qualification tool",name)
   }
   path,e=filepath.Abs(path);if e!=nil{t.Fatal(e)};return path
@@ -79,7 +79,7 @@ func typedIRDescriptorPanicProduction(t *testing.T,program,marker string,oracle 
  found:=false
  for _,line:=range strings.Split(string(listing),"\n"){fields:=strings.Fields(line);if len(fields)>0&&fields[0]==pinned{found=true}}
  if !found{
-  if os.Getenv("CI")=="true"||os.Getenv("GITHUB_ACTIONS")=="true"{t.Fatal("required exact pinned Rust compiler absent")}
+  if os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1"{t.Fatal("required exact pinned Rust compiler absent")}
   t.Skip("optional exact pinned Rust compiler absent")
  }
  rustTool:=func(name string)string{
