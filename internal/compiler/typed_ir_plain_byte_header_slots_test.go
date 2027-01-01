@@ -178,15 +178,39 @@ func TestTypedIRPlainByteHeaderNativeAliasParity(t *testing.T){
     e.fn=view
     if !prepareTypedIRPlainByteHeaderSlots(e).owns(p,view,view.Params[0]){t.Fatal("actual alias fixture did not qualify its private header")}
     name:=e.local(view.Params[0])
+    // Join the actual selected IR Store and every Load to their own
+    // physical direct fallback spelling. The ordinary unhandled store
+    // path consumes the already sampled value as t_N.clone(), whereas
+    // the original Place memory handler spelled (t_N).clone().
+    storeRow:=""
+    loadRows:=[]string{}
+    for _,block:=range view.Blocks{
+        for _,i:=range block.Instrs{
+            if len(i.Places)!=1||i.Places[0]==0||int(i.Places[0])>=len(view.Places){continue}
+            place:=view.Places[i.Places[0]]
+            if place.Kind!=IRPlaceSymbol||place.Symbol!=view.Params[0]{continue}
+            switch i.Op{
+            case IRStore:
+                if storeRow!=""||len(i.Inputs)!=1||len(i.Results)!=0{t.Fatal("different actual alias header Store")}
+                storeRow=name+" = "+e.value(i.Inputs[0])+".clone();\n"
+            case IRLoad:
+                if len(i.Results)!=1||len(i.Inputs)!=0{t.Fatal("different actual alias header Load")}
+                loadRows=append(loadRows,e.value(i.Results[0])+" = "+name+".clone();\n")
+            default:t.Fatal("different actual alias header place use")
+            }
+        }
+    }
+    if storeRow==""||len(loadRows)==0{t.Fatal("missing exact actual alias header rebind or loads")}
     e.fn=addressed
     if prepareTypedIRPlainByteHeaderSlots(e).owns(p,addressed,addressed.Params[0]){t.Fatal("actual addressed alias fixture acquired native header")}
     addressedName:=e.local(addressed.Params[0])
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual alias fixture emitter",err)}
     body:=string(p.Compiler.files["src/go/main.rs"])
     if strings.Contains(body,"let mut "+name+" = crate::go_memory::Place::new("+name+");")||
-        !strings.Contains(body,name+" = (")||!strings.Contains(body,name+".clone()")||
-        !strings.Contains(body,"let mut "+addressedName+" = crate::go_memory::Place::new("+addressedName+");"){
-        t.Fatal("alias fixture failed actual private rebind or addressed fallback emission")
+        strings.Count(body,storeRow)!=1||
+        strings.Count(body,"let mut "+addressedName+" = crate::go_memory::Place::new("+addressedName+");")!=1{
+        t.Fatal("alias fixture failed exact private IR Store or addressed fallback emission",storeRow)
     }
+    for _,row:=range loadRows{if strings.Count(body,row)!=1{t.Fatal("different actual private header IR Load emission",row)}}
     typedIRNumericProductionParityExactSourceFirst(t,"example.invalid/plain-byte-header-alias",func(*testing.T)string{return typedIRPlainByteHeaderAliasSource},"","4 5 2 3 41 41\n90 90\n7 7 7 true\ntrue true true 0 0\nfalse false true 0 0\n66 12\n")
 }
