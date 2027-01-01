@@ -107,3 +107,93 @@ func TestTypedIRPlainScalarSlotsNativeParity(t *testing.T){
 	typedIRNumericProductionParityExactSourceFirst(t,"example.invalid/native-local-scalar-proof",
 		func(*testing.T)string{return typedIRPlainScalarSlotsFixture},"","30 8\n")
 }
+
+func TestTypedIRPlainScalarSlotsGenericFramesKeepOldAsset(t *testing.T) {
+	const source=`package main
+func recycle[T any](s []T,limit int)[]T {
+ if cap(s)>limit{return nil}
+ full:=s[:cap(s)]
+ clear(full)
+ return full[:0]
+}
+func ordinary(s []int,limit int)int {
+ sum:=limit
+ for _,n:=range s{sum+=n}
+ return sum
+}
+func main(){
+ println(ordinary([]int{1,2},4))
+ a:=[]int{1,2};b:=[]byte{3,4}
+ println(len(recycle(a,2)),len(recycle(b,2)))
+}
+`
+	p:=typedIRStringIndexTestProgram(t,source)
+	q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
+	if err!=nil||q==nil||q.familyBindings==nil||q.familyBindings.Graph==nil{
+		t.Fatal("actual mixed generic and ordinary source",err)
+	}
+	e:=irRustEmitter{p:p,interfaces:q}
+	e.plainScalarEnabled=typedIRPlainScalarCommand(e)
+	if !e.plainScalarEnabled{t.Fatal("actual mixed ordinary command scope")}
+	type sample struct{f *IRFunction; sym IRSymbolID; val IRValueID; generic bool}
+	var samples []sample
+	genericCount,ordinaryCount:=0,0
+	b:=q.familyBindings
+	for _,f:=range p.Functions{
+		if f==nil||f.Decl==nil||f.Decl.Name==nil{continue}
+		name:=f.Decl.Name.Name
+		if name!="recycle"&&name!="ordinary"{continue}
+		inst:=b.Graph.Instance(f.Instance)
+		if inst==nil||inst.Decl!=f.Decl||b.functions[f.Instance]!=f.Symbol||len(f.Params)!=2{
+			t.Fatal("actual checked concrete function binding",name)
+		}
+		generic:=name=="recycle"
+		e.fn=f
+		param:=f.Params[1]
+		plan:=prepareTypedIRPlainScalarSlots(e)
+		if generic{
+			genericCount++
+			if len(inst.Args)!=1||plan!=nil{
+				t.Fatal("concrete generic instance acquired ordinary scalar storage",f.Instance)
+			}
+		}else{
+			ordinaryCount++
+			if len(inst.Args)!=0||plan==nil||!plan.owns(p,f,param){
+				t.Fatal("genuine ordinary peer lost native scalar storage")
+			}
+		}
+		var matched int
+		for _,block:=range f.Blocks{
+			for _,op:=range block.Instrs{
+				if op.Op==IRLoad&&len(op.Places)==1&&len(op.Results)==1&&
+					f.Places[op.Places[0]].Kind==IRPlaceSymbol&&f.Places[op.Places[0]].Symbol==param{
+					matched++
+					samples=append(samples,sample{f,param,op.Results[0],generic})
+				}
+			}
+		}
+		if matched==0{t.Fatal("missing real sampled scalar formal",name)}
+	}
+	if genericCount!=2||ordinaryCount!=1{t.Fatal("different actual concrete frame census",genericCount,ordinaryCount)}
+	if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual ordinary mixed emission",err)}
+	rust:=string(p.Compiler.files["src/go/main.rs"])
+	for _,row:=range samples{
+		e.fn=row.f
+		marker:="pub fn "+e.unqualified(row.f.Symbol)+"("
+		if strings.Count(rust,marker)!=1{t.Fatal("missing unique actual emitted frame",marker)}
+		body:=rust[strings.Index(rust,marker):]
+		if next:=strings.Index(body[len(marker):],"\npub fn ");next>=0{body=body[:len(marker)+next]}
+		old:=e.value(row.val)+" = ("+e.local(row.sym)+").load();"
+		native:=e.value(row.val)+" = "+e.local(row.sym)+".clone();"
+		if row.generic{
+			if strings.Count(body,old)!=1||strings.Contains(body,native){
+				t.Fatal("existing generic sampled scalar slot spelling changed",old)
+			}
+		}else if strings.Count(body,native)!=1||strings.Contains(body,old){
+			t.Fatal("actual ordinary peer did not retain the scalar fast path",native)
+		}
+	}
+	if string(p.Compiler.files["src/go_memory.rs"])!=genericMemoryRuntime{
+		t.Fatal("generic plus ordinary scalar-only proof changed the historical memory runtime")
+	}
+}

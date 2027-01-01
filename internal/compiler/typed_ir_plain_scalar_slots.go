@@ -75,6 +75,31 @@ func prepareTypedIRPlainScalarSlots(e irRustEmitter) *typedIRPlainScalarSlots {
 		e.functionHasDefer()||!e.memoryUsesPlaces(){
 		return nil
 	}
+	// Generic concrete frames have independent physical source/slot
+	// ownership witnesses. Keep their exact ordinary storage spelling;
+	// a concrete scalar type alone is not permission to reinterpret the
+	// generic instance's slot. Bind the real final checked graph, not a
+	// synthesized origin or a textual specialization name.
+	q:=e.interfaces
+	if q==nil||q.program!=p||q.inventoryPending||q.familyBindings==nil||
+		q.familyBindings.Program!=p||q.familyBindings.Graph==nil{
+		return nil
+	}
+	b:=q.familyBindings
+	inst:=b.Graph.Instance(f.Instance)
+	if inst==nil||inst.ID!=f.Instance||inst.External||inst.InitOwner||
+		inst.Origin==nil||inst.Signature==nil||inst.Decl!=f.Decl||
+		inst.Package==nil||inst.Package.Info==nil||inst.Package!=p.SourcePackage(f.Package)||
+		f.Decl.Name==nil||inst.Package.Info.Defs[f.Decl.Name]!=inst.Origin||
+		b.functions[f.Instance]!=f.Symbol||f.Symbol==0||int(f.Symbol)>=len(p.Symbols)||
+		p.Symbols[f.Symbol].Object!=inst.Origin||len(inst.Args)!=0{
+		return nil
+	}
+	originSig,ok:=inst.Origin.Type().(*types.Signature)
+	if !ok||(originSig.TypeParams()!=nil&&originSig.TypeParams().Len()!=0)||
+		(originSig.RecvTypeParams()!=nil&&originSig.RecvTypeParams().Len()!=0){
+		return nil
+	}
 	// Restrict the first implementation to actual basic integers/bools,
 	// neither nominal/uintptr nor any recursively reference-bearing value.
 	candidates:=map[IRSymbolID]bool{}
