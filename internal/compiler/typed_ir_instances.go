@@ -45,6 +45,7 @@ type typedIRInstanceGraph struct {
 	// A nil plan preserves ordinary reachability behavior.
 	manualPlan *typedIRManualPlan
 	selectedSourceProgram *IRProgram // immutable checked original plan; no foreign callable admission
+	localGenericProgram *IRProgram // only explicitly admitted actual ordinary source program
 	localResourceCallbacks []typedIRManualLocalResourceCallbackRoot // original owned source edges, not invented IR calls
 	order []*Package
 	packages map[*types.Package]*Package
@@ -99,6 +100,19 @@ func buildTypedIRInstanceGraphWithOrdinaryProgram(order []*Package,roots []typed
 // Only the explicitly private, non-emitting focused diagnostic scope
 // can build this separate single-root graph with no startup expansion.
 func buildTypedIRInstanceGraphWithFocusedLocal(order []*Package,roots []typedIRRoot,manual *typedIRManualPlan,sourceProgram *IRProgram,cut *typedIROwnedV11GraphObservation,ordinaryProgram *IRProgram,focused *typedIRArchiveFocusLocalScope)(*typedIRInstanceGraph,error) {
+ return buildTypedIRInstanceGraphWithLocalGenericProgram(order,roots,manual,sourceProgram,cut,ordinaryProgram,focused,nil)
+}
+
+// Only the actual ordinary source preparation route supplies the local
+// concrete-family program; old source/diagnostic graph APIs retain the
+// existing refusal for raw generic-local physical demand.
+func buildTypedIRInstanceGraphWithLocalGenericProgram(order []*Package,roots []typedIRRoot,manual *typedIRManualPlan,sourceProgram *IRProgram,cut *typedIROwnedV11GraphObservation,ordinaryProgram *IRProgram,focused *typedIRArchiveFocusLocalScope,localGenericProgram *IRProgram)(*typedIRInstanceGraph,error) {
+ if localGenericProgram!=nil{
+  if manual!=nil||sourceProgram!=nil||cut!=nil||focused!=nil||localGenericProgram.exampleSourceProofMode||localGenericProgram.exampleSourceRoot!=nil||
+     localGenericProgram.Entry==0||!typedIRLocalGenericDeclarationOrdinary(localGenericProgram){return nil,fmt.Errorf("different ordinary local generic family source program")}
+  if len(order)!=len(localGenericProgram.InitPackages){return nil,fmt.Errorf("different complete ordinary local generic package order")}
+  for j,id:=range localGenericProgram.InitPackages{if order[j]==nil||localGenericProgram.SourcePackage(id)!=order[j]{return nil,fmt.Errorf("different actual local generic source owner order")}}
+ }
  if focused!=nil&&(manual!=nil||sourceProgram!=nil||cut!=nil||ordinaryProgram!=nil||!focused.matches(order,roots)){
   return nil,fmt.Errorf("different actual private focused local body diagnostic graph")
  }
@@ -192,7 +206,7 @@ func buildTypedIRInstanceGraphWithFocusedLocal(order []*Package,roots []typedIRR
 		return nil,fmt.Errorf("instance graph: different actual manual source plan")
 	}
 	q:=&typedIRInstanceGraph{
-		context:types.NewContext(),manualPlan:manual,selectedSourceProgram:sourceProgram,archiveCutObservation:cut,constantEarlyReturnProgram:ordinaryProgram,order:append([]*Package(nil),order...),
+		context:types.NewContext(),manualPlan:manual,selectedSourceProgram:sourceProgram,localGenericProgram:localGenericProgram,archiveCutObservation:cut,constantEarlyReturnProgram:ordinaryProgram,order:append([]*Package(nil),order...),
 		packages:map[*types.Package]*Package{},decls:map[*types.Func]typedIRDeclaration{},
 		byOrigin:map[*types.Func][]IRInstanceID{},initOwners:map[*types.Package]IRInstanceID{},
 		refs:map[IRInstanceID]map[ast.Expr]typedIRCallableRef{},closureIDs:map[IRInstanceID]map[*ast.FuncLit]IRClosureID{},rangeIDs:map[IRInstanceID]map[*ast.RangeStmt]IRClosureID{},
@@ -667,6 +681,11 @@ func(q *typedIRInstanceGraph) intern(fn *types.Func,args []types.Type)(IRInstanc
 	}
 	d,local:=q.decls[origin]
 	sub:=q.substitution(d.decl,bindings)
+	if q.localGenericProgram!=nil&&local&&d.p!=nil&&d.decl!=nil&&len(bindings)!=0{
+		for _,source:=range d.p.typedIRLocalGenericRHS{if source.declaration==d.decl&&source.bodyReceipt!=nil{
+			sub.localGenericProgram=q.localGenericProgram;sub.localGenericPackage=d.p;break
+		}}
+	}
 	var concrete *types.Signature
 	if nr==0 && nf!=0 {
 		// Use the Go checker itself to instantiate and validate constraints;
@@ -709,6 +728,13 @@ type typedIRSubstitution struct {
 	templateLocalOwners map[*types.TypeName]*ast.FuncDecl
 	interfaceMethodOrigins map[*types.Func]*types.Func
 	owner *ast.FuncDecl // exact template declaration; memo belongs to one concrete instance
+	localGenericProgram *IRProgram
+	localGenericPackage *Package
+	localGenericBody *typedIRLocalGenericBodyReceipt
+	localGenericFamilies []typedIRConcreteLocalGenericFamily
+	localGenericActive map[*types.Named]bool
+	localGenericUnderlying bool
+	localGenericDepth int
 }
 func newTypedIRSubstitution(ctx *types.Context,mapOf map[*types.TypeParam]types.Type)*typedIRSubstitution {
 	if ctx==nil {ctx=types.NewContext()}
@@ -731,6 +757,20 @@ func(q *typedIRInstanceGraph) interfaceMethodOrigin(fn *types.Func)*types.Func{
 }
 func(s *typedIRSubstitution) Type(t types.Type)(types.Type,error) {
 	if t==nil {return nil,fmt.Errorf("missing Go type")}
+	if s.localGenericProgram!=nil{
+		// Rejoin the original body before any later memoized type can carry
+		// a materialized family. Copied aliases/Types cannot renew custody.
+		if s.localGenericDepth==0&&s.localGenericBody!=nil&&!s.localGenericBody.current(s.localGenericPackage,s.owner){
+			return nil,fmt.Errorf("different original local generic family source")
+		}
+		s.localGenericDepth++
+		defer func(){s.localGenericDepth--}()
+		// Resolve checked own generic families before any generic memo hit.
+		if n,ok:=types.Unalias(t).(*types.Named);ok&&n!=nil&&n.Origin()!=nil&&n.Origin().Obj()!=nil&&
+			s.templateLocalOwners[n.Origin().Obj()]!=nil&&typedIRParamLen(n.TypeParams())!=0{
+			return s.checkedLocalGenericFamily(n)
+		}
+	}
 	if x:=s.memo[t];x!=nil {return x,nil}
 	// An alias of an owned local nominal must reuse the same concrete
 	// placeholder/memo, including during recursive underlying expansion.
