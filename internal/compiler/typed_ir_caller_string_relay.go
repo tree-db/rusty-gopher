@@ -59,7 +59,7 @@ func typedIRCallerStringRelayFrame(e irRustEmitter) (*Package, *typedIRInstance,
 		p.Compiler.typedIRReadableLocals || p.Compiler.typedIRReadableModules || p.Compiler.heapProfileName != "" || p.Compiler.heapClasses != "" ||
 		q.program != p || q.inventoryPending || q.nativeReturnBuilding || q.processStreams != nil || q.familyBindings == nil || q.familyBindings.Program != p ||
 		q.familyBindings.Graph == nil || q.stock == nil || !q.stock.matches(p, q) || q.stock.bindings != q.familyBindings || len(p.Functions) > 128 ||
-		e.identityPaths != nil || e.projectedArrayReads != nil || e.byteRegion != nil || e.byteSkip != nil || e.recoverInterfaceEmission != nil ||
+		e.identityPaths != nil || e.projectedArrayReads != nil || e.byteRegion != nil || e.byteSkip != nil || (e.byteCapture != nil && e.byteCapture.owner == f) || e.recoverInterfaceEmission != nil ||
 		e.readonlyPointerFormals != nil || e.privatePointerLocals != nil || e.privateCallableLocals != nil || e.localTemplate != nil ||
 		e.readableSSA != nil || e.readableSlots != nil || e.sharedPointers != nil || e.frozenArrays != nil || e.sharedScalarArrays != nil ||
 		e.recursiveSlices != nil || e.recursiveCallables != nil || e.complexScalars || e.recoverPlan != nil || e.fmtRecovery != nil || e.negativeShift != nil ||
