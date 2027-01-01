@@ -49,6 +49,20 @@ func main(){
  n:=read[int](c); println(n)
 }
 `,true,"caught true\nbefore\nafter leaf\ncaught false\n31\n"},
+  {"mixed-unrelated-member",`package main
+type Marker struct{ read int }
+type OtherMarker struct{ read int }
+func invoke(f func()) { defer func(){println("caught",recover()!=nil)}(); f() }
+func read[T any](v any) T { return v.(T) }
+func main(){
+ var a any = true
+ var b any = 17
+ var c any = 31
+ invoke(func(){read[int](a)})
+ invoke(func(){println("before"); read[int](b); println("after leaf")})
+ n:=read[int](c); println(n)
+}
+`,true,"caught true\nbefore\nafter leaf\ncaught false\n31\n"},
   {"mixed-nested",`package main
 func invoke(f func()) { defer func(){println("caught",recover()!=nil)}(); f() }
 func read[T any](v any) T { return v.(T) }
@@ -296,6 +310,24 @@ func TestTypedIRCompleteMixedPartitionCentralSource(t *testing.T){
     if r==nil||edge==nil||edge.target!=r.leaf||at.owner!=owner||plan.transparent.callers[owner]==nil{t.Fatal("different exact ordinary transfer")}
     if _,owned:=plan.transparent.callers[owner].operations[at];owned{t.Fatal("ordinary IRCall hidden from central call roster")}
    }
+   if c.name=="mixed-unrelated-member"&&layout=="default"{
+    pkg:=p.SourcePackage(owner.Package)
+    var members []*ast.Ident
+    for _,file:=range pkg.Files{ast.Inspect(file,func(node ast.Node)bool{
+     id,ok:=node.(*ast.Ident);if !ok||id.Name!="read"{return true}
+     v,ok:=pkg.Info.Defs[id].(*types.Var)
+     if ok&&v!=nil&&v.IsField(){members=append(members,id)}
+     return true
+    })}
+    if len(members)!=2||pkg.Info.Defs[members[0]]==pkg.Info.Defs[members[1]]{t.Fatal("actual independent same-name struct fields")}
+    for _,id:=range members{if !typedIRRecoverCurrentStructMemberDef(p,pkg,id,pkg.Info.Defs[id]){t.Fatal("actual same-name nonlexical field rejected")}}
+    a,b:=members[0],members[1];original:=pkg.Info.Defs[a]
+    pkg.Info.Defs[a]=pkg.Info.Defs[b]
+    if typedIRRecoverCurrentStructMemberDef(p,pkg,a,pkg.Info.Defs[a])||plan.formals.current(p,q)||plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("copied same-name member acquired lexical source authority")}
+    pkg.Info.Defs[a]=original
+    if !typedIRRecoverCurrentStructMemberDef(p,pkg,a,original)||!plan.formals.current(p,q)||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil||verifyTypedIR(p)!=nil{t.Fatal("actual same-name member restored")}
+    t.Log("EXACT_CENTRAL_MIXED_UNRELATED_MEMBER_DEF_RESTORED")
+   }
    if c.name=="mixed-assigned"&&layout=="default"{
     var ordinary *typedIRRecoverMixedAssignedReceipt
     for _,r:=range plan.formals.mixedAssigned{ordinary=r}
@@ -372,6 +404,13 @@ func TestTypedIRCompleteMixedPartitionCentralSource(t *testing.T){
     restoreCaptured:=typedIRRecoverMixedCloneLiteral(t,pkg,&capturedBinding.Values[0])
     if typedIRRecoverCurrentScalarConstant(p,pkg,capturedBinding.Values[0]){t.Fatal("borrowed captured initializer acquired independent constant proof")}
     originalRefused();restoreCaptured();originalRestore()
+    var callback *ast.FuncLit
+    for _,captured:=range plan.formals.captured{callback=captured.literal;break}
+    if callback==nil||callback.Type==nil||callback.Type.Params==nil||len(callback.Type.Params.List)!=0{t.Fatal("actual zero-argument captured callback")}
+    oldCallbackType:=callback.Type
+    borrowedCallbackType:=*oldCallbackType;callback.Type=&borrowedCallbackType
+    originalRefused();callback.Type=oldCallbackType;originalRestore()
+    t.Log("EXACT_CENTRAL_MIXED_TRANSFERRED_CALLBACK_SIGNATURE_RESTORED")
     t.Log("EXACT_CENTRAL_MIXED_ORIGINAL_INITIALIZER_AND_LEAF_SIGNATURE_RESTORED")
     formalType,fo:=ast.Unparen(leaf.owner.Decl.Type.Params.List[0].Type).(*ast.Ident)
     resultType,ro:=ast.Unparen(leaf.owner.Decl.Type.Results.List[0].Type).(*ast.Ident)
@@ -612,5 +651,5 @@ func TestTypedIRCompleteMixedPartitionProductionParity(t *testing.T){
    })
   })
  }
- if count!=7{t.Fatal("different complete mixed parity fixture roster",count)}
+ if count!=8{t.Fatal("different complete mixed parity fixture roster",count)}
 }

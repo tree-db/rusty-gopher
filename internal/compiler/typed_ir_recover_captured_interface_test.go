@@ -856,6 +856,11 @@ func TestTypedIRCapturedDormantMethodCopiedIdentity(t *testing.T){
  source.Info.Uses[recv]=otherNamed.Obj();reject();source.Info.Uses[recv]=oldUse;restore()
  tv,ok:=source.Info.Types[recv];if !ok||!tv.IsType(){t.Fatal("missing actual receiver type")}
  delete(source.Info.Types,recv);reject();source.Info.Types[recv]=tv;restore()
+ if decl.Type==nil||decl.Type.Params==nil||len(decl.Type.Params.List)!=1{t.Fatal("actual dormant method parameter")}
+ parameter,ok:=ast.Unparen(decl.Type.Params.List[0].Type).(*ast.Ident)
+ if !ok||parameter.Name!="int"{t.Fatal("actual dormant scalar method signature")}
+ parameter.Name="any";reject();parameter.Name="int";restore()
+ t.Log("EXACT_CAPTURED_DORMANT_METHOD_SIGNATURE_SOURCE_RESTORED")
  // Complete paired checked metadata retarget: two actual methods on
  // the same receiver, or the same-name/signature on different receivers.
  var sibling *types.Func

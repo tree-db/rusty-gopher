@@ -150,6 +150,18 @@ func typedIRRecoverBuiltinSource(p *IRProgram,f *IRFunction,i IRInstr,obj types.
 // A zero-capture literal may use a specialized formation token only
 // when its unique actual source and IR value are consumed by its own
 // zero-argument direct defer. No normal callable value escapes.
+// A recovery transfer and a deferred observer share the same exact
+// zero-argument ordinary literal signature source, independently of
+// capture/effect ownership. The cached closure graph is not source.
+func typedIRRecoverCurrentZeroCallbackSource(p *IRProgram,pkg *Package,literal *ast.FuncLit,sig types.Type)bool{
+ if p==nil||pkg==nil||pkg.Info==nil||literal==nil||literal.Type==nil||literal.Type.Params==nil||
+    !typedIRRecoverCallable(sig)||len(literal.Type.Params.List)!=0||
+    (literal.Type.Results!=nil&&len(literal.Type.Results.List)!=0)||
+    !typedIRRecoverCurrentSourceRole(p,pkg,literal.Type){return false}
+ current,known:=pkg.Info.Types[literal]
+ return known&&current.IsValue()&&typedIRRecoverTransparentSame(current.Type,sig)
+}
+
 func typedIRRecoverLiteralBinding(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,form,reg typedIRRecoverSite,i,d IRInstr)(typedIRRecoverLiteral,bool){
  bad:=typedIRRecoverLiteral{}
  if q==nil||q.familyBindings==nil||q.familyBindings.Program!=p||q.familyBindings.Graph==nil||
@@ -162,11 +174,7 @@ func typedIRRecoverLiteralBinding(p *IRProgram,q *typedIRInterfacePlanner,f *IRF
     c.Instance!=f.Instance||i.Instance!=f.Instance||target.Instance!=f.Instance||target.Closure!=c.ID||
     target.Decl!=nil||target.Body!=c.Literal.Body||len(c.Captures)!=0||len(target.Captures)!=0||
     len(target.Params)!=0||len(target.Results)!=0||target.Receiver!=0||target.RangeDeferOwner!=0||
-    !typedIRRecoverCallable(c.Signature)||c.Literal.Type==nil||c.Literal.Type.Params==nil||
-    len(c.Literal.Type.Params.List)!=0||(c.Literal.Type.Results!=nil&&len(c.Literal.Type.Results.List)!=0)||
-    !typedIRRecoverCurrentSourceRole(p,c.Package,c.Literal.Type){return bad,false}
- current,known:=c.Package.Info.Types[c.Literal]
- if !known||!current.IsValue()||!typedIRRecoverTransparentSame(current.Type,c.Signature){return bad,false}
+    !typedIRRecoverCurrentZeroCallbackSource(p,c.Package,c.Literal,c.Signature){return bad,false}
  actual,err:=q.familyBindings.ClosureSymbol(c.ID);if err!=nil||actual!=target.Symbol{return bad,false}
  count:=0
  ast.Inspect(f.Body,func(n ast.Node)bool{

@@ -89,6 +89,11 @@ func TestTypedIROrdinaryLiteralNestedQueueCopied(t *testing.T){
   if _,handled,err:=e.recoverInstruction(typedIRRecoverFormalAt(proof.owner,proof.formation));!handled||err==nil{t.Fatal("stale emitter accepted changed nested queue")}
  }
  restore:=func(){t.Helper();if verifyTypedIR(p)!=nil||!plan.formals.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual original nested queue not restored")}}
+ if proof.literal==nil||proof.literal.Type==nil||proof.literal.Type.Params==nil||len(proof.literal.Type.Params.List)!=0{t.Fatal("actual ordinary callback signature")}
+ originalType:=proof.literal.Type
+ borrowedType:=*originalType;proof.literal.Type=&borrowedType
+ check();proof.literal.Type=originalType;restore()
+ t.Log("EXACT_ORDINARY_TRANSFERRED_CALLBACK_SIGNATURE_RESTORED")
  reg:=proof.registration
  op:=typedIRRecoverFormalAt(reg.owner,reg)
  if op.Op!=IRDefer||len(op.Inputs)!=1||reg.index==0{t.Fatal("missing actual sampled registration")}

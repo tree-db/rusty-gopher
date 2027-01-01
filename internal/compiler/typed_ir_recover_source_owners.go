@@ -88,15 +88,25 @@ func typedIRRecoverIndexSourceNodes(r *typedIRRecoverSourceFile,live ast.Node,pa
  return true
 }
 
-// Capture only programs with an actual original checked recover use, the
-// existing recovery trigger. Do not incur parser/AST snapshot costs in programs
-// with no possibility of this recovery proof. No file is qualified by capture.
+// Capture programs with an actual original checked recover use or an
+// actual generic type-parameter assertion occurrence, whose standalone
+// shared leaf source proof is also used without a recovery plan. This
+// is source custody only; the actual recovery trigger remains unchanged.
+// No file acquires lowering/emit authority by capture.
 func typedIRRecoverCaptureOriginalSourceOwners(p *IRProgram){
  if p==nil||p.Compiler==nil||p.Compiler.fs==nil||p.recoverSourceOwners!=nil{return}
  trigger:=false
  for _,row:=range p.Packages[1:]{
   if row.Source==nil||row.Source.Info==nil{continue}
   for _,obj:=range row.Source.Info.Uses{if obj==types.Universe.Lookup("recover"){trigger=true;break}}
+  if !trigger{
+   for expr,tv:=range row.Source.Info.Types{
+    assertion,ok:=expr.(*ast.TypeAssertExpr)
+    if !ok||assertion==nil||assertion.Type==nil||!tv.IsValue(){continue}
+    target,known:=row.Source.Info.Types[ast.Unparen(assertion.Type)]
+    if known&&target.IsType(){if parameter,ok:=target.Type.(*types.TypeParam);ok&&parameter!=nil{trigger=true;break}}
+   }
+  }
  }
  if !trigger{return}
  cache:=&typedIRRecoverSourceOwners{p,map[IRFileID]*typedIRRecoverSourceFile{}}
@@ -185,12 +195,11 @@ func typedIRRecoverCurrentSourceRole(p *IRProgram,pkg *Package,node ast.Node)boo
  return ok&&r.current(node)
 }
 
-// Constant declarations may use inherited expressions, iota, other
-// constants, and types in any source file of the owner. Rejoin the whole
-// original checked source package when a non-Universe constant is reached;
-// this proves the entire declaration dependency syntax without a partial
-// evaluator or a second package checker on each emitted instruction.
-func typedIRRecoverOriginalConstantPackage(p *IRProgram,pkg *Package)bool{
+// A cached local checked declaration can depend on any original owner
+// file (aliases, embedded type constraints, inherited Const/iota, etc.).
+// Rejoin the entire original source package rather than invent a partial
+// dependency evaluator or a second package checker at each proof boundary.
+func typedIRRecoverOriginalDeclarationPackage(p *IRProgram,pkg *Package)bool{
  if p==nil||pkg==nil||pkg.Info==nil||pkg.Type==nil{return false}
  var owner *IRPackage
  for i:=1;i<len(p.Packages);i++{
@@ -209,6 +218,54 @@ func typedIRRecoverOriginalConstantPackage(p *IRProgram,pkg *Package)bool{
  // owner source files must still occupy their exact independent roster.
  return true
 }
+// Direct fresh type-expression checking still uses the old checked
+// package's local TypeName object graph. If the expression reaches a local
+// declared type (not a lexical type parameter or Universe name), rejoin
+// all original owner source declaration syntax and original checked uses.
+// This closes alias/embedded dependency edits without following guessed
+// type-set expression forms or affecting foreign package policy.
+func typedIRRecoverOriginalLocalTypeDependencies(p *IRProgram,pkg *Package,expr ast.Expr)bool{
+ if p==nil||pkg==nil||pkg.Type==nil||pkg.Info==nil||expr==nil{return false}
+ local,valid:=false,true
+ ast.Inspect(expr,func(node ast.Node)bool{
+  id,ok:=node.(*ast.Ident);if !ok{return valid}
+  name,ok:=pkg.Info.Uses[id].(*types.TypeName);if !ok{return valid}
+  if name==nil||!typedIRRecoverCapturedCurrentType(name.Type()){valid=false;return false}
+  if name.Pkg()!=pkg.Type{return valid}
+  if _,param:=name.Type().(*types.TypeParam);!param{local=true}
+  return valid
+ })
+ return valid&&(!local||typedIRRecoverOriginalDeclarationPackage(p,pkg))
+}
+
+// A dormant method is checked at its original declaration, not a
+// lexical function binding. Its receiver and signature source roles
+// are enough for identity; an unused method body is not inspected here.
+func typedIRRecoverCurrentMethodSource(p *IRProgram,pkg *Package,decl *ast.FuncDecl,method *types.Func,sig *types.Signature)bool{
+ if p==nil||pkg==nil||pkg.Info==nil||pkg.Type==nil||decl==nil||decl.Name==nil||decl.Recv==nil||decl.Type==nil||
+    method==nil||sig==nil||method.Type()!=sig||method.Pkg()!=pkg.Type||sig.Recv()==nil||
+    pkg.Info.Defs[decl.Name]!=method||pkg.Info.Uses[decl.Name]!=nil||decl.Name.Name!=method.Name()||decl.Name.Pos()!=method.Pos(){return false}
+ return typedIRRecoverCurrentSourceRole(p,pkg,decl.Name)&&typedIRRecoverCurrentSourceRole(p,pkg,decl.Recv)&&
+  typedIRRecoverCurrentSourceRole(p,pkg,decl.Type)&&typedIRRecoverOriginalLocalTypeDependencies(p,pkg,decl.Type)
+}
+
+// A struct field is a checked definition, not a lexical scope binding.
+// Rejoin its exact original field-name occurrence and actual struct
+// member ownership; never exempt a generic origin or a borrowed Def.
+func typedIRRecoverCurrentStructMemberDef(p *IRProgram,pkg *Package,id *ast.Ident,object types.Object)bool{
+ v,ok:=object.(*types.Var)
+ if !ok||v==nil||!v.IsField()||v.Parent()!=nil||id==nil||pkg==nil||pkg.Info==nil||v.Pkg()!=pkg.Type||
+    v.Name()!=id.Name||v.Pos()!=id.Pos()||pkg.Info.Defs[id]!=v||pkg.Info.Uses[id]!=nil||!typedIRRecoverCurrentSourceRole(p,pkg,id){return false}
+ r,ok:=typedIRRecoverOriginalSourceFile(p,pkg,p.SpanNode(id).File);if !ok{return false}
+ occurrence,ok:=r.nodes[id];if !ok||len(occurrence.path)<3{return false}
+ steps:=occurrence.path;field,fok:=steps[len(steps)-1].parent.(*ast.Field)
+ list,lok:=steps[len(steps)-2].parent.(*ast.FieldList)
+ owner,ook:=steps[len(steps)-3].parent.(*ast.StructType)
+ if !fok||!lok||!ook||field==nil||list==nil||owner==nil||owner.Fields!=list{return false}
+ count:=0;for _,name:=range field.Names{if name==id{count++}}
+ return count==1&&r.current(field)
+}
+
 func typedIRRecoverOriginalConstantDependencies(p *IRProgram,pkg *Package,expr ast.Expr)bool{
  if p==nil||pkg==nil||pkg.Info==nil||pkg.Type==nil||expr==nil{return false}
  checkedPackage:=false
@@ -221,7 +278,7 @@ func typedIRRecoverOriginalConstantDependencies(p *IRProgram,pkg *Package,expr a
   if c.Pkg()==nil{return types.Universe.Lookup(c.Name())==c}
   if c.Pkg()!=pkg.Type{return false}
   if !checkedPackage{
-   if !typedIRRecoverOriginalConstantPackage(p,pkg){return false};checkedPackage=true
+   if !typedIRRecoverOriginalDeclarationPackage(p,pkg){return false};checkedPackage=true
   }
   if visited[c]{return true};visited[c]=true
   var def *ast.Ident

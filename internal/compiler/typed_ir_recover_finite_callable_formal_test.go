@@ -1,6 +1,7 @@
 package compiler
 
 import (
+ "bytes"
  "go/ast"
  "go/types"
  "os"
@@ -177,6 +178,18 @@ func alpha(){panic("alpha")}
 func quiet(){println("quiet")}
 func main(){observe(alpha,7);observe(quiet,11);println("done")}
 `
+// Both source-only focus and fresh hosted ordinary execution use the
+// exact same generated recovery source contract. The parity fixture
+// must not omit its mandatory source verifier.
+func typedIRRecoverBlankScalarFormalCheckMapped(t *testing.T,body []byte){
+ t.Helper()
+ for _,want:=range []string{
+  "crate::go_recover::RecoveryLiteral::formed()",
+  "crate::go_recover::observe_recovery(go_recovery)",
+  "crate::go_recover::recover_string_panic(",
+ }{if bytes.Count(body,[]byte(want))!=1{t.Fatal("different actual blank formal recovery source",want)}}
+ if bytes.Contains(body,[]byte("recover_nil_call")){t.Fatal("unexpected blank formal nil-call recovery")}
+}
 func TestTypedIRRecoverBlankScalarFormalSource(t *testing.T){
  t.Setenv("CGO_ENABLED","0")
  typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST")=="1")
@@ -205,6 +218,7 @@ func TestTypedIRRecoverBlankScalarFormalSource(t *testing.T){
   }
   if err=emitTypedIR(p,q);err!=nil{t.Fatal("ordinary blank scalar formal source emit",err)}
   if len(p.Compiler.files["src/main.rs"])==0||len(p.Compiler.files["src/go_recover.rs"])==0{t.Fatal("actual ordinary blank formal source output missing")}
+  typedIRRecoverBlankScalarFormalCheckMapped(t,p.Compiler.files["src/go/main.rs"])
   t.Log("EXACT_CURRENT_BLANK_SCALAR_FORMAL_SOURCE",layout)
  })}
 }
@@ -215,6 +229,9 @@ func TestTypedIRRecoverBlankScalarFormalProductionParity(t *testing.T){
   source:map[string]string{"go.mod":"module "+module+"\n\ngo 1.23\n","main.go":typedIRRecoverBlankScalarFormalSource},
   aliases:map[string]string{module:"blank_scalar_formal"},packages:map[string]string{"main.go":module},
   expectedExit:0,expectedStderr:"caught\nquiet\nnormal\ndone\n",
+  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+   for _,dir:=range []string{plain,readable}{typedIRRecoverBlankScalarFormalCheckMapped(t,readFile(dir,"src/go/main.rs"))}
+  },
  })
 }
 

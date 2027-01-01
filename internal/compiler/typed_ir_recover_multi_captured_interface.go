@@ -500,7 +500,9 @@ func typedIRRecoverMixedPartition(p *IRProgram,q *typedIRInterfacePlanner,observ
    if def!=nil{
     v:=reflect.ValueOf(def)
     if v.Kind()!=reflect.Ptr||v.IsNil()||use!=nil||def.Name()!=id.Name||def.Pos()!=id.Pos()||def.Pkg()!=pkg.Type||
-       def.Parent()==nil||def.Parent().Lookup(id.Name)!=def||used[id].owner!=nil{valid=false;return false}
+       used[id].owner!=nil{valid=false;return false}
+    if typedIRRecoverCurrentStructMemberDef(p,pkg,id,def){return true}
+    if def.Parent()==nil||def.Parent().Lookup(id.Name)!=def{valid=false;return false}
     return true
    }
    // Rejoin the lexical binding rather than trust a copied Uses entry

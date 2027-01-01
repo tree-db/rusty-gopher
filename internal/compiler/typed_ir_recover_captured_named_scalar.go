@@ -129,7 +129,7 @@ func typedIRRecoverCurrentTypeExpression(p *IRProgram,pkg *Package,expr ast.Expr
   }
   return valid
  })
- return valid
+ return valid&&typedIRRecoverOriginalLocalTypeDependencies(p,pkg,expr)
 }
 
 // Prove the actual named function's original source declaration and
@@ -199,7 +199,7 @@ func typedIRRecoverCurrentTypeParamConstraints(p *IRProgram,pkg *Package,decl *a
    if id,ok:=node.(*ast.Ident);ok&&fresh.Uses[id]!=pkg.Info.Uses[id]{sameUses=false}
    return sameUses
   })
-  if !sameUses{return false}
+  if !sameUses||!typedIRRecoverOriginalLocalTypeDependencies(p,pkg,expr){return false}
   // Direct interface constraints keep nominal identity. Shorthand
   // type terms are compared through their Go-checker implicit interface.
   checkedExpr,checkedKnown:=pkg.Info.Types[expr]
@@ -373,7 +373,7 @@ func typedIRRecoverCapturedDormantMethods(p *IRProgram,q *typedIRInterfacePlanne
     fd,ok:=raw.(*ast.FuncDecl)
     if !ok||fd.Name==nil||source.Info.Defs[fd.Name]!=fn{continue}
     if fd.Name.Name!=fn.Name()||!fd.Name.Pos().IsValid()||fd.Name.Pos()!=fn.Pos()||
-       fd.Recv==nil||len(fd.Recv.List)!=1{return false}
+       fd.Recv==nil||len(fd.Recv.List)!=1||!typedIRRecoverCurrentMethodSource(p,source,fd,fn,declared){return false}
     receiver,ok:=ast.Unparen(fd.Recv.List[0].Type).(*ast.Ident)
     if !ok||receiver==nil||receiver.Name!=n.Obj().Name()||!receiver.Pos().IsValid()||source.Info.Uses[receiver]!=n.Obj(){return false}
     tv,known:=source.Info.Types[receiver]

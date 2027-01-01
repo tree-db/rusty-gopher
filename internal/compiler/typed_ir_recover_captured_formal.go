@@ -69,7 +69,8 @@ func typedIRRecoverCapturedFormalCellProof(p *IRProgram,q *typedIRInterfacePlann
     target.Decl!=nil||target.Body!=literal.Body||target.Package!=f.Package||len(target.Captures)!=1||
     len(target.CapturedCells)!=0||!typedIRWorkerLocalCells(b,target){return fail()}
  closure:=b.Graph.Closure(target.Closure)
- if closure==nil||closure.Literal!=literal||closure.Range!=nil||closure.Parent!=0||len(closure.Captures)!=1{return fail()}
+ if closure==nil||closure.Literal!=literal||closure.Range!=nil||closure.Parent!=0||len(closure.Captures)!=1||
+    !typedIRRecoverCurrentZeroCallbackSource(p,pkg,literal,sig){return fail()}
  capture:=closure.Captures[0]
  declaration,ok:=capture.Declaration.(*ast.Ident)
  slot:=target.Captures[0]
