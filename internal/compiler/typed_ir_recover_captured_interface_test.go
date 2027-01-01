@@ -957,11 +957,30 @@ func main() {
 }
 `
 
+// This was already an admissible captured-only constant expression family;
+// the fresh expression checker must retain it, not replace it by a
+// literal-only grammar.
+const typedIRMultiCapturedInterfaceFolded=`package main
+func invoke(f func()) {
+    defer func(){ println("caught",recover()!=nil) }()
+    f()
+}
+func read[T any](v any) T { return v.(T) }
+func main() {
+    var a any = 8 + 9
+    invoke(func(){ println("be"+"fore"); x:=read[int](a); println(x) })
+    var b any = 16 + 1
+    invoke(func(){ read[bool](b) })
+    println("after")
+}
+`
+
 func TestTypedIRMultiCapturedInterfaceSource(t *testing.T){
  typedIRErrorsJoinRequireOrdinaryProfile(t,false)
  for _,row:=range []struct{name,source string}{
   {"forward",typedIRMultiCapturedInterfaceForward},
   {"reverse",typedIRMultiCapturedInterfaceReverse},
+  {"folded",typedIRMultiCapturedInterfaceFolded},
  }{for _,layout:=range []string{"default","readable"}{t.Run(row.name+"-"+layout,func(t *testing.T){
   p:=readableStraightActualSource(t,row.source)
   p.Compiler.typedIRReadableModules=layout=="readable";p.Compiler.typedIRReadableLocals=layout=="readable"
@@ -1016,6 +1035,21 @@ func TestTypedIRMultiCapturedInterfaceCopiedCustody(t *testing.T){
  for at,op:=range a.carrier.ownerData.operations{if op.Op==IRConst{if sample!=nil{t.Fatal("duplicate box sample")};sample=&at.owner.Blocks[at.block].Instrs[at.index]}}
  if sample==nil||sample.Constant==nil{t.Fatal("missing actual box sample")}
  oldConst:=sample.Constant;sample.Constant=constant.MakeInt64(19);check();sample.Constant=oldConst;restore()
+ // The live lexical initializer can change without changing the checked
+ // record, IR constant, span or any copied snapshot.
+ binding,ok:=a.carrier.binding.(*ast.ValueSpec)
+ if !ok||binding==nil||len(binding.Values)!=1{t.Fatal("actual captured-only initializer")}
+ literal,ok:=ast.Unparen(binding.Values[0]).(*ast.BasicLit)
+ if !ok||literal.Value!="17"{t.Fatal("actual captured-only direct literal")}
+ literal.Value="19";check();literal.Value="17";restore()
+ // A same-width spelling change must not borrow the cached explicit
+ // instantiated function reference or unchanged physical callee.
+ indexed,ok:=ast.Unparen(b.carrier.transfer.source.Fun).(*ast.IndexExpr)
+ if !ok{t.Fatal("actual captured-only explicit specialization")}
+ typeID,ok:=ast.Unparen(indexed.Index).(*ast.Ident)
+ if !ok||typeID.Name!="bool"{t.Fatal("actual captured-only bool specialization")}
+ typeID.Name="byte";check();typeID.Name="bool";restore()
+ t.Log("EXACT_CAPTURED_ONLY_LEXICAL_INITIALIZER_AND_TYPEARG_RESTORED")
  ops:=a.owner.Blocks[1].Instrs
  ai,az,bi,bz:=a.formation.index-4,a.transfer.index+1,b.formation.index-4,b.transfer.index+1
  if ai<0||az!=bi||bz>len(ops)||ai>=az||bi>=bz{t.Fatal("actual adjacent independent binding/transfer groups")}
@@ -1032,6 +1066,7 @@ func TestTypedIRMultiCapturedInterfaceProductionParity(t *testing.T){
  for _,row:=range []struct{name,source,stderr string}{
   {"forward",typedIRMultiCapturedInterfaceForward,"17\ncaught false\ncaught true\nafter\n"},
   {"reverse",typedIRMultiCapturedInterfaceReverse,"caught true\n17\ncaught false\nafter\n"},
+  {"folded",typedIRMultiCapturedInterfaceFolded,"before\n17\ncaught false\ncaught true\nafter\n"},
  }{t.Run(row.name,func(t *testing.T){
   module:="example.test/multi-captured-interface-"+row.name
   alias:="multi_captured_interface_"+row.name

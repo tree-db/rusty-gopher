@@ -72,9 +72,11 @@ func typedIRRecoverCapturedInterfaceCarrierMode(p *IRProgram,q *typedIRInterface
    var callee *IRFunction
    source,id,callee,yes=typedIRRecoverTransparentSourceCallCarrierMode(p,q,target,i,!multi,c.nonempty)
    if !yes{continue}
-   // Preserve the fresh named empty-any transfer and leaf checks on the old branch.
+   // The captured-only multi-cell branch must independently rejoin
+   // explicit checked specialization too, just like the mixed branch.
+   // Preserve the existing named empty-any requirement on the old single-cell path.
    nominalBox:=c.nonempty==nil&&!typedIRRecoverTransparentScalar(c.dynamic)
-   if nominalBox{
+   if nominalBox||multi{
     inst:=q.familyBindings.Graph.Instance(callee.Instance)
     if !typedIRRecoverCapturedNamedTransfer(p,pkg,source,id,inst,callee,i){return false}
    }
@@ -221,7 +223,7 @@ func typedIRRecoverCapturedInterfaceFrameEffects(p *IRProgram,q *typedIRInterfac
    tv,known:=pkg.Info.Types[arg]
    if !known||!typedIRRecoverCapturedCurrentType(tv.Type){return false}
    if tv.Value!=nil{
-    if op.Op!=IRConst||op.Constant==nil||op.Constant.Kind()!=tv.Value.Kind()||!constant.Compare(op.Constant,token.EQL,tv.Value){return false}
+    if !typedIRRecoverCurrentScalarConstant(p,pkg,arg)||op.Op!=IRConst||op.Constant==nil||op.Constant.Kind()!=tv.Value.Kind()||!constant.Compare(op.Constant,token.EQL,tv.Value){return false}
    }else{
     aid,ok:=ast.Unparen(arg).(*ast.Ident)
     if !ok||result==nil||pkg.Info.Uses[aid]!=result||seenResult[aid]||op.Op!=IRLoad||len(op.Places)!=1||

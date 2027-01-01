@@ -33,7 +33,7 @@ func typedIRRecoverMultiCapturedCellDataMode(p *IRProgram,q *typedIRInterfacePla
   anyTV,ok:=pkg.Info.Types[anyID];if !ok||!anyTV.IsType()||!typedIRRecoverTransparentSame(anyTV.Type,proof.object.Type()){return fail()}
  }
  rhs:=ast.Unparen(binding.Values[0]);tv,ok:=pkg.Info.Types[rhs]
- if !ok||!typedIRRecoverCapturedCurrentType(tv.Type)||tv.Value==nil||mixed&&!tv.IsValue(){return fail()}
+ if !ok||!typedIRRecoverCapturedCurrentType(tv.Type)||tv.Value==nil||!tv.IsValue()||!typedIRRecoverCurrentScalarConstant(p,pkg,rhs){return fail()}
  actual:=types.Default(tv.Type)
  if mixed{
   // Independent lexical sample, not paired checker/physical constant.
@@ -93,6 +93,33 @@ func typedIRRecoverMultiCapturedCellDataMode(p *IRProgram,q *typedIRInterfacePla
  }
  proof.carrier.binding=binding;proof.carrier.dynamic=actual
  return out,true
+}
+
+// Freshly type-check the current source constant at its original lexical
+// position. CheckExpr deliberately has no assignment context, so compare
+// defaulted types (the scalar prints/any boxes here default untyped
+// constants), the exact value, and all existing checked identifier
+// bindings. This preserves the admitted folded constant grammar without
+// an independent partial Go constant evaluator or a stale checker copy.
+func typedIRRecoverCurrentScalarConstant(p *IRProgram,pkg *Package,arg ast.Expr)bool{
+ if p==nil||p.Compiler==nil||p.Compiler.fs==nil||pkg==nil||pkg.Type==nil||pkg.Info==nil||arg==nil||
+    !arg.Pos().IsValid()||arg.End()<=arg.Pos()||p.Compiler.fs.File(arg.Pos())==nil{return false}
+ tv,known:=pkg.Info.Types[arg]
+ if !known||!tv.IsValue()||tv.Value==nil||tv.Value.Kind()==constant.Unknown||
+    !typedIRRecoverCapturedCurrentType(tv.Type)||!typedIRRecoverScalar(tv.Type){return false}
+ fresh:=&types.Info{Types:map[ast.Expr]types.TypeAndValue{},Uses:map[*ast.Ident]types.Object{}}
+ if err:=types.CheckExpr(p.Compiler.fs,pkg.Type,arg.Pos(),arg,fresh);err!=nil{return false}
+ actual,ok:=fresh.Types[arg]
+ if !ok||!actual.IsValue()||actual.Value==nil||actual.Value.Kind()!=tv.Value.Kind()||
+    !typedIRRecoverCapturedCurrentType(actual.Type)||!typedIRRecoverTransparentSame(types.Default(actual.Type),types.Default(tv.Type))||
+    !constant.Compare(actual.Value,token.EQL,tv.Value){return false}
+ valid:=true
+ ast.Inspect(arg,func(node ast.Node)bool{
+  id,ok:=node.(*ast.Ident)
+  if ok&&fresh.Uses[id]!=pkg.Info.Uses[id]{valid=false}
+  return valid
+ })
+ return valid
 }
 
 // Independently parse the supported direct scalar-print spelling. The
@@ -237,7 +264,7 @@ func(s *typedIRRecoverFormalPlan) completeMultiCapturedOwner(p *IRProgram,q *typ
      p.Symbols[op.Symbol].Kind!=IRSymbolBuiltin||!typedIRRecoverBuiltinSource(p,f,op,p.Symbols[op.Symbol].Object)||typedIRRecoverSourceCall(p,f,op,false)!=call{return false}
   expected:=make([]types.Type,len(op.Inputs))
   for n,arg:=range call.Args{
-   tv,ok:=pkg.Info.Types[arg];if !ok||tv.Value==nil||!typedIRRecoverMixedPrintConstant(pkg,arg){return false}
+   tv,ok:=pkg.Info.Types[arg];if !ok||tv.Value==nil||!typedIRRecoverCurrentScalarConstant(p,pkg,arg)||!typedIRRecoverMixedPrintConstant(pkg,arg){return false}
    v:=op.Inputs[n];expected[n]=typedIRRecoverFormalValue(p,f,v)
    def,ok:=typedIRRecoverFormalUniqueDef(f,v)
    if !ok||def.block!=1||def.index!=j-len(op.Inputs)+n||effects[def]||!typedIRRecoverFormalSoleUse(f,v,at){return false}

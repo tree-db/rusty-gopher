@@ -254,6 +254,23 @@ func TestTypedIRCompleteMixedPartitionCentralSource(t *testing.T){
      if !plan.formals.current(p,q)||!plan.transparent.current(p,q)||verifyTypedIR(p)!=nil{t.Fatal("mixed typednil source identity restore")}
     }
     t.Log("EXACT_CENTRAL_MIXED_CURRENT_COPIES_RESTORED")
+    // The captured closure's own source print is independently current,
+    // not just checker and physical copies with an unchanged span.
+    var before *ast.BasicLit
+    for _,captured:=range plan.formals.captured{
+     ast.Inspect(captured.target.Body,func(node ast.Node)bool{
+      if _,nested:=node.(*ast.FuncLit);nested{return false}
+      if lit,ok:=node.(*ast.BasicLit);ok&&lit.Kind==token.STRING&&lit.Value=="\"before\""{if before!=nil{t.Fatal("duplicate actual closure print")};before=lit}
+      return true
+     })
+    }
+    if before==nil{t.Fatal("actual captured closure print")}
+    oldBefore:=before.Value;before.Value="\"BEFORE\""
+    formalOK,transparentOK:=plan.formals.current(p,q),plan.transparent.current(p,q)
+    fresh:=prepareTypedIRRecover(p,q);before.Value=oldBefore
+    if formalOK||transparentOK||fresh!=nil{t.Fatal("same-width stale captured closure print admitted")}
+    if !plan.formals.current(p,q)||!plan.transparent.current(p,q)||verifyTypedIR(p)!=nil{t.Fatal("restored closure print refused")}
+    t.Log("EXACT_CENTRAL_MIXED_CAPTURE_PRINT_LEXICAL_RESTORED")
    }
    if c.name=="mixed-shadowed-owner-print"&&layout=="default"{
     var ordinary *typedIRRecoverMixedAssignedReceipt
