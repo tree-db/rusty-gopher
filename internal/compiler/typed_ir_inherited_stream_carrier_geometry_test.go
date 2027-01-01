@@ -14,25 +14,54 @@ import (
 // preparation; the privately observed geometry does not make it emit.
 func typedIRInheritedCarrierTestGraph(t *testing.T, root string, archive bool) (*IRProgram, *typedIRInstanceBindings, *typedIRDiagnosticPreInventoryProcessReport) {
 	t.Helper()
-	tx := &typedIRDiagnosticTxn{opts: typedIRDiagnosticOptions{Scope: "selected", StartupObligations: true}, root: root}
-	var reject *Reject
-	func() {
-		defer func() {
-			if x := recover(); x != nil {
-				r, ok := x.(Reject)
-				if !ok {
-					panic(x)
-				}
-				reject = &r
-			}
-		}()
-		_, err := loadTypedIRWithOrdinaryArchiveIntent(root, ".", "omit", "", "", "", false, nil, "", "", archive, tx)
-		if err != nil {
-			t.Fatal(err)
+	// loadTypedIRWithOrdinaryArchiveIntent is the source-only loader.
+	// Reproduce the actual ordinary graph preparation, initial lowering
+	// and first inventory call explicitly; do not fabricate a graph or
+	// expect the source-only loader to reach the ordinary interface gate.
+	privateOut, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := prepareTypedIRDiagnostics(root, filepath.Join(privateOut, "generated"), typedIRDiagnosticOptions{
+		Path: filepath.Join(privateOut, "report.json"), Scope: "selected", StartupObligations: true,
+	})
+	if err != nil || tx == nil {
+		t.Fatalf("different actual ordinary diagnostic transaction: %v", err)
+	}
+	p, err := loadTypedIRWithOrdinaryArchiveIntent(root, ".", "omit", "", "", "", false, nil, "", "", archive, tx)
+	if err != nil || p == nil || p.Entry == 0 || (p.archiveSource != nil) != archive {
+		t.Fatalf("different actual ordinary checked source root: %v", err)
+	}
+	tx.program = p
+	tx.manualReady = true
+	tx.stage = "graph"
+	b, err := prepareTypedIRReachableFunctions(p)
+	if err != nil || b == nil || b.Program != p || b.Graph == nil || b.Graph.expanded != len(b.Graph.instances) {
+		t.Fatalf("different actual ordinary concrete graph: %v", err)
+	}
+	tx.graphReady(b)
+	tx.stage = "lower"
+	if err = lowerTypedIRInstances(p, b); err != nil {
+		t.Fatal(err)
+	}
+	tx.stage = "interface"
+	inventory, err := collectTypedIRInterfaceInventory(p, b)
+	// This is the exact production opt-in observation hook on the
+	// same actual refusal; it cannot modify or retry the transaction.
+	tx.observeStartupPreInventoryResult(b, err)
+	want := "ordinary inherited stream cannot escape its direct discarded fmt.Fprintf source use"
+	if archive {
+		want = typedIRDiagnosticPreInventoryProcessGate
+	}
+	if err == nil || err.Error() != want || inventory != nil || tx.stage != "interface" || tx.program != p || tx.bindings != b || !tx.graphCurrent {
+		t.Fatalf("different actual preinventory ordinary refusal: %v", err)
+	}
+	// This in-memory observation has not invoked the ordinary publication
+	// or diagnostic report writers. Both actual destinations stay absent.
+	for _, path := range []string{tx.out, tx.opts.Path} {
+		if _, e := os.Lstat(path); !os.IsNotExist(e) {
+			t.Fatal("unexpected diagnostic/body emission")
 		}
-	}()
-	if reject == nil || reject.Code != "typed-ir-unsupported" || !strings.Contains(reject.Detail, "ordinary inherited stream") || tx.stage != "interface" || tx.program == nil || tx.bindings == nil || tx.bindings.Program != tx.program || !tx.graphCurrent {
-		t.Fatalf("different actual preinventory ordinary refusal: %+v", reject)
 	}
 	var initial *typedIRDiagnosticPreInventoryProcessReport
 	if tx.startup != nil {
