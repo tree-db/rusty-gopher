@@ -308,6 +308,9 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 			}
 		}
 	}
+	if mode == unitExamplesMode {
+		c.planAllocationTests(packages, listed)
+	}
 	sort.Slice(roots, func(i, j int) bool {
 		a, b := roots[i], roots[j]
 		if a.Go != b.Go {

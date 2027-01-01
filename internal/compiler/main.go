@@ -591,6 +591,7 @@ type Compiler struct {
 	unsignedPointerCompoundOrder bool
 	readerAtRecords      map[*types.Named]bool
 	usesSubtests         bool
+	allocationTests      *allocationTests
 	traceSubtestCompletions bool
 	observeExamplePretrim bool
 	usesTestPackets      bool
@@ -2164,6 +2165,7 @@ type Emitter struct {
 	lexicalIntegerTypes map[*types.Named]bool
 	recordArrayReads map[*ast.IndexExpr]*types.Var
 	closures         map[*types.Var]*ast.FuncLit
+	allocationSites  map[*ast.CallExpr]*types.Func
 	closedLocalCallableSlots *closedLocalCallableSlots
 	liveStoredClosureInputs map[*types.Var][]*types.Var
 	immediateFreshInterfaceCalls map[*ast.CallExpr]*freshInterfaceIIFECall
@@ -3788,6 +3790,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if code := e.emitAllocsPerRun(n); code != "" {
+			return code
+		}
 		if q := e.c.nativeBigInt; !e.test && q != nil && q.calls[n].pkg == e.p {
 			shapes := e.c.nativeBigIntShapes
 			code := e.renderNativeBigIntProgramCall(q, shapes, n)
@@ -7251,6 +7256,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if isTest && e.c.closedPackageInit != nil {
 		code = "crate::__rg_init_closed_package();\n" + code
 	}
+	if isHarness && e.c.serialAllocationTestRoots() {
+		code = "let _rg_serial_root = crate::go_allocs_per_run::enter_root();\n" + code
+	}
 	body := prefix + emittedName + "(" + strings.Join(args, ", ") + ")" + result + " {\n" + code + "}\n"
 	if receiverType != "" {
 		if scopedReceiver != "" {
@@ -8597,6 +8605,10 @@ func (c *Compiler) emit() {
 	if c.usesTestPackets {
 		top.WriteString("#[cfg(test)] mod go_test_packet;\n")
 		c.files["src/go_test_packet.rs"] = []byte(testPacketRuntimeFor(c.usesErrorValues()))
+	}
+	if c.serialAllocationTestRoots() {
+		top.WriteString("#[cfg(test)] mod go_allocs_per_run;\n")
+		c.files["src/go_allocs_per_run.rs"] = allocsPerRunRuntime
 	}
 	if c.usesSubtests {
 		top.WriteString("#[cfg(test)] mod go_subtest;\n")
