@@ -78,6 +78,7 @@ type irRustEmitter struct {
 	focusedClosureNilPredicate *typedIRFocusedClosureNilPredicate // exact private root canonical error nil site only
 	focusedRootCutFragment *typedIRFocusedRootCutFragment // explicit disposable root and independently typed cut trait only
 	ownedStringLastUseEnabled bool // exact ordinary native returned-string move transaction only
+	callerStringRelayStage typedIRCallerStringRelayStage // private ordinary owned string source-call row transaction
 	directUnsignedPrintf *typedIRDirectUnsignedPrintfEmission // actual private scalar formatting row and asset transaction
 	plainScalarEnabled bool // actual serial ordinary whole-command scope
 	plainScalarSlots *typedIRPlainScalarSlots // one checked function frame only
@@ -770,6 +771,8 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	if capture==nil&&external==nil&&capsule==nil{ownedString=prepareTypedIRLastUseStringEmission(e)}
 	var scalarPrintf *typedIRDirectUnsignedPrintfFrame
 	if capture==nil&&external==nil&&capsule==nil{scalarPrintf,err=e.directUnsignedPrintf.prepareFrame(e,ownedString);if err!=nil{return "",err}}
+	var callerRelay *typedIRCallerStringRelayEmission
+	if capture==nil&&external==nil&&capsule==nil{callerRelay=prepareTypedIRCallerStringRelayEmission(e,ownedString);if !callerRelay.disjointPrintf(scalarPrintf){callerRelay=nil}}
 	var b strings.Builder
 	params,seen,err:=e.callableCaptureParams(fn)
 	if err!=nil{return "",err}
@@ -930,6 +933,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 			if e.readableSSA!=nil{x=e.readableSSA.finish(fn,block.ID,index,i,x)}
 			if e.readableSlots!=nil{x=e.readableSlots.finish(fn,block.ID,index,i,x)}
 			if err:=ownedString.record(local,i,start,x);err!=nil{return "",err}
+			if err:=callerRelay.record(local,i,start,x);err!=nil{return "",err}
 			if err:=scalarPrintf.record(local,i,start,x);err!=nil{return "",err}
 			if err:=e.projectedArrayReads.record(local,block.ID,index,i,start,x);err!=nil{return "",err}
 			if err:=e.identityPaths.record(local,block.ID,index,i,start,x);err!=nil{return "",err}
@@ -988,7 +992,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		if err!=nil{return "",err}
 	}
 	raw,err=ownedString.finish(e,raw);if err!=nil{return "",err}
-	raw,err=scalarPrintf.finish(e,raw);if err!=nil{return "",err}
+	raw,err=callerRelay.finishWithPrintf(e,scalarPrintf,raw);if err!=nil{return "",err}
 	return e.finishOrdinaryFunctionEmission(fn,raw)
 }
 
@@ -1126,6 +1130,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	}
 	e:=irRustEmitter{p:p,interfaces:interfaces,sprintPhase:newTypedIRDirectSprintPhase(interfaces),readableLocals:p.Compiler.typedIRReadableLocals,readableStatics:readableStatics,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,complexFmtBoxes:complexFmtBoxes,frozenArrays:frozenArrays,sharedScalarArrays:sharedScalarArrays,recursiveSlices:recursiveSlices,recursiveCallables:recursiveCallables,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,fmtRecovery:fmtRecovery,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
 	e.ownedStringLastUseEnabled=library==nil&&diagnostics==nil
+	if library==nil&&diagnostics==nil{e.callerStringRelayStage=typedIRCallerStringRelayBoth}
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
 	if err!=nil{return err}
 	e.ordinaryResource=ordinaryResource
