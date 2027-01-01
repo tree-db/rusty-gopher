@@ -394,6 +394,8 @@ func loadTypedIRWithPrivateSDKSourceIntentDiagnostic(src,selector,tests,external
 	modInfo,e:=os.Lstat(filepath.Join(root,"go.mod"))
 	if e!=nil||!modInfo.Mode().IsRegular(){return nil,fmt.Errorf("expected regular local go.mod at source root")}
 	if sumInfo,e:=os.Lstat(filepath.Join(root,"go.sum"));e==nil&&!sumInfo.Mode().IsRegular(){return nil,fmt.Errorf("go.sum must be a regular local module file")}else if e!=nil&&!os.IsNotExist(e){return nil,e}
+	var sdkCallerModules []typedIRSDKInitializedCallerModule
+	if sdkRequested!=""{sdkCallerModules,err=typedIRSDKInitializedCallerModules(root);if err!=nil{return nil,err}}
 	if maintenanceProfile{
 		captured,err:=typedIRCaptureMaintenanceModules(root)
 		if err!=nil{return nil,err}
@@ -730,7 +732,7 @@ func loadTypedIRWithPrivateSDKSourceIntentDiagnostic(src,selector,tests,external
             l.pureSDK,err=prepareTypedIRInitializedSDKSource(l,environment,list,stockMetadata,stockCompiled,sdkIntent)
         }else{l.pureSDK,err=prepareTypedIRPureSDKDiagnosticSource(l,environment,list,stockMetadata,stockCompiled,sdkKey)}
         if err!=nil{return nil,err}
-        if sdkRequested!=""{if err=l.pureSDK.bindInitializedPublicSelection(probe,frozenExternalEnv,envArgs,listArgs,environment);err!=nil{return nil,err}}
+        if sdkRequested!=""{if err=l.pureSDK.bindInitializedPublicSelection(probe,frozenExternalEnv,envArgs,listArgs,environment,raw,sdkCallerModules);err!=nil{return nil,err}}
         // Check and corroborate the canonical real source before any user
         // package can obtain an import object.
         if _,err=l.check(l.pureSDK.path);err!=nil{return nil,err}

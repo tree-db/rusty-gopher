@@ -268,6 +268,48 @@ func TestTypedIRSDKSourcePackagePublicationFreshness(t *testing.T){
  if e=os.Remove(sibling);e!=nil{t.Fatal(e)}
  restoredRaw,e:=typedIRGoOutput(neutral,"list","-mod=readonly","-deps","-export","-compiled","-json",".");if e!=nil||typedIRSDKInitializedCompareSelection(restoredRaw,neutralPath,initialMeta,initialCompiled)!=nil{t.Fatal("different actual restored neutral driver source selection",e)}
  if s.validateInitializedPublicPublication(p,s.path,out)!=nil||!reflect.DeepEqual(p.Compiler.files,baseline){t.Fatal("different physical/driver controls inverse")}
+ // Exact public caller package rows and root module preimages are sealed
+ // independently of the selected SDK row. Copied driver metadata cannot
+ // authorize either a new caller selection or a new module input.
+ callerPath:="example.test/selectedsdkproduct"
+ callerRow,ok:=selection.callers[callerPath]
+ if !ok||len(callerRow.Compiled)!=1||len(selection.callerModules)!=2||selection.callerModules[0].identity==nil{t.Fatal("missing actual selected caller provenance")}
+ changedCaller:=callerRow
+ changedCaller.Compiled=append(append([]string(nil),callerRow.Compiled...),"copied-caller.go")
+ selection.callers[callerPath]=changedCaller
+ if s.recheckInitializedPublicSelection()==nil{t.Fatal("accepted copied caller compiled roster")}
+ selection.callers[callerPath]=callerRow
+ savedIdentity:=selection.callerModules[0].identity
+ foreignIdentity,e:=os.Lstat(filepath.Join(neutral,"go.mod"));if e!=nil||os.SameFile(savedIdentity,foreignIdentity){t.Fatal("missing independent module identity control",e)}
+ selection.callerModules[0].identity=foreignIdentity
+ if e=s.recheckInitializedPublicSelection();e==nil||!strings.Contains(e.Error(),"caller module file"){t.Fatal("accepted foreign physical caller module identity",e)}
+ selection.callerModules[0].identity=savedIdentity
+ // Mutations occur in the actual owned caller fixture after staging and
+ // before the real pre-rename callback. The SDK distribution is untouched.
+ callerModule:=filepath.Join(dir,"go.mod")
+ moduleRaw,e:=os.ReadFile(callerModule);if e!=nil{t.Fatal(e)}
+ olderModule:=bytes.Replace(moduleRaw,[]byte("go 1.26.3"),[]byte("go 1.25.0"),1)
+ if bytes.Equal(olderModule,moduleRaw){t.Fatal("missing real caller language version")}
+ actualSibling:=filepath.Join(dir,"sibling.go")
+ for _,fixture:=range []struct{name string;mutate,restore func()error;reason string}{
+  {"sibling",func()error{return os.WriteFile(actualSibling,[]byte("package main\nvar Added=1\n"),0600)},func()error{return os.Remove(actualSibling)},"caller driver source roster"},
+  {"language",func()error{return os.WriteFile(callerModule,olderModule,0600)},func()error{return os.WriteFile(callerModule,moduleRaw,0600)},"caller driver source roster"},
+  {"module-bytes",func()error{return os.WriteFile(callerModule,append(append([]byte(nil),moduleRaw...),[]byte("// custodied module bytes\n")...),0600)},func()error{return os.WriteFile(callerModule,moduleRaw,0600)},"caller"},
+ }{
+  dst:=filepath.Join(t.TempDir(),"out");reached:=false
+  err:=p.Compiler.publishFilesCheckedStage(dst,"none",func(stage string)error{
+   if e:=typedIRSDKInitializedStageFiles(stage,owner.final);e!=nil{return e}
+   if e:=fixture.mutate();e!=nil{return e}
+   reached=true
+   defer func(){if e:=fixture.restore();e!=nil{t.Fatal("could not restore actual owned caller",fixture.name,e)}}()
+   if fixture.name=="module-bytes"&&typedIRSDKInitializedCompareCallerModules(dir,selection.callerModules)==nil{t.Fatal("accepted changed physical module bytes alone")}
+   return s.validateInitializedStagedPublication(p,s.path,dst,stage)
+  })
+  if !reached||err==nil||!strings.Contains(err.Error(),fixture.reason)||!reflect.DeepEqual(p.Compiler.files,baseline){t.Fatal("accepted different actual caller/module",fixture.name,err)}
+  if _,e:=os.Lstat(dst);!os.IsNotExist(e){t.Fatal("refused caller/module output published",fixture.name,e)}
+ }
+ if s.recheckInitializedPublicSelection()!=nil||s.validateInitializedPublicPublication(p,s.path,out)!=nil||!reflect.DeepEqual(p.Compiler.files,baseline){t.Fatal("actual caller selection/module inverse")}
  t.Log("SDK_SOURCE_PACKAGE_STAGED_COPIED restored=5 DRIVER_COPIED restored=2 SIBLING restored=1")
+ t.Log("SDK_SOURCE_PACKAGE_CALLER_COPIED restored=2 CALLER_ACTUAL restored=3")
  t.Log("SDK_SOURCE_PACKAGE_EMISSION_COPIED restored=5 PUBLICATION_COPIED restored=13")
 }

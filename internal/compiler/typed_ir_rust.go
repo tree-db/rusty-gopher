@@ -77,6 +77,7 @@ type irRustEmitter struct {
 	plainScalarEnabled bool // actual serial ordinary whole-command scope
 	plainScalarSlots *typedIRPlainScalarSlots // one checked function frame only
 	plainByteHeaderSlots *typedIRPlainByteHeaderSlots // separately checked private by-value byte header formals
+	readonlyPointerFormals *typedIRReadonlyPointerFormalPlan // actual ordinary readonly by-value pointer carriers only
 	plainScalarBoolTemps *typedIRPlainScalarBoolTemps // exact private source/physical untyped boolean certificate
 	block IRBlockID
 	instructionIndex int
@@ -784,6 +785,10 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		// The ordinary non-Place branch would discard the argument text.
 		// Do not issue a symbolic occurrence for a non-emitted expression.
 		if e.localTemplate!=nil&&!e.memoryUsesPlaces(){continue}
+		if e.readonlyPointerFormals.raw(e,id)!=nil{
+			if e.readonlyPointerFormals.formal(e,id)==nil{return "",fmt.Errorf("different sealed readonly pointer formal identity")}
+			fmt.Fprintf(&b,"let mut %s = %s;\n",e.local(id),e.local(id));continue
+		}
 		init,handled,err:=e.memorySlotInit(id,e.local(id));if err!=nil{return "",err}
 		if handled{fmt.Fprintf(&b,"let mut %s = %s;\n",e.local(id),init)}
 	}
@@ -1138,6 +1143,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		e.plainScalarEnabled=typedIRPlainScalarCommand(e)
 		e.plainScalarBoolTemps=prepareTypedIRPlainScalarBoolTemps(e)
 		if diagnostics==nil{e.byteRegion=prepareTypedIRByteRegionEmission(e)}
+		e.readonlyPointerFormals=prepareTypedIRReadonlyPointerFormals(e)
 	}
 	if e.recoverPlan!=nil||e.fmtRecovery!=nil{root.WriteString("mod go_recover;\n");out["src/go_recover.rs"]=[]byte(typedIRRecoverRuntime)}
 	testMode:=len(p.TestRoots)!=0

@@ -75,6 +75,106 @@ func typedIRSDKInitCaptureSelectedIntent(env typedIRGoEnvironment,launcher,toolD
 }
 
 
+// A public selected SDK translation also owns its actual ordinary caller
+// selection and canonical root module bytes. The same final driver response
+// must corroborate both worlds; this does not affect private or legacy routes.
+type typedIRSDKInitializedCallerModule struct{
+ Path string
+ Absent bool
+ Bytes int
+ SHA256 string
+ Mode uint32
+ identity os.FileInfo
+}
+func typedIRSDKInitializedCallerModules(root string)([]typedIRSDKInitializedCallerModule,error){
+ canonical,e:=filepath.EvalSymlinks(root)
+ if e!=nil||canonical!=root{return nil,fmt.Errorf("different actual selected SDK caller module root")}
+ var out []typedIRSDKInitializedCallerModule
+ for _,name:=range []string{"go.mod","go.sum"}{
+  path:=filepath.Join(root,name);before,e:=os.Lstat(path)
+  if name=="go.sum"&&os.IsNotExist(e){out=append(out,typedIRSDKInitializedCallerModule{Path:path,Absent:true});continue}
+  if e!=nil||!before.Mode().IsRegular(){return nil,fmt.Errorf("different actual selected SDK caller module file %s",name)}
+  actual,e:=filepath.EvalSymlinks(path);if e!=nil||actual!=path||before.Size()<0||before.Size()>int64(typedIRSDKInitMaxFile){return nil,fmt.Errorf("different bounded selected SDK caller module file %s",name)}
+  f,e:=os.Open(path);if e!=nil{return nil,e}
+  opened,e:=f.Stat()
+  if e!=nil||!os.SameFile(before,opened)||before.Mode()!=opened.Mode()||before.Size()!=opened.Size()||!before.ModTime().Equal(opened.ModTime()){_ = f.Close();return nil,fmt.Errorf("different selected SDK caller module input while opening %s",name)}
+  raw,readErr:=io.ReadAll(io.LimitReader(f,int64(typedIRSDKInitMaxFile)+1))
+  afterFD,statErr:=f.Stat();closeErr:=f.Close();after,pathErr:=os.Lstat(path)
+  if readErr!=nil||statErr!=nil||closeErr!=nil||pathErr!=nil||!after.Mode().IsRegular()||!os.SameFile(opened,afterFD)||!os.SameFile(opened,after)||opened.Mode()!=afterFD.Mode()||opened.Mode()!=after.Mode()||
+     opened.Size()!=int64(len(raw))||opened.Size()!=afterFD.Size()||opened.Size()!=after.Size()||!opened.ModTime().Equal(afterFD.ModTime())||!opened.ModTime().Equal(after.ModTime()){
+   return nil,fmt.Errorf("different actual selected SDK caller module file while reading %s",name)
+  }
+  out=append(out,typedIRSDKInitializedCallerModule{Path:path,Bytes:len(raw),SHA256:typedIRManualDigest(raw),Mode:uint32(opened.Mode()),identity:after})
+ }
+ return out,nil
+}
+func typedIRSDKInitializedCompareCallerModules(root string,old []typedIRSDKInitializedCallerModule)error{
+ now,e:=typedIRSDKInitializedCallerModules(root);if e!=nil||len(now)!=2||len(now)!=len(old){return fmt.Errorf("different selected SDK caller module snapshot: %v",e)}
+ for i,a:=range old{
+  b:=now[i]
+  if a.Path!=b.Path||a.Absent!=b.Absent||a.Bytes!=b.Bytes||a.SHA256!=b.SHA256||a.Mode!=b.Mode||
+     a.Absent&&(a.identity!=nil||b.identity!=nil)||!a.Absent&&(a.identity==nil||b.identity==nil||!os.SameFile(a.identity,b.identity)){
+   return fmt.Errorf("different selected SDK caller module file: %s",a.Path)
+  }
+ }
+ return nil
+}
+type typedIRSDKInitializedDriverRow struct{
+ Meta []byte
+ Compiled []string
+}
+func typedIRSDKInitializedDriverRows(raw []byte)(map[string]typedIRSelectedListPackage,error){
+ dec:=json.NewDecoder(bytes.NewReader(raw));rows:=map[string]typedIRSelectedListPackage{}
+ for{
+  var row typedIRSelectedListPackage
+  if e:=dec.Decode(&row);e==io.EOF{break}else if e!=nil{return nil,e}
+  key:=row.ImportPath
+  if _,seen:=rows[key];key==""||seen{return nil,fmt.Errorf("different final Go selected package roster")}
+  rows[key]=row
+ }
+ return rows,nil
+}
+func typedIRSDKInitializedDriverPin(row typedIRSelectedListPackage)(typedIRSDKInitializedDriverRow,error){
+ meta,e:=json.Marshal(row.GoPackage)
+ if e!=nil||row.ImportPath==""||len(row.CompiledGoFiles)==0{return typedIRSDKInitializedDriverRow{},fmt.Errorf("missing final selected package")}
+ return typedIRSDKInitializedDriverRow{Meta:meta,Compiled:append([]string(nil),row.CompiledGoFiles...)},nil
+}
+func typedIRSDKInitializedCallerRows(rows map[string]typedIRSelectedListPackage,root string)(map[string]typedIRSDKInitializedDriverRow,error){
+ out:=map[string]typedIRSDKInitializedDriverRow{}
+ for path,row:=range rows{
+  q:=row.GoPackage
+  if q.Standard&&q.Goroot{continue}
+  if q.Module==nil||!q.Module.Main||q.Module.GoVersion==""||q.ForTest!=""||q.Standard||q.Goroot||len(q.GoFiles)==0||len(q.GoFiles)!=len(row.CompiledGoFiles){
+   return nil,fmt.Errorf("different selected SDK caller package: %s",path)
+  }
+  module,e:=filepath.EvalSymlinks(q.Module.Dir);dir,e2:=filepath.EvalSymlinks(q.Dir)
+  if e!=nil||e2!=nil||module!=root||!in(root,dir){return nil,fmt.Errorf("different selected SDK caller module ownership: %s",path)}
+  for i,name:=range q.GoFiles{
+   if name==""||filepath.Base(name)!=name||row.CompiledGoFiles[i]!=name&&row.CompiledGoFiles[i]!=filepath.Join(q.Dir,name){return nil,fmt.Errorf("different selected SDK caller compiled order: %s",path)}
+  }
+  pin,e:=typedIRSDKInitializedDriverPin(row);if e!=nil{return nil,e}
+  out[path]=pin
+ }
+ if len(out)==0{return nil,fmt.Errorf("missing selected SDK caller roster")}
+ return out,nil
+}
+func typedIRSDKInitializedCheckCallerOwners(s *typedIRPureSDKDiagnosticSource,rows map[string]typedIRSDKInitializedDriverRow,owners map[string]*Package)error{
+ if s==nil||s.compiler==nil||s.owner==nil||s.compiler.pkgs[s.path]!=s.owner||len(rows)!=len(owners)||len(s.compiler.pkgs)!=len(owners)+1{return fmt.Errorf("different actual selected SDK caller owners")}
+ for path,row:=range rows{
+  p:=owners[path]
+  if p==nil||s.compiler.pkgs[path]!=p||p.ImportPath!=path||len(p.Files)!=len(p.GoFiles)||len(p.Files)!=len(row.Compiled){return fmt.Errorf("different actual selected SDK caller owner: %s",path)}
+  var original GoPackage
+  if e:=json.Unmarshal(row.Meta,&original);e!=nil{return e}
+  dir,e:=filepath.EvalSymlinks(original.Dir);if e!=nil{return e};original.Dir=dir
+  expected,e:=json.Marshal(original);actual,e2:=json.Marshal(p.GoPackage)
+  if e!=nil||e2!=nil||!bytes.Equal(expected,actual){return fmt.Errorf("different actual selected SDK caller metadata: %s",path)}
+  for i,file:=range p.Files{
+   if file==nil||s.compiler.fs.PositionFor(file.Pos(),false).Filename!=filepath.Join(dir,original.GoFiles[i]){return fmt.Errorf("different actual selected SDK caller source order: %s",path)}
+  }
+ }
+ return nil
+}
+
 // The public route has exactly one actual driver selection recheck, using
 // the same captured launcher, root, profile and arguments as the initial
 // load. Private diagnostics and legacy source routes have no such receipt.
@@ -86,35 +186,34 @@ type typedIRSDKInitializedSelectionOwner struct{
  environment typedIRGoEnvironment
  selectedMeta []byte
  compiled []string
+ callers map[string]typedIRSDKInitializedDriverRow
+ callerOwners map[string]*Package
+ callerModules []typedIRSDKInitializedCallerModule
  seal string
 }
 func typedIRSDKInitializedSelectionSeal(r *typedIRSDKInitializedSelectionOwner)string{
  if r==nil{return ""}
- raw,e:=json.Marshal(struct{Launcher,Root,Path string;Env,EnvArgs,ListArgs []string;Environment typedIRGoEnvironment;Meta []byte;Compiled []string}{r.launcher,r.root,r.path,r.env,r.envArgs,r.listArgs,r.environment,r.selectedMeta,r.compiled})
+ raw,e:=json.Marshal(struct{Launcher,Root,Path string;Env,EnvArgs,ListArgs []string;Environment typedIRGoEnvironment;Meta []byte;Compiled []string;Callers map[string]typedIRSDKInitializedDriverRow;Modules []typedIRSDKInitializedCallerModule}{r.launcher,r.root,r.path,r.env,r.envArgs,r.listArgs,r.environment,r.selectedMeta,r.compiled,r.callers,r.callerModules})
  if e!=nil{return ""};return typedIRManualDigest(raw)
 }
-func(s *typedIRPureSDKDiagnosticSource)bindInitializedPublicSelection(probe *exec.Cmd,frozen,envArgs,listArgs []string,environment typedIRGoEnvironment)error{
+func(s *typedIRPureSDKDiagnosticSource)bindInitializedPublicSelection(probe *exec.Cmd,frozen,envArgs,listArgs []string,environment typedIRGoEnvironment,raw []byte,modules []typedIRSDKInitializedCallerModule)error{
  if s==nil||s.initializedIntent==nil||s.initializedSelection!=nil||s.compiler==nil||probe==nil||probe.Dir!=s.compiler.root||
     !typedIRExampleGOENVDisabled(frozen,environment.GOENV)||len(listArgs)!=7||!reflect.DeepEqual(listArgs[:6],[]string{"list","-mod=readonly","-deps","-export","-compiled","-json"})||
     len(envArgs)<2||envArgs[0]!="env"||envArgs[1]!="-json"||len(s.selectedMeta)==0||len(s.selectedCompiled)==0{return fmt.Errorf("different actual selected SDK frozen driver selection")}
  digest,e:=typedIRSDKInitCaptureLauncher(environment,probe.Path)
  if e!=nil||digest!=s.initializedIntent.GoToolSHA256{return fmt.Errorf("different actual selected SDK frozen driver launcher")}
- r:=&typedIRSDKInitializedSelectionOwner{source:s,launcher:probe.Path,root:probe.Dir,path:s.path,env:append([]string(nil),frozen...),envArgs:append([]string(nil),envArgs...),listArgs:append([]string(nil),listArgs...),environment:environment,selectedMeta:append([]byte(nil),s.selectedMeta...),compiled:append([]string(nil),s.selectedCompiled...)}
+ rows,e:=typedIRSDKInitializedDriverRows(raw);if e!=nil{return e}
+ sdk,e:=typedIRSDKInitializedDriverPin(rows[s.path]);if e!=nil||!bytes.Equal(sdk.Meta,s.selectedMeta)||!reflect.DeepEqual(sdk.Compiled,s.selectedCompiled){return fmt.Errorf("different actual selected SDK initial driver row")}
+ callers,e:=typedIRSDKInitializedCallerRows(rows,probe.Dir);if e!=nil{return e}
+ owners:=map[string]*Package{};for path:=range callers{owners[path]=s.compiler.pkgs[path]}
+ if e=typedIRSDKInitializedCheckCallerOwners(s,callers,owners);e!=nil{return e}
+ if e=typedIRSDKInitializedCompareCallerModules(probe.Dir,modules);e!=nil{return e}
+ r:=&typedIRSDKInitializedSelectionOwner{source:s,launcher:probe.Path,root:probe.Dir,path:s.path,env:append([]string(nil),frozen...),envArgs:append([]string(nil),envArgs...),listArgs:append([]string(nil),listArgs...),environment:environment,selectedMeta:append([]byte(nil),s.selectedMeta...),compiled:append([]string(nil),s.selectedCompiled...),callers:callers,callerOwners:owners,callerModules:append([]typedIRSDKInitializedCallerModule(nil),modules...)}
  r.self=r;r.seal=typedIRSDKInitializedSelectionSeal(r);if r.seal==""{return fmt.Errorf("missing actual frozen selection seal")};s.initializedSelection=r;return nil
 }
 func typedIRSDKInitializedSelectionRow(raw []byte,path string)([]byte,[]string,error){
- dec:=json.NewDecoder(bytes.NewReader(raw));seen:=map[string]bool{}
- var meta []byte;var compiled []string
- for {
-  var row typedIRSelectedListPackage
-  if e:=dec.Decode(&row);e==io.EOF{break}else if e!=nil{return nil,nil,e}
-  q:=row.GoPackage
-  if q.ImportPath==""||seen[q.ImportPath]{return nil,nil,fmt.Errorf("different final Go selected package roster")}
-  seen[q.ImportPath]=true
-  if q.ImportPath==path{var e error;meta,e=json.Marshal(q);if e!=nil{return nil,nil,e};compiled=append([]string(nil),row.CompiledGoFiles...)}
- }
- if len(meta)==0||len(compiled)==0{return nil,nil,fmt.Errorf("missing final selected package")}
- return meta,compiled,nil
+ rows,e:=typedIRSDKInitializedDriverRows(raw);if e!=nil{return nil,nil,e}
+ row,e:=typedIRSDKInitializedDriverPin(rows[path]);return row.Meta,row.Compiled,e
 }
 func typedIRSDKInitializedCompareSelection(raw []byte,path string,expected []byte,compiled []string)error{
  now,files,e:=typedIRSDKInitializedSelectionRow(raw,path)
@@ -126,6 +225,7 @@ func(s *typedIRPureSDKDiagnosticSource)recheckInitializedPublicSelection()error{
  r:=s.initializedSelection
  if r.self!=r||r.source!=s||r.seal==""||r.seal!=typedIRSDKInitializedSelectionSeal(r)||r.path!=s.path||r.root!=s.compiler.root||!bytes.Equal(r.selectedMeta,s.selectedMeta)||!reflect.DeepEqual(r.compiled,s.selectedCompiled)||
     !typedIRExampleGOENVDisabled(r.env,r.environment.GOENV)||len(r.listArgs)!=7||!reflect.DeepEqual(r.listArgs[:6],[]string{"list","-mod=readonly","-deps","-export","-compiled","-json"})||len(r.envArgs)<2||r.envArgs[0]!="env"||r.envArgs[1]!="-json"{return fmt.Errorf("different actual selected SDK frozen driver receipt")}
+ if e:=typedIRSDKInitializedCheckCallerOwners(s,r.callers,r.callerOwners);e!=nil{return e}
  if e:=typedIRSDKInitCheckGoTool(s.initializedIntent,r.launcher);e!=nil{return e}
  probe:=&exec.Cmd{Path:r.launcher,Dir:r.root}
  raw,e:=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,r.env,r.envArgs...),"env")
@@ -133,7 +233,11 @@ func(s *typedIRPureSDKDiagnosticSource)recheckInitializedPublicSelection()error{
  if e!=nil||json.Unmarshal(raw,&actual)!=nil||actual!=r.environment{return fmt.Errorf("different final selected SDK frozen Go profile")}
  digest,e:=typedIRSDKInitCaptureLauncher(actual,r.launcher);if e!=nil||digest!=s.initializedIntent.GoToolSHA256{return fmt.Errorf("different final selected SDK launcher")}
  raw,e=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,r.env,r.listArgs...),"list");if e!=nil{return e}
- if e=typedIRSDKInitializedCompareSelection(raw,r.path,r.selectedMeta,r.compiled);e!=nil{return e}
+ rows,e:=typedIRSDKInitializedDriverRows(raw);if e!=nil{return e}
+ callers,e:=typedIRSDKInitializedCallerRows(rows,r.root)
+ if e!=nil||!reflect.DeepEqual(callers,r.callers){return fmt.Errorf("different final selected SDK caller driver source roster: %v",e)}
+ if e=typedIRSDKInitializedCompareCallerModules(r.root,r.callerModules);e!=nil{return e}
+ sdk,e:=typedIRSDKInitializedDriverPin(rows[r.path]);if e!=nil||!bytes.Equal(sdk.Meta,r.selectedMeta)||!reflect.DeepEqual(sdk.Compiled,r.compiled){return fmt.Errorf("different final selected SDK driver source roster: %v",e)}
  // The actual selected physical bytes and export still must match after the
  // final driver selection, not merely its names or cached metadata.
  for _,pin:=range s.initializedIntent.Files{
