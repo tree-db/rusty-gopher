@@ -8,9 +8,14 @@ import tarfile
 import tempfile
 import unittest
 from unittest import mock
-import ordinary_source_artifact_manifest as manifest
+import importlib.util
 
-from ordinary_source_artifact_manifest import archive, bundle, pin, triple, parents
+module_path = pathlib.Path(__file__).with_name("ordinary_source_artifact_manifest.py")
+spec = importlib.util.spec_from_file_location("ordinary_source_artifact_manifest", module_path)
+manifest = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(manifest)
+archive, bundle, pin, triple, parents = (manifest.archive, manifest.bundle, manifest.pin,
+                                       manifest.triple, manifest.parents)
 
 
 class OrdinarySourceArtifactManifestTest(unittest.TestCase):
@@ -23,7 +28,7 @@ class OrdinarySourceArtifactManifestTest(unittest.TestCase):
 
     def make_pair(self, stale_checksum=False, stale_receipt=False, flat=False, mixed=False,
                   source_pins=None, missing_source=False, missing_rust=False,
-                  receipt_bytes=None):
+                  receipt_bytes=None, extension=False, regular_slash=False):
         files = {
             "demo/source/main.go": b"package main\nfunc main() {}\n",
             "demo/source/go.mod": b"module example.test/demo\n\ngo 1.26.3\n",
@@ -81,7 +86,8 @@ class OrdinarySourceArtifactManifestTest(unittest.TestCase):
                 m.mode = 0o700
                 t.addfile(m)
             for name, raw in sorted(files.items()):
-                m = tarfile.TarInfo(name)
+                m = tarfile.TarInfo(name + '/' if regular_slash and name == 'receipt.json' else name)
+                if extension and name == 'receipt.json':m.pax_headers={'comment':'ordinary pair does not need this'}
                 m.mode = 0o600
                 m.size = len(raw)
                 t.addfile(m, io.BytesIO(raw))
@@ -95,6 +101,11 @@ class OrdinarySourceArtifactManifestTest(unittest.TestCase):
         self.assertEqual(result["generated"], 2)
         self.assertEqual(result["cases"]["demo"]["layouts"]["default"]["rust_paths"], ["src/main.rs"])
         self.assertEqual(p.read_bytes(), before)
+
+    def test_extension_and_noncanonical_regular_name_refused(self):
+        for options in ({'extension': True}, {'regular_slash': True}):
+            with self.subTest(options=options), self.assertRaises(AssertionError):
+                archive(self.make_pair(**options))
 
     def test_flat_exact(self):
         result = archive(self.make_pair(flat=True))

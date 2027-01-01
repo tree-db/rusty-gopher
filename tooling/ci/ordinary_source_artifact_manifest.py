@@ -83,7 +83,11 @@ def archive(p):
     with tarfile.open(fileobj=io.BytesIO(tar),mode="r:") as t:
         for m in t:
             assert len(seen)<8192
-            n=m.name.rstrip("/");safe_name(n);assert n not in seen;seen.add(n)
+            # Ordinary retained pairs need only contiguous physical file/directory records.
+            # Reject hidden PAX/GNU extension records rather than validating a partial roster.
+            assert m.offset==end and m.offset_data==m.offset+tarfile.BLOCKSIZE and not m.pax_headers
+            n=m.name.rstrip("/") if m.isdir() else m.name
+            safe_name(n);assert n not in seen;seen.add(n)
             payload_end=m.offset_data+m.size
             padded_end=m.offset_data+((m.size+tarfile.BLOCKSIZE-1)//tarfile.BLOCKSIZE)*tarfile.BLOCKSIZE
             assert 0<=payload_end<=padded_end<=len(tar)
