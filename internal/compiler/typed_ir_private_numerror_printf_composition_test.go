@@ -1,9 +1,10 @@
 package compiler
 
-// Private source-only composition test for the exact closed Printf pack
-// receipt and existing returned NumError source custody. This does not
-// add a closed-effects hook, install a stock provider, emit or run Rust.
+// Exact source-only composition observations remain unchanged; the new
+// narrow ordinary effect extension additionally rejoins the actual final
+// canonical ParseUint and Printf work. These tests do not emit or run Rust.
 import (
+ "fmt"
  "go/types"
  "reflect"
  "strings"
@@ -81,10 +82,9 @@ func rgPrivatePrintfPiece(t *testing.T,format string,verb byte)[]typedIRFmtPiece
  return pieces
 }
 
-// Observe the strict source and immutable actual pack in a private
-// validated inventory before any producer proof, then independently
-// check that this old product still refuses the composed source. A
-// detached receipt must not substitute for the final stock transaction.
+// Observe the strict source and immutable actual pack before any producer
+// proof, then independently check the exact composed final transaction.
+// The default strict scanner remains a refusal even on this source.
 func TestTypedIRPrivateNumErrorPrintfSourceComposition(t *testing.T){
  typedIRFlagOrdinaryRequireProfile(t)
  p,i:=rgPrivatePrintfInventory(t,rgPrivatePrintfMain);q:=i.q
@@ -92,9 +92,9 @@ func TestTypedIRPrivateNumErrorPrintfSourceComposition(t *testing.T){
  if len(sites)!=3{t.Fatal("actual three disjoint Printf source sites")}
  formats:=[]string{"caption:%s\n","failure:%v\n","number:%d\n"}
  verbs:=[]byte{'s','v','d'}
- receipts:=make([]*rgPrivateNumErrorPrintfReceipt,0,3)
+ receipts:=make([]*typedIRNumErrorPrintfReceipt,0,3)
  for j,at:=range sites{
-  r,err:=rgPrivateNumErrorPrintfSource(q,at.f,at.op)
+  r,err:=typedIRNumErrorPrintfSource(q,at.f,at.op)
   if err!=nil||r==nil||r.verb!=verbs[j]||!reflect.DeepEqual(r.pieces,rgPrivatePrintfPiece(t,formats[j],verbs[j]))||
    (r.tuple!=nil)!=(verbs[j]=='v')||r.revalidateSource()!=nil{
    t.Fatal("actual private closed formatted source role",j,err)
@@ -103,13 +103,13 @@ func TestTypedIRPrivateNumErrorPrintfSourceComposition(t *testing.T){
    // Independently rejoin the actual one-value error pack and its
    // actual lexical source load to the generic returned tuple receipt.
    if len(at.op.Inputs)!=2{t.Fatal("actual formatted input role")}
-   pack,ok:=rgPrivateTupleResult(at.f,at.op.Inputs[1])
+   pack,ok:=typedIRNumErrorTupleResult(at.f,at.op.Inputs[1])
    if !ok||pack.op.Op!=IRComposite||len(pack.op.Inputs)!=1{t.Fatal("actual one-value pack")}
-   box,ok:=rgPrivateTupleResult(at.f,pack.op.Inputs[0])
+   box,ok:=typedIRNumErrorTupleResult(at.f,pack.op.Inputs[0])
    if !ok||box.op.Op!=IRBox||len(box.op.Inputs)!=1{t.Fatal("actual error box")}
-   load,ok:=rgPrivateTupleResult(at.f,box.op.Inputs[0])
+   load,ok:=typedIRNumErrorTupleResult(at.f,box.op.Inputs[0])
    if !ok||load.op.Op!=IRLoad{t.Fatal("actual error source load")}
-   tuple,err:=rgPrivateDirectNumErrorTupleSource(q,at.f,load.op,load.op.Results[0])
+   tuple,err:=typedIRDirectNumErrorTupleSource(q,at.f,load.op,load.op.Results[0])
    if err!=nil||tuple==nil||!reflect.DeepEqual(tuple,r.tuple)||tuple.base!=7||tuple.bitSize!=64||
     tuple.outer.op.Results[1]!=tuple.write.Value||!reflect.DeepEqual(tuple.inner.op.Results,tuple.returned.Inputs){
     t.Fatal("actual selected percent-v load/physical tuple identity",err)
@@ -119,17 +119,59 @@ func TestTypedIRPrivateNumErrorPrintfSourceComposition(t *testing.T){
   receipts=append(receipts,r)
   rgPrivatePrintfUntouched(t,p,i)
  }
- // The private helper is not a closed-effects hook. The untouched
- // product must still reject the exact whole selected source.
+ // The default strict scanner remains a refusal, even for this exact
+ // selected source. Only the separately retained owner can extend it.
  if e:=typedIRNativeReturnedClosedEffects(q);e==nil||!strings.Contains(e.Error(),"unproved opaque interface operation"){
   t.Fatal("private proof changed current closed effects",e)
  }
  rgPrivatePrintfUntouched(t,p,i)
+ if e:=q.withNativeReturnFamilyProof(func()error{
+  provisional,e:=prepareTypedIRNumErrorPrintfEffects(q,receipts[1].tuple.parse)
+  if e!=nil{return e}
+  if provisional==nil||len(provisional.producers)!=1||!reflect.DeepEqual(provisional.printf,receipts){return fmt.Errorf("different complete provisional Printf receipt roster")}
+  return nil
+ });e!=nil{t.Fatal("actual strict provisional extension receipt",e)}
+ rgPrivatePrintfUntouched(t,p,i)
  candidate:=rgPrivateTupleLoad(t,rgPrivatePrintfMain,rgPrivateTupleLibrary)
- _,_,e:=typedIRErrorsJoinPrepareOrdinary(candidate)
- if e==nil||!strings.Contains(e.Error(),"native fmt direct result 2 has an unresolved dynamic family")||len(candidate.Compiler.files)!=0{
-  t.Fatal("different existing complete ordinary first refusal",e)
+ cq,cs,e:=typedIRErrorsJoinPrepareOrdinary(candidate)
+ if e!=nil||cq==nil||cs==nil||cq.stock!=cs||cq.nativeReturned==nil||cq.nativeNumError==nil||len(cq.nativeReturned.contracts)!=1||
+  cq.nativeReturned.revalidate(cs)!=nil||verifyTypedIR(candidate)!=nil||len(candidate.Compiler.files)!=0{
+  t.Fatal("different actual exact composed final ordinary transaction",e)
  }
+ native,ok:=cq.nativeReturned.contracts[0].provider.(*typedIRNumErrorReturnFamily)
+ if !ok||native==nil||native.printf==nil||len(native.printf.printf)!=3||len(native.printf.producers)!=1||
+  native.printf.revalidate(cs,native)!=nil{t.Fatal("different actual retained final Printf owner")}
+ // Exact same prepared provider: drop and reorder physical receipt rows,
+ // then restore and require the genuine final rejoin again.
+ effect:=native.printf
+ saved:=append([]*typedIRNumErrorPrintfReceipt(nil),effect.printf...)
+ effect.printf=append([]*typedIRNumErrorPrintfReceipt(nil),saved[:2]...)
+ absent:=effect.revalidate(cs,native)
+ effect.printf=append([]*typedIRNumErrorPrintfReceipt(nil),saved...)
+ effect.printf[0],effect.printf[2]=effect.printf[2],effect.printf[0]
+ reordered:=effect.revalidate(cs,native)
+ effect.printf=saved
+ if absent==nil||reordered==nil||effect.revalidate(cs,native)!=nil{t.Fatal("stale final ordered Printf receipt roster did not refuse and restore",absent,reordered)}
+ // In the actual final dynamic receipt, remove the formatter piece and
+ // retarget the concrete NumError owner box to an independently actual
+ // scalar dynamic type. The source tuple and canonical stock remain same.
+ vr:=effect.printf[1]
+ if vr.verb!='v'{t.Fatal("actual retained returned error role")}
+ keyv:=typedIRFmtSite{fn:vr.f,format:vr.call.op.Inputs[0],pack:vr.call.op.Inputs[1],symbol:vr.call.op.Symbol}
+ oldv,exists:=cq.fmtPieces[keyv]
+ if !exists{t.Fatal("missing actual final returned error format row")}
+ delete(cq.fmtPieces,keyv)
+ missing:=effect.revalidate(cs,native)
+ cq.fmtPieces[keyv]=oldv
+ actualDynamic:=cq.nativeNumError.box.Dynamic
+ var otherDynamic *typedIRDynamicType
+ for _,d:=range cq.dynamic{if d!=nil&&d.ID!=actualDynamic.ID{otherDynamic=d;break}}
+ if otherDynamic==nil{t.Fatal("missing distinct actual scalar Printf dynamic owner")}
+ cq.nativeNumError.box.Dynamic=otherDynamic
+ foreignOwner:=effect.revalidate(cs,native)
+ cq.nativeNumError.box.Dynamic=actualDynamic
+ if missing==nil||foreignOwner==nil||effect.revalidate(cs,native)!=nil||cq.nativeReturned.revalidate(cs)!=nil{t.Fatal("stale final formatter/dynamic owner did not refuse and restore",missing,foreignOwner)}
+
 
  // Two separate authentic existing final transactions check the two
  // sides without pretending they were joined for the new candidate.
@@ -187,21 +229,21 @@ func TestTypedIRPrivateNumErrorPrintfCopiedPackAndSource(t *testing.T){
  p,i:=rgPrivatePrintfInventory(t,rgPrivatePrintfMain);q:=i.q
  sites:=rgPrivatePrintfSites(t,q)
  if len(sites)!=3{t.Fatal("actual source sites")}
- scalar,err:=rgPrivateNumErrorPrintfSource(q,sites[0].f,sites[0].op)
+ scalar,err:=typedIRNumErrorPrintfSource(q,sites[0].f,sites[0].op)
  if err!=nil||scalar==nil{t.Fatal("actual scalar receipt",err)}
- dyn,err:=rgPrivateNumErrorPrintfSource(q,sites[1].f,sites[1].op)
+ dyn,err:=typedIRNumErrorPrintfSource(q,sites[1].f,sites[1].op)
  if err!=nil||dyn==nil||dyn.tuple==nil{t.Fatal("actual tuple receipt",err)}
  f:=sites[1].f
  domain,err:=q.nativeFmtDomainCensus(f);if err!=nil{t.Fatal(err)}
- pck,ok:=rgPrivateTupleResult(f,sites[1].op.Inputs[1])
+ pck,ok:=typedIRNumErrorTupleResult(f,sites[1].op.Inputs[1])
  if !ok||len(pck.op.Inputs)!=1{t.Fatal("actual exact pack")}
- boxed,ok:=rgPrivateTupleResult(f,pck.op.Inputs[0])
+ boxed,ok:=typedIRNumErrorTupleResult(f,pck.op.Inputs[0])
  if !ok||boxed.op.Op!=IRBox||len(boxed.op.Inputs)!=1{t.Fatal("actual exact error box")}
  originalValue:=boxed.op.Inputs[0]
  var alt IRValueID
  for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
   if op.Op!=IRLoad||len(op.Results)!=1||len(op.Places)!=1||domain.uses[op.Results[0]]!=0||
-   !rgPrivateTupleType(p,f,op.Results[0],types.Universe.Lookup("error").Type()){continue}
+   !typedIRNumErrorTupleType(p,f,op.Results[0],types.Universe.Lookup("error").Type()){continue}
   place:=f.Places[op.Places[0]]
   if place.Kind==IRPlaceSymbol&&place.Symbol!=0&&p.Symbols[place.Symbol].Name=="spare"{
    if alt!=0{t.Fatal("multiple actual distinct discarded error loads")};alt=op.Results[0]
@@ -212,7 +254,7 @@ func TestTypedIRPrivateNumErrorPrintfCopiedPackAndSource(t *testing.T){
  old:=typedIRInterfaceInventoryCloneInstruction(*box)
  changed:=typedIRInterfaceInventoryCloneInstruction(old);changed.Inputs[0]=alt;*box=changed
  ordinary:=verifyTypedIR(p)
- copied,cErr:=rgPrivateNumErrorPrintfSource(q,f,sites[1].op)
+ copied,cErr:=typedIRNumErrorPrintfSource(q,f,sites[1].op)
  after,aErr:=q.nativeFmtDomainCensus(f)
  stale:=dyn.revalidateSource()
  *box=old
@@ -226,7 +268,7 @@ func TestTypedIRPrivateNumErrorPrintfCopiedPackAndSource(t *testing.T){
  other:=&f.Blocks[sites[1].block].Instrs[sites[1].row]
  old=typedIRInterfaceInventoryCloneInstruction(*other)
  changed=typedIRInterfaceInventoryCloneInstruction(old);changed.Inputs[1]=sites[0].op.Inputs[1];*other=changed
- ordinary=verifyTypedIR(p);copied,cErr=rgPrivateNumErrorPrintfSource(q,sites[0].f,sites[0].op)
+ ordinary=verifyTypedIR(p);copied,cErr=typedIRNumErrorPrintfSource(q,sites[0].f,sites[0].op)
  after,aErr=q.nativeFmtDomainCensus(sites[0].f);stale=scalar.revalidateSource()
  *other=old
  if ordinary!=nil||copied!=nil||cErr==nil||stale==nil||aErr!=nil||after.uses[sites[0].op.Inputs[1]]!=2||
@@ -255,9 +297,9 @@ func TestTypedIRPrivateNumErrorPrintfAdjacentSourceRefusals(t *testing.T){
   sites:=rgPrivatePrintfSites(t,q)
   if len(sites)!=3{t.Fatal("actual same source direct Printf roster")}
   for _,j:=range []int{0,2}{
-   if got,e:=rgPrivateNumErrorPrintfSource(q,sites[j].f,sites[j].op);e!=nil||got==nil{t.Fatal("independent scalar source role should remain observed",j,e)}
+   if got,e:=typedIRNumErrorPrintfSource(q,sites[j].f,sites[j].op);e!=nil||got==nil{t.Fatal("independent scalar source role should remain observed",j,e)}
   }
-  if got,e:=rgPrivateNumErrorPrintfSource(q,sites[1].f,sites[1].op);got!=nil||e==nil{
+  if got,e:=typedIRNumErrorPrintfSource(q,sites[1].f,sites[1].op);got!=nil||e==nil{
    t.Fatal("adjacent source incorrectly acquired private proof",row.name,e)
   }
   rgPrivatePrintfUntouched(t,p,i)
@@ -286,7 +328,7 @@ func main(){
  sites:=rgPrivatePrintfSites(t,q)
  if len(sites)!=2{t.Fatal("actual distinct scalar formatted sites")}
  for j,at:=range sites{
-  r,e:=rgPrivateNumErrorPrintfSource(q,at.f,at.op)
+  r,e:=typedIRNumErrorPrintfSource(q,at.f,at.op)
   if e!=nil||r==nil||r.tuple!=nil||r.verb!=[]byte{'s','d'}[j]||r.revalidatePrepared(s)!=nil{
    t.Fatal("actual existing final scalar receipt",j,e)
   }
@@ -311,4 +353,45 @@ func main(){
   if stale==nil||r.revalidatePrepared(s)!=nil{t.Fatal("copied missing final direct owner not rejected/restored",stale)}
  }
  if q.nativeReturned!=nil||len(p.Compiler.files)!=0||verifyTypedIR(p)!=nil{t.Fatal("scalar final check broadened returned authority")}
+}
+
+func TestTypedIRPrivateNumErrorPrintfEffectProfileAndMixedProvider(t *testing.T){
+ typedIRFlagOrdinaryRequireProfile(t)
+ p,i:=rgPrivatePrintfInventory(t,rgPrivatePrintfMain);q:=i.q
+ sites:=rgPrivatePrintfSites(t,q)
+ if len(sites)!=3{t.Fatal("actual three source sites")}
+ receipt,e:=typedIRNumErrorPrintfSource(q,sites[1].f,sites[1].op)
+ if e!=nil||receipt==nil||receipt.tuple==nil{t.Fatal("actual source receipt",e)}
+ if e=q.withNativeReturnFamilyProof(func()error{
+  good,e:=prepareTypedIRNumErrorPrintfEffects(q,receipt.tuple.parse)
+  if e!=nil||good==nil{return fmt.Errorf("actual provisional source effects: %v",e)}
+  old:=p.pureSDKDiagnostic
+  p.pureSDKDiagnostic=&typedIRPureSDKDiagnosticSource{}
+  bad,e:=prepareTypedIRNumErrorPrintfEffects(q,receipt.tuple.parse)
+  p.pureSDKDiagnostic=old
+  fresh,again:=prepareTypedIRNumErrorPrintfEffects(q,receipt.tuple.parse)
+  if bad!=nil||e==nil||again!=nil||!reflect.DeepEqual(good,fresh){return fmt.Errorf("pure SDK copied profile not refused/restored: %v / %v",e,again)}
+  return nil
+ });e!=nil{t.Fatal("copied pure SDK profile control",e)}
+ rgPrivatePrintfUntouched(t,p,i)
+ // Each of these is a genuine selected different stock factory call;
+ // its returns are discarded. A final-contract-only census is unsound.
+ for _,op:=range []string{`strconv.Atoi(input)`,`strconv.ParseInt(input,7,64)`,`strconv.ParseFloat(input,64)`}{
+  t.Run(op,func(t *testing.T){
+   main:=strings.Replace(rgPrivatePrintfMain,`"fmt"`,`"fmt"
+ "strconv"`,1)
+   main=strings.Replace(main," number, err := radix.Decode(input)"," "+op+"\n number, err := radix.Decode(input)",1)
+   p,i:=rgPrivatePrintfInventory(t,main);q:=i.q
+   sites:=rgPrivatePrintfSites(t,q)
+   if len(sites)!=3{t.Fatal("actual remaining original Printf sites")}
+   receipt,e:=typedIRNumErrorPrintfSource(q,sites[1].f,sites[1].op)
+   if e!=nil||receipt==nil||receipt.tuple==nil{t.Fatal("actual unchanged returned error source",e)}
+   if e=q.withNativeReturnFamilyProof(func()error{
+    got,e:=prepareTypedIRNumErrorPrintfEffects(q,receipt.tuple.parse)
+    if got!=nil||e==nil||!strings.Contains(e.Error(),"one actual direct ParseUint producer declaration"){return fmt.Errorf("mixed selected parser discarded-result control: %v",e)}
+    return nil
+   });e!=nil{t.Fatal("mixed actual selected stock parser",e)}
+   rgPrivatePrintfUntouched(t,p,i)
+  })
+ }
 }
