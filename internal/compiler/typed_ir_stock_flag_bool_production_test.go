@@ -232,16 +232,28 @@ func TestTypedIRFlagBoolOrdinaryNativeWritableStreams(t *testing.T){
   {"invalid",[]string{"-switch=wrong"},typedIRFlagOrdinaryObservation{"","invalid boolean value \"wrong\" for -switch: parse error\n"+usage,2}},
   {"raw-invalid",[]string{"-switch=\xff\n"},typedIRFlagOrdinaryObservation{"","invalid boolean value \"\\xff\\n\" for -switch: parse error\n"+usage,2}},
  }
- for _,fixture:=range []struct{name,source string;rows []typedIRFlagOrdinaryCase}{
-  {"normal",typedIRFlagOrdinaryMain,cases},
-  {"same-backing",typedIRFlagOrdinaryAlias,[]typedIRFlagOrdinaryCase{
+ for _,fixture:=range []struct{name,source,value string;rows []typedIRFlagOrdinaryCase}{
+  {"normal",typedIRFlagOrdinaryMain,"",cases},
+  {"same-backing",typedIRFlagOrdinaryAlias,"",[]typedIRFlagOrdinaryCase{
    {"actual-element-rewrite",[]string{"rewrite"},typedIRFlagOrdinaryObservation{"false true -q=false -q=false\n","",0}},
    {"true-default",[]string{"positional"},typedIRFlagOrdinaryObservation{"true true positional positional\n","",0}},
    {"true-default-help",[]string{"-h"},typedIRFlagOrdinaryObservation{"","Usage of after:\n  -q\ttoggle (default true)\n",0}},
    {"true-default-invalid",[]string{"-q=wrong"},typedIRFlagOrdinaryObservation{"","invalid boolean value \"wrong\" for -q: parse error\nUsage of after:\n  -q\ttoggle (default true)\n",2}},
   }},
+  {"relative-strconv",typedIRFlagRedundantMain,typedIRFlagRedundantValue,[]typedIRFlagOrdinaryCase{
+   {"decimal",[]string{"255"},typedIRFlagOrdinaryObservation{"number:ff\n","",0}},
+   {"max",[]string{"18446744073709551615"},typedIRFlagOrdinaryObservation{"number:ffffffffffffffff\n","",0}},
+   {"invalid",[]string{"wrong"},typedIRFlagOrdinaryObservation{"invalid\n","",1}},
+   {"overflow",[]string{"18446744073709551616"},typedIRFlagOrdinaryObservation{"invalid\n","",1}},
+   {"missing",nil,typedIRFlagOrdinaryObservation{"need value\n","",1}},
+   {"flag",[]string{"-show"},typedIRFlagOrdinaryObservation{"ready\n","",0}},
+   {"raw-false",[]string{"-show=false"},typedIRFlagOrdinaryObservation{"invalid\n","",1}},
+   {"help",[]string{"-help"},typedIRFlagOrdinaryObservation{"","Usage of before:\n  -show\n    \tshow marker\n",0}},
+   {"invalid-flag",[]string{"-show=wrong"},typedIRFlagOrdinaryObservation{"","invalid boolean value \"wrong\" for -show: parse error\nUsage of before:\n  -show\n    \tshow marker\n",2}},
+  }},
  }{t.Run(fixture.name,func(t *testing.T){
   source:=filepath.Join(root,fixture.name);typedIRFlagOrdinaryFixture(t,source,fixture.source)
+  if fixture.value!=""{if err:=os.WriteFile(filepath.Join(source,"value","value.go"),[]byte(fixture.value),0600);err!=nil{t.Fatal(err)}}
   begin:=typedIRFlagOrdinaryTree(t,source)
   generated:=filepath.Join(root,fixture.name+"-rust")
   // Actual default ordinary command, not an analyzer or legacy backend.
@@ -254,6 +266,13 @@ func TestTypedIRFlagBoolOrdinaryNativeWritableStreams(t *testing.T){
   if e=json.Unmarshal(raw,&receipt);e!=nil||receipt.Schema!="go2rust-stock-flag-bool/v1"||receipt.Stock!="flag"||
     receipt.Startup!="actual_command_line_before_entry_source_init"||!receipt.Writable||receipt.ClosedPipe||receipt.Allocation||
     len(receipt.Shared)!=64||len(receipt.Stream)!=64||len(receipt.Exit)!=64||!reflect.DeepEqual(receipt.Order,[]string{"iter","flag"})||!reflect.DeepEqual(receipt.Operations,[]string{"flag.Bool(string,bool,string)*bool","flag.Parse()"}){t.Fatal("different actual bounded flag receipt",e,string(raw))}
+  var relative struct{Edge *struct{Source,Stock,Via,Active string;Action bool `json:"stock_action_added"`;Emitted bool `json:"dormant_source_call_emitted"`} `json:"redundant_source_startup_edge"`}
+  if e=json.Unmarshal(raw,&relative);e!=nil{t.Fatal(e)}
+  if fixture.value!=""{
+   edge:=relative.Edge
+   if edge==nil||edge.Source!="example.invalid/typed-flag-command/value"||edge.Stock!="strconv"||edge.Via!="fmt"||
+    edge.Active!="example.invalid/typed-flag-command"||edge.Action||edge.Emitted{t.Fatal("missing exact relative source-only flag receipt",string(raw))}
+  }else if relative.Edge!=nil{t.Fatal("unrelated ordinary flag control gained relative edge")}
   body,e:=os.ReadFile(filepath.Join(generated,"src","main.rs"));if e!=nil||bytes.Count(body,[]byte("go_typed_flag_bool::initialize_flag_command("))!=1{
    t.Fatal("missing exact once-only real stock flag startup statement",e)
   }
