@@ -25,6 +25,7 @@ type irRustEmitter struct {
 	immediateSliceReads *typedIRImmediateSliceReadPlan // one actual ordinary emission; nil preserves old runtime
 	immediateFieldReads *typedIRImmediateFieldReadPlan // actual serial direct pointer-field value rows only
 	immediateFieldStores *typedIRImmediateFieldStorePlan // actual serial immediate discarded pointer-field Stores
+	byteRegion *typedIRByteRegionEmission // one optional checked ordinary source/IR region transaction
 	readableLocals bool
 	readableStatics *typedIRReadableStaticNames // one immutable actual package census per emission
 	localTemplate *typedIRReadableLocalTemplate // one actual ordinary function only
@@ -778,6 +779,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		generic="<Cut: crate::go_root_cut_abi::RootCuts>"
 	}
 	fmt.Fprintf(&b,"pub fn %s%s(%s) -> %s {\n",e.unqualified(fn.Symbol),generic,strings.Join(params,", "),irResultType(rets))
+	if capture==nil&&external==nil&&capsule==nil{b.WriteString(e.byteRegion.dispatch(e,fn,params,rets,generic))}
 	for _,id:=range args{
 		// The ordinary non-Place branch would discard the argument text.
 		// Do not issue a symbolic occurrence for a non-emitted expression.
@@ -1127,6 +1129,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if library==nil{
 		e.plainScalarEnabled=typedIRPlainScalarCommand(e)
 		e.plainScalarBoolTemps=prepareTypedIRPlainScalarBoolTemps(e)
+		if diagnostics==nil{e.byteRegion=prepareTypedIRByteRegionEmission(e)}
 	}
 	if e.recoverPlan!=nil||e.fmtRecovery!=nil{root.WriteString("mod go_recover;\n");out["src/go_recover.rs"]=[]byte(typedIRRecoverRuntime)}
 	testMode:=len(p.TestRoots)!=0
@@ -1401,6 +1404,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if err:=e.immediateSliceReads.finish(out);err!=nil{return err}
 	if err:=e.immediateFieldReads.finish(out);err!=nil{return err}
 	if err:=e.immediateFieldStores.finish(out);err!=nil{return err}
+	if err:=e.byteRegion.finish(e,out);err!=nil{return err}
 	if sourceMap!=nil{
 		// Maintenance and authenticated archive source append their
 		// exact ownership receipts after ordinary emission. Finish the
