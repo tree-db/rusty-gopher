@@ -99,6 +99,9 @@ func(l *typedIRLoader) check(path string)(*types.Package,error){
 	if logical:=l.logical[path];logical!=""{checkedPath=logical}
 	checked,err:=cfg.Check(checkedPath,l.c.fs,p.Files,p.Info)
 	if err!=nil{return nil,err}
+	// Capture the exact original checker-owned generic declaration subtree,
+	// its parser child slots and lexical function ancestry before publication.
+	p.typedIRLocalGenericRHS=typedIRCaptureLocalGenericSources(p.Files,p.Info)
 	// The shared lexical-storage plan uses each actual checked file version:
 	// old loop declarations share their cell, modern ones refresh it.
 	for _,source:=range p.Files{
