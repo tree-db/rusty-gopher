@@ -331,6 +331,9 @@ type IRProgram struct {
 	TestingPackage *types.Package // actual selected canonical stock testing package, tests route only
 	TestingType *types.Named // exact canonical testing.T
 	TestRoots []IRTestRoot // actual original typed Test roots, not compiler admission names
+	exampleSourceProofMode bool // private original Example source/IR observation; never emission authority
+	exampleSourceRoot *typedIRExampleSourceRoot
+	exampleCapture *typedIRExampleCapturePlan // only the explicit private one-shot actual checked capture renderer
 	TestingGoVersion,TestingGoRoot string
 	TestingProfile []byte // exact stock testing provider source custody
 	manualPlan *typedIRManualPlan // explicit source-only manifest, nil on the ordinary route
