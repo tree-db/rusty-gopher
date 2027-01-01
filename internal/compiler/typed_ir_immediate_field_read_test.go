@@ -326,6 +326,14 @@ func main(){println(get(&N{Next:&N{}})==nil)}
   if tc.direct!=0{var ok bool;want,ok=typedIRImmediateSliceReadRuntime(want);if !ok{t.Fatal("missing exact previous direct asset")}}
   if tc.field!=0{var ok bool;want,ok=typedIRImmediateFieldReadRuntime(want);if !ok{t.Fatal("missing exact field-only composition")}}
   if tc.stores!=0{var ok bool;want,ok=typedIRImmediateFieldStoreRuntime(want);if !ok{t.Fatal("missing exact field Store composition")}}
+  // Only the residual predeclared-int field in this source matrix
+  // activates the new representation. All pointer-only, by-value,
+  // already elided read/Store predecessors remain exact.
+  if tc.name=="nonpointer-field"{
+   var ok bool
+   want,ok=typedIRIdentityPathRuntime(want)
+   if !ok||typedIRManualDigest([]byte(want))!="1613404501c05e63b321bcee37d5021eeae404f3d33f1ec639aec5d19829a170"{t.Fatal("different independently expected residual scalar Identity asset")}
+  }
   if string(p.Compiler.files["src/go_memory.rs"])!=want{t.Fatal("different exact activated/old runtime")}
  })}
  if _,ok:=typedIRImmediateFieldReadRuntime(genericMemoryRuntime+"\n");ok{t.Fatal("different predecessor asset admitted")}
