@@ -73,6 +73,7 @@ type irRustEmitter struct {
 	focusedRootCutFragment *typedIRFocusedRootCutFragment // explicit disposable root and independently typed cut trait only
 	plainScalarEnabled bool // actual serial ordinary whole-command scope
 	plainScalarSlots *typedIRPlainScalarSlots // one checked function frame only
+	plainScalarBoolTemps *typedIRPlainScalarBoolTemps // exact private source/physical untyped boolean certificate
 	block IRBlockID
 	instructionIndex int
 }
@@ -1091,7 +1092,10 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if ordinaryResource!=nil{if err:=ordinaryResource.appendEarly(e,&root,out);err!=nil{return err}}
 	out["src/go_string_range.rs"]=[]byte(genericStringRangeRuntime())
 	out["src/go_exit.rs"]=typedIRGoexitRuntime
-	if library==nil{e.plainScalarEnabled=typedIRPlainScalarCommand(e)}
+	if library==nil{
+		e.plainScalarEnabled=typedIRPlainScalarCommand(e)
+		e.plainScalarBoolTemps=prepareTypedIRPlainScalarBoolTemps(e)
+	}
 	if e.recoverPlan!=nil||e.fmtRecovery!=nil{root.WriteString("mod go_recover;\n");out["src/go_recover.rs"]=[]byte(typedIRRecoverRuntime)}
 	testMode:=len(p.TestRoots)!=0
 	if testMode{

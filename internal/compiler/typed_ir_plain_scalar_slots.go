@@ -103,6 +103,7 @@ func prepareTypedIRPlainScalarSlots(e irRustEmitter) *typedIRPlainScalarSlots {
 	// Restrict the first implementation to actual basic integers/bools,
 	// neither nominal/uintptr nor any recursively reference-bearing value.
 	candidates:=map[IRSymbolID]bool{}
+	privateBool:=map[IRSymbolID]bool{}
 	for _, group:=range [][]IRSymbolID{f.Params,f.Locals}{
 		for _,id:=range group{
 			if id==0||int(id)>=len(p.Symbols){return nil}
@@ -114,6 +115,11 @@ func prepareTypedIRPlainScalarSlots(e irRustEmitter) *typedIRPlainScalarSlots {
 			if t.ID==s.Type&&t.Kind==IRTypeBasic&&ok&&b.Kind()!=types.Uintptr&&
 				b.Info()&types.IsUntyped==0&&b.Info()&(types.IsInteger|types.IsBoolean)!=0{
 				candidates[id]=true
+			} else if e.plainScalarBoolTemps.slot(e,id){
+				// The existing short-circuit certificate is the only
+				// exception to the ordinary IsUntyped exclusion.
+				candidates[id]=true
+				privateBool[id]=true
 			}
 		}
 	}
@@ -129,11 +135,15 @@ func prepareTypedIRPlainScalarSlots(e irRustEmitter) *typedIRPlainScalarSlots {
 	if len(candidates)==0{return nil}
 	placeSlot:=map[IRPlaceID]IRSymbolID{}
 	used:=map[IRSymbolID]bool{}
+	// Recount the exact certified storage operations in the actual
+	// emitter frame, not just the earlier whole-graph candidate list.
+	boolUses:=map[IRSymbolID][3]int{} // declaration, stores, joined load
 	for k,place:=range f.Places[1:]{
 		if place.ID!=IRPlaceID(k+1){return nil}
 		if !candidates[place.Symbol]{continue}
 		if place.Kind!=IRPlaceSymbol||place.Type!=p.Symbols[place.Symbol].Type||
-			place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0{
+			place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0||
+			(privateBool[place.Symbol]&&!e.plainScalarBoolTemps.place(e,place)){
 			delete(candidates,place.Symbol)
 			continue
 		}
@@ -155,6 +165,13 @@ func prepareTypedIRPlainScalarSlots(e irRustEmitter) *typedIRPlainScalarSlots {
 				(i.Op!=IRDeclare||i.Type!=p.Symbols[i.Symbol].Type||len(i.Places)!=0||len(i.Inputs)!=0||len(i.Results)!=0){
 				delete(candidates,i.Symbol)
 			}
+			if candidates[i.Symbol]&&privateBool[i.Symbol]{
+				if i.Span!=p.Symbols[i.Symbol].Span||i.Callee!=0{
+					delete(candidates,i.Symbol)
+				}else{
+					uses:=boolUses[i.Symbol];uses[0]++;boolUses[i.Symbol]=uses
+				}
+			}
 			for _,id:=range i.Places{
 				slot:=placeSlot[id]
 				if slot==0||!candidates[slot]{continue}
@@ -163,11 +180,21 @@ func prepareTypedIRPlainScalarSlots(e irRustEmitter) *typedIRPlainScalarSlots {
 					(i.Op==IRLoad&&i.Type==typ&&len(i.Inputs)==0&&len(i.Results)==1&&valueIs(i.Results[0],typ)||
 						i.Op==IRStore&&len(i.Results)==0&&len(i.Inputs)==1&&valueIs(i.Inputs[0],typ))
 				if !valid{delete(candidates,slot);continue}
+				if privateBool[slot]{
+					if i.Span!=p.Symbols[slot].Span||i.Callee!=0{
+						delete(candidates,slot);continue
+					}
+					uses:=boolUses[slot]
+					if i.Op==IRStore{uses[1]++}else{uses[2]++}
+					boolUses[slot]=uses
+				}
 				used[slot]=true
 			}
 		}
 	}
-	for id:=range candidates{if !used[id]{delete(candidates,id)}}
+	for id:=range candidates{
+		if !used[id]||(privateBool[id]&&boolUses[id]!=([3]int{1,3,1})){delete(candidates,id)}
+	}
 	if len(candidates)==0{return nil}
 	return &typedIRPlainScalarSlots{program:p,owner:f,slots:candidates}
 }
