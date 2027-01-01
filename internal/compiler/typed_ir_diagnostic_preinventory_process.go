@@ -16,28 +16,29 @@ import (
 const typedIRDiagnosticPreInventoryProcessGate = "ordinary inherited stream requires the actual ordinary command graph"
 
 type typedIRDiagnosticPreInventoryProcessReport struct {
-	Schema                 string                               `json:"schema"`
-	Stage                  string                               `json:"stage"`
-	Complete               bool                                 `json:"complete"` // complete bounded INITIAL graph observation only
-	Failure                string                               `json:"failure,omitempty"`
-	DynamicFixedPoint      bool                                 `json:"dynamic_fixed_point"`
-	StockPrepared          bool                                 `json:"stock_prepared"`
-	StartupActionsPrepared bool                                 `json:"startup_actions_prepared"`
-	EmissionAuthority      bool                                 `json:"emission_authority"`
-	Entry                  IRSymbolID                           `json:"entry"`
-	ArchiveSource          bool                                 `json:"archive_source"`
-	InitPackages           []IRPackageID                        `json:"initialization_package_order,omitempty"` // not actual runtime actions
-	StockPaths             []string                             `json:"selected_stock_paths,omitempty"`
-	Files                  []typedIRPreInventoryFile            `json:"files,omitempty"`
-	Packages               []typedIRPreInventoryPackage         `json:"packages,omitempty"`
-	Types                  []typedIRPreInventoryType            `json:"types,omitempty"`
-	Symbols                []typedIRPreInventorySymbol          `json:"symbols,omitempty"`
-	SourceContacts         []typedIRPreInventorySourceContact   `json:"canonical_process_source_contacts,omitempty"`
-	PhysicalContacts       []typedIRPreInventoryPhysicalContact `json:"physical_process_contacts,omitempty"`
-	Instances              []typedIRPreInventoryInstance        `json:"instances,omitempty"`
-	Closures               []typedIRPreInventoryClosure         `json:"closures,omitempty"`
-	References             []typedIRPreInventoryReference       `json:"checked_callable_references,omitempty"`
-	Frames                 []typedIRPreInventoryFrame           `json:"frames,omitempty"`
+	Schema                 string                                   `json:"schema"`
+	Stage                  string                                   `json:"stage"`
+	Complete               bool                                     `json:"complete"` // complete bounded INITIAL graph observation only
+	Failure                string                                   `json:"failure,omitempty"`
+	DynamicFixedPoint      bool                                     `json:"dynamic_fixed_point"`
+	StockPrepared          bool                                     `json:"stock_prepared"`
+	StartupActionsPrepared bool                                     `json:"startup_actions_prepared"`
+	EmissionAuthority      bool                                     `json:"emission_authority"`
+	Entry                  IRSymbolID                               `json:"entry"`
+	ArchiveSource          bool                                     `json:"archive_source"`
+	InitPackages           []IRPackageID                            `json:"initialization_package_order,omitempty"` // not actual runtime actions
+	StockPaths             []string                                 `json:"selected_stock_paths,omitempty"`
+	Files                  []typedIRPreInventoryFile                `json:"files,omitempty"`
+	Packages               []typedIRPreInventoryPackage             `json:"packages,omitempty"`
+	Types                  []typedIRPreInventoryType                `json:"types,omitempty"`
+	Symbols                []typedIRPreInventorySymbol              `json:"symbols,omitempty"`
+	SourceContacts         []typedIRPreInventorySourceContact       `json:"canonical_process_source_contacts,omitempty"`
+	PhysicalContacts       []typedIRPreInventoryPhysicalContact     `json:"physical_process_contacts,omitempty"`
+	Instances              []typedIRPreInventoryInstance            `json:"instances,omitempty"`
+	Closures               []typedIRPreInventoryClosure             `json:"closures,omitempty"`
+	References             []typedIRPreInventoryReference           `json:"checked_callable_references,omitempty"`
+	Frames                 []typedIRPreInventoryFrame               `json:"frames,omitempty"`
+	CarrierGeometry        *typedIRDiagnosticInheritedCarrierReport `json:"inherited_carrier_geometry,omitempty"`
 }
 type typedIRPreInventoryFile struct {
 	ID      IRFileID
