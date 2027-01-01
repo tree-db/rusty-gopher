@@ -42,6 +42,11 @@ func prepareTypedIRReachableFunctions(p *IRProgram,extraRoots ...typedIRRoot)(*t
 		}
 	}
 	roots:=append([]typedIRRoot(nil),extraRoots...)
+	if p.exampleSourceProofMode||p.exampleSourceRoot!=nil{
+		if !p.exampleSourceProofMode || p.exampleSourceRoot==nil || len(roots)!=0{return nil,fmt.Errorf("different private Example root mode")}
+		if err:=p.exampleSourceRoot.rejoinSource(p);err!=nil{return nil,err}
+		roots=append(roots,typedIRRoot{Func:p.exampleSourceRoot.object})
+	}
 	var entry *types.Func
 	if p.Entry!=0 {
 		if int(p.Entry)>=len(p.Symbols) {return nil,fmt.Errorf("invalid entry symbol")}
@@ -76,7 +81,7 @@ func prepareTypedIRReachableFunctions(p *IRProgram,extraRoots ...typedIRRoot)(*t
 	if p.selectedSourceDispositions!=nil||p.privateInitializerPartition!=nil||p.manualOrdinaryResources!=nil||
 		p.manualLocalResourcePlan!=nil||p.manualLocalResourceSource!=nil||p.archiveSource!=nil&&p.archiveSource.graph!=nil&&p.archiveSource.graph.ownedSource!=nil{selectedSource=p}
 	var ordinaryConstantReturn *IRProgram
-	if selectedSource==nil&&typedIRCheckedConstantEarlyReturnOrdinaryProgram(p){ordinaryConstantReturn=p}
+	if selectedSource==nil&&!p.exampleSourceProofMode&&typedIRCheckedConstantEarlyReturnOrdinaryProgram(p){ordinaryConstantReturn=p}
 	q,err:=buildTypedIRInstanceGraphWithOrdinaryProgram(order,roots,p.manualPlan,selectedSource,nil,ordinaryConstantReturn)
 	if err!=nil {return nil,err}
 
@@ -114,6 +119,7 @@ func prepareTypedIRReachableFunctions(p *IRProgram,extraRoots ...typedIRRoot)(*t
 		}
 	}
 	if err:=b.AddConcreteBodies();err!=nil {return nil,err}
+	if p.exampleSourceRoot!=nil{if err:=p.exampleSourceRoot.bind(b);err!=nil{return nil,err}}
 	return b,nil
 }
 
