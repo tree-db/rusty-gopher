@@ -1,4 +1,5 @@
 """Unit tests for read-only ordinary source acceptance manifest generation."""
+import gzip
 import io
 import json
 import pathlib
@@ -17,7 +18,9 @@ class OrdinarySourceArtifactManifestTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def make_pair(self, stale_checksum=False, stale_receipt=False, flat=False, mixed=False):
+    def make_pair(self, stale_checksum=False, stale_receipt=False, flat=False, mixed=False,
+                  source_pins=None, missing_source=False, missing_rust=False,
+                  receipt_bytes=None):
         files = {
             "demo/source/main.go": b"package main\nfunc main() {}\n",
             "demo/source/go.mod": b"module example.test/demo\n\ngo 1.26.3\n",
@@ -51,7 +54,19 @@ class OrdinarySourceArtifactManifestTest(unittest.TestCase):
             files = {n.removeprefix("demo/"): raw for n, raw in files.items()}
             if mixed:
                 files["demo/native.status"] = files["native.status"]
-        files["receipt.json"] = json.dumps(receipt).encode()
+        if source_pins is not None:
+            receipt["source_pins"] = source_pins(receipt["source_pins"])
+        if missing_source:
+            files = {n: raw for n, raw in files.items() if "/source/" not in n and not n.startswith("source/")}
+            receipt["source_pins"] = {"demo": {}}
+        if missing_rust:
+            prefix = "" if flat else "demo/"
+            del files[prefix + "generated/default/src/main.rs"]
+            layouts = receipt["source"] if flat else receipt["source"]["demo"]
+            layouts["default"]["files"] = {}
+            layouts["default"]["rust_files"] = 0
+        raw_receipt = json.dumps(receipt).encode()
+        files["receipt.json"] = receipt_bytes(raw_receipt) if receipt_bytes else raw_receipt
         files["SHA256SUMS"] = "".join(pin(raw)["sha256"] + "  " + name + "\n" for name, raw in sorted(files.items())).encode()
         if stale_checksum:
             files["SHA256SUMS"] += b"stale\n"
@@ -94,6 +109,45 @@ class OrdinarySourceArtifactManifestTest(unittest.TestCase):
     def test_stale_receipt_refused(self):
         with self.assertRaises(AssertionError):
             archive(self.make_pair(stale_receipt=True))
+
+    def test_bad_gzip_trailer_refused(self):
+        p = self.make_pair()
+        data = bytearray(p.read_bytes())
+        data[-8] ^= 1
+        p.write_bytes(data)
+        with self.assertRaises(gzip.BadGzipFile):
+            archive(p)
+
+    def test_nonpadding_after_tar_end_refused(self):
+        p = self.make_pair()
+        data = gzip.decompress(p.read_bytes())
+        p.write_bytes(gzip.compress(data + b"x" * tarfile.BLOCKSIZE))
+        with self.assertRaises(AssertionError):
+            archive(p)
+
+    def test_per_case_pins_exact_and_extra_refused(self):
+        self.assertEqual(archive(self.make_pair(source_pins=lambda pins: {"demo": pins}))["generated"], 2)
+        for extra in (lambda pins: {"demo": pins, "extra": pins},
+                      lambda pins: {"demo": pins, "stray.go": triple(b"x")}):
+            with self.subTest(extra=extra), self.assertRaises(AssertionError):
+                archive(self.make_pair(source_pins=extra))
+
+    def test_missing_source_refused(self):
+        with self.assertRaises(AssertionError):
+            archive(self.make_pair(missing_source=True))
+
+    def test_missing_rust_refused(self):
+        with self.assertRaises(AssertionError):
+            archive(self.make_pair(missing_rust=True))
+
+    def test_duplicate_receipt_keys_refused(self):
+        with self.assertRaisesRegex(ValueError, "duplicate receipt key"):
+            archive(self.make_pair(receipt_bytes=lambda raw: raw.replace(b'"backend": "typed-ir"', b'"backend": "old", "backend": "typed-ir"')))
+
+    def test_nonstandard_receipt_constants_refused(self):
+        for constant in (b"NaN", b"Infinity", b"-Infinity"):
+            with self.subTest(constant=constant), self.assertRaisesRegex(ValueError, "nonstandard receipt constant"):
+                archive(self.make_pair(receipt_bytes=lambda raw: raw.replace(b'"backend": "typed-ir"', b'"backend": '+constant)))
 
     def test_exact_recursive_bundle(self):
         p = self.root / "input"

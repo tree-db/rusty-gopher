@@ -2,7 +2,7 @@
 """Read-only manifest generator for exact ordinary source bundles or retained source pairs.
 No compiler, Cargo, network, subprocess, extraction, or writes. JSON stdout.
 """
-import argparse, hashlib, io, json, os, pathlib, stat, sys, tarfile
+import argparse, gzip, hashlib, io, json, os, pathlib, stat, sys, tarfile
 if sys.flags.optimize: raise SystemExit('validation requires Python without -O')
 P=pathlib.Path
 def pin(b):
@@ -38,22 +38,38 @@ def bundle(root):
         rows[n]=triple(b)
     assert rows and dirs==parents(rows) and len(rows)<=8192
     return {"kind":"input_bundle","PINS":rows}
+def reject_duplicate_keys(pairs):
+    result={}
+    for key,value in pairs:
+        if key in result: raise ValueError("duplicate receipt key: "+key)
+        result[key]=value
+    return result
+def reject_constant(value):
+    raise ValueError("nonstandard receipt constant: "+value)
 def archive(p):
     data=read(p); rows={}; payload={}; dirs=set(); seen=set(); total=0
-    with tarfile.open(fileobj=io.BytesIO(data),mode="r:gz") as t:
+    # Drain and validate the complete compressed stream in a bounded snapshot.
+    limit=320*1024*1024
+    with gzip.GzipFile(fileobj=io.BytesIO(data),mode="rb") as f: tar=f.read(limit+1)
+    assert len(tar)<=limit and len(tar)%tarfile.BLOCKSIZE==0
+    end=0
+    with tarfile.open(fileobj=io.BytesIO(tar),mode="r:") as t:
         for m in t:
             assert len(seen)<8192
             n=m.name.rstrip("/");safe_name(n);assert n not in seen;seen.add(n)
+            end=max(end,m.offset_data+((m.size+tarfile.BLOCKSIZE-1)//tarfile.BLOCKSIZE)*tarfile.BLOCKSIZE)
             if m.isdir():
                 assert m.size==0;dirs.add(n);continue
             assert m.isfile() and m.mode==0o600 and 0<=m.size<=8*1024*1024
             total+=m.size; assert total<=256*1024*1024
             b=t.extractfile(m).read(); assert len(b)==m.size
             rows[n]={**pin(b),"mode":m.mode};payload[n]=b
+    # Tar parsing stops at the first end marker; every remaining byte must be padding.
+    assert len(tar)-end>=2*tarfile.BLOCKSIZE and not any(memoryview(tar)[end:])
     assert dirs==parents(rows) and seen==set(rows)|dirs
     sums="".join(rows[n]["sha256"]+"  "+n+"\n" for n in sorted(rows) if n!="SHA256SUMS").encode()
     assert payload["SHA256SUMS"]==sums
-    receipt=json.loads(payload["receipt.json"]); outputs=receipt["source"]; natives=receipt["native"]
+    receipt=json.loads(payload["receipt.json"],object_pairs_hook=reject_duplicate_keys,parse_constant=reject_constant); outputs=receipt["source"]; natives=receipt["native"]
     assert receipt["no_rust"] is True and receipt["no_sdk_adoption"] is True
     if "case" in receipt:
         tag=receipt["case"]; safe_name(tag); assert "/" not in tag and set(outputs)=={"default","readable"}
@@ -63,14 +79,17 @@ def archive(p):
         assert set(outputs)==set(natives) and outputs
         for tag in outputs: safe_name(tag); assert "/" not in tag
         prefixes={tag:tag+"/" for tag in outputs};schema="case-tagged"
+    case_pins=receipt["source_pins"]; assert isinstance(case_pins,dict) and case_pins
+    if any(isinstance(v,dict) for v in case_pins.values()):
+        assert set(case_pins)==set(outputs) and all(isinstance(v,dict) for v in case_pins.values())
+    else:
+        assert len(outputs)==1
+        case_pins={next(iter(outputs)):case_pins}
     cases={}; generated=set()
     for tag,layouts in sorted(outputs.items()):
         assert set(layouts)=={"default","readable"}
         src_prefix=prefixes[tag]+"source/"; inputs={n.removeprefix(src_prefix):triple(b) for n,b in payload.items() if n.startswith(src_prefix)}
-        case_pins=receipt["source_pins"]
-        # Standard single-source receipts may use a flat or per-case map.
-        if tag in case_pins and isinstance(case_pins[tag],dict):case_pins=case_pins[tag]
-        assert inputs==case_pins
+        assert inputs and inputs==case_pins[tag]
         native=natives[tag]
         status=payload[prefixes[tag]+"native.status"];out=payload[prefixes[tag]+"native.stdout"];err=payload[prefixes[tag]+"native.stderr"]
         assert status==(str(native["status"])+"\n").encode() and triple(out)[:2]==native["stdout"] and triple(err)[:2]==native["stderr"]
@@ -79,7 +98,7 @@ def archive(p):
             prefix=prefixes[tag]+"generated/"+layout+"/"
             physical={n.removeprefix(prefix):x for n,x in rows.items() if n.startswith(prefix)}
             assert r["status"]==0 and r["accepted"] is True and physical==r["files"]
-            rs=sorted(n for n in physical if n.endswith(".rs"));assert len(rs)==r["rust_files"]
+            rs=sorted(n for n in physical if n.endswith(".rs"));assert rs and len(rs)==r["rust_files"]
             generated.update(prefix+n for n in physical)
             layout_data[layout]={"files":len(physical),"rust":len(rs),"rust_paths":rs,"roles":r["roles"],"typed_ir":r["typed_ir"]}
         cases[tag]={"source_pins":inputs,"native":native,"layouts":layout_data}
@@ -87,5 +106,5 @@ def archive(p):
     return {"kind":"retained_pair","schema":schema,"archive":pin(data),"regular":len(rows),"dirs":len(dirs),"members":len(seen),"generated":len(generated),"expected":[{"name":n,**x} for n,x in sorted(rows.items())],"checksum":pin(sums),"receipt":pin(payload["receipt.json"]),"base":receipt["base"],"tree":receipt["tree"],"cases":cases}
 def main():
     a=argparse.ArgumentParser(description="Generate exact ordinary acceptance artifact pins without executing a compiler or extracting an archive.",epilog="Pass an absolute canonical path. The JSON output is a manifest of observed bytes, not a runtime qualification. Validate the actual staged runner prebuild guard separately.");g=a.add_mutually_exclusive_group(required=True);g.add_argument("--archive",type=P,help="retained source-pair.tar.gz (case-tagged or single-flat)");g.add_argument("--input-bundle",type=P,help="original input directory without runner; exact recursive files and parent directories")
-    q=a.parse_args(); print(json.dumps(archive(q.archive) if q.archive else bundle(q.input_bundle),sort_keys=True,indent=2))
+    q=a.parse_args(); print(json.dumps(archive(q.archive) if q.archive else bundle(q.input_bundle),sort_keys=True,indent=2,allow_nan=False))
 if __name__=="__main__":main()
