@@ -148,7 +148,7 @@ func typedIRRecoverNonemptyIdentity(p *IRProgram,q *typedIRInterfacePlanner)(*ty
  id,required,ok:=typedIRRecoverNonemptyRequired(p,q,pkg,n);if !ok||id!=r.Type{return fail()}
  var binding *ast.ValueSpec
  for _,st:=range owner.Body.List{ds,ok:=st.(*ast.DeclStmt);if !ok{continue};gd,ok:=ds.Decl.(*ast.GenDecl);if !ok{continue};for _,s:=range gd.Specs{vs,ok:=s.(*ast.ValueSpec);if ok&&len(vs.Names)==1&&pkg.Info.Defs[vs.Names[0]]==obj{if binding!=nil{return fail()};binding=vs}}}
- if binding==nil||binding.Type==nil||len(binding.Values)!=1||binding.Names[0].Pos()!=obj.Pos()||binding.Names[0].Name!=obj.Name(){return fail()}
+ if binding==nil||binding.Type==nil||len(binding.Values)!=1||!typedIRRecoverCurrentLexicalObjectDef(pkg,binding.Names[0],obj)||!typedIRRecoverCurrentTypeExpression(p,pkg,binding.Type,n){return fail()}
  name,ok:=ast.Unparen(binding.Type).(*ast.Ident);if !ok||name.Name!=n.Obj().Name()||pkg.Info.Uses[name]!=n.Obj(){return fail()}
  tv,has:=pkg.Info.Types[name];if !has||!tv.IsType()||!typedIRRecoverTransparentSame(tv.Type,n){return fail()}
  conversion,ok:=ast.Unparen(binding.Values[0]).(*ast.CallExpr)
@@ -249,7 +249,7 @@ func typedIRRecoverNonemptyIdentity(p *IRProgram,q *typedIRInterfacePlanner)(*ty
  if !has||ci.TypeArgs==nil||ci.TypeArgs.Len()!=1||!typedIRRecoverTransparentSame(ci.TypeArgs.At(0),result)||len(inst.Args)!=1||
     !typedIRRecoverTransparentSame(inst.Args[0],result)||!typedIRRecoverTransparentSame(ci.Type,inst.Signature){return fail()}
  signature,ok:=inst.Origin.Type().(*types.Signature)
- if !ok||signature==nil||signature.TypeParams().Len()!=1||!typedIRRecoverCurrentTypeParamConstraints(p,pkg,leaf.Decl,signature){return fail()}
+ if !ok||signature==nil||signature.TypeParams().Len()!=1||!typedIRRecoverCurrentTypeParamConstraints(p,pkg,leaf.Decl,signature)||!typedIRRecoverCurrentSignatureSource(p,pkg,leaf.Decl,inst.Origin,signature){return fail()}
  rebuilt,e:=types.Instantiate(nil,signature,[]types.Type{result},true)
  fTV,has:=pkg.Info.Types[indexed]
  if e!=nil||!has||!fTV.IsValue()||!typedIRRecoverTransparentSame(fTV.Type,rebuilt)||!typedIRRecoverTransparentSame(rebuilt,inst.Signature){return fail()}

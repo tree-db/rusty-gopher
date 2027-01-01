@@ -125,7 +125,7 @@ func typedIRRecoverTransparentLeafProofNominalMode(p *IRProgram,q *typedIRInterf
         !typedIRRecoverTransparentScalar(inst.Signature.Results().At(0).Type())&&
         (!captured||!typedIRRecoverCapturedScalar(p,q,f,inst.Signature.Results().At(0).Type(),false)){return fail()}
     originSig,ok:=inst.Origin.Type().(*types.Signature)
-    if !ok||!typedIRRecoverCurrentTypeParamConstraints(p,source,f.Decl,originSig){return fail()}
+    if !ok||!typedIRRecoverCurrentTypeParamConstraints(p,source,f.Decl,originSig)||!typedIRRecoverCurrentSignatureSource(p,source,f.Decl,inst.Origin,originSig){return fail()}
     formal,result:=inst.Signature.Params().At(0).Type(),inst.Signature.Results().At(0).Type()
     if nonempty!=nil&&(!captured||f!=nonempty.leaf||f.Params[0]!=nonempty.formal||
        !typedIRRecoverTransparentSame(formal,nonempty.carrier)||

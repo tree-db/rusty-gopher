@@ -630,6 +630,10 @@ func(q *typedIRWaitGroupProvider) instruction(e irRustEmitter,i IRInstr)(string,
     case "Wait":body="let mut count = receiver.0.lock().expect(\"WaitGroup lock\"); while *count != 0 { count = receiver.1.wait(count).expect(\"WaitGroup wait\"); } ()"
     default:return bad()
     }
+    if q.transaction.syncStartup==nil||q.transaction.syncStartup.caller!=q{return bad()}
+    // The checked method's actual invocation observes completed startup,
+    // including runtime callback registration, not only a source marker.
+    body="crate::go_sync_startup::ordinary_sync_startup().require_ready().expect(\"missing checked sync startup\"); "+body
     expr:=fmt.Sprintf("{ %scrate::go_callable::Func::<%s,%s>::new(move |arguments: %s| -> %s { %s }) }",prefix,a,r,a,r,body)
     return e.value(i.Results[0])+" = "+expr+";\n",true,nil
 }

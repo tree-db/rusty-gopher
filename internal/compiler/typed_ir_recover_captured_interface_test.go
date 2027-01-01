@@ -160,6 +160,21 @@ func TestTypedIRCapturedInterfaceCopiedCarrier(t *testing.T){
  pkg.Info.Types[assertion]=tv
  if yes||fresh!=nil||formalOK||transparentOK||current!=nil{t.Fatal("copied ordinary pre-specialized result admitted")}
  restore()
+ binding,ok:=proof.carrier.binding.(*ast.ValueSpec)
+ if !ok||binding==nil||len(binding.Names)!=1||binding.Names[0].Name!="v"{t.Fatal("actual single captured declaration")}
+ cellType,ok:=ast.Unparen(binding.Type).(*ast.Ident)
+ if !ok||cellType.Name!="any"{t.Fatal("actual single carrier source type")}
+ var resultDef *ast.Ident
+ for _,stmt:=range proof.target.Body.List{
+  assign,ok:=stmt.(*ast.AssignStmt);if !ok||assign.Tok!=token.DEFINE||len(assign.Lhs)!=1{continue}
+  id,ok:=ast.Unparen(assign.Lhs[0]).(*ast.Ident);if !ok||id.Name!="x"||resultDef!=nil{t.Fatal("actual single captured result definition")}
+  resultDef=id
+ }
+ if resultDef==nil{t.Fatal("missing actual single result declaration")}
+ for _,row:=range []struct{id *ast.Ident;copy string}{{binding.Names[0],"x"},{cellType,"int"},{resultDef,"y"}}{
+  original:=row.id.Name;row.id.Name=row.copy;check();row.id.Name=original;restore()
+ }
+ t.Log("EXACT_SINGLE_CAPTURED_CELL_AND_RESULT_DECLARATION_RESTORED")
 }
 func TestTypedIRCapturedInterfaceCopiedTrapOrder(t *testing.T){
  typedIRErrorsJoinRequireOrdinaryProfile(t,false)
@@ -1059,6 +1074,20 @@ func TestTypedIRMultiCapturedInterfaceCopiedCustody(t *testing.T){
  literal,ok:=ast.Unparen(binding.Values[0]).(*ast.BasicLit)
  if !ok||literal.Value!="17"{t.Fatal("actual captured-only direct literal")}
  literal.Value="19";check();literal.Value="17";restore()
+ cellType,ok:=ast.Unparen(binding.Type).(*ast.Ident)
+ if !ok||cellType.Name!="any"||len(binding.Names)!=1||binding.Names[0].Name!=oldArgName{t.Fatal("actual multi captured source declaration")}
+ var resultDef *ast.Ident
+ for _,stmt:=range a.target.Body.List{
+  assign,ok:=stmt.(*ast.AssignStmt);if !ok||assign.Tok!=token.DEFINE||len(assign.Lhs)!=1{continue}
+  id,ok:=ast.Unparen(assign.Lhs[0]).(*ast.Ident);if !ok||id.Name!="x"||resultDef!=nil{t.Fatal("actual multi captured result definition")}
+  resultDef=id
+ }
+ if resultDef==nil{t.Fatal("missing actual multi result definition")}
+ for _,row:=range []struct{id *ast.Ident;copy string}{{binding.Names[0],b.object.Name()},{cellType,"int"},{resultDef,"y"}}{
+  original:=row.id.Name;if len(original)!=len(row.copy){t.Fatal("different copied live declaration span")}
+  row.id.Name=row.copy;check();row.id.Name=original;restore()
+ }
+ t.Log("EXACT_MULTI_CAPTURED_CELL_AND_RESULT_DECLARATION_RESTORED")
  // A same-width spelling change must not borrow the cached explicit
  // instantiated function reference or unchanged physical callee.
  indexed,ok:=ast.Unparen(b.carrier.transfer.source.Fun).(*ast.IndexExpr)

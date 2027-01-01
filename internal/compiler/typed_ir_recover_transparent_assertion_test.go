@@ -214,13 +214,17 @@ func TestTypedIRRecoveryTransparentScalarAssertionCopied(t *testing.T){
     if !ok||!termOK||operand.Name!="v"{t.Fatal("actual ~int source constraint/operand")}
     constraint,ck:=ast.Unparen(term.X).(*ast.Ident)
     if !ck||constraint.Name!="int"{t.Fatal("actual ~int type term")}
-    for _,row:=range []struct{id *ast.Ident;copy string}{{operand,"x"},{constraint,"any"}}{
+    formalType,fo:=ast.Unparen(leaf.owner.Decl.Type.Params.List[0].Type).(*ast.Ident)
+    resultType,ro:=ast.Unparen(leaf.owner.Decl.Type.Results.List[0].Type).(*ast.Ident)
+    if !fo||!ro||formalType.Name!="any"||resultType.Name!="T"{t.Fatal("actual raw generic signature declaration")}
+    for _,row:=range []struct{id *ast.Ident;copy string}{{operand,"x"},{constraint,"any"},{formalType,"int"},{resultType,"v"}}{
      original:=row.id.Name;row.id.Name=row.copy;check()
      if copied,yes:=typedIRRecoverTransparentLeafProof(p,q,leaf.owner);yes||copied!=nil{t.Fatal("same-span stale shared leaf admitted")}
      row.id.Name=original;restore()
      if actual,yes:=typedIRRecoverTransparentLeafProof(p,q,leaf.owner);!yes||actual==nil{t.Fatal("actual shared leaf did not restore")}
     }
     t.Log("EXACT_SHARED_TRANSPARENT_OPERAND_AND_TILDE_CONSTRAINT_RESTORED")
+    t.Log("EXACT_SHARED_TRANSPARENT_SIGNATURE_SOURCE_RESTORED")
 }
 func TestTypedIRRecoveryTransparentScalarAssertionAdjacent(t *testing.T){
     typedIRErrorsJoinRequireOrdinaryProfile(t,false)

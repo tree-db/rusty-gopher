@@ -171,7 +171,7 @@ func typedIRRecoverCapturedInterfaceFrameEffects(p *IRProgram,q *typedIRInterfac
   }
   if x,ok:=stmt.(*ast.AssignStmt);ok&&transfer!=nil&&x.Tok==token.DEFINE&&len(x.Lhs)==1&&len(x.Rhs)==1&&ast.Unparen(x.Rhs[0])==call{
    id,ok:=ast.Unparen(x.Lhs[0]).(*ast.Ident);if !ok||id.Name=="_"{return false}
-   obj,ok:=pkg.Info.Defs[id].(*types.Var);if !ok||obj==nil||!typedIRRecoverTransparentScalar(obj.Type()){return false}
+   obj,ok:=pkg.Info.Defs[id].(*types.Var);if !ok||!typedIRRecoverCurrentLexicalObjectDef(pkg,id,obj)||!typedIRRecoverTransparentScalar(obj.Type()){return false}
    result=obj;resultIdent=id;assignment=x;callCount++;continue
   }
   direct,ok:=stmt.(*ast.ExprStmt);if !ok{return false}

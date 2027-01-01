@@ -264,6 +264,11 @@ func TestCUninstalledNonemptyIdentity(t *testing.T){
   operand,ck:=ast.Unparen(assertion.X).(*ast.Ident)
   if !ck||operand.Name!="v"{t.Fatal("actual named interface operand")}
   operand.Name="x";reject("current-named-interface-operand",func(){operand.Name="v"})
+  formalType,fo:=ast.Unparen(r.leaf.Decl.Type.Params.List[0].Type).(*ast.Ident)
+  resultType,ro:=ast.Unparen(r.leaf.Decl.Type.Results.List[0].Type).(*ast.Ident)
+  if !fo||!ro||formalType.Name!="I"||resultType.Name!="T"{t.Fatal("actual nonempty raw signature")}
+  formalType.Name="N";reject("current-named-interface-formal-type",func(){formalType.Name="I"})
+  resultType.Name="N";reject("current-named-interface-result-type",func(){resultType.Name="T"})
   resultTV,known:=pkg.Info.Types[assertion]
   if !known||!resultTV.IsValue()||!types.Identical(resultTV.Type,pkg.Info.Types[targetID].Type)||types.Identical(resultTV.Type,res.Go){t.Fatal("actual distinct pre-specialization assertion result")}
   copiedResult:=resultTV;copiedResult.Type=res.Go;pkg.Info.Types[assertion]=copiedResult
@@ -365,7 +370,10 @@ func TestCNonemptyCapturedInterfaceComposition(t *testing.T){
     constraint,ck:=ast.Unparen(fresh.leaf.Decl.Type.TypeParams.List[0].Type).(*ast.Ident)
     operand,opOK:=ast.Unparen(assertion.X).(*ast.Ident)
     if !ck||!opOK||constraint.Name!="I"||operand.Name!="v"{t.Fatal("actual composed lexical constraint/operand")}
-    for _,row:=range []struct{id *ast.Ident;copy string}{{constraint,"N"},{operand,"x"}}{
+    formalType,fo:=ast.Unparen(fresh.leaf.Decl.Type.Params.List[0].Type).(*ast.Ident)
+    resultType,ro:=ast.Unparen(fresh.leaf.Decl.Type.Results.List[0].Type).(*ast.Ident)
+    if !fo||!ro||formalType.Name!="I"||resultType.Name!="T"{t.Fatal("actual composed raw signature declaration")}
+    for _,row:=range []struct{id *ast.Ident;copy string}{{constraint,"N"},{operand,"x"},{formalType,"N"},{resultType,"N"}}{
      original:=row.id.Name;row.id.Name=row.copy
      next,receiptOK:=typedIRRecoverNonemptyIdentity(p,q)
      if receiptOK||next!=nil||plan.formals.current(p,q)||plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("same-span stale composed assertion source admitted")}
@@ -373,6 +381,7 @@ func TestCNonemptyCapturedInterfaceComposition(t *testing.T){
      if verifyTypedIR(p)!=nil||!plan.formals.current(p,q)||!plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)==nil{t.Fatal("actual composed lexical constraint restored")}
     }
     t.Log("EXACT_COMPOSED_CURRENT_CONSTRAINT_AND_OPERAND_RESTORED")
+    t.Log("EXACT_COMPOSED_CURRENT_SIGNATURE_SOURCE_RESTORED")
     resultTV,known:=pkg.Info.Types[assertion]
     targetTV,targetKnown:=pkg.Info.Types[ast.Unparen(assertion.Type)]
     if !known||!targetKnown||!resultTV.IsValue()||!targetTV.IsType()||!types.Identical(resultTV.Type,targetTV.Type)||types.Identical(resultTV.Type,c.leaf.result){t.Fatal("actual distinct composed pre-specialization result")}

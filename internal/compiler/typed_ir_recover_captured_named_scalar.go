@@ -86,6 +86,80 @@ func typedIRRecoverCapturedCurrentType(t types.Type)bool{
  v:=reflect.ValueOf(t)
  return v.Kind()==reflect.Ptr&&!v.IsNil()
 }
+// Current source definitions differ from uses: a local variable is not
+// in lexical scope until the end of its declaration. Bind the exact
+// checked Def, original position/name and direct declaring scope instead
+// of performing an incorrect LookupParent at the defining token.
+func typedIRRecoverCurrentLexicalObjectDef(pkg *Package,id *ast.Ident,object types.Object)bool{
+ if pkg==nil||pkg.Type==nil||pkg.Info==nil||id==nil||!id.Pos().IsValid()||object==nil{return false}
+ v:=reflect.ValueOf(object)
+ if v.Kind()!=reflect.Ptr||v.IsNil()||id.Name!=object.Name()||id.Pos()!=object.Pos()||
+    pkg.Info.Defs[id]!=object||pkg.Info.Uses[id]!=nil||object.Parent()==nil{return false}
+ return object.Parent().Lookup(id.Name)==object
+}
+
+// Fresh current type-expression identity within the existing checked
+// lexical world. This is not an alternate type grammar or a second
+// declaration checker: existing admitted types remain those from the
+// raw original signature or declaration, with a fresh Go type-expression
+// check and complete current nested reference/instance comparison.
+func typedIRRecoverCurrentTypeExpression(p *IRProgram,pkg *Package,expr ast.Expr,want types.Type)bool{
+ if p==nil||p.Compiler==nil||p.Compiler.fs==nil||pkg==nil||pkg.Type==nil||pkg.Info==nil||expr==nil||
+    !typedIRRecoverCapturedCurrentType(want){return false}
+ expr=ast.Unparen(expr)
+ if expr==nil||!expr.Pos().IsValid()||expr.End()<=expr.Pos(){return false}
+ file:=p.Compiler.fs.File(expr.Pos());if file==nil||p.Compiler.fs.File(expr.End()-1)!=file{return false}
+ old,known:=pkg.Info.Types[expr]
+ if !known||!old.IsType()||!typedIRRecoverTransparentSame(old.Type,want){return false}
+ fresh:=&types.Info{Types:map[ast.Expr]types.TypeAndValue{},Uses:map[*ast.Ident]types.Object{},Instances:map[*ast.Ident]types.Instance{}}
+ if err:=types.CheckExpr(p.Compiler.fs,pkg.Type,expr.Pos(),expr,fresh);err!=nil{return false}
+ actual,known:=fresh.Types[expr]
+ if !known||!actual.IsType()||!typedIRRecoverTransparentSame(actual.Type,want){return false}
+ valid:=true
+ ast.Inspect(expr,func(node ast.Node)bool{
+  if id,ok:=node.(*ast.Ident);ok{
+   if fresh.Uses[id]!=pkg.Info.Uses[id]{valid=false;return false}
+   freshInst,fok:=fresh.Instances[id];oldInst,ook:=pkg.Info.Instances[id]
+   if fok!=ook||fok&&(!typedIRRecoverTransparentSame(freshInst.Type,oldInst.Type)||typedIRArgLen(freshInst.TypeArgs)!=typedIRArgLen(oldInst.TypeArgs)){valid=false;return false}
+   if fok{for j:=0;j<typedIRArgLen(freshInst.TypeArgs);j++{if !typedIRRecoverTransparentSame(freshInst.TypeArgs.At(j),oldInst.TypeArgs.At(j)){valid=false;return false}}}
+  }
+  if sub,ok:=node.(ast.Expr);ok{
+   a,ak:=fresh.Types[sub];b,bk:=pkg.Info.Types[sub]
+   if ak&&a.IsType()||bk&&b.IsType(){if !ak||!bk||!a.IsType()||!b.IsType()||!typedIRRecoverTransparentSame(a.Type,b.Type){valid=false;return false}}
+  }
+  return valid
+ })
+ return valid
+}
+
+// Prove the actual named function's original source declaration and
+// ordered parameter/result fields before any concrete specialization.
+// Grouped declarations share one original type expression, but every
+// named definition must still identify its actual original tuple Var.
+func typedIRRecoverCurrentSignatureSource(p *IRProgram,pkg *Package,decl *ast.FuncDecl,origin *types.Func,sig *types.Signature)bool{
+ if decl==nil||decl.Type==nil||origin==nil||sig==nil||
+    !typedIRRecoverCurrentLexicalObjectDef(pkg,decl.Name,origin)||origin.Type()!=sig{return false}
+ fields:=func(list *ast.FieldList,tuple *types.Tuple)bool{
+  if list==nil{return tuple.Len()==0}
+  ordinal:=0
+  for _,field:=range list.List{
+   if field==nil||field.Type==nil||ordinal>=tuple.Len(){return false}
+   width:=len(field.Names);if width==0{width=1}
+   if ordinal+width>tuple.Len(){return false}
+   want:=tuple.At(ordinal).Type()
+   if !typedIRRecoverCurrentTypeExpression(p,pkg,field.Type,want){return false}
+   for j:=0;j<width;j++{
+    obj:=tuple.At(ordinal+j)
+    if obj==nil||!typedIRRecoverTransparentSame(obj.Type(),want){return false}
+    if len(field.Names)==0{if obj.Name()!=""{return false}}else if !typedIRRecoverCurrentLexicalObjectDef(pkg,field.Names[j],obj){return false}
+   }
+   ordinal+=width
+  }
+  return ordinal==tuple.Len()
+ }
+ return fields(decl.Type.Params,sig.Params())&&fields(decl.Type.Results,sig.Results())
+}
+
 // Recheck the current declared constraint syntax in its original lexical
 // context. A shorthand type term (~T, A|B, or T) is Go's implicit
 // interface constraint, not an ordinary expression; use precisely that

@@ -290,7 +290,10 @@ func TestTypedIRCompleteMixedPartitionCentralSource(t *testing.T){
         (prepareTypedIRRecover(p,q)!=nil)!=want{t.Fatal("different current mixed leaf/ordinary/whole proof",want)}
     }
     matched(true)
-    for _,row:=range []struct{id *ast.Ident;copy string}{{operand,"x"},{constraint,"int"}}{
+    formalType,fo:=ast.Unparen(leaf.owner.Decl.Type.Params.List[0].Type).(*ast.Ident)
+    resultType,ro:=ast.Unparen(leaf.owner.Decl.Type.Results.List[0].Type).(*ast.Ident)
+    if !fo||!ro||formalType.Name!="any"||resultType.Name!="T"{t.Fatal("actual raw leaf signature declaration")}
+    for _,row:=range []struct{id *ast.Ident;copy string}{{operand,"x"},{constraint,"int"},{formalType,"int"},{resultType,"v"}}{
      original:=row.id.Name;if len(original)!=len(row.copy){t.Fatal("different same-span source control")}
      row.id.Name=row.copy;matched(false);row.id.Name=original;matched(true)
     }
@@ -307,6 +310,7 @@ func TestTypedIRCompleteMixedPartitionCentralSource(t *testing.T){
     if verifyTypedIR(p)!=nil||plan.formals.current(p,q)||plan.transparent.current(p,q)||prepareTypedIRRecover(p,q)!=nil{t.Fatal("same-span stale mixed incoming helper admitted")}
     incoming.Name="invoke";matched(true)
     t.Log("EXACT_CENTRAL_MIXED_INCOMING_OPERAND_CONSTRAINT_RESTORED")
+    t.Log("EXACT_CENTRAL_MIXED_FORMAL_AND_RESULT_DECLARATION_RESTORED")
     // The captured closure's own source print is independently current,
     // not just checker and physical copies with an unchanged span.
     var before *ast.BasicLit

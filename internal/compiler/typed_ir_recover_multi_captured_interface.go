@@ -25,11 +25,10 @@ func typedIRRecoverMultiCapturedCellDataMode(p *IRProgram,q *typedIRInterfacePla
   vs,ok:=gd.Specs[0].(*ast.ValueSpec);if !ok||len(vs.Names)!=1||pkg.Info.Defs[vs.Names[0]]!=proof.object{continue}
   if binding!=nil{return fail()};binding=vs
  }
- if binding==nil||binding.Type==nil||len(binding.Values)!=1||!typedIRRecoverTransparentSame(pkg.Info.TypeOf(binding.Type),proof.object.Type()){return fail()}
+ if binding==nil||binding.Type==nil||len(binding.Values)!=1||!typedIRRecoverCurrentLexicalObjectDef(pkg,binding.Names[0],proof.object)||!typedIRRecoverCurrentTypeExpression(p,pkg,binding.Type,proof.object.Type()){return fail()}
  if mixed{
-  if binding.Names[0].Name!=proof.object.Name()||binding.Names[0].Pos()!=proof.object.Pos(){return fail()}
   anyID,ok:=ast.Unparen(binding.Type).(*ast.Ident)
-  if !ok||anyID.Name!="any"||pkg.Info.Uses[anyID]!=types.Universe.Lookup("any"){return fail()}
+  if !ok||!typedIRRecoverCurrentLexicalObjectUse(pkg,anyID,types.Universe.Lookup("any")){return fail()}
   anyTV,ok:=pkg.Info.Types[anyID];if !ok||!anyTV.IsType()||!typedIRRecoverTransparentSame(anyTV.Type,proof.object.Type()){return fail()}
  }
  rhs:=ast.Unparen(binding.Values[0]);tv,ok:=pkg.Info.Types[rhs]

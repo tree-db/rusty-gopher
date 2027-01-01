@@ -140,14 +140,14 @@ func typedIRRecoverMixedAssignedOccurrenceObserved(p *IRProgram,q *typedIRInterf
    assignment=x;assignOrdinal=k
   }
  }
- if binding==nil||binding.Type==nil||len(binding.Values)!=1||binding.Names[0].Name!=obj.Name()||
-    binding.Names[0].Pos()!=obj.Pos()||bindOrdinal>=assignOrdinal||assignment==nil||assignOrdinal+1>=len(f.Body.List){return fail()}
+ if binding==nil||binding.Type==nil||len(binding.Values)!=1||!typedIRRecoverCurrentLexicalObjectDef(pkg,binding.Names[0],obj)||
+    !typedIRRecoverCurrentTypeExpression(p,pkg,binding.Type,obj.Type())||bindOrdinal>=assignOrdinal||assignment==nil||assignOrdinal+1>=len(f.Body.List){return fail()}
  anyID,ok:=ast.Unparen(binding.Type).(*ast.Ident)
- if !ok||anyID.Name!="any"||info.Uses[anyID]!=types.Universe.Lookup("any"){return fail()}
+ if !ok||!typedIRRecoverCurrentLexicalObjectUse(pkg,anyID,types.Universe.Lookup("any")){return fail()}
  tv,has=info.Types[anyID]
  if !has||!tv.IsType()||!same(tv.Type,obj.Type()){return fail()}
  out,ok:=info.Defs[resultID].(*types.Var)
- if !ok||out==nil||out==obj||out.Pos()!=resultID.Pos()||out.Name()!=resultID.Name||!same(out.Type(),want){return fail()}
+ if !ok||out==nil||out==obj||!typedIRRecoverCurrentLexicalObjectDef(pkg,resultID,out)||!same(out.Type(),want){return fail()}
  stage="actual sole immediate scalar println source"
  stmt,ok:=f.Body.List[assignOrdinal+1].(*ast.ExprStmt)
  if !ok{return fail()}
