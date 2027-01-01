@@ -81,6 +81,12 @@ func main(){
         return fmt.Sprintf("v_%d_%s",id,name(want))
     }
     slotLoadLine:=func(result IRValueID,slot string)string{return fmt.Sprintf("t_%d = (%s).load();",result,slot)}
+    // These two nongeneric pointer formals are readonly by-value handles.
+    // The independently checked source/IR field rows below still sample the
+    // same pointer; only their private carrier has changed representation.
+    pointerSampleLine:=func(result IRValueID,slot string)string{return fmt.Sprintf("t_%d = %s.clone();",result,slot)}
+    pointerShadowLine:=func(slot string)string{return fmt.Sprintf("let mut %s = %s;",slot,slot)}
+    pointerSlots:=map[*IRFunction]string{}
     funcs:=map[string]*IRFunction{}
     retained:=map[IRInstanceID]*IRFunction{}
     nested,record:=0,0
@@ -305,6 +311,9 @@ func main(){
     if len(composite.op.Inputs)!=2||len(composite.op.Results)!=1||len(composite.op.CompositeKeys)!=2{
         t.Fatal("actual returned record header inputs")
     }
+    srcSlot:=originalSlot(transfer,transfer.Params[0],"src")
+    pointerSlots[transfer]=srcSlot
+    expectedPhysical[transfer]=[]string{pointerShadowLine(srcSlot)}
     previous:=-1
     for ordinal,raw:=range lit.Elts{
         keyed,ok:=raw.(*ast.KeyValueExpr)
@@ -343,11 +352,10 @@ func main(){
             t.Fatal("actual per-field original src pointer sampled before the matching field load")
         }
         fieldRust:=fmt.Sprintf("f_%d_%s",ordinal,name(selector.Sel.Name))
-        srcSlot:=originalSlot(transfer,transfer.Params[0],"src")
         renderer:=irRustEmitter{p:p,interfaces:q,fn:transfer}
         if op.op.Symbol!=retained[op.op.Instance].Symbol{t.Fatal("actual selected emitted concrete call target")}
         expectedPhysical[transfer]=append(expectedPhysical[transfer],
-            slotLoadLine(srcSample.op.Results[0],srcSlot),
+            pointerSampleLine(srcSample.op.Results[0],srcSlot),
             fmt.Sprintf("t_%d = (((t_%d).deref_place()).field(%d, |v| &v.%s, |v| &mut v.%s)).load();",
                 sampled.op.Results[0],srcSample.op.Results[0],ordinal,fieldRust,fieldRust),
             fmt.Sprintf("t_%d = (%di64);",limit.op.Results[0],limitValue),
@@ -372,6 +380,9 @@ func main(){
         t.Fatal("actual selected original install")
     }
     info=sourceInst.Package.Info
+    dstSlot:=originalSlot(install,install.Params[0],"dst")
+    pointerSlots[install]=dstSlot
+    expectedPhysical[install]=[]string{pointerShadowLine(dstSlot)}
     for ordinal,raw:=range install.Body.List{
         assign,ok:=raw.(*ast.AssignStmt)
         if !ok||assign.Tok!=token.ASSIGN||len(assign.Lhs)!=1||len(assign.Rhs)!=1{t.Fatal("actual header assignment")}
@@ -409,7 +420,7 @@ func main(){
         destPointer:=install.Places[destField.Parent].Base
         if dstSample.op.Results[0]!=destPointer{t.Fatal("actual sampled destination pointer used by the store")}
         expectedPhysical[install]=append(expectedPhysical[install],
-            slotLoadLine(dstSample.op.Results[0],originalSlot(install,install.Params[0],"dst")),
+            pointerSampleLine(dstSample.op.Results[0],dstSlot),
             fmt.Sprintf("t_%d = ((%s).field(%d, |v| &v.%s, |v| &mut v.%s)).load();",load.op.Results[0],sourceSlot,ordinal,fieldRust,fieldRust),
             fmt.Sprintf("t_%d = (0i64);",zero.op.Results[0]),
             viewLine(v.op),
@@ -422,7 +433,7 @@ func main(){
     // Check the physical selected concrete functions independently
     // of the instruction renderer. Global counts could be satisfied
     // by the caller or another specialization.
-    if len(expectedPhysical)!=4{t.Fatal("actual retained / transfer / install source roster")}
+    if len(expectedPhysical)!=4||len(pointerSlots)!=2{t.Fatal("actual retained / transfer / install source roster")}
     for f,lines:=range expectedPhysical{
         renderer:=irRustEmitter{p:p,interfaces:q,fn:f}
         marker:="pub fn "+renderer.unqualified(f.Symbol)+"("
@@ -431,6 +442,11 @@ func main(){
         }
         body:=rust[strings.Index(rust,marker):]
         if next:=strings.Index(body[len(marker):],"\npub fn ");next>=0{body=body[:len(marker)+next]}
+        if slot:=pointerSlots[f];slot!=""{
+            if strings.Count(body,slot+".clone()")!=2||strings.Contains(body,"("+slot+").load()")||strings.Contains(body,"Place::new("+slot+")"){
+                t.Fatal("actual exact readonly pointer carrier samples without slot allocation",marker,slot)
+            }
+        }
         at:=0
         for _,line:=range lines{
             if strings.Count(body,line)!=1{t.Fatal("actual independent selected emitted operation",marker,line)}
