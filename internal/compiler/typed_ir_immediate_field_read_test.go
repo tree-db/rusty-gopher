@@ -1,14 +1,18 @@
 package compiler
 
 import (
+ "bytes"
+ "context"
  "crypto/sha256"
  "encoding/json"
  "fmt"
  "os"
+ "os/exec"
  "path/filepath"
  "regexp"
  "strings"
  "testing"
+ "time"
 )
 
 // Exact 5,320-byte selected Blackfriday v2.1.0 node declarations and
@@ -370,8 +374,13 @@ func main(){println(pick(&N{},&N{})==nil)}
  if err=verifyTypedIR(p);err!=nil||!allowed(){t.Fatal("restored actual source proof",err)}
 }
 
+// Preserve the exact bare-selector source from the first actual native
+// control. Go's usual operand order does not specify the ordinary pointer
+// variable read relative to the RHS call; selected stock Go1.26.3 reads
+// the rebinding pointer afterward. This is a separate existing compiler
+// ordering boundary, not a permission for this immediate field-load plan.
 func TestTypedIRImmediateFieldReadAliasLateStoreParity(t *testing.T){
- const source=`package main
+ const bare=`package main
 type N struct{Next,Other *N}
 func rebind(slot **N,v,w *N)*N{*slot=v;return w}
 func main(){
@@ -386,7 +395,44 @@ func main(){
  println(observed==d,*alias==d,a.Next==d,p==b,b.Next==c)
 }
 `
- typedIRNumericProductionParityExactSourceFirst(t,"example.invalid/immediate-field-late-store",func(*testing.T)string{return source},"","true true true true true\n")
+ const bareWant="true false false true false\n"
+ const earlyWant="true true true true true\n"
+ if len(bare)!=295||fmt.Sprintf("%x",sha256.Sum256([]byte(bare)))!="cb3c63ab7047ea69622a9cdd9999467a5e950fe5e9024a82a581ec83ee24e62a"||
+  strings.Count(bare," p.Next=rebind(&p,b,d)")!=1{t.Fatal("different exact prior bare receiver control")}
+ early:=strings.Replace(bare," p.Next=rebind(&p,b,d)"," sampled:=p\n sampled.Next=rebind(&p,b,d)",1)
+ if len(early)!=313||fmt.Sprintf("%x",sha256.Sum256([]byte(early)))!="1be7d342300806c1815984010c5ef4e47a06e168dd5f5490eafb59fe803689ef"{t.Fatal("different exact explicit sampled receiver control")}
+ t.Run("bare-selected-native-order",func(t *testing.T){
+  // Native-only boundary observation. Do not label the bare form a
+  // translated parity success: the existing LHS IR samples before RHS.
+  // This checks the same selected stock Go profile, including the wrong
+  // previous all-true expectation as a real negative control.
+  goTool,err:=exec.LookPath("go");if err!=nil{t.Fatal("missing actual stock Go tool",err)}
+  ctx,cancel:=context.WithTimeout(context.Background(),120*time.Second);defer cancel()
+  cmd:=exec.CommandContext(ctx,goTool,"env","GOVERSION","GOOS","GOARCH","GOAMD64")
+  raw,err:=cmd.CombinedOutput()
+  if err!=nil||string(raw)!="go1.26.3\nlinux\namd64\nv1\n"{t.Fatal("different actual selected stock profile",err,string(raw))}
+  root:=t.TempDir()
+  if err:=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.invalid/immediate-field-late-store\n\ngo 1.26.0\n"),0600);err!=nil{t.Fatal(err)}
+  if err:=os.WriteFile(filepath.Join(root,"main.go"),[]byte(bare),0600);err!=nil{t.Fatal(err)}
+  native:=filepath.Join(root,"native")
+  cmd=exec.CommandContext(ctx,goTool,"build","-p=2","-mod=readonly","-trimpath","-buildvcs=false","-o",native,".")
+  cmd.Dir=root
+  if raw,err:=cmd.CombinedOutput();err!=nil{t.Fatal("actual selected bare native build",err,string(raw))}
+  execCtx,execCancel:=context.WithTimeout(context.Background(),12*time.Second);defer execCancel()
+  cmd=exec.CommandContext(execCtx,native);cmd.Dir=root
+  cmd.Env=[]string{"PATH=","HOME="+root,"TMPDIR="+root,"LC_ALL=C","LANG=C"}
+  var stdout,stderr bytes.Buffer;cmd.Stdout=&stdout;cmd.Stderr=&stderr
+  if err:=cmd.Run();err!=nil||stdout.Len()!=0||stderr.String()!=bareWant||stderr.String()==earlyWant{
+   t.Fatal("different actual selected bare order or old wrong expectation accepted",err,stdout.String(),stderr.String())
+  }
+  t.Logf("actual selected bare native receiver order only: %q",stderr.String())
+ })
+ t.Run("explicit-sampled-receiver-parity",func(t *testing.T){
+  // Explicitly sample the receiver in a separate statement before the
+  // RHS can rebind p. This is the defined early-sample case, with the
+  // original observed field values/alias and the field store preserved.
+  typedIRNumericProductionParityExactSourceFirst(t,"example.invalid/immediate-field-late-store",func(*testing.T)string{return early},"",earlyWant)
+ })
 }
 
 const typedIRImmediateFieldRangeLiveSource=`package main
