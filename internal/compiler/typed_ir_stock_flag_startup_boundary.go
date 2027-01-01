@@ -42,6 +42,7 @@ type typedIRFlagStartupBoundary struct{
     priorIter *typedIRIterStartup
     priorIterDue []IRPackageID
     redundant *typedIRFlagRedundantStrconv // one separately sealed relative source-only startup edge
+    dormantFmt *typedIRFlagDormantFmtReceipt // retained nonredundant fmt startup edge, no source operation
 }
 
 func typedIRFlagBoundaryCanonicalStock(p *IRProgram,path string)(*types.Package,error){
@@ -354,15 +355,33 @@ func(r *typedIRFlagStartupBoundary) rejoinOwners(s *preparedTypedIRStock,expecte
         return fmt.Errorf("different actual flag startup source/dependency boundary")
     }
     var redundant *typedIRFlagRedundantStrconv
+    var dormantFmt *typedIRFlagDormantFmtReceipt
     for _,edge:=range r.edges{
         // A single missing ordinary strconv operation edge can instead
         // retain a separately proved relative startup-only receipt. Its
         // own physical stock use remains absent. Never recurse through
         // the relative emitter predicate to prove this very edge.
         if edge.dep.Path()=="strconv"&&!s.owner.standardUses[edge.source][edge.dep]{
-            if redundant==nil{
+            if redundant==nil&&dormantFmt==nil{
                 candidate,proofErr:=prepareTypedIRFlagRedundantStrconv(r,s,edge)
                 if proofErr==nil&&candidate!=nil{redundant=candidate;continue}
+            }
+            return fmt.Errorf("missing independently admitted flag startup baseline edge: %s -> %s",edge.source.Path(),edge.dep.Path())
+        }
+        // fmt is a nonredundant original dependency. Retain the
+        // earlier source edge and complete startup graph, and consume
+        // independently proved dormant-source absence and existing
+        // actual active formatter/effect ownership only in this scope.
+        if edge.dep.Path()=="fmt"&&!s.owner.standardUses[edge.source][edge.dep]{
+            if redundant==nil&&dormantFmt==nil{
+                source,sourceErr:=prepareTypedIRFlagDormantFmtSource(r,edge)
+                if sourceErr==nil&&source!=nil{
+                    effects,effectErr:=prepareTypedIRFlagDormantFmtEffects(r,s,edge)
+                    if effectErr==nil&&effects!=nil{
+                        dormantFmt=&typedIRFlagDormantFmtReceipt{source:source,effects:effects}
+                        continue
+                    }
+                }
             }
             return fmt.Errorf("missing independently admitted flag startup baseline edge: %s -> %s",edge.source.Path(),edge.dep.Path())
         }
@@ -372,8 +391,9 @@ func(r *typedIRFlagStartupBoundary) rejoinOwners(s *preparedTypedIRStock,expecte
     }
     if expected!=nil||r.priorIter!=nil{
         if !r.redundant.same(redundant){return fmt.Errorf("different final flag relative strconv startup receipt")}
+        if !r.dormantFmt.same(dormantFmt){return fmt.Errorf("different final flag dormant fmt startup receipt")}
     }
-    if expected==nil{r.redundant=redundant}
+    if expected==nil{r.redundant=redundant;r.dormantFmt=dormantFmt}
     if expected==nil{
         if r.priorIter!=nil&&(r.priorIter!=prior||!reflect.DeepEqual(r.priorIterDue,due)){
             return fmt.Errorf("different repeated flag startup pre-registration predecessor")
