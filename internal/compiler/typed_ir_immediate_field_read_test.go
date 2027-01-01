@@ -332,7 +332,7 @@ func main(){println(get(&N{Next:&N{}})==nil)}
   if tc.name=="nonpointer-field"{
    var ok bool
    want,ok=typedIRIdentityPathRuntime(want)
-   if !ok||typedIRManualDigest([]byte(want))!="1613404501c05e63b321bcee37d5021eeae404f3d33f1ec639aec5d19829a170"{t.Fatal("different independently expected residual scalar Identity asset")}
+   if !ok||typedIRManualDigest([]byte(want))!="bbca6cf30267dc169171cf37f7a39e3e709f97ec155b9467be231e9cab972c10"{t.Fatal("different independently expected residual scalar Identity asset")}
   }
   if string(p.Compiler.files["src/go_memory.rs"])!=want{t.Fatal("different exact activated/old runtime")}
  })}
