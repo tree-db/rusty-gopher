@@ -81,17 +81,38 @@ func flagCommandRejectRepeatedEntry(p *IRProgram,b *typedIRInstanceBindings,entr
  origin,ok:=p.Symbols[entry.Symbol].Object.(*types.Func)
  inst:=b.Graph.Instance(entry.Instance)
  if !ok||origin==nil||inst==nil||inst.Origin!=origin||inst.External||inst.InitOwner||b.functions[entry.Instance]!=entry.Symbol{return bad("actual once-only generated entry identity")}
+ // The original checker Use identity and exact lowered-frame source
+ // owner are the boundary, not a closed list of calling opcodes. A
+ // canonical main occurrence in any actual generated frame can repeat
+ // or escape the entry, even if represented by a new physical call form.
+ source:=p.SourcePackage(entry.Package)
+ if source==nil||source.Type==nil||source.Info==nil||origin.Pkg()!=source.Type||source.Type.Scope().Lookup("main")!=origin{return bad("actual once-only checked entry owner")}
+ for id,obj:=range source.Info.Uses{
+  if obj!=origin{continue}
+  if id==nil{return bad("different checked source generated entry reference")}
+  for _,f:=range p.Functions{
+   if f==nil{return bad("actual once-only physical frame")}
+   if f.Package!=entry.Package{continue}
+   checked,parent:=typedIRMethodSiteSourceOwner(b,f,id)
+   if checked==nil||parent==nil{continue}
+   if checked!=source{return bad("different checked source generated entry owner")}
+   ref,ok:=b.Graph.Resolve(f.Instance,id)
+   if !ok||ref.Kind!=typedIRDirectFunction||ref.Instance!=entry.Instance||ref.Origin!=origin{return bad("different checked source generated entry reference")}
+   return bad("reachable repeated or escaped flag-bearing generated entry invocation")
+  }
+ }
+ // Independently fail closed on every physical occurrence of the real
+ // entry symbol/object/instance, including forms not admitted above.
  for _,f:=range p.Functions{
   if f==nil{return bad("actual once-only physical frame")}
   for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
-   if i.Op!=IRCall&&i.Op!=IRFuncRef{continue}
    targetObject:=false
    if i.Symbol!=0&&int(i.Symbol)<len(p.Symbols){targetObject=p.Symbols[i.Symbol].Object==origin}
    targetInstance:=i.Instance!=0&&i.Instance==entry.Instance
    if !targetObject&&!targetInstance&&i.Symbol!=entry.Symbol{continue}
    if !targetObject||!targetInstance||i.Symbol!=entry.Symbol||i.Callee!=0{return bad("different physical generated entry reference")}
    expr,source,_,ok:=typedIRWorkerLocalSource(b,f,i.Span,func(expr ast.Expr)bool{
-    if i.Op==IRCall{call,ok:=ast.Unparen(expr).(*ast.CallExpr);if !ok{return false};expr=call.Fun}
+    if i.Op==IRCall||i.Op==IRDefer||i.Op==IRGo{call,ok:=ast.Unparen(expr).(*ast.CallExpr);if !ok{return false};expr=call.Fun}
     ref,ok:=b.Graph.Resolve(f.Instance,expr)
     return ok&&ref.Kind==typedIRDirectFunction&&ref.Instance==entry.Instance&&ref.Origin==origin
    })
