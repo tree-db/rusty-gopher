@@ -413,7 +413,7 @@ func (e *irRustEmitter) interfaceStandardCall(i IRInstr)(string,bool,error){
         }
         target:="crate::go_interface_std::print_discard"
         if e.p.exampleCapture!=nil{
-            if err:=e.p.exampleCapture.reserve(e,i);err!=nil{return "",true,err}
+            if err:=e.p.exampleCapture.reserve(*e,i);err!=nil{return "",true,err}
             target="crate::go_typed_example::print_discard"
         }
         call=fmt.Sprintf("%s(&(%s).to_vec(),%t,crate::go_interface_std::FormatKeys { error: %s, stringer: %s, formatter: %s }).expect(\"unsupported Go default formatter\")",target,args[0],plan.kind==typedIRStdPrintln,irStdMethod(plan.errorMethod),irStdMethod(plan.stringer),irStdMethod(plan.formatter))
