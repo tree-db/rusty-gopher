@@ -6,6 +6,7 @@ import (
  "os"
  "path/filepath"
  "reflect"
+ "strings"
  "testing"
 )
 
@@ -22,7 +23,8 @@ func main(){
     flag.Parse()
     if *mode { fmt.Printf("caption:%s\n",caption);os.Exit(0) }
     if len(os.Args)!=2 { fmt.Println("need input");os.Exit(1) }
-    n,e:=value.Read(os.Args[1])
+    raw:=os.Args[1]
+    n,e:=value.Read(raw)
     if e!=nil { fmt.Printf("bad:%v\n",e);os.Exit(1) }
     fmt.Printf("n:%d\n",n);os.Exit(0)
 }
@@ -89,4 +91,59 @@ func TestTypedIRFlagDormantFmtActualSourceAndCopiedProof(t *testing.T){
  body:=p.Compiler.files["src/main.rs"]
  iterAt,flagAt:=bytes.Index(body,[]byte("crate::go_iter_startup::initialize();")),bytes.Index(body,[]byte("crate::go_typed_flag_bool::initialize_flag_command("))
  if iterAt<0||flagAt<=iterAt||bytes.Count(body,[]byte("crate::go_typed_flag_bool::initialize_flag_command("))!=1{t.Fatal("missing exact original emitted action chronology")}
+}
+
+func TestTypedIRFlagDormantFmtInlineIndexRefused(t *testing.T){
+ typedIRFlagOrdinaryRequireProfile(t)
+ const sampled="    raw:=os.Args[1]\n    n,e:=value.Read(raw)"
+ const inline="    n,e:=value.Read(os.Args[1])"
+ if strings.Count(typedIRDormantFmtProductMain,sampled)!=1{t.Fatal("different sampled ordinary positive fixture")}
+ main:=strings.Replace(typedIRDormantFmtProductMain,sampled,inline,1)
+ root:=filepath.Join(t.TempDir(),"source")
+ typedIRFlagOrdinaryFixture(t,root,main)
+ if err:=os.WriteFile(filepath.Join(root,"value","value.go"),[]byte(typedIRDormantFmtValueB),0600);err!=nil{t.Fatal(err)}
+ before:=typedIRFlagOrdinaryTree(t,root)
+ p,err:=loadTypedIR(root,".","omit");if err!=nil||p==nil{t.Fatal("actual Go-valid adjacent inline-index source",err)}
+ b,err:=prepareTypedIRReachableFunctions(p);if err!=nil||b==nil||b.Graph==nil{t.Fatal("actual adjacent graph",err)}
+ if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
+ if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+ inventory,err:=collectTypedIRInterfaceInventory(p,b);if err!=nil||inventory==nil{t.Fatal("actual adjacent inventory",err)}
+ roots,err:=inventory.localRoots();if err!=nil||len(roots)!=0||inventory.validate()!=nil{t.Fatal("different actual adjacent ordinary inventory",err)}
+ q:=inventory.q
+ sites:=rgPrivatePrintfSites(t,q)
+ if len(sites)!=3{t.Fatal("different actual adjacent formatted source census",len(sites))}
+ scalar:=map[byte]bool{};refused:=0
+ for _,site:=range sites{
+  receipt,e:=typedIRNumErrorPrintfSource(q,site.f,site.op)
+  if e==nil{
+   if receipt==nil||receipt.tuple!=nil||(receipt.verb!='s'&&receipt.verb!='d')||scalar[receipt.verb]{t.Fatal("different actual adjacent scalar format receipt")}
+   scalar[receipt.verb]=true;continue
+  }
+  if receipt!=nil||e.Error()!="NumError Printf source exact returned local NumError tuple source"{t.Fatal("different actual adjacent error format source refusal",e)}
+  if len(site.op.Inputs)!=2{t.Fatal("different actual adjacent format inputs")}
+  pack,ok:=typedIRNumErrorTupleResult(site.f,site.op.Inputs[1])
+  if !ok||pack.op.Op!=IRComposite||len(pack.op.Inputs)!=1{t.Fatal("different actual adjacent error pack")}
+  box,ok:=typedIRNumErrorTupleResult(site.f,pack.op.Inputs[0])
+  if !ok||box.op.Op!=IRBox||len(box.op.Inputs)!=1{t.Fatal("different actual adjacent error box")}
+  load,ok:=typedIRNumErrorTupleResult(site.f,box.op.Inputs[0])
+  if !ok||load.op.Op!=IRLoad||len(load.op.Results)!=1{t.Fatal("different actual adjacent error load")}
+  tuple,e:=typedIRDirectNumErrorTupleSource(q,site.f,load.op,load.op.Results[0])
+  if tuple!=nil||e==nil||e.Error()!="returned NumError tuple actual sampled caller string source"{t.Fatal("different actual exact inline-index source veto",e)}
+  refused++
+ }
+ if refused!=1||!scalar['s']||!scalar['d']{t.Fatal("different adjacent actual source role census",refused,scalar)}
+ rgPrivatePrintfUntouched(t,p,inventory)
+ generated:=filepath.Join(filepath.Dir(root),"refused")
+ var rejection *Reject
+ func(){
+  defer func(){if recovered:=recover();recovered!=nil{
+   actual,ok:=recovered.(Reject);if !ok{panic(recovered)}
+   rejection=&actual
+  }}()
+  rc:=runTypedIRWithOrdinaryResourcesLayout(root,".",generated,"none","","omit","","","",typedIRMaintenanceOptions{},typedIRDiagnosticOptions{},false,"","",false,false)
+  t.Fatalf("unsupported inline-index source returned without structured Reject (status %d)",rc)
+ }()
+ if rejection==nil||rejection.Code!="typed-ir-unsupported"||rejection.Detail==""{t.Fatal("different actual ordinary inline-index refusal",rejection)}
+ t.Logf("actual adjacent ordinary inline-index source refusal: %s",rejection.Detail)
+ if _,e:=os.Lstat(generated);!os.IsNotExist(e)||!reflect.DeepEqual(typedIRFlagOrdinaryTree(t,root),before){t.Fatal("atomic unproved inline-index source changed source or emitted crate",e)}
 }
