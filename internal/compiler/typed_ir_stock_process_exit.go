@@ -327,6 +327,7 @@ type typedIRProcessExitProvider struct {
 	sourceProof string
     exit bool
     args *typedIRProcessArgs
+    internalFlag *flagCommandSourcePlan // same exact private backing; not a direct user Args, Exit or stream operation
     foldedArgs *typedIRProcessArgs // exact source facts only; no process argument runtime asset
     foldedOwners map[*types.Package]int // independent source-only os startup edges, never physical operations
     independent *typedIRIndependentProcessStartup
@@ -557,6 +558,12 @@ func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProv
 			}
 		}
 	}
+    internal,err:=typedIRFlagInternalProcessCandidate(s)
+    if err!=nil{return nil,err}
+    if internal!=nil{
+        if target!=nil{return nil,fmt.Errorf("private generic flag process backing cannot also own a direct os import")}
+        target=internal.os
+    }
 	if target == nil {
 		return nil, nil
 	}
@@ -564,7 +571,7 @@ func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProv
     argsActive:=typedIRProcessArgsDemand(p,target)
     streams:=s.owner.processStreams
     var foldedOnly *typedIRProcessArgs
-	if !active&&!argsActive&&streams==nil {
+	if !active&&!argsActive&&streams==nil&&internal==nil {
         if !typedIRProcessExitOrdinary(p){return nil,nil}
         var err error
         foldedOnly,err=typedIRProcessArgsSourceFor(s,target)
@@ -586,13 +593,16 @@ func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProv
  }else if !active||argsActive||foldedOnly!=nil{
   return nil,fmt.Errorf("ordinary os.Exit requires the actual canonical fmt import and its existing os startup edge")
  }
- u:=&typedIRProcessExitProvider{transaction:s,os:target,console:console,exit:active,streams:streams}
+ u:=&typedIRProcessExitProvider{transaction:s,os:target,console:console,exit:active,streams:streams,internalFlag:internal}
     if argsActive{
         u.args,err=prepareTypedIRProcessArgs(s,target,console)
         if err!=nil{return nil,err}
         for f,rows:=range u.args.physical{for pid:=range rows{
             if err:=s.owner.recordStandardUse(f.Package,f.Places[pid].Symbol);err!=nil{return nil,err}
         }}
+    }else if internal!=nil{
+        u.args,err=prepareTypedIRFlagInternalArgs(s,target,console,internal)
+        if err!=nil{return nil,err}
     }else{
         u.foldedArgs=foldedOnly
         if u.foldedArgs==nil{
@@ -672,12 +682,19 @@ func (u *typedIRProcessExitProvider) revalidate(s *preparedTypedIRStock) error {
 		return fmt.Errorf("selected ordinary os.Exit source/exit-hook effect proof changed")
 	}
     if typedIRProcessExitDemand(s.program,u.os)!=u.exit{return fmt.Errorf("different actual final os.Exit demand")}
-    if typedIRProcessArgsDemand(s.program,u.os)!=(u.args!=nil){return fmt.Errorf("different actual final os.Args demand")}
-    if u.args!=nil{
+    internal,e:=typedIRFlagInternalProcessCandidate(s)
+    if e!=nil{return e};if internal!=u.internalFlag{return fmt.Errorf("different actual final private flag process backing")}
+    if u.internalFlag!=nil{
+        if typedIRProcessArgsDemand(s.program,u.os)||u.exit||u.streams!=nil||u.foldedArgs!=nil||u.args==nil||u.args.internalFlag!=u.internalFlag{return fmt.Errorf("different actual zero direct user os process role")}
+        fresh,err:=prepareTypedIRFlagInternalArgs(s,u.os,u.console,u.internalFlag)
+        if err!=nil{return err}
+        if !u.args.same(fresh){return fmt.Errorf("different actual final private flag Args receipt")}
+    }else if typedIRProcessArgsDemand(s.program,u.os)!=(u.args!=nil){return fmt.Errorf("different actual final os.Args demand")}
+    if u.internalFlag==nil&&u.args!=nil{
         fresh,err:=prepareTypedIRProcessArgs(s,u.os,u.console)
         if err!=nil{return err}
         if !u.args.same(fresh)||u.foldedArgs!=nil{return fmt.Errorf("different actual final os.Args source or physical receipt")}
-    }else{
+    }else if u.internalFlag==nil{
         fresh,err:=typedIRProcessArgsSourceFor(s,u.os)
         if err!=nil{return err}
         if fresh!=nil&&len(fresh.source)!=0||!u.foldedArgs.same(fresh){return fmt.Errorf("different actual final folded-only os.Args source receipt")}
@@ -696,6 +713,7 @@ func (u *typedIRProcessExitProvider) receipt(s *preparedTypedIRStock) ([]byte, e
 	if err := u.revalidate(s); err != nil {
 		return nil, err
 	}
+    if u.internalFlag!=nil{return u.internalFlagReceipt(s)}
 	var owners []string
 	for source, deps := range s.owner.standardUses {
 		if deps[u.os] {
