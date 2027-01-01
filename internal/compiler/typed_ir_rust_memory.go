@@ -200,6 +200,7 @@ func (e irRustEmitter) memoryPlace(id IRPlaceID) (string, bool, error) {
 		return "", true, fmt.Errorf("typed memory: invalid place ID %d", id)
 	}
 	if e.privatePointerLocals.ownsPlace(e,id){return "",true,fmt.Errorf("sealed private pointer local has no addressable Place")}
+	if e.privateCallableLocals.ownsPlace(e,id){return "",true,fmt.Errorf("sealed private callable local has no addressable Place")}
 	place := e.fn.Places[id]
 	if place.ID != id {
 		return "", true, fmt.Errorf("typed memory: invalid place identity")
@@ -363,6 +364,7 @@ func (e irRustEmitter) memoryReadOnlyPlace(id IRPlaceID) bool {
 func (e irRustEmitter) memoryPlaceLoad(id IRPlaceID) (string, bool, error) {
 	if code,handled,err:=e.readonlyPointerFormals.sample(e,id);handled||err!=nil{return code,handled,err}
 	if code,handled,err:=e.privatePointerLocals.place(e,id,false,"");handled||err!=nil{return code,handled,err}
+	if code,handled,err:=e.privateCallableLocals.place(e,id,false,"");handled||err!=nil{return code,handled,err}
 	if code,handled,err:=e.sharedScalarArrays.rustAccess(e,id,false,"");handled||err!=nil{return code,handled,err}
 	if shared,ok:=typedIRSharedChannelGlobalPlace(e.p,e.fn,id);ok{
 		return e.symbol(shared.symbol)+".get().cloned().unwrap_or_default()",true,nil
@@ -393,6 +395,7 @@ func (e irRustEmitter) memoryPlaceLoad(id IRPlaceID) (string, bool, error) {
 
 func (e irRustEmitter) memoryPlaceStore(id IRPlaceID, value string) (string, bool, error) {
 	if code,handled,err:=e.privatePointerLocals.place(e,id,true,value);handled||err!=nil{return code,handled,err}
+	if code,handled,err:=e.privateCallableLocals.place(e,id,true,value);handled||err!=nil{return code,handled,err}
 	if code,handled,err:=e.sharedScalarArrays.rustAccess(e,id,true,value);handled||err!=nil{return code,handled,err}
 	if shared,ok:=typedIRSharedChannelGlobalPlace(e.p,e.fn,id);ok{
 		if e.fn!=shared.initializer||id!=shared.storePlace{return "",true,fmt.Errorf("shared channel binding may be stored only by its certified one-time formation owner")}
@@ -998,6 +1001,10 @@ func (e irRustEmitter) memorySlotInit(id IRSymbolID, value string) (string, bool
 		if e.privatePointerLocals.slot(e,id)==nil||value==""{return "",true,fmt.Errorf("different sealed private pointer local prelude")}
 		return "",false,nil
 	}
+	if e.privateCallableLocals.raw(e,id)!=nil{
+		if e.privateCallableLocals.slot(e,id)==nil||value==""{return "",true,fmt.Errorf("different sealed private callable local prelude")}
+		return "",false,nil
+	}
 	if e.plainScalarSlots.owns(e.p,e.fn,id)||e.plainByteHeaderSlots.owns(e.p,e.fn,id) {
 		return "", false, nil
 	}
@@ -1049,6 +1056,7 @@ func (e irRustEmitter) memoryInstruction(i IRInstr) (string, bool, error) {
 		return e.memoryGoThread(i)
 	case IRDeclare:
 		if code,handled,err:=e.privatePointerLocals.declare(e,i);handled||err!=nil{return code,handled,err}
+		if code,handled,err:=e.privateCallableLocals.declare(e,i);handled||err!=nil{return code,handled,err}
 		if i.Symbol != 0 && int(i.Symbol) < len(e.p.Symbols) && e.p.Symbols[i.Symbol].Global {
 			return "", false, nil
 		}
