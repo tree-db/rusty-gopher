@@ -52,12 +52,19 @@ func TestMathUnitAbsBits(t *testing.T) {
 `
 
 type typedIRMathUnitTestRoot struct{Name,Package,Go string;Symbol uint32}
+// Optional TEST-only semantic failure oracle. The ordinary existing
+// success fixture leaves this nil and retains its original strict path.
+type typedIRMathUnitFailureLog struct {
+    line, offset int
+    logs []string // exact formatted Go bytes, each including its trailing LF
+}
 type typedIRMathUnitFixture struct{
     source map[string]string
     roots map[string]typedIRMathUnitTestRoot
     nativePackage string
     stockIter bool
     packageArg string // optional exact relative nested package; empty keeps original root route
+    failureLogs map[string]typedIRMathUnitFailureLog // explicit expected original Test failures, never an admission effect
 }
 func TestTypedIRMathPureOriginalUnitProductionParity(t *testing.T){
     typedIRMathPureOriginalUnitParity(t,func(t *testing.T)typedIRMathUnitFixture{
@@ -175,6 +182,21 @@ func typedIRMathPureOriginalUnitParity(t *testing.T,makeFixture func(*testing.T)
     original:=makeFixture(t)
     source,rootWant:=original.source,original.roots
     if source["go.mod"]==""||len(rootWant)==0||original.nativePackage==""{t.Fatal("incomplete actual original unit fixture")}
+    failures:=original.failureLogs
+    wantFailed:=len(failures)!=0
+    for name,w:=range failures{
+        root,ok:=rootWant[name];body,have:=source[root.Go]
+        if !ok||!have||w.line<1||w.offset<0||w.offset>=len(body)||strings.Count(body[:w.offset],"\n")+1!=w.line||len(w.logs)==0{
+            t.Fatal("different explicit test-only failure log source oracle",name)
+        }
+        for _,log:=range w.logs{if !strings.HasSuffix(log,"\n")||strings.Count(log,"\n")!=1{t.Fatal("failure oracle requires exact single-line log bytes",name)}}
+    }
+    expectedAction:=func(name string)string{if _,ok:=failures[name];ok{return "fail"};return "pass"}
+    exactRunExit:=func(e error)bool{
+        if !wantFailed{return e==nil}
+        code,ok:=e.(*exec.ExitError)
+        return ok&&code.ExitCode()==1
+    }
     packageArg:=original.packageArg
     if packageArg==""{packageArg="."}
     expectedGoFiles:=0
@@ -258,26 +280,64 @@ func typedIRMathPureOriginalUnitParity(t *testing.T,makeFixture func(*testing.T)
     cmd.Dir=fixture
     var stdout,stderr bytes.Buffer
     cmd.Stdout=&stdout;cmd.Stderr=&stderr
-    if err=cmd.Run();err!=nil||stderr.Len()!=0{t.Fatalf("actual native original unit failure: %v / %s / %s",err,stdout.Bytes(),stderr.Bytes())}
+    if err=cmd.Run();!exactRunExit(err)||stderr.Len()!=0{t.Fatalf("actual native original unit status mismatch: %v / %s / %s",err,stdout.Bytes(),stderr.Bytes())}
     type event struct{Name,Action string}
     var nativeEvents []event
+    nativeLogs:=map[string][]string{}
+    nativeEnds:=map[string]int{}
+    nativeStarts:=map[string]int{}
+    packageFailures:=0
     scan:=bufio.NewScanner(bytes.NewReader(stdout.Bytes()))
     for scan.Scan(){
-        var row struct{Action,Package,Test string}
+        var row struct{Action,Package,Test,Output string}
         if err=json.Unmarshal(scan.Bytes(),&row);err!=nil{t.Fatal(err)}
-        if row.Test==""{continue}
+        if row.Test==""{
+            if wantFailed&&row.Action=="fail"{
+                if row.Package!=original.nativePackage{t.Fatal("different actual native package failure",row)}
+                packageFailures++
+            }
+            continue
+        }
         if row.Package!=original.nativePackage{t.Fatal("unknown actual native test package",row)}
         switch row.Action{
-        case "run","pass":if !seenRoots[row.Test]{t.Fatal("unknown actual native root",row)};nativeEvents=append(nativeEvents,event{row.Test,row.Action})
+        case "run","pass","fail":
+            if !seenRoots[row.Test]||row.Action!="run"&&row.Action!=expectedAction(row.Test){t.Fatal("different actual native root action",row)}
+            nativeEvents=append(nativeEvents,event{row.Test,row.Action})
         case "output":
+            if !wantFailed{continue} // keep existing positive-only native output policy exactly
+            if !seenRoots[row.Test]{t.Fatal("unknown actual native output root",row)}
+            if row.Output=="=== RUN   "+row.Test+"\n"{nativeStarts[row.Test]++;continue}
+            ending:="--- "+strings.ToUpper(expectedAction(row.Test))+": "+row.Test+" ("
+            if strings.HasPrefix(row.Output,ending)&&strings.HasSuffix(row.Output,"s)\n"){
+                // Only control the actual summary envelope; duration is
+                // orthogonal, never a measured equivalence.
+                duration:=strings.TrimSuffix(strings.TrimPrefix(row.Output,ending),"s)\n")
+                if duration==""||strings.IndexFunc(duration,func(r rune)bool{return !(r>='0'&&r<='9'||r=='.')})>=0{
+                    t.Fatal("different actual native completion output",row)
+                }
+                nativeEnds[row.Test]++;continue
+            }
+            want,isFailure:=failures[row.Test]
+            prefix:=fmt.Sprintf("    %s:%d: ",filepath.Base(rootWant[row.Test].Go),want.line)
+            if !isFailure||!strings.HasPrefix(row.Output,prefix){t.Fatal("unexpected actual native root log",row)}
+            nativeLogs[row.Test]=append(nativeLogs[row.Test],strings.TrimPrefix(row.Output,prefix))
         default:t.Fatal("nonpassing native root event",row)
         }
     }
     if err=scan.Err();err!=nil{t.Fatal(err)}
     if len(nativeEvents)!=2*len(roots.Roots){t.Fatal("different actual native root timeline",nativeEvents)}
     for i,r:=range roots.Roots{
-        if nativeEvents[2*i]!=(event{r.Name,"run"})||nativeEvents[2*i+1]!=(event{r.Name,"pass"}){t.Fatal("actual native root order differs",nativeEvents)}
+        if nativeEvents[2*i]!=(event{r.Name,"run"})||nativeEvents[2*i+1]!=(event{r.Name,expectedAction(r.Name)}){t.Fatal("actual native root order differs",nativeEvents)}
+        if wantFailed{
+            want:=failures[r.Name]
+            got:=nativeLogs[r.Name]
+            if nativeStarts[r.Name]!=1||nativeEnds[r.Name]!=1||len(got)!=len(want.logs){
+                t.Fatal("different actual native failure/continuation log roster",r.Name,got)
+            }
+            for j,x:=range got{if x!=want.logs[j]{t.Fatalf("different exact native log %s %d: %q != %q",r.Name,j,x,want.logs[j])}}
+        }
     }
+    if wantFailed&&packageFailures!=1{t.Fatal("missing unique actual native package failure")}
     requireUnchanged()
     for dir:=generated;;dir=filepath.Dir(dir){
         for _,name:=range []string{"config","config.toml"}{
@@ -324,7 +384,7 @@ func typedIRMathPureOriginalUnitParity(t *testing.T,makeFixture func(*testing.T)
         run.Env=[]string{"PATH="+emptyPath,"HOME="+home,"TMPDIR="+tmp,"LC_ALL=C","LANG=C","GO2RUST_TEST_RECEIPT="+report}
         stdout.Reset();stderr.Reset();run.Stdout=&stdout;run.Stderr=&stderr
         err=run.Run();cancel()
-        if err!=nil||stdout.Len()!=0||stderr.Len()!=0{t.Fatalf("actual %s original unit run failure: %v / %s / %s",mode,err,stdout.Bytes(),stderr.Bytes())}
+        if !exactRunExit(err)||stdout.Len()!=0||stderr.Len()!=0{t.Fatalf("actual %s original unit status mismatch: %v / %s / %s",mode,err,stdout.Bytes(),stderr.Bytes())}
         var result struct{
             Schema string
             Roots []struct{
@@ -341,9 +401,34 @@ func typedIRMathPureOriginalUnitParity(t *testing.T,makeFixture func(*testing.T)
         if result.Schema!="go2rust-generic-tests/v1"||len(result.Roots)!=len(roots.Roots)||len(result.Events)!=len(nativeEvents){t.Fatal("different actual original unit report",mode)}
         for n,r:=range result.Roots{
             want:=roots.Roots[n]
+            expected,isFailure:=failures[want.Name]
             if r.Symbol!=want.Symbol||r.Declared!=hx(want.Name)||r.Package!=hx(want.Package)||r.Source!=hx(want.Go)||
-                r.Report.Name!=hx(want.Name)||r.Report.Failed==nil||*r.Report.Failed||r.Report.Skipped==nil||*r.Report.Skipped||r.Report.Finished==nil||!*r.Report.Finished||
-                len(r.Report.Logs)!=0||len(r.Report.Children)!=0{t.Fatal("actual Rust original test root mismatch",mode,r)}
+                r.Report.Name!=hx(want.Name)||r.Report.Failed==nil||*r.Report.Failed!=isFailure||r.Report.Skipped==nil||*r.Report.Skipped||r.Report.Finished==nil||!*r.Report.Finished||
+                len(r.Report.Logs)!=len(expected.logs)||len(r.Report.Children)!=0{t.Fatal("actual Rust original test root mismatch",mode,r)}
+            // The positive-only helper still requires zero logs. Only
+            // explicitly authored expected-failing roots can reach this.
+            var file uint32
+            for j,raw:=range r.Report.Logs{
+                var entry struct{Symbol,File uint32;Offset int;Text string `json:"text_hex"`}
+                if err=json.Unmarshal(raw,&entry);err!=nil||entry.Symbol!=r.Symbol||entry.File==0||entry.Offset!=expected.offset||entry.Text!=hx(expected.logs[j]){
+                    t.Fatal("different exact Rust semantic error log/site",mode,want.Name,j,entry,err)
+                }
+                if j==0{
+                    file=entry.File
+                    // The actual linked Go counterpart must contain the
+                    // one source-attributed call-site marker read in the
+                    // receipt. Do not treat a matching log string alone
+                    // as evidence that the selected root ran this site.
+                    count:=0
+                    marker:=fmt.Sprintf("crate::go_testing::Site { symbol: %d, file: %d, offset: %d }",entry.Symbol,file,entry.Offset)
+                    for _,mapping:=range manifest.Files{if mapping.Go==want.Go{
+                        emitted,readErr:=os.ReadFile(filepath.Join(generated,mapping.Rust))
+                        if readErr!=nil{t.Fatal("missing actual linked Go counterpart for expected failure",readErr)}
+                        count+=strings.Count(string(emitted),marker)
+                    }}
+                    if count!=1{t.Fatal("different actual emitted expected-failure site census",mode,want.Name,count)}
+                }else if file!=entry.File{t.Fatal("different Rust failure source file across same site",mode,want.Name)}
+            }
         }
         for n,e:=range result.Events{if e.Name!=hx(nativeEvents[n].Name)||e.Action!=nativeEvents[n].Action{t.Fatal("actual original Test timeline differs",mode,e,nativeEvents[n])}}
         requireUnchanged()
