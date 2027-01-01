@@ -21,6 +21,40 @@ func TestTypedIRDescriptorPanicProductionParity(t *testing.T){
  for _,row:=range []struct{name,source,side,label,marker string;nonzero bool}{
   {"slice",typedIRDescriptorPanicSliceSource,"eval 1 1 1 true\n","[]main.Recv","Box::new(",true},
   {"channel",typedIRDescriptorPanicChannelSource,"eval 1 true\n","main.Send",".terminal_panic_data_pointer()",false},
+  {"nil_slice",`package main
+
+type Recv <-chan int
+
+var calls int
+
+func payload(s []Recv) []Recv {
+ calls++
+ println("eval", calls, len(s), cap(s))
+ return s
+}
+
+func main() {
+ var s []Recv
+ panic(payload(s))
+}
+`,"eval 1 0 0\n","[]main.Recv","Box::new(",true},
+  {"live_channel",`package main
+
+type Send chan<- int
+
+var calls int
+
+func payload(c Send) Send {
+ calls++
+ println("eval", calls, c == nil)
+ return c
+}
+
+func main() {
+ c := make(Send)
+ panic(payload(c))
+}
+`,"eval 1 false\n","main.Send",".terminal_panic_data_pointer()",true},
  }{
   t.Run(row.name,func(t *testing.T){
    typedIRDescriptorPanicProduction(t,row.source,row.marker,func(raw []byte)bool{return typedIRDescriptorPanicObservation(raw,row.side,row.label,row.nonzero)})
