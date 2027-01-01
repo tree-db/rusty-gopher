@@ -3,6 +3,7 @@ package compiler
 import (
  "bytes"
  "go/ast"
+ "go/token"
  "go/types"
  "os"
  "path/filepath"
@@ -23,6 +24,19 @@ func main(){
  n:=read[int](c); println(n)
 }
 `,true,"caught true\nbefore\nafter leaf\ncaught false\n31\n"},
+  {"mixed-shadowed-owner-print",`package main
+func invoke(f func()) { defer func(){println("caught",recover()!=nil)}(); f() }
+func read[T any](v any) T { return v.(T) }
+func main(){
+ var a any = true
+ var b any = 17
+ var c any = 31
+ invoke(func(){read[int](a)})
+ invoke(func(){println("before"); read[int](b); println("after leaf")})
+ read:=read[int](c); println(read)
+ println(1, "owner", true)
+}
+`,true,"caught true\nbefore\nafter leaf\ncaught false\n31\n1 owner true\n"},
   {"mixed-nested",`package main
 func invoke(f func()) { defer func(){println("caught",recover()!=nil)}(); f() }
 func read[T any](v any) T { return v.(T) }
@@ -241,6 +255,44 @@ func TestTypedIRCompleteMixedPartitionCentralSource(t *testing.T){
     }
     t.Log("EXACT_CENTRAL_MIXED_CURRENT_COPIES_RESTORED")
    }
+   if c.name=="mixed-shadowed-owner-print"&&layout=="default"{
+    var ordinary *typedIRRecoverMixedAssignedReceipt
+    for _,r:=range plan.formals.mixedAssigned{ordinary=r}
+    if ordinary==nil||ordinary.assignment==nil||ordinary.print==nil||len(ordinary.assignment.Lhs)!=1||len(ordinary.print.Args)!=1{t.Fatal("actual shadowed assignment/print")}
+    definition,ok:=ast.Unparen(ordinary.assignment.Lhs[0]).(*ast.Ident)
+    shadowUse,useOK:=ast.Unparen(ordinary.print.Args[0]).(*ast.Ident)
+    pkg:=p.SourcePackage(owner.Package)
+    if !ok||!useOK||pkg==nil||pkg.Info==nil||definition==nil||shadowUse==nil{t.Fatal("actual shadow binding")}
+    shadow,ok:=pkg.Info.Defs[definition].(*types.Var)
+    if !ok||shadow==nil||definition.Name!="read"||shadowUse.Name!=definition.Name||pkg.Info.Uses[shadowUse]!=shadow{t.Fatal("actual distinct checked local shadow")}
+    delete(pkg.Info.Uses,shadowUse)
+    formalOK,transparentOK:=plan.formals.current(p,q),plan.transparent.current(p,q)
+    fresh:=prepareTypedIRRecover(p,q)
+    pkg.Info.Uses[shadowUse]=shadow
+    if formalOK||transparentOK||fresh!=nil{t.Fatal("missing checked shadow use admitted")}
+    if !plan.formals.current(p,q)||!plan.transparent.current(p,q){t.Fatal("restored checked shadow use refused")}
+    var typedNilShadow *types.Var
+    pkg.Info.Uses[shadowUse]=typedNilShadow
+    formalOK,transparentOK=plan.formals.current(p,q),plan.transparent.current(p,q)
+    fresh=prepareTypedIRRecover(p,q)
+    pkg.Info.Uses[shadowUse]=shadow
+    if formalOK||transparentOK||fresh!=nil{t.Fatal("typed-nil checked shadow use admitted")}
+    if !plan.formals.current(p,q)||!plan.transparent.current(p,q){t.Fatal("restored typed-nil shadow use refused")}
+    var literal *ast.BasicLit;count:=0
+    ast.Inspect(owner.Body,func(node ast.Node)bool{
+     if _,nested:=node.(*ast.FuncLit);nested{return false}
+     if x,yes:=node.(*ast.BasicLit);yes&&x.Kind==token.INT&&x.Value=="1"{literal=x;count++}
+     return true
+    })
+    if count!=1||literal==nil||pkg.Info.Types[literal].Value==nil{t.Fatal("actual owner integer print literal")}
+    previous:=literal.Value;literal.Value="2"
+    formalOK,transparentOK=plan.formals.current(p,q),plan.transparent.current(p,q)
+    fresh=prepareTypedIRRecover(p,q)
+    literal.Value=previous
+    if formalOK||transparentOK||fresh!=nil{t.Fatal("same-width stale checked/physical print literal admitted")}
+    if !plan.formals.current(p,q)||!plan.transparent.current(p,q)||verifyTypedIR(p)!=nil{t.Fatal("restored owner lexical print refused")}
+    t.Log("EXACT_CENTRAL_MIXED_SHADOW_AND_LEXICAL_PRINT_RESTORED")
+   }
    if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual central mixed ordinary source refused",e)}
    if len(p.Files)!=2||!bytes.Equal(p.Files[1].Source,data["main.go"]){t.Fatal("different actual emitted source identity")}
    body:=p.Compiler.files["src/go/main.rs"]
@@ -279,5 +331,5 @@ func TestTypedIRCompleteMixedPartitionProductionParity(t *testing.T){
    })
   })
  }
- if count!=4{t.Fatal("different complete mixed parity fixture roster",count)}
+ if count!=5{t.Fatal("different complete mixed parity fixture roster",count)}
 }

@@ -95,6 +95,63 @@ func typedIRRecoverMultiCapturedCellDataMode(p *IRProgram,q *typedIRInterfacePla
  return out,true
 }
 
+// Independently parse the supported direct scalar-print spelling. The
+// checker and physical IR must agree with that current lexical value;
+// no arbitrary constant folding or conversion semantics are granted.
+func typedIRRecoverMixedPrintConstant(pkg *Package,arg ast.Expr)bool{
+ if pkg==nil||pkg.Type==nil||pkg.Info==nil||arg==nil{return false}
+ checked,known:=pkg.Info.Types[arg]
+ if !known||!checked.IsValue()||checked.Value==nil||!typedIRRecoverCapturedCurrentType(checked.Type)||!typedIRRecoverScalar(checked.Type){return false}
+ sameValue:=func(a,b constant.Value)bool{
+  return a!=nil&&b!=nil&&a.Kind()!=constant.Unknown&&a.Kind()==b.Kind()&&constant.Compare(a,token.EQL,b)
+ }
+ atom:=func(expr ast.Expr)constant.Value{
+  expr=ast.Unparen(expr)
+  var value constant.Value
+  switch x:=expr.(type){
+  case *ast.BasicLit:
+   if x.Kind!=token.INT&&x.Kind!=token.CHAR&&x.Kind!=token.STRING{return nil}
+   value=constant.MakeFromLiteral(x.Value,x.Kind,0)
+  case *ast.Ident:
+   if x.Name!="true"&&x.Name!="false"{return nil}
+   object:=types.Universe.Lookup(x.Name)
+   scope:=pkg.Type.Scope().Innermost(x.Pos())
+   if object==nil||scope==nil||pkg.Info.Uses[x]!=object{return nil}
+   _,live:=scope.LookupParent(x.Name,x.Pos());if live!=object{return nil}
+   value=constant.MakeBool(x.Name=="true")
+  default:return nil
+  }
+  tv,ok:=pkg.Info.Types[expr]
+  if !ok||!tv.IsValue()||!typedIRRecoverCapturedCurrentType(tv.Type)||!sameValue(value,tv.Value){return nil}
+  return value
+ }
+ direct:=func(expr ast.Expr)constant.Value{
+  expr=ast.Unparen(expr)
+  if x,ok:=expr.(*ast.UnaryExpr);ok{
+   if x.Op!=token.ADD&&x.Op!=token.SUB{return nil}
+   child:=atom(x.X);if child==nil||child.Kind()!=constant.Int{return nil}
+   value:=constant.UnaryOp(x.Op,child,0)
+   tv,ok:=pkg.Info.Types[x]
+   if !ok||!tv.IsValue()||!typedIRRecoverCapturedCurrentType(tv.Type)||!sameValue(value,tv.Value){return nil}
+   return value
+  }
+  return atom(expr)
+ }
+ expr:=ast.Unparen(arg)
+ current,ok:=pkg.Info.Types[expr]
+ if !ok||!current.IsValue()||!typedIRRecoverTransparentSame(current.Type,checked.Type)||!sameValue(current.Value,checked.Value){return false}
+ var lexical constant.Value
+ if conversion,ok:=expr.(*ast.CallExpr);ok{
+  id,ok:=ast.Unparen(conversion.Fun).(*ast.Ident)
+  if !ok||conversion.Ellipsis.IsValid()||len(conversion.Args)!=1||
+     !typedIRRecoverCapturedTypeUse(pkg,id,current.Type){return false}
+  // The admitted direct conversion keeps the checked scalar value and
+  // kind unchanged. Integer-to-string and folded expressions stay out.
+  lexical=direct(conversion.Args[0])
+ }else{lexical=direct(expr)}
+ return sameValue(lexical,current.Value)
+}
+
 // All captured cells, actual source call occurrences and physical
 // operations belong to this one nonescaping straight-line owner.
 func(s *typedIRRecoverFormalPlan) completeMultiCapturedOwner(p *IRProgram,q *typedIRInterfacePlanner)bool{
@@ -104,7 +161,7 @@ func(s *typedIRRecoverFormalPlan) completeMultiCapturedOwner(p *IRProgram,q *typ
  representative:=s.capturedOwners[f]
  if representative==nil||representative.owner!=f{return false}
  helper:=representative.helper
- pkg:=p.SourcePackage(f.Package);if pkg==nil||pkg.Info==nil{return false}
+ pkg:=p.SourcePackage(f.Package);if pkg==nil||pkg.Type==nil||pkg.Info==nil{return false}
  cells:=map[IRSymbolID]bool{};targets:=map[*IRFunction]bool{};bindings:=map[ast.Node]bool{};calls:=map[*ast.CallExpr]bool{}
  effects:=map[typedIRRecoverSite]bool{};places:=map[IRPlaceID]bool{}
  for k,proof:=range s.captured{
@@ -156,6 +213,9 @@ func(s *typedIRRecoverFormalPlan) completeMultiCapturedOwner(p *IRProgram,q *typ
   id,ok:=ast.Unparen(call.Fun).(*ast.Ident);if !ok{return false}
   builtin:=pkg.Info.Uses[id]
   if builtin!=types.Universe.Lookup("print")&&builtin!=types.Universe.Lookup("println"){return false}
+  scope:=pkg.Type.Scope().Innermost(id.Pos())
+  if builtin==nil||id.Name!=builtin.Name()||scope==nil{return false}
+  _,live:=scope.LookupParent(id.Name,id.Pos());if live!=builtin{return false}
   span:=p.SpanNode(call);if span.File==0||prints[span]!=nil||call.Ellipsis.IsValid(){return false}
   prints[span]=call
  }
@@ -177,7 +237,7 @@ func(s *typedIRRecoverFormalPlan) completeMultiCapturedOwner(p *IRProgram,q *typ
      p.Symbols[op.Symbol].Kind!=IRSymbolBuiltin||!typedIRRecoverBuiltinSource(p,f,op,p.Symbols[op.Symbol].Object)||typedIRRecoverSourceCall(p,f,op,false)!=call{return false}
   expected:=make([]types.Type,len(op.Inputs))
   for n,arg:=range call.Args{
-   tv,ok:=pkg.Info.Types[arg];if !ok||tv.Value==nil{return false}
+   tv,ok:=pkg.Info.Types[arg];if !ok||tv.Value==nil||!typedIRRecoverMixedPrintConstant(pkg,arg){return false}
    v:=op.Inputs[n];expected[n]=typedIRRecoverFormalValue(p,f,v)
    def,ok:=typedIRRecoverFormalUniqueDef(f,v)
    if !ok||def.block!=1||def.index!=j-len(op.Inputs)+n||effects[def]||!typedIRRecoverFormalSoleUse(f,v,at){return false}
@@ -406,10 +466,27 @@ func typedIRRecoverMixedPartition(p *IRProgram,q *typedIRInterfacePlanner,observ
    id,ok:=node.(*ast.Ident);if !ok{return valid}
    origin:=names[id.Name]
    if origin==nil{return valid}
-   if pkg.Info.Defs[id]==origin{return valid}
-   // Fail closed on a missing/copied same spelling in this initial
-   // grammar rather than trust Info.Uses alone to hide an occurrence.
-   if pkg.Info.Uses[id]!=origin||used[id].owner==nil||lexical[id]{valid=false;return false}
+   def,use:=pkg.Info.Defs[id],pkg.Info.Uses[id]
+   // A checked local definition may shadow the generic origin. Its
+   // declaration identity and scope are independent of the name.
+   if def!=nil{
+    v:=reflect.ValueOf(def)
+    if v.Kind()!=reflect.Ptr||v.IsNil()||use!=nil||def.Name()!=id.Name||def.Pos()!=id.Pos()||def.Pkg()!=pkg.Type||
+       def.Parent()==nil||def.Parent().Lookup(id.Name)!=def||used[id].owner!=nil{valid=false;return false}
+    return true
+   }
+   // Rejoin the lexical binding rather than trust a copied Uses entry
+   // or reject a genuinely shadowing local by spelling alone.
+   scope:=pkg.Type.Scope().Innermost(id.Pos())
+   v:=reflect.ValueOf(use)
+   if use==nil||v.Kind()!=reflect.Ptr||v.IsNil()||use.Name()!=id.Name||scope==nil{valid=false;return false}
+   _,live:=scope.LookupParent(id.Name,id.Pos())
+   if live!=use{valid=false;return false}
+   if use!=origin{
+    if used[id].owner!=nil{valid=false;return false}
+    return true
+   }
+   if used[id].owner==nil||lexical[id]{valid=false;return false}
    lexical[id]=true;return true
   })
   if !valid{return fail()}
