@@ -258,6 +258,10 @@ func TestCUninstalledNonemptyIdentity(t *testing.T){
   targetID,ok:=ast.Unparen(assertion.Type).(*ast.Ident);if !ok||pkg.Info.Uses[targetID]==nil{t.Fatal("actual assertion type-name binding")}
   use:=pkg.Info.Uses[targetID];delete(pkg.Info.Uses,targetID);reject("current-assertion-type-use-delete",func(){pkg.Info.Uses[targetID]=use})
   pkg.Info.Uses[targetID]=targetNamed.Obj();reject("current-assertion-type-use-retarget",func(){pkg.Info.Uses[targetID]=use})
+  resultTV,known:=pkg.Info.Types[assertion]
+  if !known||!resultTV.IsValue()||!types.Identical(resultTV.Type,pkg.Info.Types[targetID].Type)||types.Identical(resultTV.Type,res.Go){t.Fatal("actual distinct pre-specialization assertion result")}
+  copiedResult:=resultTV;copiedResult.Type=res.Go;pkg.Info.Types[assertion]=copiedResult
+  reject("copied-prespecialized-assertion-result",func(){pkg.Info.Types[assertion]=resultTV})
   priorPlaces:=r.owner.Places
   copiedPlace:=priorPlaces[ownerBlock.Instrs[r.box.index+2].Places[0]];copiedPlace.ID=IRPlaceID(len(priorPlaces))
   r.owner.Places=append(append([]IRPlace(nil),priorPlaces...),copiedPlace)
@@ -348,6 +352,19 @@ func TestCNonemptyCapturedInterfaceComposition(t *testing.T){
      if receiptOK||next!=nil||formalOK||transparentOK{t.Fatal("copied composed conversion type admitted")}
      if !plan.formals.current(p,q)||!plan.transparent.current(p,q)||verifyTypedIR(p)!=nil{t.Fatal("copied composed conversion type restore")}
     }
+    leafReturn,ok:=fresh.leaf.Body.List[0].(*ast.ReturnStmt)
+    if !ok||len(leafReturn.Results)!=1{t.Fatal("actual composed assertion return")}
+    assertion,ok:=ast.Unparen(leafReturn.Results[0]).(*ast.TypeAssertExpr)
+    if !ok||assertion.Type==nil{t.Fatal("actual composed assertion")}
+    resultTV,known:=pkg.Info.Types[assertion]
+    targetTV,targetKnown:=pkg.Info.Types[ast.Unparen(assertion.Type)]
+    if !known||!targetKnown||!resultTV.IsValue()||!targetTV.IsType()||!types.Identical(resultTV.Type,targetTV.Type)||types.Identical(resultTV.Type,c.leaf.result){t.Fatal("actual distinct composed pre-specialization result")}
+    copiedResult:=resultTV;copiedResult.Type=c.leaf.result;pkg.Info.Types[assertion]=copiedResult
+    next,receiptOK:=typedIRRecoverNonemptyIdentity(p,q)
+    formalOK,transparentOK:=plan.formals.current(p,q),plan.transparent.current(p,q)
+    pkg.Info.Types[assertion]=resultTV
+    if receiptOK||next!=nil||formalOK||transparentOK{t.Fatal("copied composed pre-specialized result admitted")}
+    if !plan.formals.current(p,q)||!plan.transparent.current(p,q)||verifyTypedIR(p)!=nil{t.Fatal("copied composed pre-specialized result restore")}
     t.Log("EXACT_COMPOSED_CURRENT_COPIES_RESTORED")
    }
    if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual composed same-I source refused",err)}

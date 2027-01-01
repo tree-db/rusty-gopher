@@ -151,6 +151,15 @@ func TestTypedIRCapturedInterfaceCopiedCarrier(t *testing.T){
   if yes||fresh!=nil||formalOK||transparentOK||current!=nil{t.Fatal("copied typednil basic assertion retained recovery authority")}
   restore()
  }
+ tv,known:=pkg.Info.Types[assertion]
+ if !known||!tv.IsValue()||!types.Identical(tv.Type,pkg.Info.Types[ast.Unparen(assertion.Type)].Type)||types.Identical(tv.Type,proof.carrier.leaf.result){t.Fatal("actual ordinary pre-specialization result")}
+ copied:=tv;copied.Type=proof.carrier.leaf.result;pkg.Info.Types[assertion]=copied
+ fresh,yes:=prepareTypedIRRecoverFormalWithCaptured(p,q,true)
+ formalOK,transparentOK:=plan.formals.current(p,q),plan.transparent.current(p,q)
+ current:=prepareTypedIRRecover(p,q)
+ pkg.Info.Types[assertion]=tv
+ if yes||fresh!=nil||formalOK||transparentOK||current!=nil{t.Fatal("copied ordinary pre-specialized result admitted")}
+ restore()
 }
 func TestTypedIRCapturedInterfaceCopiedTrapOrder(t *testing.T){
  typedIRErrorsJoinRequireOrdinaryProfile(t,false)
@@ -560,6 +569,10 @@ func TestTypedIRCapturedNamedScalarCopiedIdentity(t *testing.T){
  tv,ok=leafPkg.Info.Types[assertion]
  if !ok||!tv.IsValue(){t.Fatal("missing actual assertion result record")}
  delete(leafPkg.Info.Types,assertion);reject();leafPkg.Info.Types[assertion]=tv;restore()
+ unspecialized:=leafPkg.Info.Types[targetExpr].Type
+ if !types.Identical(tv.Type,unspecialized)||types.Identical(tv.Type,c.leaf.result){t.Fatal("actual distinct pre-specialization assertion result")}
+ prespecialized:=tv;prespecialized.Type=c.leaf.result;leafPkg.Info.Types[assertion]=prespecialized
+ reject();leafPkg.Info.Types[assertion]=tv;restore()
  // A changed physical named type row is intentionally structural,
  // and must fail the descriptor receipt directly before any use.
  row:=&p.Types[dynamic.ID];oldRow:=*row;row.Go=target.Go
@@ -614,6 +627,10 @@ func main(){var a any=M(17);invoke(func(){println("before");read[int](a);println
    tv,has:=pkg.Info.Types[assertion]
    if !has||!tv.IsValue(){t.Fatal("missing current checked basic assertion value")}
    delete(pkg.Info.Types,assertion);reject();pkg.Info.Types[assertion]=tv;restore()
+   unspecialized:=pkg.Info.Types[target].Type
+   if !types.Identical(tv.Type,unspecialized)||types.Identical(tv.Type,c.leaf.result){t.Fatal("actual distinct pre-specialization basic assertion result")}
+   prespecialized:=tv;prespecialized.Type=c.leaf.result;pkg.Info.Types[assertion]=prespecialized
+   reject();pkg.Info.Types[assertion]=tv;restore()
    if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual named-to-basic ordinary source refused",err)}
    if len(p.Files)!=2||!bytes.Equal(p.Files[1].Source,[]byte(source)){t.Fatal("different complete named-to-basic source")}
    body:=p.Compiler.files["src/go/"+strings.TrimSuffix(p.Files[1].Path,".go")+".rs"]

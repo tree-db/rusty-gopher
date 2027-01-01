@@ -264,6 +264,8 @@ func typedIRRecoverNonemptyIdentity(p *IRProgram,q *typedIRInterfacePlanner)(*ty
  exp,ok:=ast.Unparen(ret.Results[0]).(*ast.TypeAssertExpr);if !ok||exp.Type==nil{return fail()}
  fid,ok:=ast.Unparen(exp.X).(*ast.Ident);if !ok||pkg.Info.Uses[fid]!=formalObj||fid.Name!=formalObj.Name(){return fail()}
  expTV,has:=pkg.Info.Types[ast.Unparen(exp.Type)];if !has||!expTV.IsType()||!typedIRRecoverCapturedAssertionTypeUse(pkg,inst,exp.Type,expTV.Type){return fail()}
+ resultTV,resultKnown:=pkg.Info.Types[exp]
+ if !resultKnown||!resultTV.IsValue()||!typedIRRecoverTransparentSame(expTV.Type,resultTV.Type){return fail()}
  actual,err:=b.Graph.ActualType(leaf.Instance,expTV.Type);if err!=nil||!typedIRRecoverTransparentSame(actual,result){return fail()}
  ll,aa:=leaf.Blocks[1].Instrs[0],leaf.Blocks[1].Instrs[1];term:=leaf.Blocks[1].Term
  if ll.Op!=IRLoad||ll.Type!=id||ll.Span!=p.SpanNode(fid)||len(ll.Places)!=1||len(ll.Results)!=1||

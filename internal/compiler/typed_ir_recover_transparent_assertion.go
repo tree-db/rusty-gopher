@@ -149,16 +149,16 @@ func typedIRRecoverTransparentLeafProofNominalMode(p *IRProgram,q *typedIRInterf
         if x,ok:=n.(*ast.Ident);ok&&source.Info.Uses[x]==obj{count++}
         return true
     })
-    checkedTarget,checkedResult:=source.Info.TypeOf(expr.Type),source.Info.TypeOf(expr)
+    // A single-result assertion's current expression record is the
+    // original target type, before any concrete instantiation.
+    targetRecord,targetOK:=source.Info.Types[ast.Unparen(expr.Type)]
+    resultRecord,resultOK:=source.Info.Types[expr]
+    if !targetOK||!targetRecord.IsType()||!resultOK||!resultRecord.IsValue()||
+        !typedIRRecoverTransparentSame(targetRecord.Type,resultRecord.Type){return fail()}
+    checkedTarget,checkedResult:=targetRecord.Type,resultRecord.Type
     if nominalBox||!typedIRRecoverTransparentScalar(result){
-        targetRecord,targetOK:=source.Info.Types[ast.Unparen(expr.Type)]
-        resultRecord,resultOK:=source.Info.Types[expr]
-        if !captured||!targetOK||!targetRecord.IsType()||!resultOK||!resultRecord.IsValue()||
-            !typedIRRecoverCapturedCurrentType(targetRecord.Type)||!typedIRRecoverCapturedCurrentType(resultRecord.Type){return fail()}
-        checkedTarget,checkedResult=targetRecord.Type,resultRecord.Type
-        if !typedIRRecoverCapturedCurrentType(checkedResult)||!typedIRRecoverCapturedAssertionTypeUse(source,inst,expr.Type,checkedTarget){return fail()}
+        if !captured||!typedIRRecoverCapturedAssertionTypeUse(source,inst,expr.Type,checkedTarget){return fail()}
     }
-    if !typedIRRecoverCapturedCurrentType(checkedTarget)||!typedIRRecoverCapturedCurrentType(checkedResult){return fail()}
     target,err:=b.Graph.ActualType(f.Instance,checkedTarget)
     actual,err2:=b.Graph.ActualType(f.Instance,checkedResult)
     if count!=1||err!=nil||err2!=nil||!typedIRRecoverTransparentSame(target,result)||!typedIRRecoverTransparentSame(actual,result){return fail()}
