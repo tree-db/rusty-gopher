@@ -31,6 +31,7 @@ type typedIRProcessArgsFolded struct {
 }
 type typedIRProcessArgs struct {
  transaction *preparedTypedIRStock
+ flagObserver *typedIRFlagBoolProvider // exact same prepared flag action; nil preserves old proof
  variable *types.Var
  allowed map[*ast.Ident]bool
  source map[ast.Expr]*Package
@@ -97,13 +98,18 @@ func authenticateTypedIRProcessArgs(s *preparedTypedIRStock)(string,string,strin
  paths:=make([]string,0,len(profile.packages))
  for path,meta:=range profile.packages{if meta.Standard&&meta.Goroot&&path!="unsafe"{paths=append(paths,path)}}
  sort.Strings(paths)
+ seenFlagObserver:=false
  for _,path:=range paths{
   meta:=profile.packages[path]
   actual,err:=typedIRPrivateInitActualStockMetadata(profile,path,meta.Name);if err!=nil{return bad(err)}
   for _,name:=range append(append([]string{},actual.GoFiles...),actual.SFiles...){
    raw,err:=typedIRProcessExitReadFile(actual.Dir,name);if err!=nil{return bad(err)}
    if strings.HasSuffix(name,".go"){
-    f,err:=parser.ParseFile(token.NewFileSet(),name,raw,parser.ParseComments|parser.SkipObjectResolution);if err!=nil{return bad(err)}
+    observer,admitFlag,err:=s.flagBool.observer(s,path,name,raw);if err!=nil{return bad(err)}
+    if admitFlag{if seenFlagObserver{return bad(fmt.Errorf("duplicate actual flag.Args source observer member"))};seenFlagObserver=true}
+    fs:=token.NewFileSet()
+    f,err:=parser.ParseFile(fs,name,raw,parser.ParseComments|parser.SkipObjectResolution);if err!=nil{return bad(err)}
+    seen:=map[[2]int]bool{}
     aliases:=map[string]bool{}
     for _,spec:=range f.Imports{
      dep,err:=strconv.Unquote(spec.Path.Value);if err!=nil{return bad(err)}
@@ -115,19 +121,26 @@ func authenticateTypedIRProcessArgs(s *preparedTypedIRStock)(string,string,strin
     invalid:=false
     ast.Inspect(f,func(n ast.Node)bool{
      if path=="os"&&name!="proc.go"{if id,ok:=n.(*ast.Ident);ok&&id.Name=="Args"{invalid=true}}
-     if sel,ok:=n.(*ast.SelectorExpr);ok&&sel.Sel.Name=="Args"{if id,ok:=sel.X.(*ast.Ident);ok&&aliases[id.Name]{invalid=true}}
+     if sel,ok:=n.(*ast.SelectorExpr);ok&&sel.Sel.Name=="Args"{if id,ok:=sel.X.(*ast.Ident);ok&&aliases[id.Name]{
+      span:=[2]int{fs.Position(sel.Pos()).Offset,fs.Position(sel.End()).Offset}
+      allowed:=false
+      if admitFlag&&!seen[span]{for _,expected:=range observer{if span==expected{allowed=true;seen[span]=true;break}}}
+      if !allowed{invalid=true}
+     }}
      return !invalid
     })
     for _,group:=range f.Comments{for _,comment:=range group.List{
      if strings.HasPrefix(comment.Text,"//go:linkname")&&strings.Contains(comment.Text,"os.Args"){invalid=true}
     }}
-    if invalid{return bad(fmt.Errorf("unproved actual selected os.Args stock observation %s/%s",path,name))}
+    if invalid||admitFlag&&len(seen)!=len(observer){return bad(fmt.Errorf("unproved actual selected os.Args stock observation %s/%s",path,name))}
+    if admitFlag{fmt.Fprintf(hash,"flag-args-observer\x00%v\n",observer)}
    }else if bytes.Contains(raw,[]byte("os·Args"))||bytes.Contains(raw,[]byte("os.Args")){
     return bad(fmt.Errorf("unproved actual selected os.Args foreign observation %s/%s",path,name))
    }
    fmt.Fprintf(hash,"%s/%s\x00%x\n",path,name,sha256.Sum256(raw))
   }
  }
+ if s.flagBool!=nil&&!seenFlagObserver{return bad(fmt.Errorf("missing actual prepared flag.Args source observations"))}
  return root,classes,fmt.Sprintf("%x",hash.Sum(nil)),nil
 }
 
@@ -273,6 +286,7 @@ func prepareTypedIRProcessArgs(s *preparedTypedIRStock,stock,console *types.Pack
  q,err:=typedIRProcessArgsSourceFor(s,stock)
  if err!=nil{return nil,err}
  if q==nil||len(q.source)==0{return nil,fmt.Errorf("missing actual evaluated checked os.Args observation")}
+ q.flagObserver=s.flagBool
  if q.root,q.classes,q.proof,err=authenticateTypedIRProcessArgs(s);err!=nil{return nil,err}
  if err=q.checkedPhysical(console);err!=nil{return nil,err}
  return q,nil
@@ -280,7 +294,7 @@ func prepareTypedIRProcessArgs(s *preparedTypedIRStock,stock,console *types.Pack
 
 func(q *typedIRProcessArgs) same(other *typedIRProcessArgs)bool{
  if q==nil||other==nil{return q==other}
- if q.transaction!=other.transaction||q.variable!=other.variable||q.root!=other.root||q.classes!=other.classes||q.proof!=other.proof||
+ if q.transaction!=other.transaction||q.flagObserver!=other.flagObserver||q.variable!=other.variable||q.root!=other.root||q.classes!=other.classes||q.proof!=other.proof||
   len(q.allowed)!=len(other.allowed)||len(q.source)!=len(other.source)||len(q.folded)!=len(other.folded)||len(q.spans)!=len(other.spans)||len(q.physical)!=len(other.physical){return false}
  for id,ok:=range q.allowed{if other.allowed[id]!=ok{return false}}
  for expr,source:=range q.source{if other.source[expr]!=source{return false}}

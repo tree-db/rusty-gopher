@@ -78,6 +78,7 @@ type preparedTypedIRStock struct {
     varints *typedIRVarintProvider
     utf8 *typedIRUTF8Provider
     processExit *typedIRProcessExitProvider
+    flagBool *typedIRFlagBoolProvider
     slices *preparedTypedIRSlicesEqual
     endianUsed bool
     randUsed bool
@@ -98,8 +99,11 @@ type typedIRStockStartupAction interface {
     revalidate()error
 }
 func(s *preparedTypedIRStock) initializationActions()[]typedIRStockStartupAction{
-    if s==nil||s.iterStartup==nil{return nil}
-    return []typedIRStockStartupAction{s.iterStartup}
+    if s==nil{return nil}
+    var actions []typedIRStockStartupAction
+    if s.iterStartup!=nil{actions=append(actions,s.iterStartup)}
+    if s.flagBool!=nil&&s.flagBool.ready{actions=append(actions,s.flagBool)}
+    return actions
 }
 
 // Several actual native providers can use the same selected stock
@@ -328,10 +332,13 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     // same selected stock graph and physical production inventory.
     s.errorWrapping,err=prepareTypedIRErrorWrapping(s)
     if err!=nil{return nil,err}
+    s.flagBool,err=prepareTypedIRFlagBoolProvider(s)
+    if err!=nil{return nil,err}
     s.processExit,err=prepareTypedIRProcessExit(s)
     if err!=nil{return nil,err}
     if err=q.nativeReturned.revalidate(s);err!=nil{return nil,err}
     q.stock=s
+    if s.flagBool!=nil{if err=s.flagBool.finalize(s);err!=nil{q.stock=nil;return nil,err}}
     return s,nil
 }
 
@@ -414,6 +421,9 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     if s.utf8!=nil{
         if code,handled,err:=s.utf8.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
+    if s.flagBool!=nil{
+        if code,handled,err:=s.flagBool.instruction(e,i);handled||err!=nil{return code,handled,err}
+    }
     if s.processExit!=nil{
         if code,handled,err:=s.processExit.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
@@ -445,6 +455,7 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         out[path]=receipt
         if err:=s.processExit.appendArgsAsset(s,root,out);err!=nil{return err}
     }
+    if s.flagBool!=nil{if err:=s.flagBool.appendAssets(s,root,out);err!=nil{return err}}
     noopReceipt,err:=s.noopStartup.finalReceipt(p,q);if err!=nil{return err}
     if len(noopReceipt)!=0{
         path:="go2rust-stock-noop-init.json"
