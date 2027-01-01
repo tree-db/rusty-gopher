@@ -22,6 +22,7 @@ import (
 type irRustEmitter struct {
 	p *IRProgram
 	fn *IRFunction
+	immediateSliceReads *typedIRImmediateSliceReadPlan // one actual ordinary emission; nil preserves old runtime
 	readableLocals bool
 	readableStatics *typedIRReadableStaticNames // one immutable actual package census per emission
 	localTemplate *typedIRReadableLocalTemplate // one actual ordinary function only
@@ -1061,6 +1062,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
 	if err!=nil{return err}
 	e.ordinaryResource=ordinaryResource
+	if library==nil{e.immediateSliceReads=newTypedIRImmediateSliceReadPlan(e)}
 	c:=p.Compiler
 	out:=map[string][]byte{}
 	var root strings.Builder
@@ -1339,6 +1341,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		data,err:=json.MarshalIndent(struct{Schema string `json:"schema"`;Roots []testRow `json:"roots"`}{"go2rust-original-test-roots/v1",originals},"","  ")
 		if err!=nil{return err};out["go2rust-original-test-roots.json"]=append(data,'\n')
 	}
+	if err:=e.immediateSliceReads.finish(out);err!=nil{return err}
 	if sourceMap!=nil{
 		// Maintenance and authenticated archive source append their
 		// exact ownership receipts after ordinary emission. Finish the
