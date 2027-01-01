@@ -434,6 +434,14 @@ func typedIRPlainPanicNaNLeaf(p *IRProgram,q *typedIRInterfacePlanner,source,imp
 // Rejoin that exact live transaction at no-unwind admission; neither
 // another sort symbol nor a user callback receives authority here.
 func typedIRPlainPanicSortIntsLeaf(p *IRProgram,q *typedIRInterfacePlanner,source,imported *types.Package)bool{
+    return typedIRCallbackFreeOrderedSortLeaf(p,q,source,imported,false)
+}
+
+// The map-range no-growth proof needs a synchronous, callback-free sort
+// import, not authority to compose a terminal panic. Preserve the exact
+// Ints-only terminal caller above; only the ordinary map-range owner opts
+// into the already independently checked direct Strings operation.
+func typedIRCallbackFreeOrderedSortLeaf(p *IRProgram,q *typedIRInterfacePlanner,source,imported *types.Package,allowStrings bool)bool{
     if !typedIRPlainPanicCallbackFreeComposition(p,q)||source==nil||imported==nil||
         imported.Path()!="sort"||!imported.Complete(){return false}
     actual,err:=q.actualStockPackage("sort")
@@ -457,10 +465,12 @@ func typedIRPlainPanicSortIntsLeaf(p *IRProgram,q *typedIRInterfacePlanner,sourc
         for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
             obj:=s.symbol(i.Symbol)
             if obj==nil||obj.Pkg()!=imported{continue}
-            if obj!=origin||i.Op!=IRCall||cursor>=len(rows)||rows[cursor]==nil||
+            operation,kind:=s.operation(obj)
+            if operation==nil||(!allowStrings&&operation!=origin)||
+                (kind!=types.Int&&kind!=types.String)||i.Op!=IRCall||cursor>=len(rows)||rows[cursor]==nil||
                 rows[cursor].block!=block.ID||rows[cursor].index!=j{return false}
             current,e:=s.checkSite(f,block.ID,j)
-            if e!=nil||current==nil||!rows[cursor].same(current)||current.source==nil||
+            if e!=nil||current==nil||current.origin!=operation||!rows[cursor].same(current)||current.source==nil||
                 current.source.Type==nil||!s.owns(current.source.Type,imported)||
                 q.stock.checkExternalInstance(i)!=nil{return false}
             if current.source.Type==source{active=true}

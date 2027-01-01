@@ -2,6 +2,8 @@ package compiler
 
 import(
     "bytes"
+    "go/ast"
+    "go/types"
     "strings"
     "testing"
 )
@@ -240,4 +242,171 @@ func TestTypedIRCheckedMapRangeNoGrowthAdjacentRefusals(t *testing.T){
             if found==0{t.Fatal("missing actual adjacent append source")}
         })
     }
+}
+
+const typedIRMapRangeNoGrowthOrderedStringsSource=`package main
+import "sort"
+func keys[K comparable,V any](m,other map[K]V) []K {
+ r:=make([]K,0,len(m))
+ for k:=range m {r=append(r,k)}
+ return r
+}
+func main(){
+ ks:=[]string{"outer"}
+ {
+  m:=map[string]int{"z":1,"a":2,"az":3,"\xff":4}
+  ks:=keys(m,nil)
+  sort.Strings(ks)
+  println("keys",len(ks),cap(ks),ks!=nil)
+  for _,k:=range ks {println(len(k),int(k[0]))}
+ }
+ println(ks[0])
+}
+`
+const typedIRMapRangeNoGrowthOrderedMixedSource=`package main
+import "sort"
+func keys[K comparable,V any](m,other map[K]V) []K {
+ r:=make([]K,0,len(m))
+ for k:=range m {r=append(r,k)}
+ return r
+}
+func main(){
+ ks:=[]string{"outer"}
+ {
+  m:=map[string]int{"z":1,"a":2,"az":3,"\xff":4}
+  ks:=keys(m,nil)
+  sort.Strings(ks)
+  println("keys",len(ks),cap(ks),ks!=nil)
+  for _,k:=range ks {println(len(k),int(k[0]))}
+ }
+ println(ks[0])
+ ints:=keys(map[int]int{7:1,-3:2},nil)
+ sort.Ints(ints)
+ println("ints",len(ints),cap(ints),ints[0],ints[1])
+}
+`
+
+func TestTypedIRCheckedMapRangeNoGrowthOrderedSortActualAndCopies(t *testing.T){
+    typedIRSortStringsRequiredProfile(t)
+    for _,row:=range []struct{name,source string;sites int}{
+        {"strings",typedIRMapRangeNoGrowthOrderedStringsSource,1},
+        {"mixed",typedIRMapRangeNoGrowthOrderedMixedSource,2},
+    }{t.Run(row.name,func(t *testing.T){
+        mod:=[]byte("module example.test/map-range-ordered-"+row.name+"\n\ngo 1.26.0\n")
+        p,b,q,err:=typedIRNoGrowthPrepare(t,mod,[]byte(row.source))
+        if err!=nil||p==nil||b==nil||q==nil||q.stock==nil||q.stock.sortInts==nil{t.Fatal("actual ordered map collection",err)}
+        stock:=q.stock.sortInts
+        dep:=stock.origin.Pkg()
+        var stringsSite *typedIRCheckedExternalFunctionSite
+        count:=0
+        for _,rows:=range stock.sites{for _,site:=range rows{
+            origin,kind:=stock.operation(site.origin)
+            if origin==nil{t.Fatal("missing canonical ordered sort operation")}
+            count++
+            if kind==types.String{if stringsSite!=nil{t.Fatal("duplicate actual Strings site")};stringsSite=site}
+        }}
+        if count!=row.sites||stringsSite==nil||stringsSite.source==nil||
+            !typedIRCallbackFreeOrderedSortLeaf(p,q,stringsSite.source.Type,dep,true)||
+            typedIRPlainPanicSortIntsLeaf(p,q,stringsSite.source.Type,dep){t.Fatal("different map-only sort authority or terminal fence",count)}
+        sites:=typedIRMapRangeNoGrowthTestSites(p,q)
+        if len(sites)!=row.sites{t.Fatal("different actual map append sites",len(sites))}
+        verifyAll:=func(want bool){
+            t.Helper()
+            for _,site:=range sites{
+                fresh:=site.emitter.checkedOrdinaryMapRangeNoGrowthAppend(site.instruction)
+                if (fresh!=nil)!=want||fresh!=nil&&(!fresh.MapRange||fresh.Added!=1){t.Fatal("different callback-free map range proof",fresh,want)}
+                canonical:=site.emitter.checkedOrdinaryNoGrowthAppend(site.instruction)
+                if (canonical!=nil)!=want||canonical!=nil&&!canonical.MapRange{t.Fatal("different ordinary append union",canonical,want)}
+            }
+        }
+        verifyAll(true)
+        // Same-name, same-type outer lexical declaration exists and dominates
+        // the actual inner sampled slot; changing both semantic and physical
+        // rows must not authenticate the outer object at the inner use.
+        id,ok:=ast.Unparen(stringsSite.expression.Args[0]).(*ast.Ident)
+        if !ok||id==nil||id.Name!="ks"{t.Fatal("missing actual sort sample")}
+        actual,_:=stringsSite.source.Info.Uses[id].(*types.Var)
+        var alternate *types.Var
+        for node,obj:=range stringsSite.source.Info.Defs{
+            v,ok:=obj.(*types.Var)
+            if node.Name=="ks"&&ok&&v!=nil&&v!=actual{
+                if alternate!=nil{t.Fatal("multiple alternate lexical owners")}
+                alternate=v
+            }
+        }
+        if actual==nil||alternate==nil||!types.Identical(actual.Type(),alternate.Type()){t.Fatal("missing same-name same-type lexical control")}
+        f:=stringsSite.caller
+        bindings:=q.familyBindings
+        if bindings==nil||bindings.Program!=p{t.Fatal("missing actual common graph")}
+        slot:=bindings.locals[f.Instance][alternate]
+        var pid IRPlaceID
+        occurrences:=0
+        for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+            if op.Op==IRLoad&&len(op.Results)==1&&op.Results[0]==stringsSite.instruction.Inputs[0]&&len(op.Places)==1{
+                pid=op.Places[0];occurrences++
+            }
+        }}
+        if occurrences!=1||pid==0||int(pid)>=len(f.Places)||slot==0||int(slot)>=len(p.Symbols){t.Fatal("missing exact copied sort sample")}
+        original:=f.Places[pid]
+        if original.Kind!=IRPlaceSymbol||slot==original.Symbol||original.Type!=p.Symbols[slot].Type||
+            original.Symbol!=bindings.locals[f.Instance][actual]{t.Fatal("different exact lexical sample slot")}
+        changed:=original;changed.Symbol=slot
+        f.Places[pid]=changed
+        stringsSite.source.Info.Uses[id]=alternate
+        verifyAll(false)
+        if typedIRCallbackFreeOrderedSortLeaf(p,q,stringsSite.source.Type,dep,true){t.Fatal("copied same-name source and physical sample admitted")}
+        stringsSite.source.Info.Uses[id]=actual
+        f.Places[pid]=original
+        if verifyTypedIR(p)!=nil{t.Fatal("restored actual source/physical graph")}
+        verifyAll(true)
+        // Old local map capacity proof remains independently restrictive.
+        first:=sites[0]
+        proof:=first.proof
+        owner:=first.emitter.fn
+        if proof==nil||len(owner.Params)!=2||proof.RangeMapSlot!=owner.Params[0]{t.Fatal("missing actual map formal proof")}
+        capPlace:=owner.Blocks[proof.RangeInitBlock].Instrs[1].Places[0]
+        before:=owner.Places[capPlace]
+        if before.Symbol!=owner.Params[0]||before.Type!=p.Symbols[owner.Params[1]].Type{t.Fatal("missing distinct capacity map source")}
+        other:=before;other.Symbol=owner.Params[1];owner.Places[capPlace]=other
+        refused:=first.emitter.checkedOrdinaryMapRangeNoGrowthAppend(first.instruction)
+        owner.Places[capPlace]=before
+        if refused!=nil||verifyTypedIR(p)!=nil{t.Fatal("copied map capacity source admitted or restore failed",refused)}
+        verifyAll(true)
+        if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual ordinary map-ordered source",err)}
+        raw:=p.Compiler.files["src/go/main.rs"]
+        if bytes.Count(raw,[]byte("checked ordinary no-growth append proof reached growth"))!=row.sites||
+            bytes.Count(raw,[]byte("_g_scalar_sort_values.sort_unstable()"))!=row.sites||
+            bytes.Contains(raw,[]byte("qualified_heap_capacity("))||len(p.Compiler.files["go2rust-append-profile.json"])!=0{
+            t.Fatal("different ordinary map-range and ordered-sort emission")
+        }
+        t.Log("EXACT_MAP_RANGE_ORDERED_SORT_COPIES_2_RESTORED")
+    })}
+}
+
+func TestTypedIRCheckedMapRangeNoGrowthOrderedSortParity(t *testing.T){
+    typedIRSortStringsRequiredProfile(t)
+    typedIRSortStringsLinkedProfile(t)
+    for _,row:=range []struct{name,source,stderr string;sites int}{
+        {"strings",typedIRMapRangeNoGrowthOrderedStringsSource,"keys 4 4 true\n1 97\n2 97\n1 122\n1 255\nouter\n",1},
+        {"mixed",typedIRMapRangeNoGrowthOrderedMixedSource,"keys 4 4 true\n1 97\n2 97\n1 122\n1 255\nouter\nints 2 2 -3 7\n",2},
+    }{t.Run(row.name,func(t *testing.T){
+        module:="example.test/map-range-ordered-"+row.name
+        typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+            layout:"readable",
+            source:map[string]string{"go.mod":"module "+module+"\n\ngo 1.26.0\n","main.go":row.source},
+            aliases:map[string]string{module:"map_range_ordered_"+row.name},packages:map[string]string{"main.go":module},
+            expectedStderr:row.stderr,expectedExit:0,
+            verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+                t.Helper()
+                for _,dir:=range []string{plain,readable}{
+                    raw:=readFile(dir,"src/go/main.rs")
+                    if bytes.Count(raw,[]byte("checked ordinary no-growth append proof reached growth"))!=row.sites||
+                        bytes.Count(raw,[]byte("_g_scalar_sort_values.sort_unstable()"))!=row.sites||
+                        bytes.Contains(raw,[]byte("qualified_heap_capacity(")){
+                        t.Fatal("different linked ordinary map-range ordered-sort source authority",dir)
+                    }
+                }
+            },
+        })
+    })}
 }
