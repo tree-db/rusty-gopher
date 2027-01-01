@@ -1076,7 +1076,10 @@ func (e irRustEmitter) memoryInstruction(i IRInstr) (string, bool, error) {
 		if len(i.Places) != 1 || len(i.Inputs) != 1 {
 			return "", false, nil
 		}
-		return e.memoryPlaceStore(i.Places[0], "(" + e.value(i.Inputs[0]) + ").clone()")
+		old,handled,err:=e.memoryPlaceStore(i.Places[0], "(" + e.value(i.Inputs[0]) + ").clone()")
+		if err!=nil||!handled{return old,handled,err}
+		if fast,ok:=e.memoryImmediateFieldStore(i,old);ok{return fast,true,nil}
+		return old,true,nil
 	case IRIsNil:
 		if len(i.Inputs) != 1 || len(i.Results) != 1 || (i.Token != token.EQL && i.Token != token.NEQ) {
 			return "", true, fmt.Errorf("typed memory: invalid typed nil comparison")
