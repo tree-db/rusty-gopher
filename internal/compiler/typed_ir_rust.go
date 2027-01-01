@@ -745,6 +745,13 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 			return "",fmt.Errorf("different actual fixed dependency capsule caller emission")
 		}
 	}
+	if capture==nil&&external==nil&&capsule==nil {
+		if actions:=planTypedIRInitializerActions(e,fn);actions!=nil {
+			raw,err:=renderTypedIRInitializerActions(e,actions)
+			if err!=nil{return "",err}
+			return e.finishOrdinaryFunctionEmission(fn,raw)
+		}
+	}
 	var b strings.Builder
 	params,seen,err:=e.callableCaptureParams(fn)
 	if err!=nil{return "",err}
@@ -947,7 +954,12 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		raw,err=e.readableSlots.assemble(raw,localPreludeStart,localPrelude,e.local)
 		if err!=nil{return "",err}
 	}
+	return e.finishOrdinaryFunctionEmission(fn,raw)
+}
+
+func(e irRustEmitter) finishOrdinaryFunctionEmission(fn *IRFunction,raw string)(string,error){
 	if e.localTemplate!=nil{
+		var err error
 		raw,err=e.localTemplate.finish(e.p,fn,raw);if err!=nil{return raw,err}
 	}
 	if !e.recoverInterfaceEmission.finish(e.p,e.interfaces,e.recoverPlan,fn){return "",fmt.Errorf("different completed finite interface recovery emission snapshot")}
