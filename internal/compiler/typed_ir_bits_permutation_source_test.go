@@ -152,7 +152,9 @@ func main(){
                 if name=="RotateLeft64"||name=="Reverse64"{want=2}
                 if seen[name]!=want{t.Fatalf("actual %s call census=%d want %d",name,seen[name],want)}
             }
-            if _,ok,err:=typedIRBitsSignature(stock.Scope().Lookup("Div64").(*types.Func));ok||err!=nil{t.Fatal("unsupported fault-capable Div64 admitted")}
+            // Signature recognition does not grant call ownership; the checked
+            // high-dividend proof remains mandatory for actual Div64 calls.
+            if div,ok,err:=typedIRBitsSignature(stock.Scope().Lookup("Div64").(*types.Func));!ok||err!=nil||div.method!="wide_div"||div.kind!=types.Uint64||div.paramCount()!=3||div.resultCount()!=2{t.Fatal("different canonical Div64 signature",err)}
         })
     }
 }
