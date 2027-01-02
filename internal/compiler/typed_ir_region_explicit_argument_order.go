@@ -170,8 +170,15 @@ func typedIRExplicitSameBlockArgumentTail(index *typedIRStaticCallableIndex,prev
 // origin or target proof. Each caller independently authenticates
 // the exact invocation and its original evaluated arguments first.
 func typedIRCheckedSameBlockInvocationConversionTail(index *typedIRStaticCallableIndex,previous,invocation typedIRStaticCallablePosition,converted []IRValueID,invoke IRInstr)bool{
+ return typedIRCheckedSameBlockOperationConversionTail(index,previous,invocation,converted,invoke,IRCall)
+}
+
+// Data-only receipt of original deferred assignment conversions, for
+// a separately authenticated exact call or append builtin. Existing
+// callable consumers keep the original call-only entry point.
+func typedIRCheckedSameBlockOperationConversionTail(index *typedIRStaticCallableIndex,previous,invocation typedIRStaticCallablePosition,converted []IRValueID,invoke IRInstr,kind IROp)bool{
  if index==nil||index.f==nil||previous.block!=invocation.block||!index.dominates(previous,invocation)||
-    previous.index<0||invoke.Op!=IRCall||!index.instructionAt(invocation,invoke){return false}
+    previous.index<0||(kind!=IRCall&&kind!=IRAppend)||invoke.Op!=kind||!index.instructionAt(invocation,invoke){return false}
  // The original arguments have already been authenticated. The
  // checked lowerer emits only their original deferred contextual
  // assignments, in actual call-input order, before this invocation.

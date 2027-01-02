@@ -7,7 +7,7 @@ cli=$(realpath -e "$1")
 checkout=$(realpath -e "$2")
 mkdir -- "$3"
 out=$(realpath -e "$3")
-top=$(cd "$(dirname "$0")/../.." && pwd)
+top=$(cd "$(dirname "$0")/../.." && pwd -P)
 w=$(mktemp -d)
 trap 'rm -rf -- "$w"' EXIT
 mkdir "$w/source" "$w/path" "$w/home" "$w/blank"
@@ -16,19 +16,19 @@ commit=33beb0ebb156ea96a16ed48066198205fb5100a1
 tree=6bd3850b603c47873f92c1566f64a30a25243ddf
 module=exp/strings
 module_tree=bf1f22dd2be19708c9517c48242d7f236ca0ad4d
-[[ $(git --no-replace-objects -C "$checkout" rev-parse HEAD) == "$commit" ]]
-[[ $(git --no-replace-objects -C "$checkout" rev-parse 'HEAD^{tree}') == "$tree" ]]
-[[ $(git --no-replace-objects -C "$checkout" rev-parse "$commit:$module") == "$module_tree" ]]
-git --no-replace-objects -C "$checkout" archive "$commit" LICENSE "$module" \
-    | tee "$out/upstream.tar" | tar -xf - -C "$w/source"
+python3 -IB "$top/scripts/verify/materialize-pinned-checkout.py" "$checkout" \
+    "$commit" "$tree" "$module" "$module_tree" "$out/upstream.tar" "$out/upstream-roster.json"
+tar -xf "$out/upstream.tar" -C "$w/source"
 src="$w/source/$module"
 cp "$w/source/LICENSE" "$out/LICENSE-charmbracelet"
+verifier_metadata=$(python3 -IB "$top/scripts/verify/materialize-pinned-checkout.py" --metadata "$top")
+read -r verifier_commit verifier_tree <<<"$verifier_metadata"
 printf 'Upstream commit: %s\nUpstream tree: %s\nModule path: %s\nModule tree: %s\nVerifier checkout: %s\nVerifier tree: %s\n' \
     "$commit" "$tree" "$module" "$module_tree" \
-    "$(git -C "$top" rev-parse HEAD)" "$(git -C "$top" rev-parse 'HEAD^{tree}')" >"$out/PROVENANCE.txt"
+    "$verifier_commit" "$verifier_tree" >"$out/PROVENANCE.txt"
 sha256sum "$cli" "$0" >>"$out/PROVENANCE.txt"
 go version -m "$cli" >>"$out/PROVENANCE.txt"
-printf "Translation postprocess: none\n" >>"$out/PROVENANCE.txt"
+printf "Source custody: pinned physical checkout v1 (upstream-roster.json)\nTranslation postprocess: none\n" >>"$out/PROVENANCE.txt"
 
 export GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local
 export GOFLAGS= GOEXPERIMENT= GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0
