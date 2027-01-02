@@ -21,13 +21,24 @@ class MaterializePinnedCheckout(unittest.TestCase):
             checkout = root / "repo"
             checkout.mkdir()
 
+            # The fixture writes only to its own newly created repository.
+            # Apply the same repository-local environment exclusion before
+            # any Git writes; do not modify the process environment.
+            env = dict(os.environ)
+            names = subprocess.check_output(
+                ["git", "rev-parse", "--local-env-vars"]).decode("ascii").splitlines()
+            for name in names:
+                env.pop(name, None)
+            env.update(GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1")
+
             def git(*args):
                 return subprocess.check_output(["git", "-C", str(checkout),
                     "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-                    "-c", "commit.gpgsign=false", "-c", "core.filemode=true", *args],
-                    env=dict(os.environ, GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0"))
+                    "-c", "commit.gpgsign=false", "-c", "core.filemode=true", *args], env=env)
 
             git("init", "-q")
+            self.assertEqual(os.fsdecode(git("rev-parse", "--show-toplevel").rstrip(b"\n")),
+                             str(checkout))
             (checkout / "LICENSE").write_bytes(b"Example license\n")
             (checkout / "exp" / "strings" / "nested").mkdir(parents=True)
             (checkout / "exp" / "strings" / "source.go").write_bytes(b"package sample\n")
