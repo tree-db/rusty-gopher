@@ -11,7 +11,8 @@ import (
 
 // Preserve the independently qualified embedded go_memory.rs. Only the
 // actual ordinary explicit-heap integer append contacts may demand this
-// derived asset. Source reads and the spare-capacity path are unchanged.
+// derived asset. Only the exact raw predecessor may additionally avoid
+// a growth source projection. The spare-capacity path remains unchanged.
 const typedIRFreshGrowthOldMethod = `    pub fn append_values(
         mut self,
         values: Vec<T>,
@@ -126,7 +127,8 @@ const typedIRFreshGrowthOldToken = ".append_values("
 const typedIRFreshGrowthContactName = "append_values_fresh_root"
 const typedIRFreshGrowthNewToken = "."+typedIRFreshGrowthContactName+"("
 const typedIRFreshGrowthHeapClassesSHA = "33796b53944ee595a2fc19067ef353ffe566b7d3a7e2447b1b8c96166066066d"
-const typedIRFreshGrowthRawRuntimeSHA = "495d1f2172a3cadde09df98cbc3c8a96ce2009dffa03e4ee240f02f04c53fcbf"
+const typedIRFreshGrowthRawDestinationRuntimeSHA = "495d1f2172a3cadde09df98cbc3c8a96ce2009dffa03e4ee240f02f04c53fcbf"
+const typedIRFreshGrowthRawRuntimeSHA = "757eab2810bb7e7c35255c20c39d55c1d013574c4c99a965a5479ff693344d8b"
 
 func typedIRFreshGrowthRuntime(before string) (string,bool) {
     base:=typedIRManualDigest([]byte(before))
@@ -144,7 +146,11 @@ func typedIRFreshGrowthRuntime(before string) (string,bool) {
     after:=strings.Replace(before,typedIRFreshGrowthAnchor,typedIRFreshGrowthNewMethod+typedIRFreshGrowthAnchor,1)
     if strings.Count(after,typedIRFreshGrowthNewMethod)!=1||strings.Count(after,typedIRFreshGrowthOldMethod)!=1||
        strings.Replace(after,typedIRFreshGrowthNewMethod,"",1)!=before{return "",false}
-    if base==typedIRImmediateSliceReadBaseSHA&&typedIRManualDigest([]byte(after))!=typedIRFreshGrowthRawRuntimeSHA{return "",false}
+    if base==typedIRImmediateSliceReadBaseSHA {
+        if typedIRManualDigest([]byte(after))!=typedIRFreshGrowthRawDestinationRuntimeSHA{return "",false}
+        return typedIRFreshGrowthSourceReadRuntime(after)
+    }
+    // No other historical predecessor acquires this new source-read asset.
     return after,true
 }
 

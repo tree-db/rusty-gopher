@@ -187,9 +187,10 @@ func TestTypedIRFreshGrowthActualPhysicalAndAssetInverse(t *testing.T) {
 	// Exact raw method asset is independently pinned; earlier memory
 	// owners may select their independently authenticated variants.
 	raw, ok := typedIRFreshGrowthRuntime(genericMemoryRuntime)
-	if !ok || len(raw) != 31528 || typedIRManualDigest([]byte(raw)) != typedIRFreshGrowthRawRuntimeSHA ||
-		strings.Replace(raw, typedIRFreshGrowthNewMethod, "", 1) != genericMemoryRuntime ||
-		strings.Count(raw, typedIRFreshGrowthOldMethod) != 1 {
+	destination := typedIRFreshGrowthTestDestinationOnlyAsset(t,raw)
+	if !ok || len(raw) != 32177 || typedIRManualDigest([]byte(raw)) != typedIRFreshGrowthRawRuntimeSHA ||
+		strings.Replace(destination, typedIRFreshGrowthNewMethod, "", 1) != genericMemoryRuntime ||
+		strings.Count(destination, typedIRFreshGrowthOldMethod) != 1 {
 		t.Fatal("different exact fresh root runtime inverse")
 	}
 	for _, changed := range []string{genericMemoryRuntime + "\n", strings.Replace(genericMemoryRuntime, typedIRFreshGrowthOldMethod, typedIRFreshGrowthOldMethod+"\n", 1), raw} {
@@ -265,9 +266,10 @@ func TestTypedIRFreshGrowthActualPhysicalAndAssetInverse(t *testing.T) {
 		}
 	}
 	asset := string(out["src/go_memory.rs"])
-	before := strings.Replace(asset, typedIRFreshGrowthNewMethod, "", 1)
+	destination := typedIRFreshGrowthTestDestinationOnlyAsset(t,asset)
+	before := strings.Replace(destination, typedIRFreshGrowthNewMethod, "", 1)
 	expected, ok := typedIRFreshGrowthRuntime(before)
-	if !ok || asset != expected || strings.Count(asset, typedIRFreshGrowthNewMethod) != 1 ||
+	if !ok || asset != expected || strings.Count(destination, typedIRFreshGrowthNewMethod) != 1 ||
 		strings.Count(before, typedIRFreshGrowthOldMethod) != 1 || strings.Contains(before, "append_values_fresh_root") {
 		t.Fatal("different finalized runtime asset inverse")
 	}

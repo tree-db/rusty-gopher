@@ -63,7 +63,8 @@ func TestTypedIRFreshGrowthExplicitHeapLiteralOnlyNativeParity(t *testing.T) {
 		t.Fatal("literal-only product installed new method")
 	}
 	next, ok := typedIRFreshGrowthRuntime(string(memory))
-	if !ok || strings.Replace(next, typedIRFreshGrowthNewMethod, "", 1) != string(memory) ||
+	destination := typedIRFreshGrowthTestDestinationOnlyAsset(t,next)
+	if !ok || strings.Replace(destination, typedIRFreshGrowthNewMethod, "", 1) != string(memory) ||
 		strings.Count(string(memory), typedIRFreshGrowthOldMethod) != 1 {
 		t.Fatal("literal-only product altered prior memory inverse")
 	}
@@ -111,9 +112,10 @@ func TestTypedIRFreshGrowthExplicitHeapMixedLiteralNativeParity(t *testing.T) {
 		t.Fatal("different final executable contact census", census)
 	}
 	memory := string(p.Compiler.files["src/go_memory.rs"])
-	prior := strings.Replace(memory, typedIRFreshGrowthNewMethod, "", 1)
+	destination := typedIRFreshGrowthTestDestinationOnlyAsset(t,memory)
+	prior := strings.Replace(destination, typedIRFreshGrowthNewMethod, "", 1)
 	candidate, ok := typedIRFreshGrowthRuntime(prior)
-	if !ok || candidate != memory || strings.Count(memory, typedIRFreshGrowthNewMethod) != 1 {
+	if !ok || candidate != memory || strings.Count(destination, typedIRFreshGrowthNewMethod) != 1 {
 		t.Fatal("actual mixed output asset inverse")
 	}
 	typedIRNumericProductionParityExactHeapSourceFirst(t, "example.invalid/fresh-growth-mixed-literal", func(*testing.T) string {
