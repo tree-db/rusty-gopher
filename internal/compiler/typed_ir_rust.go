@@ -45,6 +45,8 @@ type irRustEmitter struct {
 	compoundChannelBox bool // current proved ordinary aggregate channel BoxBuilder only
 	complexScalars bool // checked ordinary scalar/finite complex profile
 	complexFmtBoxes typedIRComplexFmtBoxes // exact direct ordinary complex fmt boxes only
+	complexPlainFmtBoxes typedIRComplexFmtBoxes // exact ordinary default print boxes only
+	complexDefaultBox bool // selected only on a copy of the actual IRBox emitter
 	frozenArrays *typedIRFrozenArrayPlan // exact same-command by-value worker snapshots
 	sharedScalarArrays *typedIRSharedScalarArrayPlan // exact checked per-element handoff ownership
 	recursiveSlices *typedIRRecursiveSlicePlan // exact checked nominal recursive slice SCC
@@ -1119,8 +1121,8 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	sharedPointers,err:=prepareTypedIRSharedPointers(p,interfaces);if err!=nil{return err}
 	frozenArrays:=prepareTypedIRFrozenArrays(p,interfaces,sharedPointers)
 	sharedScalarArrays:=prepareTypedIRSharedScalarArrays(p,interfaces,sharedPointers,frozenArrays)
-	var complexFmtBoxes typedIRComplexFmtBoxes
-	complexScalars,err:=prepareTypedIRComplexScalarsWithFmtBoxes(p,sharedPointers,frozenArrays,interfaces,&complexFmtBoxes);if err!=nil{return err}
+	var complexFmtBoxes,complexPlainFmtBoxes typedIRComplexFmtBoxes
+	complexScalars,err:=prepareTypedIRComplexScalarsWithFmtBoxes(p,sharedPointers,frozenArrays,interfaces,&complexFmtBoxes,&complexPlainFmtBoxes);if err!=nil{return err}
 	recursiveSlices,err:=prepareTypedIRRecursiveSlicesWithInterfaces(p,sharedPointers,interfaces,interfaces.familyBindings);if err!=nil{return err}
 	if sharedScalarArrays!=nil&&(complexScalars||recursiveSlices!=nil){return fmt.Errorf("conflicting shared scalar array ownership")}
  recursiveCallables,err:=prepareTypedIRRecursiveCallables(p,interfaces.familyBindings);if err!=nil{return err}
@@ -1141,7 +1143,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if p.Compiler.typedIRReadableLocals{
 		readableStatics,err=prepareTypedIRReadableStaticNames(p);if err!=nil{return err}
 	}
-	e:=irRustEmitter{p:p,interfaces:interfaces,sprintPhase:newTypedIRDirectSprintPhase(interfaces),readableLocals:p.Compiler.typedIRReadableLocals,readableStatics:readableStatics,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,complexFmtBoxes:complexFmtBoxes,frozenArrays:frozenArrays,sharedScalarArrays:sharedScalarArrays,recursiveSlices:recursiveSlices,recursiveCallables:recursiveCallables,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,fmtRecovery:fmtRecovery,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
+	e:=irRustEmitter{p:p,interfaces:interfaces,sprintPhase:newTypedIRDirectSprintPhase(interfaces),readableLocals:p.Compiler.typedIRReadableLocals,readableStatics:readableStatics,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,complexFmtBoxes:complexFmtBoxes,complexPlainFmtBoxes:complexPlainFmtBoxes,frozenArrays:frozenArrays,sharedScalarArrays:sharedScalarArrays,recursiveSlices:recursiveSlices,recursiveCallables:recursiveCallables,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,fmtRecovery:fmtRecovery,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
 	e.ownedStringLastUseEnabled=library==nil&&diagnostics==nil
 	if library==nil&&diagnostics==nil{e.callerStringRelayStage=typedIRCallerStringRelayBoth}
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
