@@ -792,6 +792,7 @@ func (e irRustEmitter) memoryAppend(i IRInstr) (string, bool, error) {
 	makeLocalScannedSpread:=false
 	var noGrowth *typedIRCheckedNoGrowthAppendProof
 	pointerFieldGrowth:=false
+    privateLocalByteGrowth:=false
 	if defaultGlobal{
 		noGrowth=e.checkedOrdinaryNoGrowthAppend(i)
 		if noGrowth==nil{classes=e.defaultGlobalSelfAppendClasses(i)}
@@ -802,6 +803,7 @@ func (e irRustEmitter) memoryAppend(i IRInstr) (string, bool, error) {
 			classes=e.defaultPointerFieldAppendClasses(i)
 			pointerFieldGrowth=classes!=""
 		}
+        if noGrowth==nil&&classes==""{classes=e.privateLocalByteAppendClasses(i);privateLocalByteGrowth=classes!=""}
 	}
 	if classes==""&&noGrowth==nil{
 		return "", true, fmt.Errorf("typed memory: append needs the authenticated Go target heap-growth profile")
@@ -816,6 +818,7 @@ func (e irRustEmitter) memoryAppend(i IRInstr) (string, bool, error) {
 	grow := "|_, _| panic!(\"checked ordinary no-growth append proof reached growth\")"
 	if noGrowth==nil{
 		grow=fmt.Sprintf("|old, new_len| crate::go_memory::qualified_heap_capacity(old, new_len, %d, %t, &[%s])",layout.Width,layout.Scan,classes)
+        if privateLocalByteGrowth{grow="/* checked private unobservable byte capacity */ "+grow}
 	}
 	if i.Spread {
 		if len(i.Inputs) != 2 {

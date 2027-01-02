@@ -1,0 +1,3 @@
+module example.test/last_rune_suffix_boundary
+
+go 1.26.3
