@@ -409,6 +409,7 @@ func typedIRNoGrowthCheckedCallers(p *IRProgram,b *typedIRInstanceBindings,targe
 func (e irRustEmitter) checkedOrdinaryNoGrowthAppend(i IRInstr)*typedIRCheckedNoGrowthAppendProof{
     if proof:=e.checkedOrdinaryNoGrowthAppendDiagnostic(i,nil);proof!=nil{return proof}
     if proof:=e.checkedOrdinaryMapRangeNoGrowthAppend(i);proof!=nil{return proof}
+    if proof:=e.checkedOrdinaryMinBoundMergeAppend(i);proof!=nil{return proof}
     if proof:=e.checkedOrdinarySampledSliceAppend(i);proof!=nil{
         return &typedIRCheckedNoGrowthAppendProof{Status:"checked_actual_sampled_slice_no_growth_no_allocator_authority",
             Frame:e.fn.Instance,AppendBlock:e.block,AppendInstruction:e.instructionIndex,

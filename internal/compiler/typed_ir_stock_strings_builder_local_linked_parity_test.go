@@ -1,0 +1,75 @@
+package compiler
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestTypedIROrdinaryLocalStringBuilderLinkedParity(t *testing.T) {
+	for _, fixture := range []struct{ name, module, source, argv0, stderr string }{
+		{"zero-builder", "example.test/ordinary_strings_builder_zero", typedIRPrivateZeroBuilderFixture, "ordinary-zero-strings-builder-neutral", "0 true\n2 6 true true true 2 9\nλ\nλ:世界"},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			for _, readable := range []bool{false, true} {
+				layout := "default"
+				if readable {
+					layout = "readable"
+				}
+				t.Run(layout, func(t *testing.T) {
+					empty := ""
+					rows := []typedIRNumericParityArgvCase{{name: fixture.name, args: []string{}, status: 0, stdout: "", stderr: fixture.stderr}}
+					typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t, "", "", nil, 0, "", &empty, true, func(t *testing.T) typedIRNumericParityArchiveFixture {
+						root, e := filepath.EvalSymlinks(t.TempDir())
+						if e != nil || !filepath.IsAbs(root) {
+							t.Fatal("noncanonical ordinary local StringBuilder source root", e)
+						}
+						inputs := map[string][]byte{filepath.Join(root, "go.mod"): []byte("module " + fixture.module + "\n\ngo 1.26.3\n"), filepath.Join(root, "main.go"): []byte(fixture.source)}
+						for name, data := range inputs {
+							if e = os.WriteFile(name, data, 0600); e != nil {
+								t.Fatal(e)
+							}
+						}
+						return typedIRNumericParityLinkedFixture{root: root, inputs: inputs, mainRust: "src/go/main.rs", linkedRust: []string{"src/go/main.rs"},
+							ordinaryArgvMatrix: &typedIRNumericParityArgvMatrix{argv0: fixture.argv0, rows: rows},
+							verifyEmission: func(t *testing.T, generated string) {
+								read := func(name string) []byte {
+									t.Helper()
+									b, e := os.ReadFile(filepath.Join(generated, name))
+									if e != nil {
+										t.Fatal(e)
+									}
+									return b
+								}
+								var manifest struct {
+									Schema, Backend string
+									Files           []Entry
+								}
+								if e := json.Unmarshal(read("go2rust-manifest.json"), &manifest); e != nil || manifest.Schema != "go2rust-manifest/v1" || manifest.Backend != "typed-ir" || len(manifest.Files) != 1 {
+									t.Fatal("different actual ordinary local StringBuilder source mapping", e)
+								}
+								row := manifest.Files[0]
+								if row.Go != "main.go" || row.Rust != "src/go/main.rs" || row.Package != fixture.module || row.Role != "production" || row.SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(fixture.source))) {
+									t.Fatal("different original local StringBuilder source counterpart", row)
+								}
+								main := string(read("src/go/main.rs"))
+								if !bytes.Equal(read("src/go_interface_std.rs"), typedIRInterfaceStdRuntime) || len(read("src/go_memory_types.rs")) == 0 || strings.Count(main, "buf.load().len()") != 2 || strings.Count(main, "buf.load().to_vec()") != 6 || strings.Count(main, "data.push(arguments.0)") != 1 || strings.Count(main, "data.extend_from_slice(&arguments.0)") != 2 {
+									t.Fatal("different actual canonical local strings.Builder method/storage output")
+								}
+								for _, bad := range []string{"go2rust-stock-process-exit.json", "go2rust-stock-flag-command.json", "go2rust-stock-ordinary-log.json", "go2rust-sdk-source-spec.json"} {
+									if _, e := os.Lstat(filepath.Join(generated, bad)); !os.IsNotExist(e) {
+										t.Fatal("unexpected unrelated stock owner", bad, e)
+									}
+								}
+							}}
+					}, "", readable)
+				})
+			}
+		})
+	}
+}

@@ -75,6 +75,8 @@ type preparedTypedIRStock struct {
     mathPure *typedIRMathPureProvider
     bytesProvider *typedIRBytesProvider
     stringIndex *typedIRStringIndexProvider
+    stringBuilder *typedIRLocalStringBuilder
+    scanner *typedIRLocalScanner
     varints *typedIRVarintProvider
     utf8 *typedIRUTF8Provider
     processExit *typedIRProcessExitProvider
@@ -196,6 +198,10 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     if err:=q.prepareNativeStringReader(b);err!=nil{return nil,err}
     s.stringIndex,startupErr=prepareTypedIRStringIndexProvider(q,b,discovery)
     if startupErr!=nil{return nil,startupErr}
+    s.stringBuilder,startupErr=prepareTypedIRLocalStringBuilder(s)
+    if startupErr!=nil{return nil,startupErr}
+    s.scanner,startupErr=prepareTypedIRLocalScanner(s)
+    if startupErr!=nil{return nil,startupErr}
     var err error
     q.nativeNumError,err=s.prepareNumErrors();if err!=nil{return nil,err}
     var bitsProfile *typedIRBitsSourceProfile
@@ -245,6 +251,10 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
                         if _,err=s.sortInts.checkReference(f,block.ID,index);err!=nil{return nil,err}
                     default:return nil,irUnsupported(i.Span,"different actual stock ordered sort operation kind")
                     }
+                    if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
+                }
+                if s.sortInts.sliceOrigin!=nil&&s.sortInts.symbol(i.Symbol)==s.sortInts.sliceOrigin{
+                    if _,err=typedIRStockSortSliceSite(s,f,block.ID,index,s.sortInts.sliceOrigin);err!=nil{return nil,err}
                     if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                 }
                 if s.sortInts.interfaceOrigin!=nil&&s.sortInts.symbol(i.Symbol)==s.sortInts.interfaceOrigin{
@@ -303,6 +313,15 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
                         if err=s.checkExternalInstance(i);err!=nil{return nil,err}
                         if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                     }
+                }
+                if s.stringBuilder!=nil&&i.Symbol!=0&&int(i.Symbol)<len(p.Symbols)&&s.stringBuilder.method(p.Symbols[i.Symbol].Object){
+                    if i.Op!=IRMethodRef{return nil,irUnsupported(i.Span,"different actual local strings.Builder method reference")}
+                    if err=s.checkExternalInstance(i);err!=nil{return nil,err}
+                    if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
+                }
+                if s.scanner!=nil&&i.Symbol!=0&&int(i.Symbol)<len(p.Symbols)&&s.scanner.matches(p.Symbols[i.Symbol].Object){
+                    if err=s.checkExternalInstance(i);err!=nil{return nil,err}
+                    if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                 }
                 if s.stringIndex!=nil&&s.stringIndex.matchesSymbol(i.Symbol){
                     if err=s.checkExternalInstance(i);err!=nil{return nil,err}
@@ -440,6 +459,13 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     if s.bytesProvider!=nil{
         if code,handled,err:=s.bytesProvider.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
+    if s.stringBuilder!=nil&&i.Symbol!=0&&int(i.Symbol)<len(e.p.Symbols)&&s.stringBuilder.method(e.p.Symbols[i.Symbol].Object){
+        if i.Op!=IRMethodRef{return "",true,irUnsupported(i.Span,"different actual local strings.Builder method reference")}
+        code,err:=s.stringBuilder.instruction(e,i);return code,true,err
+    }
+    if s.scanner!=nil&&i.Symbol!=0&&int(i.Symbol)<len(e.p.Symbols)&&s.scanner.matches(e.p.Symbols[i.Symbol].Object){
+        code,err:=s.scanner.instruction(e,i);return code,true,err
+    }
     if s.stringIndex!=nil{
         if code,handled,err:=s.stringIndex.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
@@ -544,7 +570,7 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         sliceSortBody=typedIRSlicesSortRuntime
     }
     if len(sliceSortBody)!=0{if err:=add("go_slices_sort",sliceSortBody);err!=nil{return err}}
-    if s.sortInts!=nil&&len(s.sortInts.interfaceSites)!=0{
+    if s.sortInts!=nil&&(len(s.sortInts.interfaceSites)!=0||len(s.sortInts.sliceSites)!=0){
         if s.iterStartup==nil||!bytes.Equal(out["LICENSE-Go"],typedIRSlicesEqualLicense){return fmt.Errorf("missing final Sort interface startup or shared Go license")}
         if err:=add("go_sort_interface",typedIRStockSortInterfaceRuntime);err!=nil{return err}
     }
@@ -588,6 +614,8 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
             return fmt.Errorf("different prepared bytes/bytealg source owner")
         }
     }
+    if s.stringBuilder!=nil{if err:=s.stringBuilder.recheckStartup();err!=nil{return err}}
+    if s.scanner!=nil{if err:=s.scanner.recheckStartup();err!=nil{return err}}
     if s.stringIndex!=nil{
         if err:=s.stringIndex.revalidate();err!=nil{return err}
         if s.stringIndex.equalFold!=nil||s.stringIndex.toLower!=nil{

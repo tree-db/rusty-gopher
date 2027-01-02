@@ -1,0 +1,170 @@
+{
+  "scope": "Exact historical ordinary direct canonical strings.Join sampled descriptor/sep and local result owner, original Go-free linked4 and source focus13. Normal successful finite raw bytes and nil/empty/single/multiple dynamic separator only; no broad Builder, startup, overflow panic or retained/mixed/dormant grant. Fresh hosted qualification required.",
+  "base": "0e1c6627da8a56832bf06d0108e95292b0aad4d2",
+  "candidate": "7c649a5de710eed4101d7a3b3654158eaf448ea1",
+  "nativeBase": "0d31e47eaf9541fb59f0f944faf450c8da1cff15",
+  "liveAtEvidence": "0e1c6627da8a56832bf06d0108e95292b0aad4d2",
+  "selectedSDK": "Go 1.26.3 linux/amd64 v1",
+  "source": {
+    "sha256": "61ff94c3d1db9894f3c3503a394063bc29630c77f15dff6b7fc1e4f55017bc20",
+    "bytes": 388,
+    "goModSHA256": "6b7d85f2c6eb07705f9b2ffef7c3003929f964e2c305ea9750df352f516dc047",
+    "sourcePath": "joinprobe.go"
+  },
+  "native": {
+    "binary": [
+      1841459,
+      "23e8a30259876dd047037b181b626686db5898890c8a407957c725efca548b61"
+    ],
+    "predicted_match": true,
+    "status": 0,
+    "stderr": [
+      53,
+      "0d8e40672463bb2c7c95ca2fa0d7f20e02530181e6889817537c871520d52596"
+    ],
+    "stdout": [
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ]
+  },
+  "sourcePair": {
+    "files": 49,
+    "dirs": 9,
+    "archive": [
+      128849,
+      "2121e4a600c53914719bd202fd67ea68821d14196381dee2a01a7c771596f077"
+    ]
+  },
+  "sourceLayouts": {
+    "default": {
+      "status": 0,
+      "stdout": [
+        45,
+        "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      ],
+      "stderr": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "accepted": true,
+      "roles": {
+        "joinprobe.go": "src/go/joinprobe.rs"
+      },
+      "rust_files": 14
+    },
+    "readable": {
+      "status": 0,
+      "stdout": [
+        45,
+        "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      ],
+      "stderr": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "accepted": true,
+      "roles": {
+        "joinprobe.go": "src/go/joinprobe.rs"
+      },
+      "rust_files": 14
+    }
+  },
+  "retainedFour": {
+    "default-debug": {
+      "counterpart": "e03a2b01bae0b98f535bbfcf787fb424638073e33f0622e1c4801931f003ef0b",
+      "native53": "0d8e40672463bb2c7c95ca2fa0d7f20e02530181e6889817537c871520d52596",
+      "status": 0,
+      "platform": "[b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2']"
+    },
+    "default-release": {
+      "counterpart": "e03a2b01bae0b98f535bbfcf787fb424638073e33f0622e1c4801931f003ef0b",
+      "native53": "0d8e40672463bb2c7c95ca2fa0d7f20e02530181e6889817537c871520d52596",
+      "status": 0,
+      "platform": "[b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2']"
+    },
+    "readable-debug": {
+      "counterpart": "1bffadbfd224e30c809de483a461142eb2a520342c45aaa33a2f7ea0e49299bb",
+      "native53": "0d8e40672463bb2c7c95ca2fa0d7f20e02530181e6889817537c871520d52596",
+      "status": 0,
+      "platform": "[b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2']"
+    },
+    "readable-release": {
+      "counterpart": "1bffadbfd224e30c809de483a461142eb2a520342c45aaa33a2f7ea0e49299bb",
+      "native53": "0d8e40672463bb2c7c95ca2fa0d7f20e02530181e6889817537c871520d52596",
+      "status": 0,
+      "platform": "[b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2']"
+    }
+  },
+  "actualDepSets": {
+    "default-debug": [
+      "joinprobe/generated/default/src/go/joinprobe.rs",
+      "joinprobe/generated/default/src/go_callable.rs",
+      "joinprobe/generated/default/src/go_exit.rs",
+      "joinprobe/generated/default/src/go_fmt_scalar.rs",
+      "joinprobe/generated/default/src/go_interface.rs",
+      "joinprobe/generated/default/src/go_interface_std.rs",
+      "joinprobe/generated/default/src/go_iter_startup.rs",
+      "joinprobe/generated/default/src/go_map.rs",
+      "joinprobe/generated/default/src/go_memory.rs",
+      "joinprobe/generated/default/src/go_memory_types.rs",
+      "joinprobe/generated/default/src/go_string_range.rs",
+      "joinprobe/generated/default/src/ir_pkg_1_g_main.rs",
+      "joinprobe/generated/default/src/main.rs",
+      "joinprobe/generated/default/src/typed_ir_runtime.rs"
+    ],
+    "default-release": [
+      "joinprobe/generated/default/src/go/joinprobe.rs",
+      "joinprobe/generated/default/src/go_callable.rs",
+      "joinprobe/generated/default/src/go_exit.rs",
+      "joinprobe/generated/default/src/go_fmt_scalar.rs",
+      "joinprobe/generated/default/src/go_interface.rs",
+      "joinprobe/generated/default/src/go_interface_std.rs",
+      "joinprobe/generated/default/src/go_iter_startup.rs",
+      "joinprobe/generated/default/src/go_map.rs",
+      "joinprobe/generated/default/src/go_memory.rs",
+      "joinprobe/generated/default/src/go_memory_types.rs",
+      "joinprobe/generated/default/src/go_string_range.rs",
+      "joinprobe/generated/default/src/ir_pkg_1_g_main.rs",
+      "joinprobe/generated/default/src/main.rs",
+      "joinprobe/generated/default/src/typed_ir_runtime.rs"
+    ],
+    "readable-debug": [
+      "joinprobe/generated/readable/src/go/joinprobe.rs",
+      "joinprobe/generated/readable/src/go_callable.rs",
+      "joinprobe/generated/readable/src/go_exit.rs",
+      "joinprobe/generated/readable/src/go_fmt_scalar.rs",
+      "joinprobe/generated/readable/src/go_interface.rs",
+      "joinprobe/generated/readable/src/go_interface_std.rs",
+      "joinprobe/generated/readable/src/go_iter_startup.rs",
+      "joinprobe/generated/readable/src/go_map.rs",
+      "joinprobe/generated/readable/src/go_memory.rs",
+      "joinprobe/generated/readable/src/go_memory_types.rs",
+      "joinprobe/generated/readable/src/go_string_range.rs",
+      "joinprobe/generated/readable/src/main.rs",
+      "joinprobe/generated/readable/src/ordinary_strings_join.rs",
+      "joinprobe/generated/readable/src/typed_ir_runtime.rs"
+    ],
+    "readable-release": [
+      "joinprobe/generated/readable/src/go/joinprobe.rs",
+      "joinprobe/generated/readable/src/go_callable.rs",
+      "joinprobe/generated/readable/src/go_exit.rs",
+      "joinprobe/generated/readable/src/go_fmt_scalar.rs",
+      "joinprobe/generated/readable/src/go_interface.rs",
+      "joinprobe/generated/readable/src/go_interface_std.rs",
+      "joinprobe/generated/readable/src/go_iter_startup.rs",
+      "joinprobe/generated/readable/src/go_map.rs",
+      "joinprobe/generated/readable/src/go_memory.rs",
+      "joinprobe/generated/readable/src/go_memory_types.rs",
+      "joinprobe/generated/readable/src/go_string_range.rs",
+      "joinprobe/generated/readable/src/main.rs",
+      "joinprobe/generated/readable/src/ordinary_strings_join.rs",
+      "joinprobe/generated/readable/src/typed_ir_runtime.rs"
+    ]
+  },
+  "actualSourceFocus": {
+    "positive": 4,
+    "adjacentRefusals": 8,
+    "strictRoots": 13
+  },
+  "noReplay": true
+}

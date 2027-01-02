@@ -76,8 +76,9 @@ func typedIRStockSortOrderedWrapper(d *ast.FuncDecl,kind types.BasicKind)bool{
 
 // Physical source and selected imports are authenticated, including the
 // ignored generator. Only a private, zero-only reflectlite annotation is
-// omitted; no initializer RHS, ordinary reflection or unsafe operations
-// are reachable from the admitted wrapper. The real iter action is
+// omitted. The selected typed sort.Slice route lowers only the checked
+// slice descriptor and generated inline callback, never general reflection
+// or unsafe calls. The real iter action is
 // independently owned by the preexisting prepared startup transaction.
 func typedIRStockSortIntsStartup(s *preparedTypedIRStock)([]*typedIRStockInventoryReceipt,error){
     if s==nil||s.profile==nil||s.program==nil||s.iterStartup==nil||
@@ -99,7 +100,7 @@ func typedIRStockSortIntsStartup(s *preparedTypedIRStock)([]*typedIRStockInvento
         "slices":{"cmp","iter","math/bits","unsafe"},"sort":{"internal/reflectlite","math/bits","slices"},
     }
     var receipts []*typedIRStockInventoryReceipt
-    wrappers,dummy,search,interfaceSort:=map[types.BasicKind]int{},0,0,0
+    wrappers,dummy,search,interfaceSort,sliceSort:=map[types.BasicKind]int{},0,0,0,0
     for _,spec:=range specs{
         if !full[spec.path]||!typedIRStockInventorySameSet(s.profile.packages[spec.path].Imports,imports[spec.path]){
             return nil,fmt.Errorf("different exact stock sort startup member %s",spec.path)
@@ -147,6 +148,7 @@ func typedIRStockSortIntsStartup(s *preparedTypedIRStock)([]*typedIRStockInvento
                         // stock source inventory; count its real canonical body.
                         if d.Name.Name=="Search" { if d.Body==nil{return nil,fmt.Errorf("missing canonical sort.Search body")};search++ }
                         if d.Name.Name=="Sort" { if d.Body==nil{return nil,fmt.Errorf("missing canonical sort.Sort body")};interfaceSort++ }
+                        if d.Name.Name=="Slice" { if d.Body==nil{return nil,fmt.Errorf("missing canonical sort.Slice body")};sliceSort++ }
                         kind:=types.Invalid
                         switch d.Name.Name{case "Ints":kind=types.Int;case "Strings":kind=types.String;case "Float64s":kind=types.Float64}
                         if kind!=types.Invalid{
@@ -159,7 +161,7 @@ func typedIRStockSortIntsStartup(s *preparedTypedIRStock)([]*typedIRStockInvento
             }
         }
     }
-    if len(wrappers)!=3||wrappers[types.Int]!=1||wrappers[types.String]!=1||wrappers[types.Float64]!=1||dummy!=1||search!=1||interfaceSort!=1{return nil,fmt.Errorf("different exact selected sort wrapper/annotation count")}
+    if len(wrappers)!=3||wrappers[types.Int]!=1||wrappers[types.String]!=1||wrappers[types.Float64]!=1||dummy!=1||search!=1||interfaceSort!=1||sliceSort!=1{return nil,fmt.Errorf("different exact selected sort wrapper/annotation count")}
     // The pinned generic Sort body and independently instantiated []int,
     // []string, and []float64 ABIs are the same canonical implementation.
     slices,err:=s.owner.actualStockPackage("slices");if err!=nil{return nil,err}
@@ -207,6 +209,8 @@ type typedIRStockSortIntsProvider struct{
     searchSites map[*IRFunction][]typedIRStockSearchReceipt
     interfaceOrigin *types.Func
     interfaceSites map[*IRFunction][]typedIRStockSortInterfaceReceipt
+    sliceOrigin *types.Func
+    sliceSites map[*IRFunction][]typedIRStockSortSliceReceipt
 }
 
 // A direct identifier's original checked variable and sampled physical symbol
@@ -414,7 +418,7 @@ func typedIRStockSortIntsSample(p *IRProgram,f *IRFunction,site *typedIRCheckedE
 
 func prepareTypedIRStockSortInts(s *preparedTypedIRStock)(*typedIRStockSortIntsProvider,error){return prepareTypedIRStockSortIntsWithDemand(s,true)}
 func prepareTypedIRStockSortIntsWithDemand(s *preparedTypedIRStock,nominate bool)(*typedIRStockSortIntsProvider,error){
-    q:=&typedIRStockSortIntsProvider{stock:s,owners:map[*types.Package]bool{},sites:map[*IRFunction][]*typedIRCheckedExternalFunctionSite{},operands:map[*IRFunction][]typedIRStockSortOperandReceipt{},references:map[*IRFunction][]*typedIRExternalCallableValueFormation{},searchSites:map[*IRFunction][]typedIRStockSearchReceipt{},interfaceSites:map[*IRFunction][]typedIRStockSortInterfaceReceipt{}}
+    q:=&typedIRStockSortIntsProvider{stock:s,owners:map[*types.Package]bool{},sites:map[*IRFunction][]*typedIRCheckedExternalFunctionSite{},operands:map[*IRFunction][]typedIRStockSortOperandReceipt{},references:map[*IRFunction][]*typedIRExternalCallableValueFormation{},searchSites:map[*IRFunction][]typedIRStockSearchReceipt{},interfaceSites:map[*IRFunction][]typedIRStockSortInterfaceReceipt{},sliceSites:map[*IRFunction][]typedIRStockSortSliceReceipt{}}
     p:=s.program
     if !p.StockPaths["sort"]{return q,nil}
     imported:=map[*types.Package]bool{}
@@ -454,6 +458,8 @@ func prepareTypedIRStockSortIntsWithDemand(s *preparedTypedIRStock,nominate bool
     if q.searchOrigin==nil||q.searchOrigin.Origin()!=q.searchOrigin||q.searchOrigin.Pkg()!=dep||q.searchOrigin.Parent()!=dep.Scope()||!typedIRStockSearchSignature(q.searchOrigin.Type()){return nil,fmt.Errorf("different actual canonical sort.Search declaration")}
     q.interfaceOrigin,_=dep.Scope().Lookup("Sort").(*types.Func)
     if _,_,ok:=typedIRStockSortInterfaceABI(q.interfaceOrigin);!ok{return nil,fmt.Errorf("different actual canonical sort.Sort interface declaration")}
+    q.sliceOrigin,_=dep.Scope().Lookup("Slice").(*types.Func)
+    if q.sliceOrigin==nil||q.sliceOrigin.Origin()!=q.sliceOrigin||q.sliceOrigin.Pkg()!=dep||q.sliceOrigin.Parent()!=dep.Scope()||!typedIRStockSortSliceSignature(q.sliceOrigin.Type()){return nil,fmt.Errorf("different actual canonical sort.Slice declaration")}
     uses:=map[*ast.Ident]bool{}
     for _,f:=range p.Functions{
         for _,b:=range f.Blocks[1:]{
@@ -463,6 +469,17 @@ func prepareTypedIRStockSortIntsWithDemand(s *preparedTypedIRStock,nominate bool
                 current:=reflect.ValueOf(obj)
                 if current.Kind()!=reflect.Ptr||current.IsNil(){return nil,fmt.Errorf("different current physical stock sort object")}
                 if obj.Pkg()!=dep{continue}
+                if obj==q.sliceOrigin{
+                    if i.Op!=IRCall{return nil,irUnsupported(i.Span,"stock sort.Slice requires direct ordinary inline callback call")}
+                    receipt,err:=typedIRStockSortSliceSite(s,f,b.ID,index,q.sliceOrigin);if err!=nil{return nil,err}
+                    site:=receipt.call
+                    if !imported[site.source.Type]||s.iterStartup==nil||!s.iterStartup.dueFor(f.Package){return nil,fmt.Errorf("missing actual sort.Slice startup boundary")}
+                    q.owners[site.source.Type]=true
+                    q.sliceSites[f]=append(q.sliceSites[f],receipt)
+                    sel,ok:=ast.Unparen(site.expression.Fun).(*ast.SelectorExpr);if !ok{return nil,fmt.Errorf("different checked sort.Slice callee source")}
+                    uses[sel.Sel]=true
+                    continue
+                }
                 if obj==q.interfaceOrigin{
                     if i.Op!=IRCall{return nil,irUnsupported(i.Span,"stock sort.Sort requires direct ordinary interface call")}
                     receipt,err:=typedIRStockSortInterfaceSite(s,f,b.ID,index,q.interfaceOrigin);if err!=nil{return nil,err}
@@ -520,7 +537,7 @@ func prepareTypedIRStockSortIntsWithDemand(s *preparedTypedIRStock,nominate bool
             }
         }
     }
-    if (len(q.references)!=0||len(q.searchSites)!=0||len(q.interfaceSites)!=0)&&!typedIRExternalCallableValueSynchronousProgram(p){
+    if (len(q.references)!=0||len(q.searchSites)!=0||len(q.interfaceSites)!=0||len(q.sliceSites)!=0)&&!typedIRExternalCallableValueSynchronousProgram(p){
         return nil,fmt.Errorf("retained stock ordered sort requires ordinary synchronous callable use")
     }
     for source:=range imported{if !q.owners[source]{return nil,fmt.Errorf("stock sort import has no actual direct ordered use")}}
@@ -531,7 +548,7 @@ func prepareTypedIRStockSortIntsWithDemand(s *preparedTypedIRStock,nominate bool
             if v.Kind()!=reflect.Ptr||v.IsNil(){return nil,fmt.Errorf("different current checked source object")}
             if obj.Pkg()!=dep{continue}
             origin,_:=q.operation(obj)
-            if (origin==nil&&obj!=q.searchOrigin&&obj!=q.interfaceOrigin)||!uses[ident]{return nil,fmt.Errorf("stock sort source use is outside actual direct ordered sites")}
+            if (origin==nil&&obj!=q.searchOrigin&&obj!=q.interfaceOrigin&&obj!=q.sliceOrigin)||!uses[ident]{return nil,fmt.Errorf("stock sort source use is outside actual direct ordered sites")}
         }
     }
     q.receipts,err=typedIRStockSortIntsStartup(s);if err!=nil{return nil,err}
@@ -545,12 +562,12 @@ func(q *typedIRStockSortIntsProvider) revalidate(s *preparedTypedIRStock)error{
     now,err:=prepareTypedIRStockSortIntsWithDemand(s,false);if err!=nil{return err}
     if !q.dormant.same(now.dormant){return fmt.Errorf("different final actual archived dormant sort startup proof")}
     if q.dormant!=nil{
-        if q.origin!=nil||len(q.owners)!=0||len(q.receipts)!=0||len(q.sites)!=0||len(q.operands)!=0||len(q.references)!=0||q.searchOrigin!=nil||len(q.searchSites)!=0||q.interfaceOrigin!=nil||len(q.interfaceSites)!=0{
+        if q.origin!=nil||len(q.owners)!=0||len(q.receipts)!=0||len(q.sites)!=0||len(q.operands)!=0||len(q.references)!=0||q.searchOrigin!=nil||len(q.searchSites)!=0||q.interfaceOrigin!=nil||len(q.interfaceSites)!=0||q.sliceOrigin!=nil||len(q.sliceSites)!=0{
             return fmt.Errorf("archived dormant sort startup cannot own an operation")
         }
         if err:=q.dormant.finalProjection();err!=nil{return err}
     }
-    if now.origin!=q.origin||len(now.owners)!=len(q.owners)||len(now.receipts)!=len(q.receipts)||len(now.sites)!=len(q.sites)||len(now.operands)!=len(q.operands)||len(now.references)!=len(q.references)||now.searchOrigin!=q.searchOrigin||len(now.searchSites)!=len(q.searchSites)||now.interfaceOrigin!=q.interfaceOrigin||len(now.interfaceSites)!=len(q.interfaceSites){
+    if now.origin!=q.origin||len(now.owners)!=len(q.owners)||len(now.receipts)!=len(q.receipts)||len(now.sites)!=len(q.sites)||len(now.operands)!=len(q.operands)||len(now.references)!=len(q.references)||now.searchOrigin!=q.searchOrigin||len(now.searchSites)!=len(q.searchSites)||now.interfaceOrigin!=q.interfaceOrigin||len(now.interfaceSites)!=len(q.interfaceSites)||now.sliceOrigin!=q.sliceOrigin||len(now.sliceSites)!=len(q.sliceSites){
         return fmt.Errorf("different final actual sort.Ints source and use receipt")
     }
     for owner:=range q.owners{if !now.owners[owner]{return fmt.Errorf("different final actual sort.Ints owner")}}
@@ -573,6 +590,11 @@ func(q *typedIRStockSortIntsProvider) revalidate(s *preparedTypedIRStock)error{
         current:=now.interfaceSites[f]
         if len(current)!=len(sites){return fmt.Errorf("different final stock Sort interface roster")}
         for j,site:=range sites{if !site.same(current[j])||!site.finalMethods(s.owner){return fmt.Errorf("different final actual stock Sort interface site/method catalog")}}
+    }
+    for f,sites:=range q.sliceSites{
+        current:=now.sliceSites[f]
+        if len(current)!=len(sites){return fmt.Errorf("different final stock sort.Slice site roster")}
+        for j,site:=range sites{if !site.same(current[j]){return fmt.Errorf("different final actual stock sort.Slice site")}}
     }
     for f,sites:=range q.searchSites{
         current:=now.searchSites[f]
@@ -604,6 +626,7 @@ func(q *typedIRStockSortIntsProvider) needsFloat64Kernel()bool{
 }
 func(q *typedIRStockSortIntsProvider) instruction(e irRustEmitter,i IRInstr)(string,bool,error){
     if q==nil||q.origin==nil{return "",false,nil}
+    if code,handled,err:=q.sliceInstruction(e,i);handled{return code,true,err}
     if code,handled,err:=q.sortInterfaceInstruction(e,i);handled{return code,true,err}
     if code,handled,err:=q.searchInstruction(e,i);handled{return code,true,err}
     origin,kind:=q.operation(q.symbol(i.Symbol))
