@@ -24,7 +24,6 @@ func(e irRustEmitter) writePackageInitializers(root *strings.Builder,captures ..
 		if !s.matches(e.p,e.interfaces){return fmt.Errorf("different prepared stock initialization owner")}
 		actions=s.initializationActions()
 	}
-	done:=make([]bool,len(actions))
 	for _,action:=range actions{
 		if action==nil{return fmt.Errorf("missing prepared stock initialization action")}
 		if err:=action.revalidate();err!=nil{return err}
@@ -36,22 +35,9 @@ func(e irRustEmitter) writePackageInitializers(root *strings.Builder,captures ..
 		return nil
 	}
 	if len(captures)!=0{return fmt.Errorf("archive capture on ordinary startup")}
-	for _,id:=range e.p.InitPackages{
-		if id==0||int(id)>=len(e.p.Packages)||e.p.Packages[id].ID!=id{
-			return fmt.Errorf("invalid typed initialization package")
-		}
-		for j,action:=range actions{
-			if done[j]||!action.dueFor(id){continue}
-			code,err:=action.startupCode(e);if err!=nil{return err}
-			if strings.TrimSpace(code)==""||!strings.HasSuffix(code,"\n"){return fmt.Errorf("malformed prepared stock initialization statement")}
-			root.WriteString(code)
-			done[j]=true
-		}
-		if err:=e.writeSourcePackageInitializer(root,id);err!=nil{return err}
-	}
-	for _,emitted:=range done{
-		if !emitted{return fmt.Errorf("prepared stock initialization has no actual source dependency boundary")}
-	}
+	plan,err:=prepareTypedIROrdinaryStartupPlan(e.p,e.interfaces,actions)
+	if err!=nil{return err}
+	if err=plan.render(e,root);err!=nil{return err}
 	if e.p.externalValueStartup!=nil&&(e.p.externalValueEmission==nil||!e.p.externalValueEmission.emitted){return fmt.Errorf("external initialized value has no actual source dependency boundary")}
 	return nil
 }
