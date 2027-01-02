@@ -1,0 +1,5 @@
+package main
+
+import "example.invalid/treedb-alp-finite/pco"
+
+func main() { pco.ExerciseALP() }

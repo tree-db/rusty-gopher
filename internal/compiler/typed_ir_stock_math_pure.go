@@ -13,7 +13,7 @@ import (
 // Exactly these stock scalar signatures are admitted. The source proof
 // independently checks and follows their pinned actual Go bodies.
 func typedIRMathPureRootNames()map[string]bool{
-    return map[string]bool{"Float64bits":true,"Float64frombits":true,"Float32bits":true,"Float32frombits":true,"Inf":true,"NaN":true,"IsInf":true,"IsNaN":true,"Abs":true,"Copysign":true,"Signbit":true,"Sqrt":true,"Round":true,"Nextafter":true,"Nextafter32":true,"Min":true,"Max":true,"Logb":true,"Ilogb":true,"Ldexp":true,"Mod":true}
+    return map[string]bool{"Float64bits":true,"Float64frombits":true,"Float32bits":true,"Float32frombits":true,"Inf":true,"NaN":true,"IsInf":true,"IsNaN":true,"Abs":true,"Copysign":true,"Signbit":true,"Sqrt":true,"Round":true,"RoundToEven":true,"Nextafter":true,"Nextafter32":true,"Min":true,"Max":true,"Logb":true,"Ilogb":true,"Ldexp":true,"Mod":true}
 }
 func typedIRMathPureBitName(name string)bool{
     switch name{case "Float64bits","Float64frombits","Float32bits","Float32frombits":return true}
@@ -38,7 +38,7 @@ func typedIRMathPureSignature(fn *types.Func)(typedIRMathPureOperation,bool,erro
     case "NaN":i.result=types.Float64
     case "IsInf":i.params,i.result=[]types.BasicKind{types.Float64,types.Int},types.Bool
     case "IsNaN","Signbit":i.params,i.result=[]types.BasicKind{types.Float64},types.Bool
-    case "Abs","Sqrt","Round","Logb":i.params,i.result=[]types.BasicKind{types.Float64},types.Float64
+    case "Abs","Sqrt","Round","RoundToEven","Logb":i.params,i.result=[]types.BasicKind{types.Float64},types.Float64
     case "Ilogb":i.params,i.result=[]types.BasicKind{types.Float64},types.Int
     case "Ldexp":i.params,i.result=[]types.BasicKind{types.Float64,types.Int},types.Float64
     case "Copysign":i.params,i.result=[]types.BasicKind{types.Float64,types.Float64},types.Float64
@@ -583,6 +583,12 @@ func(q *typedIRMathPureProvider) instruction(e irRustEmitter,i IRInstr)(string,b
         // fractional part at |x| >= 2^52. Preserve signed zero for
         // |x| < 0.5; ordinary finite ties-away use native Rust round.
         expression=fmt.Sprintf("{ let __rg_bits = %s.to_bits(); let __rg_abs = __rg_bits & %s; if __rg_abs >= 0x4330000000000000u64 { f64::from_bits(__rg_bits) } else if __rg_abs < 0x3fe0000000000000u64 { f64::from_bits(__rg_bits & %s) } else { %s.round() } }",args[0],magnitude,sign,args[0])
+    case "RoundToEven":
+        // Same pinned floor.go half-even rule as the authenticated stock
+        // rounding owner: preserve integral and nonfinite raw bits and
+        // signed zero through the exact half boundary. Remaining finite
+        // binary64 values use Rust's correctly rounded ties-even operation.
+        expression=fmt.Sprintf("{ let __rg_bits = %s.to_bits(); let __rg_abs = __rg_bits & %s; if __rg_abs >= 0x4330000000000000u64 { f64::from_bits(__rg_bits) } else if __rg_abs <= 0x3fe0000000000000u64 { f64::from_bits(__rg_bits & %s) } else { %s.round_ties_even() } }",args[0],magnitude,sign,args[0])
     case "Nextafter":
         // Equal values return the left operand, including opposite
         // signed zeros. Go canonicalizes NaN rather than retaining it.

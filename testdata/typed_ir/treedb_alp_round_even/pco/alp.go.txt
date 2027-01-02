@@ -1,0 +1,241 @@
+package pco
+
+import (
+	"math"
+	"math/bits"
+)
+
+const (
+	alpMaxSample      = 256
+	alpMaxE64         = 18
+	alpMaxE32         = 10
+	alpMaxInt64       = float64(1 << 62)
+	alpMaxCost64      = 48.0 // require <= 6.0 B/row est. so bloated bw=50..63 never steals FloatMult/Classic
+	alpMaxCost32      = 24.0 // require <= 3.0 B/row est.
+	alpExcBitCost64   = 72.0 // 8B patch + ~1B index delta uvarint
+	alpExcBitCost32   = 40.0 // 4B patch + ~1B index delta uvarint
+	alpMinOverheadB64 = 16   // >= 3B header + 11B e/f/bw/minVal + 1B packedLen + 1B patchCount
+	alpMinOverheadB32 = 16
+)
+
+// Exact powers of 10 in IEEE-754 binary64 (10^0..10^18 < 2^53 * 2^18) and
+// binary32 (5^10 = 9,765,625 < 2^24).
+var pow10f64 = [alpMaxE64 + 1]float64{
+	1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9,
+	1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18,
+}
+
+var pow10f32 = [alpMaxE32 + 1]float32{
+	1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10,
+}
+
+func alpDecodeFloat64(k int64, e, f uint8) float64 {
+	return float64(k) * pow10f64[f] / pow10f64[e]
+}
+
+func alpEncodeFloat64(v float64, e, f uint8) (int64, bool) {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, false
+	}
+	scaled := v * pow10f64[e] / pow10f64[f]
+	if !(math.Abs(scaled) <= alpMaxInt64) {
+		return 0, false
+	}
+	k := int64(math.RoundToEven(scaled))
+	if math.Float64bits(alpDecodeFloat64(k, e, f)) != math.Float64bits(v) {
+		return 0, false
+	}
+	return k, true
+}
+
+func alpDecodeFloat32(k int64, e, f uint8) float32 {
+	return float32(k) * pow10f32[f] / pow10f32[e]
+}
+
+func alpEncodeFloat32(v float32, e, f uint8) (int64, bool) {
+	fv := float64(v)
+	if math.IsNaN(fv) || math.IsInf(fv, 0) {
+		return 0, false
+	}
+	scaled := fv * float64(pow10f32[e]) / float64(pow10f32[f])
+	if !(math.Abs(scaled) <= alpMaxInt64) {
+		return 0, false
+	}
+	k := int64(math.RoundToEven(scaled))
+	if math.Float32bits(alpDecodeFloat32(k, e, f)) != math.Float32bits(v) {
+		return 0, false
+	}
+	return k, true
+}
+
+// alpSampleIndex returns a deterministic, offset-varied index in bucket j of
+// alpMaxSample stratified buckets over [0, n) so periodic exceptions (e.g.
+// every 16th/20th/32nd row) do not alias onto the same phase.
+func alpSampleIndex(j, n int) int {
+	lo := (j * n) / alpMaxSample
+	hi := ((j + 1) * n) / alpMaxSample
+	span := hi - lo
+	if span <= 1 {
+		return lo
+	}
+	off := int((uint64(j) * 0x9e3779b97f4a7c15 >> 32) % uint64(span))
+	return lo + off
+}
+
+func alpSelectParams64(values []float64) (bestE, bestF uint8, ok bool) {
+	n := len(values)
+	if n == 0 {
+		return 0, 0, false
+	}
+	var sample [alpMaxSample]float64
+	sn := 0
+	if n <= alpMaxSample {
+		for i := 0; i < n; i++ {
+			v := values[i]
+			if !math.IsNaN(v) && !math.IsInf(v, 0) {
+				sample[sn] = v
+				sn++
+			}
+		}
+	} else {
+		for j := 0; j < alpMaxSample; j++ {
+			v := values[alpSampleIndex(j, n)]
+			if !math.IsNaN(v) && !math.IsInf(v, 0) {
+				sample[sn] = v
+				sn++
+			}
+		}
+	}
+	if sn == 0 {
+		return 0, 0, false
+	}
+	maxExc := sn / 10
+	invSN := 1.0 / float64(sn)
+	var bestCost float64
+	for e := uint8(0); e <= alpMaxE64; e++ {
+		for f := uint8(0); f <= e; f++ {
+			var minVal, maxVal int64
+			hasValid := false
+			exc := 0
+			bailed := false
+			for i := 0; i < sn; i++ {
+				k, valid := alpEncodeFloat64(sample[i], e, f)
+				if !valid {
+					exc++
+					if exc > maxExc {
+						bailed = true
+						break
+					}
+					continue
+				}
+				if !hasValid {
+					minVal = k
+					maxVal = k
+					hasValid = true
+				} else if k < minVal {
+					minVal = k
+				} else if k > maxVal {
+					maxVal = k
+				}
+			}
+			if bailed || !hasValid {
+				continue
+			}
+			bw := bits.Len64(uint64(maxVal) - uint64(minVal))
+			cost := float64(bw) + float64(exc)*invSN*alpExcBitCost64
+			if cost == 0 {
+				return e, f, true
+			}
+			if cost >= alpMaxCost64 {
+				continue
+			}
+			if !ok || cost < bestCost {
+				bestCost = cost
+				bestE = e
+				bestF = f
+				ok = true
+			}
+		}
+	}
+	return bestE, bestF, ok
+}
+
+func alpSelectParams32(values []float32) (bestE, bestF uint8, ok bool) {
+	n := len(values)
+	if n == 0 {
+		return 0, 0, false
+	}
+	var sample [alpMaxSample]float32
+	sn := 0
+	if n <= alpMaxSample {
+		for i := 0; i < n; i++ {
+			v := values[i]
+			fv := float64(v)
+			if !math.IsNaN(fv) && !math.IsInf(fv, 0) {
+				sample[sn] = v
+				sn++
+			}
+		}
+	} else {
+		for j := 0; j < alpMaxSample; j++ {
+			v := values[alpSampleIndex(j, n)]
+			fv := float64(v)
+			if !math.IsNaN(fv) && !math.IsInf(fv, 0) {
+				sample[sn] = v
+				sn++
+			}
+		}
+	}
+	if sn == 0 {
+		return 0, 0, false
+	}
+	maxExc := sn / 10
+	invSN := 1.0 / float64(sn)
+	var bestCost float64
+	for e := uint8(0); e <= alpMaxE32; e++ {
+		for f := uint8(0); f <= e; f++ {
+			var minVal, maxVal int64
+			hasValid := false
+			exc := 0
+			bailed := false
+			for i := 0; i < sn; i++ {
+				k, valid := alpEncodeFloat32(sample[i], e, f)
+				if !valid {
+					exc++
+					if exc > maxExc {
+						bailed = true
+						break
+					}
+					continue
+				}
+				if !hasValid {
+					minVal = k
+					maxVal = k
+					hasValid = true
+				} else if k < minVal {
+					minVal = k
+				} else if k > maxVal {
+					maxVal = k
+				}
+			}
+			if bailed || !hasValid {
+				continue
+			}
+			bw := bits.Len64(uint64(maxVal) - uint64(minVal))
+			cost := float64(bw) + float64(exc)*invSN*alpExcBitCost32
+			if cost == 0 {
+				return e, f, true
+			}
+			if cost >= alpMaxCost32 {
+				continue
+			}
+			if !ok || cost < bestCost {
+				bestCost = cost
+				bestE = e
+				bestF = f
+				ok = true
+			}
+		}
+	}
+	return bestE, bestF, ok
+}

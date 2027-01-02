@@ -1,0 +1,3 @@
+module example.org/fp16-selected
+
+go 1.26.3

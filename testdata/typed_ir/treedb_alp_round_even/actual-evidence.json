@@ -1,0 +1,186 @@
+{
+  "schema": "rusty-gopher/selected-original-alp-finite-retained-parity/v1",
+  "scope": "Exact selected dependency-closed original ALP declarations and authored ordinary valid finite driver. Not whole TreeDB/PCO, no malformed or dormant-error behavior claim.",
+  "compiler": {
+    "base": "4b9f0f080c68bab5552a762681f1168d61e51537",
+    "candidate": "e1c998ea0612db897249ba15c001fa7b89970aab",
+    "sourceLive": "0d31e47eaf9541fb59f0f944faf450c8da1cff15"
+  },
+  "fixture": [
+    {
+      "name": "LICENSE-TreeDB",
+      "pin": [
+        1071,
+        "6e9e9b2eba48804d5cc3835ad63993a5a7298c0efc89d30654332195737e92cb"
+      ],
+      "git": "07cffb13c363a57d469614df63f9550342380416"
+    },
+    {
+      "name": "expected.stderr",
+      "pin": [
+        610,
+        "e2af4fc77c5a6a3ba23305d96ccf25aca584ec80259a53cfa73e2c2c227dd6e7"
+      ],
+      "git": "2e60ba22feadc7135bee9834b2cdc0832acaa98a"
+    },
+    {
+      "name": "go.mod",
+      "pin": [
+        52,
+        "d7761f1ddccea3698fe346f1298b52e348db6ae5a19150dc99f0cc30cf2d318d"
+      ],
+      "git": "e6eb9b378576540ec3415bf0aadaceba9b53939d"
+    },
+    {
+      "name": "main.go",
+      "pin": [
+        96,
+        "15cc2bf1c1881d2f1b05f41a7d2b6f015905121d7233b51c995a8b68941c9fcb"
+      ],
+      "git": "199b1c69729ac853a51719cd35a6cb39484ca3d0"
+    },
+    {
+      "name": "pco/alp.go",
+      "pin": [
+        5420,
+        "a3905a54a510ba572186a55d3b69fad37ee1d5ca612643c6e12296fab2d3bd7c"
+      ],
+      "git": "508cda469b4c8f63a2f9a0a56b8dff2e036a3a4c"
+    },
+    {
+      "name": "pco/alp_exercise.go",
+      "pin": [
+        1358,
+        "6c661939f37aaab4ff4f55986039efd47a8f3a1af7e30ef00d7527ff7384267c"
+      ],
+      "git": "1678e0cd106e298f84756a120deb861decca014d"
+    }
+  ],
+  "native": {
+    "expected_pco_alp_finite_rows_exact": true,
+    "status": 0,
+    "stderr": [
+      610,
+      "e2af4fc77c5a6a3ba23305d96ccf25aca584ec80259a53cfa73e2c2c227dd6e7"
+    ],
+    "stdout": [
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ]
+  },
+  "source": {
+    "frozenNative": true,
+    "nativeReplayed": false,
+    "profiles": [
+      {
+        "layout": "default",
+        "status": 0,
+        "generated": 22,
+        "rust": 16,
+        "manifest": {
+          "backend": "typed-ir",
+          "files": [
+            {
+              "go": "main.go",
+              "package": "example.invalid/treedb-alp-finite",
+              "role": "production",
+              "rust": "src/go/main.rs",
+              "sha256": "15cc2bf1c1881d2f1b05f41a7d2b6f015905121d7233b51c995a8b68941c9fcb"
+            },
+            {
+              "go": "pco/alp.go",
+              "package": "example.invalid/treedb-alp-finite/pco",
+              "role": "production",
+              "rust": "src/go/pco/alp.rs",
+              "sha256": "a3905a54a510ba572186a55d3b69fad37ee1d5ca612643c6e12296fab2d3bd7c"
+            },
+            {
+              "go": "pco/alp_exercise.go",
+              "package": "example.invalid/treedb-alp-finite/pco",
+              "role": "production",
+              "rust": "src/go/pco/alp_exercise.rs",
+              "sha256": "6c661939f37aaab4ff4f55986039efd47a8f3a1af7e30ef00d7527ff7384267c"
+            }
+          ],
+          "not_selected": [],
+          "schema": "go2rust-manifest/v1"
+        },
+        "markers": {
+          "half_zero": 2,
+          "round_ties_even": 2
+        }
+      },
+      {
+        "layout": "readable",
+        "status": 0,
+        "generated": 22,
+        "rust": 16,
+        "manifest": {
+          "backend": "typed-ir",
+          "files": [
+            {
+              "go": "main.go",
+              "package": "example.invalid/treedb-alp-finite",
+              "role": "production",
+              "rust": "src/go/main.rs",
+              "sha256": "15cc2bf1c1881d2f1b05f41a7d2b6f015905121d7233b51c995a8b68941c9fcb"
+            },
+            {
+              "go": "pco/alp.go",
+              "package": "example.invalid/treedb-alp-finite/pco",
+              "role": "production",
+              "rust": "src/go/pco/alp.rs",
+              "sha256": "a3905a54a510ba572186a55d3b69fad37ee1d5ca612643c6e12296fab2d3bd7c"
+            },
+            {
+              "go": "pco/alp_exercise.go",
+              "package": "example.invalid/treedb-alp-finite/pco",
+              "role": "production",
+              "rust": "src/go/pco/alp_exercise.rs",
+              "sha256": "6c661939f37aaab4ff4f55986039efd47a8f3a1af7e30ef00d7527ff7384267c"
+            }
+          ],
+          "not_selected": [],
+          "schema": "go2rust-manifest/v1"
+        },
+        "markers": {
+          "half_zero": 2,
+          "round_ties_even": 2
+        }
+      }
+    ],
+    "inverse": {
+      "archive_exact": true,
+      "bundle_exact": true,
+      "candidate_exact_inverse": true,
+      "compiler_binary": true,
+      "compiler_source_pristine": true,
+      "deadline": true,
+      "final_deadline": true,
+      "no_native_or_focus_replay": true,
+      "original_source_exact": true,
+      "owned_work_absent": true,
+      "per_layout_physical": true,
+      "protected_exact": true,
+      "retained_copy": true,
+      "retained_copy_final": true,
+      "sdk_full": true,
+      "selected_stock_physical": true,
+      "tool_bytes": true
+    }
+  },
+  "linked": {
+    "profiles": [
+      "linked alp-round-even default debug binary 59aac45abad89fdce651a5fc728f56d9618c2214124ab5f08d9ea448e1bb2693 dep-info 1363 c85e6229f7409fba8397bcdc824b38337bdd83c32f0133e5ca0718844528f08f actual counterparts SHA {\"src/go/main.rs\": \"20414b5bc8cb876c310cb660ac32405e0d7cee422a05225514b26b66544ebe73\", \"src/go/pco/alp.rs\": \"1ce8773907d8677b78c9e9ed7de9b19b638c547c94d771e60d69712180cb5fe7\", \"src/go/pco/alp_exercise.rs\": \"5adb25190cf39ebf1ff4b856fd3c02184b254fa39b4b95b9c896b9d4ee2ff0d8\"} rust paths 16 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b''",
+      "linked alp-round-even default release binary de2356739995b71313bf261f6fa3400a10763d0adb18bca4498b7e491617ab23 dep-info 1367 ee4bcc9c25f6584bfde3484d48c5b63bef93c45aaa1e5d3fc6ece8992ce6d8b9 actual counterparts SHA {\"src/go/main.rs\": \"20414b5bc8cb876c310cb660ac32405e0d7cee422a05225514b26b66544ebe73\", \"src/go/pco/alp.rs\": \"1ce8773907d8677b78c9e9ed7de9b19b638c547c94d771e60d69712180cb5fe7\", \"src/go/pco/alp_exercise.rs\": \"5adb25190cf39ebf1ff4b856fd3c02184b254fa39b4b95b9c896b9d4ee2ff0d8\"} rust paths 16 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b''",
+      "linked alp-round-even readable debug binary ad43246569171ea191910975b59a3635c3a1d35ba681ac731a38a90678937f5f dep-info 1371 1b6aff375a25ecd609d59b2428056a25e6a4c98d49e8771c0629e39bd4b7550d actual counterparts SHA {\"src/go/main.rs\": \"58b7459c43dc371568adb574de9be98911e8477e3f244d429dcdc3c920140afd\", \"src/go/pco/alp.rs\": \"d6dec1fe0ae670be3517ebd6fc899535e992ab20c418a8250b3a30cd6c1bf529\", \"src/go/pco/alp_exercise.rs\": \"6b695746140ff2007769c31a66715145b1e4137e2593d2df7fd06a627686bd18\"} rust paths 16 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b''",
+      "linked alp-round-even readable release binary bbb590ace121c2d9f7b464f683cc9dc3ab4046a3bc55c9bc0d7c5046fea1bb86 dep-info 1375 6fda9bf08d93355982a99ce22d5cca746150d501d14d1e0804a08fb06f6bfb03 actual counterparts SHA {\"src/go/main.rs\": \"58b7459c43dc371568adb574de9be98911e8477e3f244d429dcdc3c920140afd\", \"src/go/pco/alp.rs\": \"d6dec1fe0ae670be3517ebd6fc899535e992ab20c418a8250b3a30cd6c1bf529\", \"src/go/pco/alp_exercise.rs\": \"6b695746140ff2007769c31a66715145b1e4137e2593d2df7fd06a627686bd18\"} rust paths 16 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b''"
+    ],
+    "allFour": true,
+    "archive": "8ef8a78d009117e2205a34c998f41bfa6dca667c2e3f6b2799ae4ebf0cbca77e",
+    "inverse": true,
+    "goFree": true,
+    "standardToolchain": "Rust 1.93.1 Linux amd64"
+  },
+  "historicalOnly": true
+}

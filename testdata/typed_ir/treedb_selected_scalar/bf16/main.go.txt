@@ -1,0 +1,26 @@
+package main
+
+import "math"
+
+func main() {
+    src := []float32{0, -1, 1, 1.00390625, 1.01171875, math.Float32frombits(0x00800000), math.Float32frombits(0x00010000), math.Float32frombits(0x00008000), math.Float32frombits(0x80018000), math.Float32frombits(0x7f7f0000)}
+    codes := make([]uint16, len(src))
+    decoded := make([]float32, len(src))
+    float32ToBFloat16Scalar(codes, src)
+    bfloat16ToFloat32Scalar(decoded, codes)
+    for i, c := range codes {
+        println("round", i, c, math.Float32bits(decoded[i]))
+    }
+    a0 := []uint16{codes[1], codes[2], codes[3], codes[4]}
+    a1 := []uint16{codes[2], codes[4], codes[5], codes[6]}
+    a2 := []uint16{codes[0], codes[7], codes[8], codes[1]}
+    a3 := []uint16{codes[5], codes[6], codes[9], codes[3]}
+    b := []float32{2, -3, 0.5, 1}
+    dot := dotBFloat16Float32Batch4Scalar(a0, a1, a2, a3, b)
+    dist := l2SquaredBFloat16Float32Batch4Scalar(a0, a1, a2, a3, b)
+    for i := range dot {
+        println("batch", i, math.Float64bits(dot[i]), math.Float64bits(dist[i]))
+    }
+    println("single", math.Float64bits(dotBFloat16Float32Scalar(a0, b)), math.Float64bits(l2SquaredBFloat16Float32Scalar(a0, b)))
+    println("single", math.Float64bits(dotBFloat16Float32Scalar(a3, b)), math.Float64bits(l2SquaredBFloat16Float32Scalar(a3, b)))
+}

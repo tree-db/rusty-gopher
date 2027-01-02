@@ -1,0 +1,6 @@
+package main
+
+const (
+	signBit32 = uint32(1) << 31
+	signBit64 = uint64(1) << 63
+)
