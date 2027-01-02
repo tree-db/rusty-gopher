@@ -158,7 +158,7 @@ func prepareTypedIRRetainedFileFprintf(r *typedIRInheritedFileProvider, source *
 }
 func (f *typedIRRetainedFileFprintfProvider) scope(r *typedIRInheritedFileProvider) bool {
 	return f != nil && f.self == f && f.file == r && r != nil && r.self == r && r.q != nil && r.source != nil && r.source.geometry != nil && r.source.geometry.source != nil && r.source.geometry.source.Type != nil && r.q.inheritedFile == r && r.formatted == f && f.source != nil &&
-		f.source.q == r.q && f.source.source == r.source && r.flow != nil && r.flow.formatted == f.source && f.writerKey != 0 && r.q.demanded[f.writerKey]
+		f.source.q == r.q && f.source.source == r.source && f.source.archive == r.archive && r.flow != nil && r.flow.formatted == f.source && f.writerKey != 0 && r.q.demanded[f.writerKey]
 }
 func (f *typedIRRetainedFileFprintfProvider) actualFormat(site typedIRRetainedFileFprintfSite) (typedIRRetainedFileFprintfFormat, error) {
 	if f == nil || f.file == nil || f.file.q == nil || site.source == nil || site.source.Info == nil || site.call == nil || site.frame == nil {
@@ -434,14 +434,21 @@ func (f *typedIRRetainedFileFprintfProvider) appendReceipt(e irRustEmitter, out 
 	for _, owner := range f.startup.owners {
 		owners[owner.meta.ImportPath] = owner.sourceDigest
 	}
+	schema := "go2rust-retained-file-fprintf-local/v1"
+	scope := "prepared exact local retained File Writer, discarded literal scalar Fprintf only; no archive, arbitrary Writer, callbacks or returned result"
+	startup := "existing canonical fmt-to-os processExit edge, exact scalar stock closure, independent iter then os File roots before sole local source"
+	if f.file.archive != nil {
+		schema = "go2rust-retained-file-fprintf-archive-neutral/v1"
+		scope = "prepared exact locked ordinary archive entry retained File Writer, selected scalar-only donors, independently rejoined discarded literal scalar Fprintf; no arbitrary Writer, donor stream transfer, callbacks or returned result"
+		startup = "existing canonical fmt-to-os processExit edge, exact scalar stock closure, iter and os File actions at authenticated native archive ranks; final archive action trace independently required"
+	}
 	data, err := json.Marshal(struct {
 		Schema, Scope, Startup string
 		WriterKey              typedIRMethodID
 		Sites                  []row
 		AdditionalStock        map[string]string
 	}{
-		"go2rust-retained-file-fprintf-local/v1", "prepared exact local retained File Writer, discarded literal scalar Fprintf only; no archive, arbitrary Writer, callbacks or returned result",
-		"existing canonical fmt-to-os processExit edge, exact scalar stock closure, independent iter then os File roots before sole local source", f.writerKey, sites, owners})
+		schema, scope, startup, f.writerKey, sites, owners})
 	if err != nil {
 		return err
 	}

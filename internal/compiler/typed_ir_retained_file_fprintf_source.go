@@ -7,6 +7,7 @@ package compiler
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"reflect"
@@ -31,6 +32,7 @@ type typedIRRetainedFileFprintfSite struct {
 
 type typedIRRetainedFileFprintfSource struct {
 	source    *typedIRInheritedFileSourceReceipt
+	archive   *typedIRArchivedFileFprintfEnvelope // explicit source-only envelope, nil old local route
 	q         *typedIRInterfacePlanner
 	canonical *types.Package
 	origin    *types.Func
@@ -38,6 +40,110 @@ type typedIRRetainedFileFprintfSource struct {
 	method    *types.Func
 	inventory *typedIRStockInventoryReceipt
 	sites     []typedIRRetainedFileFprintfSite
+}
+
+// Archive production admission must additionally join each independently
+// parsed source literal to its actual sampled scalar, interface box and
+// sequential variadic pack. The ordinary local path keeps its existing
+// separately qualified source/domain contract.
+func typedIRArchivedRetainedFprintfLiteralArguments(p *IRProgram, site typedIRRetainedFileFprintfSite) error {
+	bad := func() error { return fmt.Errorf("unproved actual archived retained Fprintf literal argument inverse") }
+	f, source, call, op := site.frame, site.source, site.call, site.instruction
+	if p == nil || f == nil || source == nil || source.Info == nil || site.file == nil || call == nil ||
+		len(call.Args) < 3 || len(call.Args) > 18 || len(op.Inputs) != 3 || len(op.Results) != 0 || call.Ellipsis.IsValid() {
+		return bad()
+	}
+	ix := typedIRInheritedCarrierIndexFor(f)
+	if ix == nil {
+		return bad()
+	}
+	checkedValue := func(id IRValueID, want types.Type) bool {
+		if id == 0 || int(id) >= len(f.Values) || f.Values[id].ID != id {
+			return false
+		}
+		t, err := irInterfaceValueType(p, f, id)
+		return err == nil && types.Identical(types.Default(t), want)
+	}
+	exactLiteral := func(expr ast.Expr, id IRValueID, want types.Type) (typedIRStaticCallablePosition, bool) {
+		lit, ok := ast.Unparen(expr).(*ast.BasicLit)
+		if !ok {
+			return typedIRStaticCallablePosition{}, false
+		}
+		if (want == types.Typ[types.String] && lit.Kind != token.STRING) || (want == types.Typ[types.Int] && lit.Kind != token.INT) {
+			return typedIRStaticCallablePosition{}, false
+		}
+		tv, ok := source.Info.Types[lit]
+		parsed := constant.MakeFromLiteral(lit.Value, lit.Kind, 0)
+		if !ok || tv.Value == nil || parsed.Kind() == constant.Unknown || parsed.Kind() != tv.Value.Kind() || !constant.Compare(parsed, token.EQL, tv.Value) ||
+			!types.Identical(types.Default(tv.Type), want) || !typedIRArchivedFileFprintfRawToken(p, site.file, lit.Pos(), lit.Value) || !checkedValue(id, want) {
+			return typedIRStaticCallablePosition{}, false
+		}
+		at, ins, ok := ix.def(id)
+		plain := ins
+		plain.Constant = nil
+		if !ok || ins.Op != IRConst || ins.Constant == nil || ins.Constant.Kind() != parsed.Kind() || !constant.Compare(parsed, token.EQL, ins.Constant) ||
+			!typedIRProcessStreamPlainTransfer(plain) || len(ins.Inputs) != 0 || len(ins.Places) != 0 || len(ins.Results) != 1 || ins.Results[0] != id ||
+			ins.Span != p.SpanNode(lit) || f.Values[id].Span != ins.Span || f.Values[id].Type != ins.Type || ix.uses[id] != 1 {
+			return typedIRStaticCallablePosition{}, false
+		}
+		return at, true
+	}
+	formatAt, ok := exactLiteral(call.Args[1], op.Inputs[1], types.Typ[types.String])
+	if !ok || formatAt.block != site.position.block || formatAt.index >= site.position.index {
+		return bad()
+	}
+	packAt, pack, ok := ix.def(op.Inputs[2])
+	plainPack := pack
+	plainPack.CompositeKeys = nil
+	plainPack.Index = 0
+	n := len(call.Args) - 2
+	any := types.Universe.Lookup("any").Type()
+	if !ok || pack.Op != IRComposite || !typedIRProcessStreamPlainTransfer(plainPack) || pack.Span != op.Span ||
+		!checkedValue(op.Inputs[2], types.NewSlice(any)) || f.Values[op.Inputs[2]].Span != pack.Span || f.Values[op.Inputs[2]].Type != pack.Type || packAt.block != site.position.block || packAt.index >= site.position.index ||
+		pack.Index != n || len(pack.Inputs) != n || len(pack.CompositeKeys) != n || len(pack.Results) != 1 || pack.Results[0] != op.Inputs[2] ||
+		len(pack.Places) != 0 || ix.uses[op.Inputs[2]] != 1 {
+		return bad()
+	}
+	lastSample := formatAt.index
+	lastBox := -1
+	firstBox := -1
+	for j, arg := range pack.Inputs {
+		if len(pack.CompositeKeys[j]) != 1 || pack.CompositeKeys[j][0] != j {
+			return bad()
+		}
+		boxAt, box, ok := ix.def(arg)
+		if !ok || box.Op != IRBox || !typedIRProcessStreamPlainTransfer(box) || box.Span != op.Span ||
+			!checkedValue(arg, any) || f.Values[arg].Span != box.Span || f.Values[arg].Type != box.Type || len(box.Inputs) != 1 || len(box.Results) != 1 || box.Results[0] != arg || len(box.Places) != 0 || ix.uses[arg] != 1 ||
+			boxAt.block != site.position.block || boxAt.index <= lastBox || boxAt.index >= packAt.index {
+			return bad()
+		}
+		if firstBox < 0 {
+			firstBox = boxAt.index
+		}
+		lit, ok := ast.Unparen(call.Args[j+2]).(*ast.BasicLit)
+		if !ok {
+			return bad()
+		}
+		var want types.Type
+		switch lit.Kind {
+		case token.INT:
+			want = types.Typ[types.Int]
+		case token.STRING:
+			want = types.Typ[types.String]
+		default:
+			return bad()
+		}
+		at, ok := exactLiteral(lit, box.Inputs[0], want)
+		if !ok || at.block != site.position.block || at.index <= lastSample || at.index >= firstBox {
+			return bad()
+		}
+		lastSample = at.index
+		lastBox = boxAt.index
+	}
+	if lastSample >= firstBox || firstBox < 0 || lastBox >= packAt.index {
+		return bad()
+	}
+	return nil
 }
 
 func typedIRRetainedFileFprintfInventory(profile *typedIRStockProfile) (*typedIRStockInventoryReceipt, error) {
@@ -63,14 +169,35 @@ func typedIRRetainedFileFprintfInventory(profile *typedIRStockProfile) (*typedIR
 }
 
 func observeTypedIRRetainedFileFprintfSource(q *typedIRInterfacePlanner, o *typedIRInheritedFileSourceReceipt) (*typedIRRetainedFileFprintfSource, error) {
+	return observeTypedIRRetainedFileFprintfSourceWithArchive(q, o, nil)
+}
+
+// Explicit source mode for an independently checked archived envelope.
+// Only the separately bounded archive retained File owner may consume
+// the nonnil receipt; this observer itself grants no operation or startup.
+// The existing nil local wrapper retains its exact scope.
+func observeTypedIRRetainedFileFprintfSourceWithArchive(q *typedIRInterfacePlanner, o *typedIRInheritedFileSourceReceipt, archive *typedIRArchivedFileFprintfEnvelope) (*typedIRRetainedFileFprintfSource, error) {
 	bad := func(detail string) (*typedIRRetainedFileFprintfSource, error) {
 		return nil, fmt.Errorf("unproved retained File Fprintf source: %s", detail)
 	}
 	if q == nil || o == nil || o.program == nil || o.bindings == nil || q.program != o.program || q.familyBindings != o.bindings ||
-		o.archive != nil || o.program.archiveSource != nil || o.bindings.Graph == nil ||
-		o.geometry == nil || o.geometry.source == nil || o.geometry.source.Type == nil || o.geometry.source.Info == nil ||
-		len(o.program.Packages) != 2 || len(o.geometry.source.Type.Imports()) != 3 {
+		o.bindings.Graph == nil ||
+		o.geometry == nil || o.geometry.source == nil || o.geometry.source.Type == nil || o.geometry.source.Info == nil {
 		return bad("different actual local carrier and source owner")
+	}
+	if archive == nil {
+		if o.archive != nil || o.program.archiveSource != nil || len(o.program.Packages) != 2 || len(o.geometry.source.Type.Imports()) != 3 {
+			return bad("different actual local carrier and source owner")
+		}
+	} else {
+		if archive.self != archive || archive.o != o || archive.p != o.program || archive.b != o.bindings || archive.archive != o.archive ||
+			o.archive == nil || o.archive != o.program.archiveSource || archive.entrySource != o.geometry.source || o.geometry.caller == nil ||
+			archive.entry != o.geometry.caller.Package || archive.fmtPackage == nil {
+			return bad("different actual independently observed archive envelope")
+		}
+		if err := archive.revalidate(); err != nil {
+			return nil, err
+		}
 	}
 	if err := o.revalidate(); err != nil {
 		return nil, err
@@ -80,6 +207,9 @@ func observeTypedIRRetainedFileFprintfSource(q *typedIRInterfacePlanner, o *type
 	canonical, err := q.actualStockPackage("fmt")
 	if err != nil || canonical == nil || !canonical.Complete() || canonical.Path() != "fmt" || canonical.Name() != "fmt" {
 		return bad("different checked fmt owner")
+	}
+	if archive != nil && archive.fmtPackage != canonical {
+		return bad("different actual archive fmt identity")
 	}
 	origin, _ := canonical.Scope().Lookup("Fprintf").(*types.Func)
 	if origin == nil || origin.Origin() != origin {
@@ -105,8 +235,22 @@ func observeTypedIRRetainedFileFprintfSource(q *typedIRInterfacePlanner, o *type
 	}
 	imports := map[*types.Package]bool{}
 	for _, dep := range src.Type.Imports() {
-		if dep == nil || imports[dep] || dep != canonical && dep != o.io && dep != o.os {
+		if dep == nil || imports[dep] {
 			return bad("different exact ordinary direct import roster")
+		}
+		if dep != canonical && dep != o.io && dep != o.os {
+			if archive == nil {
+				return bad("different exact ordinary direct import roster")
+			}
+			c := 0
+			for _, owner := range archive.sources {
+				if owner.id != archive.entry && owner.source != nil && owner.source.Type == dep && p.packageIDs[dep] == owner.id {
+					c++
+				}
+			}
+			if c != 1 {
+				return bad("different exact authenticated archive donor import")
+			}
 		}
 		imports[dep] = true
 	}
@@ -117,7 +261,7 @@ func observeTypedIRRetainedFileFprintfSource(q *typedIRInterfacePlanner, o *type
 	if err != nil {
 		return nil, err
 	}
-	r := &typedIRRetainedFileFprintfSource{source: o, q: q, canonical: canonical, origin: origin, writer: writer, method: method, inventory: inventory}
+	r := &typedIRRetainedFileFprintfSource{source: o, archive: archive, q: q, canonical: canonical, origin: origin, writer: writer, method: method, inventory: inventory}
 	seen := map[*ast.Ident]bool{}
 	type position struct {
 		f  *IRFunction
@@ -246,8 +390,14 @@ func observeTypedIRRetainedFileFprintfSource(q *typedIRInterfacePlanner, o *type
 		}
 		physical[key] = true
 		seen[sel.Sel] = true
-		r.sites = append(r.sites, typedIRRetainedFileFprintfSite{src, file, sel, qualifier, u.call, fn, u.consumer,
-			typedIRInterfaceInventoryCloneInstruction(op), role, u.ordinal, u.value, u.fieldLoad, u.fieldPlace, inst})
+		site := typedIRRetainedFileFprintfSite{src, file, sel, qualifier, u.call, fn, u.consumer,
+			typedIRInterfaceInventoryCloneInstruction(op), role, u.ordinal, u.value, u.fieldLoad, u.fieldPlace, inst}
+		if archive != nil {
+			if err := typedIRArchivedRetainedFprintfLiteralArguments(p, site); err != nil {
+				return nil, err
+			}
+		}
+		r.sites = append(r.sites, site)
 	}
 	if len(r.sites) == 0 {
 		return bad("missing bounded entered Fprintf contact")
@@ -286,11 +436,11 @@ func (r *typedIRRetainedFileFprintfSource) revalidate() error {
 	if r == nil || r.source == nil || r.q == nil || r.inventory == nil {
 		return fmt.Errorf("missing actual retained File Fprintf receipt")
 	}
-	fresh, err := observeTypedIRRetainedFileFprintfSource(r.q, r.source)
+	fresh, err := observeTypedIRRetainedFileFprintfSourceWithArchive(r.q, r.source, r.archive)
 	if err != nil {
 		return err
 	}
-	if fresh == nil || fresh.inventory == nil || fresh.canonical != r.canonical || fresh.origin != r.origin || fresh.writer != r.writer || fresh.method != r.method ||
+	if fresh == nil || fresh.inventory == nil || fresh.archive != r.archive || fresh.canonical != r.canonical || fresh.origin != r.origin || fresh.writer != r.writer || fresh.method != r.method ||
 		!r.inventory.same(fresh.inventory) || !reflect.DeepEqual(fresh.sites, r.sites) {
 		return fmt.Errorf("different final retained File Fprintf source/physical receipt")
 	}

@@ -34,6 +34,7 @@ type typedIRInheritedFileProvider struct {
 	self                                   *typedIRInheritedFileProvider
 	q                                      *typedIRInterfacePlanner
 	source                                 *typedIRInheritedFileSourceReceipt
+	archive                                *typedIRArchivedFileFprintfEnvelope // exact archive-only source/effect envelope, nil old route
 	flow                                   *typedIRInheritedFileLocalFlowProof
 	formatted                              *typedIRRetainedFileFprintfProvider
 	errors                                 *typedIRInheritedFileErrorSourceReceipt
@@ -112,8 +113,17 @@ func prepareTypedIRInheritedFileNeutral(q *typedIRInterfacePlanner) (*typedIRInh
 	if q == nil || q.program == nil || q.familyBindings == nil {
 		return nil, nil
 	}
-	formatted := false
-	if !typedIRInheritedFileNeutralProfile(q.program) {
+	archived := q.program.archiveSource != nil
+	formatted := archived
+	if archived {
+		// Cheap non-authorizing nomination. All source, graph, owner, stock
+		// and startup receipts below remain independently mandatory. Ineligible
+		// archives preserve the existing atomic ordinary stream refusal.
+		p := q.program
+		if !typedIRProcessExitOrdinary(p) || p.archiveSource.compatibility != nil || len(p.StockPaths) != 61 || len(p.Packages) < 3 || len(p.Packages) > 17 {
+			return nil, nil
+		}
+	} else if !typedIRInheritedFileNeutralProfile(q.program) {
 		if !typedIRInheritedFileLocalProfile(q.program, true) {
 			return nil, nil
 		}
@@ -124,6 +134,7 @@ func prepareTypedIRInheritedFileNeutral(q *typedIRInterfacePlanner) (*typedIRInh
 	if err != nil {
 		return nil, nil
 	}
+	var canonicalFmt *types.Package
 	if formatted {
 		// A selected fmt import alone does not nominate this new provider.
 		// Preserve the original stream refusal for an actual carrier that
@@ -149,23 +160,43 @@ func prepareTypedIRInheritedFileNeutral(q *typedIRInterfacePlanner) (*typedIRInh
 		if !nominated {
 			return nil, nil
 		}
+		canonicalFmt = canonical
 	}
 	o, err := authenticateTypedIRInheritedFileSource(p, b, g)
 	if err != nil {
+		if archived {
+			return nil, nil
+		}
 		return nil, err
+	}
+	var archive *typedIRArchivedFileFprintfEnvelope
+	if archived {
+		archive, err = observeTypedIRArchivedFileFprintfEnvelope(o, canonicalFmt)
+		if err != nil || archive == nil {
+			return nil, nil
+		}
 	}
 	var fmtSource *typedIRRetainedFileFprintfSource
 	if formatted {
-		fmtSource, err = observeTypedIRRetainedFileFprintfSource(q, o)
+		fmtSource, err = observeTypedIRRetainedFileFprintfSourceWithArchive(q, o, archive)
 		if err != nil {
+			if archived {
+				return nil, nil
+			}
 			return nil, err
 		}
 	}
 	flow, err := observeTypedIRInheritedFileLocalFlowWithFprintf(o, fmtSource)
 	if err != nil {
+		if archived {
+			return nil, nil
+		}
 		return nil, err
 	}
 	if !typedIRProcessExitDemand(p, o.os) || typedIRProcessArgsDemand(p, o.os) {
+		if archived {
+			return nil, nil
+		}
 		return nil, fmt.Errorf("retained File neutral requires independent os.Exit without Args")
 	}
 	for _, pkg := range []struct{ path, name string }{{"io/fs", "fs"}, {"syscall", "syscall"}} {
@@ -177,7 +208,14 @@ func prepareTypedIRInheritedFileNeutral(q *typedIRInterfacePlanner) (*typedIRInh
 	if err != nil {
 		return nil, err
 	}
-	r := &typedIRInheritedFileProvider{q: q, source: o, flow: flow, errors: errors, allowed: map[*ast.Ident]bool{}, sourceOwner: p.Packages[1].ID}
+	owner := p.Packages[1].ID
+	if archived {
+		if archive.entry != g.caller.Package || archive.entrySource != g.source || fmtSource == nil || fmtSource.archive != archive {
+			return nil, nil
+		}
+		owner = archive.entry
+	}
+	r := &typedIRInheritedFileProvider{q: q, source: o, archive: archive, flow: flow, errors: errors, allowed: map[*ast.Ident]bool{}, sourceOwner: owner}
 	r.self = r
 	if formatted {
 		r.formatted, err = prepareTypedIRRetainedFileFprintf(r, fmtSource)
@@ -220,6 +258,30 @@ func prepareTypedIRInheritedFileNeutral(q *typedIRInterfacePlanner) (*typedIRInh
 	return r, nil
 }
 
+// Rejoin the exact scope, not a package-path exemption. This is a
+// source/owner receipt only and deliberately must NOT call the archived
+// stock action projector: that invokes startupOwner and revalidate.
+func (r *typedIRInheritedFileProvider) sourceScope() error {
+	if r == nil || r.self != r || r.source == nil || r.source.program == nil || r.source.geometry == nil || r.source.geometry.caller == nil || r.source.geometry.source == nil {
+		return fmt.Errorf("missing actual retained File source scope")
+	}
+	p, g := r.source.program, r.source.geometry
+	if r.archive == nil {
+		if p.archiveSource != nil || r.source.archive != nil || !typedIRInheritedFileLocalProfile(p, r.formatted != nil) || r.sourceOwner != p.Packages[1].ID ||
+			r.formatted != nil && (r.formatted.source == nil || r.formatted.source.archive != nil) {
+			return fmt.Errorf("different exact retained File local source scope")
+		}
+		return nil
+	}
+	a := r.archive
+	if a.self != a || a.o != r.source || a.p != p || a.b != r.source.bindings || a.archive != p.archiveSource || p.archiveSource == nil ||
+		a.entry != r.sourceOwner || a.entry != g.caller.Package || a.entrySource != g.source || p.SourcePackage(a.entry) != g.source ||
+		r.formatted == nil || r.formatted.source == nil || r.formatted.source.archive != a || r.formatted.source.canonical != a.fmtPackage {
+		return fmt.Errorf("different exact archived retained File source scope")
+	}
+	return a.revalidate()
+}
+
 // Commit the three actual inherited root uses only after the ordinary
 // interface inventory's immutable-body validation and consumption.
 // Discovery owns method/type identity, never stock startup use.
@@ -233,6 +295,9 @@ func (r *typedIRInheritedFileProvider) prepareUses(i *typedIRInterfaceInventory)
 		r.q.stock != nil || r.stock != nil || r.q.processStreams != nil ||
 		len(r.q.standardUses) != 0 {
 		return fmt.Errorf("different inherited File final inventory use phase")
+	}
+	if err := r.sourceScope(); err != nil {
+		return err
 	}
 	if err := r.source.revalidate(); err != nil {
 		return err
@@ -312,7 +377,13 @@ func (r *typedIRInheritedFileProvider) sealStartup(s *preparedTypedIRStock) erro
 	if r == nil {
 		return nil
 	}
+	if s == nil || r.source == nil || r.source.program == nil {
+		return fmt.Errorf("missing actual retained File startup transaction")
+	}
 	p := r.source.program
+	if err := r.sourceScope(); err != nil {
+		return err
+	}
 	if r.self != r || r.q != s.owner || s.program != p || s.bindings != r.source.bindings || r.stock != nil ||
 		s.processExit == nil || s.processExit.os != r.source.os ||
 		s.processExit.streams != nil || s.processExit.args != nil || s.processExit.foldedArgs != nil ||
@@ -326,6 +397,9 @@ func (r *typedIRInheritedFileProvider) sealStartup(s *preparedTypedIRStock) erro
 	// This admits one separate os action after the independently owned
 	// iter action, and only under the explicit runtime blocking preflight.
 	src := p.SourcePackage(r.sourceOwner)
+	if r.archive != nil && !reflect.DeepEqual(s.iterStartup.due, r.archive.iterDue) {
+		return fmt.Errorf("different exact archived retained File iter due roster")
+	}
 	if src == nil ||
 		!r.q.standardUses[src.Type][r.source.io] || !r.q.standardUses[src.Type][r.source.os] {
 		return fmt.Errorf("different exact neutral File/Exit/io source edge")
@@ -347,14 +421,20 @@ func (r *typedIRInheritedFileProvider) sealStartup(s *preparedTypedIRStock) erro
 	return nil
 }
 func (r *typedIRInheritedFileProvider) revalidate() error {
-	if r == nil || r.self != r || r.stock == nil || r.q == nil || r.q.inheritedFile != r ||
-		!r.stock.matches(r.source.program, r.q) || !typedIRInheritedFileLocalProfile(r.source.program, r.formatted != nil) ||
+	if r == nil || r.self != r || r.stock == nil || r.q == nil || r.source == nil || r.source.program == nil || r.errors == nil || r.q.inheritedFile != r ||
+		!r.stock.matches(r.source.program, r.q) ||
 		r.stock.processExit == nil || r.stock.iterStartup == nil ||
 		!r.stock.iterStartup.dueFor(r.sourceOwner) ||
 		r.errnoBox == nil || r.pathBox == nil || r.errnoBox.Dynamic == nil || r.pathBox.Dynamic == nil ||
 		r.errnoBox.Dynamic.ID != r.errnoID || r.pathBox.Dynamic.ID != r.pathPointerID ||
 		!r.q.boxed[r.errnoID] || !r.q.boxed[r.pathPointerID] || !r.q.demanded[r.errorKey] {
 		return fmt.Errorf("different final retained File neutral transaction")
+	}
+	if err := r.sourceScope(); err != nil {
+		return err
+	}
+	if r.archive != nil && !reflect.DeepEqual(r.stock.iterStartup.due, r.archive.iterDue) {
+		return fmt.Errorf("different final archived retained File iter due roster")
 	}
 	if err := r.source.revalidate(); err != nil {
 		return err
@@ -372,7 +452,7 @@ func (r *typedIRInheritedFileProvider) revalidate() error {
 		return fmt.Errorf("different actual inherited File returned error identity")
 	}
 	p := r.source.program
-	if r.sourceOwner != p.Packages[1].ID || r.q.processStreams != nil || len(r.stock.initializationActions()) != 2 ||
+	if (r.archive == nil && r.sourceOwner != p.Packages[1].ID) || r.q.processStreams != nil || len(r.stock.initializationActions()) != 2 ||
 		r.stock.initializationActions()[0] != r.stock.iterStartup || r.stock.initializationActions()[1] != r {
 		return fmt.Errorf("different final retained File owner/action order")
 	}
@@ -523,9 +603,16 @@ func (r *typedIRInheritedFileProvider) appendAssets(e irRustEmitter, root *strin
 	for _, x := range r.source.owners {
 		owners[x.meta.ImportPath] = x.sourceDigest
 	}
+	schema := "go2rust-retained-inherited-file-neutral/v1"
+	scope := "single local ordinary command, borrowed numbered valid blocking regular/directory or exact null/full descriptors; disallowed runtime effect exits 125 before source or at unowned effect; no universal os startup, poll, signal or archive consumer claim"
 	startup := "actual independent iter action before os File roots before sole local source"
 	if r.formatted != nil {
 		startup = "actual mixed fmt-to-os Exit owner, iter action before os File roots before sole local source"
+	}
+	if r.archive != nil {
+		schema = "go2rust-retained-inherited-file-archive-neutral/v1"
+		scope = "prepared exact locked ordinary archive with selected pure scalar donors and entry-only File transport; borrowed numbered valid blocking regular/directory or exact null/full descriptors; unowned runtime effects exit 125; no universal os/poll/signal or donor stream consumer claim"
+		startup = "actual canonical fmt-to-os Exit owner, prepared iter and os File actions at authenticated native archive ranks; final archive action trace independently required"
 	}
 	receipt := struct {
 		Schema, Scope, Startup string
@@ -534,8 +621,8 @@ func (r *typedIRInheritedFileProvider) appendAssets(e irRustEmitter, root *strin
 		Roles                  []roleRow
 		SelectedStock          map[string]string
 	}{
-		"go2rust-retained-inherited-file-neutral/v1",
-		"single local ordinary command, borrowed numbered valid blocking regular/directory or exact null/full descriptors; disallowed runtime effect exits 125 before source or at unowned effect; no universal os startup, poll, signal or archive consumer claim",
+		schema,
+		scope,
 		startup,
 		r.fileID, r.pathPointerID, r.errnoID, methods, roles, owners,
 	}
