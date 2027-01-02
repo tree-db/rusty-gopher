@@ -2,8 +2,10 @@ package compiler
 
 import (
 	"fmt"
+	"go/constant"
 	"go/token"
 	"go/types"
+	"reflect"
 	"sort"
 	"strings"
 )
@@ -641,13 +643,45 @@ func (e irRustEmitter) memoryByteType(id IRTypeID) bool {
 	return ok && t.Kind == IRTypeBasic && t.Basic == types.Uint8
 }
 
+// An evaluated untyped string constant uses the existing immutable Vec<u8>
+// carrier. Admit only its exact verified constant production and exact typed
+// string slice instruction in the same block, not arbitrary untyped storage.
+// Bounds and the byte-view operation remain owned by memoryStringView.
+func (e irRustEmitter) memoryUntypedStringConstantView(i IRInstr, base IRTypeID) bool {
+ if e.p==nil||e.fn==nil||len(e.fn.Blocks)<2||i.Op!=IRSliceView||len(i.Inputs)==0||len(i.Results)!=1||len(i.Places)!=0||
+  base==0||int(base)>=len(e.p.Types)||i.Type==0||int(i.Type)>=len(e.p.Types){return false}
+ if e.p.Types[base].Go==nil||e.p.Types[i.Type].Go==nil||e.p.Types[base].Kind!=IRTypeBasic||e.p.Types[base].Basic!=types.UntypedString||
+  !types.Identical(e.p.Types[base].Go,types.Typ[types.UntypedString])||
+  e.p.Types[i.Type].Kind!=IRTypeBasic||e.p.Types[i.Type].Basic!=types.String||
+  !types.Identical(e.p.Types[i.Type].Go,types.Typ[types.String]){return false}
+ actual,ok:=e.memoryValueType(i.Inputs[0]);result,ok2:=e.memoryValueType(i.Results[0])
+ if !ok||!ok2||actual!=base||result!=i.Type||i.Inputs[0]==i.Results[0]{return false}
+ var producerBlock, viewBlock IRBlockID
+ producerRow,viewRow:=-1,-1
+ for _,block:=range e.fn.Blocks[1:]{
+  for row,op:=range block.Instrs{for _,id:=range op.Results{
+   switch id{
+   case i.Inputs[0]:
+    if producerRow>=0||op.Op!=IRConst||op.Type!=base||len(op.Results)!=1||len(op.Inputs)!=0||len(op.Places)!=0||
+     op.Constant==nil||op.Constant.Kind()!=constant.String{return false}
+    producerBlock,producerRow=block.ID,row
+   case i.Results[0]:
+    if viewRow>=0||!reflect.DeepEqual(op,i){return false}
+    viewBlock,viewRow=block.ID,row
+   }
+  }}
+ }
+ return producerBlock!=0&&producerBlock==viewBlock&&producerRow>=0&&producerRow<viewRow
+}
+
 func (e irRustEmitter) memoryStringView(i IRInstr) (string, bool, error) {
 	if len(i.Places) != 0 || len(i.Inputs) == 0 || i.BoundMask &^ 3 != 0 {
 		return "", true, fmt.Errorf("typed memory: invalid string slice instruction")
 	}
 	ty, ok := e.memoryValueType(i.Inputs[0])
 	t, ok2 := e.memoryShape(ty)
-	if !ok || !ok2 || t.Kind != IRTypeBasic || t.Basic != types.String {
+	if !ok || !ok2 || t.Kind != IRTypeBasic ||
+		(t.Basic != types.String && (t.Basic != types.UntypedString || !e.memoryUntypedStringConstantView(i,ty))) {
 		return "", true, fmt.Errorf("typed memory: string slice base type mismatch")
 	}
 	low, high, at := "0i64", "i64::try_from(__rg_bytes.len()).expect(\"Go string length overflow\")", 1

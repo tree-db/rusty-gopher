@@ -32,7 +32,7 @@ type typedIRStockSortInterfaceReceipt struct {
 func typedIRStockSortInterfaceABI(origin *types.Func)(types.Type,[3]*types.Func,bool){
  var methods [3]*types.Func
  fail:=func()(types.Type,[3]*types.Func,bool){return nil,methods,false}
- if origin==nil||origin.Origin()!=origin||origin.Pkg()==nil||origin.Name()!="Sort"||origin.Parent()!=origin.Pkg().Scope()||origin.Pkg().Path()!="sort"||origin.Pkg().Scope().Lookup("Sort")!=origin{return fail()}
+ if origin==nil||origin.Origin()!=origin||origin.Pkg()==nil||(origin.Name()!="Sort"&&origin.Name()!="Stable")||origin.Parent()!=origin.Pkg().Scope()||origin.Pkg().Path()!="sort"||origin.Pkg().Scope().Lookup(origin.Name())!=origin{return fail()}
  owner,_:=origin.Pkg().Scope().Lookup("Interface").(*types.TypeName)
  if owner==nil||owner.Pkg()!=origin.Pkg()||!typedIRStockSortPresent(owner.Type()){return fail()}
  target:=owner.Type()
@@ -162,13 +162,16 @@ func(a typedIRStockSortInterfaceReceipt)finalMethods(q *typedIRInterfacePlanner)
 }
 
 func(q *typedIRStockSortIntsProvider)sortInterfaceInstruction(e irRustEmitter,i IRInstr)(string,bool,error){
- if q==nil||q.interfaceOrigin==nil||q.symbol(i.Symbol)!=q.interfaceOrigin{return "",false,nil}
+ if q==nil{return "",false,nil}
+ origin:=q.interfaceCallOrigin(q.symbol(i.Symbol));if origin==nil{return "",false,nil}
  if !q.stock.matches(e.p,e.interfaces)||!typedIRExternalCallableValueSynchronousProgram(e.p){return "",true,fmt.Errorf("different final ordinary Sort interface transaction")}
  for _,old:=range q.interfaceSites[e.fn]{
   if old.call==nil||!reflect.DeepEqual(old.call.instruction,i){continue}
-  current,err:=typedIRStockSortInterfaceSite(q.stock,e.fn,old.call.block,old.call.index,q.interfaceOrigin)
-  if err!=nil||!old.same(current)||!current.finalMethods(e.interfaces)||!q.owns(old.call.source.Type,q.interfaceOrigin.Pkg()){return "",true,fmt.Errorf("different final checked Sort interface receiver/method receipt")}
-  expr:=fmt.Sprintf("{ let _g_sort_data = (%s).clone(); let _g_sort_len = _g_sort_data.bind_method::<(),i64>(crate::go_interface::MethodKey(%d)).expect(\"Go interface method dispatch\").call(()); crate::go_sort_interface::sort_interface(_g_sort_len, |a,b| _g_sort_data.bind_method::<(i64,i64),bool>(crate::go_interface::MethodKey(%d)).expect(\"Go interface method dispatch\").call((a,b)), |a,b| _g_sort_data.bind_method::<(i64,i64),()>(crate::go_interface::MethodKey(%d)).expect(\"Go interface method dispatch\").call((a,b))); }",e.value(i.Inputs[0]),current.keys[0],current.keys[1],current.keys[2])
+  current,err:=typedIRStockSortInterfaceSite(q.stock,e.fn,old.call.block,old.call.index,origin)
+  if err!=nil||!old.same(current)||!current.finalMethods(e.interfaces)||!q.owns(old.call.source.Type,origin.Pkg()){return "",true,fmt.Errorf("different final checked Sort interface receiver/method receipt")}
+  kernel:="crate::go_sort_interface::sort_interface"
+  if origin.Name()=="Stable"{kernel="crate::go_sort_stable_interface::stable_interface"}
+  expr:=fmt.Sprintf("{ let _g_sort_data = (%s).clone(); let _g_sort_len = _g_sort_data.bind_method::<(),i64>(crate::go_interface::MethodKey(%d)).expect(\"Go interface method dispatch\").call(()); %s(_g_sort_len, |a,b| _g_sort_data.bind_method::<(i64,i64),bool>(crate::go_interface::MethodKey(%d)).expect(\"Go interface method dispatch\").call((a,b)), |a,b| _g_sort_data.bind_method::<(i64,i64),()>(crate::go_interface::MethodKey(%d)).expect(\"Go interface method dispatch\").call((a,b))); }",e.value(i.Inputs[0]),current.keys[0],kernel,current.keys[1],current.keys[2])
   code,err:=e.callableAssign(i,expr)
   return code,true,err
  }

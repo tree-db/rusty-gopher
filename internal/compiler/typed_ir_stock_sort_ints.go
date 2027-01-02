@@ -480,9 +480,9 @@ func prepareTypedIRStockSortIntsWithDemand(s *preparedTypedIRStock,nominate bool
                     uses[sel.Sel]=true
                     continue
                 }
-                if obj==q.interfaceOrigin{
-                    if i.Op!=IRCall{return nil,irUnsupported(i.Span,"stock sort.Sort requires direct ordinary interface call")}
-                    receipt,err:=typedIRStockSortInterfaceSite(s,f,b.ID,index,q.interfaceOrigin);if err!=nil{return nil,err}
+                if interfaceOrigin:=q.interfaceCallOrigin(obj);interfaceOrigin!=nil{
+                    if i.Op!=IRCall{return nil,irUnsupported(i.Span,"stock sort."+interfaceOrigin.Name()+" requires direct ordinary interface call")}
+                    receipt,err:=typedIRStockSortInterfaceSite(s,f,b.ID,index,interfaceOrigin);if err!=nil{return nil,err}
                     site:=receipt.call
                     if !imported[site.source.Type]||s.iterStartup==nil||!s.iterStartup.dueFor(f.Package){return nil,fmt.Errorf("missing actual sort.Sort startup boundary")}
                     for _,key:=range receipt.keys{if nominate{s.owner.demanded[key]=true}else if !s.owner.demanded[key]{return nil,fmt.Errorf("missing final actual Sort interface method demand")}}
@@ -537,6 +537,9 @@ func prepareTypedIRStockSortIntsWithDemand(s *preparedTypedIRStock,nominate bool
             }
         }
     }
+    if q.needsStableInterface()&&(q.needsUnstableInterface()||len(q.sites)!=0||len(q.references)!=0||len(q.searchSites)!=0||len(q.sliceSites)!=0){
+        return nil,fmt.Errorf("unproved mixed Stable and existing stock sort operations")
+    }
     if (len(q.references)!=0||len(q.searchSites)!=0||len(q.interfaceSites)!=0||len(q.sliceSites)!=0)&&!typedIRExternalCallableValueSynchronousProgram(p){
         return nil,fmt.Errorf("retained stock ordered sort requires ordinary synchronous callable use")
     }
@@ -548,10 +551,11 @@ func prepareTypedIRStockSortIntsWithDemand(s *preparedTypedIRStock,nominate bool
             if v.Kind()!=reflect.Ptr||v.IsNil(){return nil,fmt.Errorf("different current checked source object")}
             if obj.Pkg()!=dep{continue}
             origin,_:=q.operation(obj)
-            if (origin==nil&&obj!=q.searchOrigin&&obj!=q.interfaceOrigin&&obj!=q.sliceOrigin)||!uses[ident]{return nil,fmt.Errorf("stock sort source use is outside actual direct ordered sites")}
+            if (origin==nil&&obj!=q.searchOrigin&&q.interfaceCallOrigin(obj)==nil&&obj!=q.sliceOrigin)||!uses[ident]{return nil,fmt.Errorf("stock sort source use is outside actual direct ordered sites")}
         }
     }
     q.receipts,err=typedIRStockSortIntsStartup(s);if err!=nil{return nil,err}
+    if q.needsStableInterface(){if err:=typedIRStockStableSelectedClosure(s,q.receipts);err!=nil{return nil,err}}
     return q,nil
 }
 func(q *typedIRStockSortIntsProvider) owns(source,dep *types.Package)bool{

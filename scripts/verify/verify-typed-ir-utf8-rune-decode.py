@@ -237,13 +237,13 @@ def main():
     control.mkdir()
     csrc = control / "source"
     csrc.mkdir()
-    ctrl = b'package main\nimport u "unicode/utf8"\nfunc main(){r,n:=u.DecodeLastRuneInString("a\xc3\xa9");println(r,n)}\n'
+    ctrl = b'package main\nimport u "unicode/utf8"\nfunc main(){println(u.RuneLen(\'\xc3\xa9\'))}\n'
     (csrc / "main.go").write_bytes(ctrl)
     (csrc / "go.mod").write_bytes(module_raw)
     exe = control / "native"
     run(control, "native-build", [go, "build", "-p=2", "-o", exe, "."], cwd=csrc, expect=0)
     previous_control = run(control, "native", [exe], cwd=empty, e=runenv, expect=0)
-    need(previous_control.stdout == b"" and previous_control.stderr == b"233 2\n", "adjacent native control differs")
+    need(previous_control.stdout == b"" and previous_control.stderr == b"2\n", "adjacent native control differs")
     _, refused = translate(control, csrc)
     need(refused.returncode == 2 and not refused.stdout and
          b"unicode/utf8 provider only supports direct canonical" in refused.stderr,
