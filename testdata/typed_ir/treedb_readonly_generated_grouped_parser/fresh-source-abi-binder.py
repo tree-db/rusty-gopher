@@ -7,7 +7,7 @@ upstream authenticated fresh writer/capture/filler/oracle gate.
 import hashlib,json,re,stat
 from pathlib import Path
 PROFILE_SHA="f58518d4f11c8faade3aeb6788e9462f19a6c48799ca4206756e9efb924472c6"
-ABI_PINS_SHA="4787fdc39888eab3038e88fb80d19b3345e3635e5281378a06a755791320b7b2"
+ABI_PINS_SHA="9af7d7eb1303f06010356593293292eb71e74ffba5fe56efaa0076fa86958934"
 def req(ok,why):
     if not ok:raise ValueError(why)
 

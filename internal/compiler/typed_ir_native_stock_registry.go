@@ -548,6 +548,9 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
     }
     if q.nativeNumError!=nil{
         if err:=q.nativeNumError.revalidate();err!=nil{return err}
+        if q.nativeNumError.usesQuoteASCII(){
+            if err:=add("go_strconv_quote_ascii",typedIRQuoteASCIIRust);err!=nil{return err}
+        }
         if q.nativeNumError.box!=nil{
             if err:=add("go_parse_uint_core",typedIRParseUintCoreRust);err!=nil{return err}
         }

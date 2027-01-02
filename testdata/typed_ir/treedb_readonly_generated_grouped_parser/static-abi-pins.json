@@ -352,9 +352,9 @@
       "sha256": "15c13a4267c3d1f5dfc2bcc5165a677566f132cf6050636cbc1af17a9d1184bc"
     },
     "src/go_interface_std.rs": {
-      "bytes": 27595,
+      "bytes": 28270,
       "mode": 384,
-      "sha256": "5058b1f9c0d5fd3cde2c45348e32a2f02d729123070920a061692cd623b022e6"
+      "sha256": "4425d6ab936b070649395f37d3c0030ee034cec922f222c3ec7e6a165c16ea65"
     },
     "src/go_iter_startup.rs": {
       "bytes": 1079,

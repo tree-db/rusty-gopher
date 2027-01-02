@@ -121,6 +121,7 @@ type typedIRNumErrorOwner struct {
     owners map[*types.Package]bool
     stockTxn *preparedTypedIRStock
     factoryMethods map[typedIRFactoryMethodKey]*typedIRFactoryMethodAuthorization
+    quoteSites map[*IRFunction]map[typedIRFormatFloatPoint]*typedIRCheckedExternalFunctionSite // separate ordinary receiverless call receipts
 }
 
 func typedIRNumErrorActualMethod(ptr *types.Pointer,stock *types.Package,name string,result types.Type)(*types.Func,*types.Signature,error){
@@ -534,7 +535,10 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
                 if o.sentinel(obj)!=""{return nil,irUnsupported(i.Span,"unsupported stock strconv sentinel use")}
                 continue
             }
-            if fn==o.formatFloat{
+            if o.quoteKind(fn)!=""{
+                if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock strconv quote callable import")}
+                if err=o.recordQuoteSite(f,block.ID,j,fn);err!=nil{return nil,err}
+            }else if fn==o.formatFloat{
                 if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock FormatFloat callable import")}
                 if _,err=o.checkFormatFloat(f,i);err!=nil{return nil,err}
             }else if fn==o.itoa{
@@ -580,7 +584,7 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
             // Direct parse operations still require the caller's own import.
             // Only a checked sampled concrete method may instead have
             // its actual declaring source factory result import edge.
-            if fn==o.parse||fn==o.itoa||fn==o.formatFloat||o.signedParseKind(fn)!=0||o.radixFormatKind(fn)!=0{return nil,irUnsupported(i.Span,"missing actual stock strconv callable import")}
+            if fn==o.parse||fn==o.itoa||fn==o.formatFloat||o.signedParseKind(fn)!=0||o.radixFormatKind(fn)!=0||o.quoteKind(fn)!=""{return nil,irUnsupported(i.Span,"missing actual stock strconv callable import")}
             auth,err:=prepareTypedIRFactoryMethodAuthorization(s,f,i,o.record.Obj())
             if err!=nil{return nil,err}
             key:=typedIRFactoryMethodKey{fn:f,result:i.Results[0]}
@@ -612,6 +616,7 @@ func(o *typedIRNumErrorOwner) revalidatePrepared(s *preparedTypedIRStock)error{
     if o.unitItoa!=nil{if err=o.unitItoa.revalidate(o);err!=nil{return err}}
     if err=o.revalidateParseFloatSitesAt(s);err!=nil{return err}
     if err=o.revalidateItoaReferences();err!=nil{return err}
+    if err=o.revalidateQuoteSites(s);err!=nil{return err}
     for _,auth:=range o.factoryMethods{
         if auth==nil||auth.exposure==nil||!o.ownsFactoryMethod(auth.exposure.caller,auth.original){
             return fmt.Errorf("different final NumError factory method source owner")
@@ -678,6 +683,9 @@ func(e irRustEmitter) numErrorInstruction(i IRInstr)(string,bool,error){
     if fn==nil{return "",false,nil}
     src:=e.p.SourcePackage(e.fn.Package)
     if src==nil||src.Type==nil{return "",true,irUnsupported(i.Span,"missing final prepared NumError callable source")}
+    if o.quoteKind(fn)!=""{
+        code,err:=o.quoteInstruction(e,i,fn);return code,true,err
+    }
     if fn==o.formatFloat{
         if !o.owns(e.p,src.Type,o.stock){return "",true,irUnsupported(i.Span,"missing final prepared stock FormatFloat owner")}
         mode,err:=o.checkFormatFloat(e.fn,i);if err!=nil{return "",true,err}

@@ -34,12 +34,13 @@ const (
     typedIRStdErrorJoin
     typedIRStdSprint
     typedIRStdSprintln
+    typedIRStdIOWriteString
 )
 type typedIRStdCallPlan struct{
     kind typedIRStdCallKind
     errorMethod,stringer,formatter,unwrapMethod typedIRMethodID
     isMethod,unwrapManyMethod typedIRMethodID
-    read,write,writeTo,readFrom typedIRMethodID
+    read,write,writeTo,readFrom,writeString typedIRMethodID
 }
 
 func (q *typedIRInterfacePlanner) nativeErrorMethod()(typedIRMethodID,error){
@@ -220,6 +221,22 @@ func (q *typedIRInterfacePlanner) standardInterfaceCall(id IRSymbolID)(*typedIRS
         _,key,err=q.nativeInterfaceMethod(pkg,"Formatter");if err!=nil{return nil,err}
         p.formatter=key
     case "io":
+        if fn.Name()=="WriteString"{
+            actual,err:=q.actualStockPackage("io");if err!=nil{return nil,err}
+            if actual!=pkg||!pkg.Complete()||fn.Origin()!=fn{return nil,fmt.Errorf("different actual canonical io.WriteString declaration")}
+            writer,key,err:=q.nativeInterfaceMethod(pkg,"Writer");if err!=nil{return nil,err};p.write=key
+            stringWriter,key,err:=q.nativeInterfaceMethod(pkg,"StringWriter");if err!=nil{return nil,err};p.writeString=key
+            wi,ok:=writer.Underlying().(*types.Interface);si,ok2:=stringWriter.Underlying().(*types.Interface)
+            if !ok||!ok2||wi.NumMethods()!=1||si.NumMethods()!=1||
+                wi.Method(0).Name()!="Write"||si.Method(0).Name()!="WriteString"||
+                !irStdSignature(typedIRSignatureWithoutReceiver(wi.Method(0).Type().(*types.Signature)),false,[]types.Type{bytesType},[]types.Type{intType,errType})||
+                !irStdSignature(typedIRSignatureWithoutReceiver(si.Method(0).Type().(*types.Signature)),false,[]types.Type{types.Typ[types.String]},[]types.Type{intType,errType})||
+                !irStdSignature(sig,false,[]types.Type{writer,types.Typ[types.String]},[]types.Type{intType,errType}){
+                return nil,fmt.Errorf("unexpected canonical io.WriteString/Writer/StringWriter signature")
+            }
+            p.kind=typedIRStdIOWriteString
+            break
+        }
         switch fn.Name(){
         case "Copy":p.kind=typedIRStdIOCopy
         case "ReadAtLeast":p.kind=typedIRStdIOReadAtLeast
@@ -381,6 +398,9 @@ func (q *typedIRInterfacePlanner) demandStandardMethods(p *typedIRStdCallPlan){
         q.demanded[p.readFrom]=true
     case typedIRStdIOReadAtLeast,typedIRStdIOReadFull:
         q.demanded[p.read]=true
+    case typedIRStdIOWriteString:
+        q.demanded[p.write]=true
+        q.demanded[p.writeString]=true
     }
 }
 
@@ -468,6 +488,18 @@ func (e *irRustEmitter) interfaceStandardCall(i IRInstr)(string,bool,error){
         }else if len(i.Results)>1{return "",true,fmt.Errorf("malformed typed fmt.Sprintf result")}
         keys:=fmt.Sprintf("crate::go_interface_std::FormatKeys { error: %s, stringer: %s, formatter: %s }",irStdMethod(plan.errorMethod),irStdMethod(plan.stringer),irStdMethod(plan.formatter))
         call="crate::go_fmt_scalar::"+function+"(&("+args[1]+").to_vec(),"+typedIRFmtRustPieces(pieces)+","+keys+").expect(\"checked Go scalar fmt domain\")"
+    case typedIRStdIOWriteString:
+        if len(args)!=2||(len(i.Results)!=0&&len(i.Results)!=2)||plan.write==0||plan.writeString==0||
+            e.interfaces.stock==nil||!e.interfaces.stock.matches(e.p,e.interfaces){
+            return "",true,fmt.Errorf("malformed actual ordinary typed io.WriteString call")
+        }
+        if err:=e.interfaces.proveOrdinaryIOWriteString(e.fn,i);err!=nil{return "",true,err}
+        canonical,err:=e.interfaces.actualStockPackage("io");if err!=nil{return "",true,err}
+        source:=e.p.SourcePackage(e.fn.Package)
+        if source==nil||source.Type==nil||!e.interfaces.ownsStandardImport(source.Type,canonical){
+            return "",true,fmt.Errorf("missing actual ordinary io.WriteString startup owner")
+        }
+        call=fmt.Sprintf("crate::go_interface_std::write_string(%s,%s,%s,%s)",args[0],args[1],irStdMethod(plan.write),irStdMethod(plan.writeString))
     case typedIRStdIOCopy,typedIRStdIOReadAtLeast,typedIRStdIOReadFull:
         function:="copy";count:=2
         if plan.kind==typedIRStdIOReadAtLeast{function="read_at_least";count=3}

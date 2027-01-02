@@ -183,6 +183,7 @@ func(i *typedIRInterfaceInventory) finishWithDiagnostics(diagnostics *typedIRDia
             }
             if plan!=nil{
                 q.demandStandardMethods(plan)
+                if plan.kind==typedIRStdIOWriteString{if err:=q.proveOrdinaryIOWriteString(f,op);err!=nil{return nil,err}}
                 if err:=q.withNativeReturnFamilyProof(func()error{return q.proveNativeFmtDomainWithSprintPhase(f,op,plan,sprintPhase)});err!=nil{
                     if diagnostics!=nil{diagnostics.noteInterfaceFmtFailure(i,pendingIndex,err)}
                     return nil,err
