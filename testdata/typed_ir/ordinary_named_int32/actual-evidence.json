@@ -1,0 +1,187 @@
+{
+  "scope": "Historical exact current3cf bounded ordinary named Int32 no-copy local/field, valid signed sequential Load/Store/Add/CAS only; no concurrency/Once/RWMutex/original remotecolumn claim",
+  "historicalBase": "3cf76229c848f30c9b40f2e50ef3547ae08d6626",
+  "candidate": "1d3a9847bd95489fa0e2dc774f777262faa464be",
+  "sourceNative": {
+    "neutral": {
+      "binary": [
+        1822436,
+        "9d0123f3cd2f0f2882f46320028bdc0e0a93a4d30610b0051825d359ed38057b"
+      ],
+      "predicted_match": true,
+      "prediction_scope": "status0/stdout0/seven ordinary signed named Int32 rows geometry only; native exact values retained",
+      "status": 0,
+      "stderr": [
+        47,
+        "9666dce6061c7ec45ed0423357ffc2949f2a92583dd96a7d0c6e92d0708fa66a"
+      ],
+      "stdout": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ]
+    }
+  },
+  "sourceArchive": {
+    "archive": [
+      127905,
+      "94aeb9a825bb0756d05719187bb934adacf3eed048f298e91aa1a8755a7ed533"
+    ],
+    "regular": 45,
+    "dirs": 9
+  },
+  "sourceLayouts": {
+    "neutral": {
+      "default": {
+        "status": 0,
+        "accepted": true,
+        "rust_files": 13,
+        "roles": {
+          "main.go": "src/go/main.rs"
+        },
+        "typed_ir": {
+          "backend": "typed-ir",
+          "blocks": 1,
+          "closure_bodies": 0,
+          "concrete_instances": 1,
+          "declared_functions": 1,
+          "files": 1,
+          "functions": 1,
+          "legacy_fallback": false,
+          "operations": 75,
+          "original_test_roots": 0,
+          "package_initializers": 0,
+          "packages": 1,
+          "schema": "go2rust-typed-ir/v1"
+        }
+      },
+      "readable": {
+        "status": 0,
+        "accepted": true,
+        "rust_files": 13,
+        "roles": {
+          "main.go": "src/go/main.rs"
+        },
+        "typed_ir": {
+          "backend": "typed-ir",
+          "blocks": 1,
+          "closure_bodies": 0,
+          "concrete_instances": 1,
+          "declared_functions": 1,
+          "files": 1,
+          "functions": 1,
+          "legacy_fallback": false,
+          "operations": 75,
+          "original_test_roots": 0,
+          "package_initializers": 0,
+          "packages": 1,
+          "schema": "go2rust-typed-ir/v1"
+        }
+      }
+    }
+  },
+  "linkedModes": [
+    {
+      "layout": "default",
+      "profile": "debug",
+      "depInfoPaths": [
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/ir_pkg_1_g_main.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "counterparts": {
+        "main.go": "86ae396dfa5282ba971a428d345975af4294bde0109a86ca0b0b7c7e05201549"
+      },
+      "cargo": 0,
+      "linked": 0
+    },
+    {
+      "layout": "default",
+      "profile": "release",
+      "depInfoPaths": [
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/ir_pkg_1_g_main.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "counterparts": {
+        "main.go": "86ae396dfa5282ba971a428d345975af4294bde0109a86ca0b0b7c7e05201549"
+      },
+      "cargo": 0,
+      "linked": 0
+    },
+    {
+      "layout": "readable",
+      "profile": "debug",
+      "depInfoPaths": [
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/main.rs",
+        "src/named_int32_neutral.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "counterparts": {
+        "main.go": "3d368eb4312fcc30316f20db922834f1f6c176ecd5342474307a9507e7371c2a"
+      },
+      "cargo": 0,
+      "linked": 0
+    },
+    {
+      "layout": "readable",
+      "profile": "release",
+      "depInfoPaths": [
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/main.rs",
+        "src/named_int32_neutral.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "counterparts": {
+        "main.go": "3d368eb4312fcc30316f20db922834f1f6c176ecd5342474307a9507e7371c2a"
+      },
+      "cargo": 0,
+      "linked": 0
+    }
+  ],
+  "nativeReplayed": false,
+  "sourceReplayed": false,
+  "priorHarnessStops": [
+    "native47/7 then stale patch roster count precompiler, no source executed",
+    "first default/debug Cargo0 then stale .d token count prior to any app; binary cleaned; first four linked modes subsequently all0"
+  ],
+  "qualifiedHistorical": true
+}

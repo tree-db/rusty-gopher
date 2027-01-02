@@ -28,6 +28,7 @@ func(q *typedIRInterfacePlanner) nativeSingleErrorUnwrapMethod()(typedIRMethodID
 // authority; any unresolved source or observer refuses that transaction.
 func(d *typedIRFmtDomain) selectedImmutableTextErrorLoad(op IRInstr,v IRValueID)(bool,error){
     if d==nil||d.q==nil||d.q.program==nil{return false,fmt.Errorf("missing actual immutable text-error formatting graph")}
+    if ordinary:=d.ordinaryErrorWrap;ordinary!=nil&&ordinary.value==v&&ordinary.root!=nil&&ordinary.root.load(d.fn,op,v){return true,nil}
     in:=d.q.program.dependencyCapsuleInput
     if in==nil||in.plan==nil||!in.plan.selectedValueScope(){
         if d.plan!=nil&&d.plan.kind==typedIRStdErrorf&&typedIRSameInitOrderedErrorWrapScope(d.q.program,d.fn){
@@ -169,12 +170,14 @@ type typedIRErrorWrappingSite struct{
     owner *types.Package
     wrapped int
     errorMethod,unwrapMethod,isMethod,unwrapManyMethod typedIRMethodID
+    ordinaryWrap *typedIROrdinaryImmutableErrorWrap
 }
 type preparedTypedIRErrorWrapping struct{
     stock *preparedTypedIRStock
     sites []typedIRErrorWrappingSite
     inventory map[string]*typedIRStockInventoryReceipt
     comparableSource *typedIRErrorIsComparableSource
+    ordinaryConstructors *typedIRSelectedTextErrorCalls
 }
 
 func typedIRErrorWrappingCandidate(p *IRProgram,id IRSymbolID)bool{
@@ -254,6 +257,7 @@ func(s *preparedTypedIRStock) errorWrappingSite(f *IRFunction,block IRBlockID,in
     plan,err:=q.standardInterfaceCall(i.Symbol);if err!=nil{return out,err}
     if plan==nil||plan.kind!=typedIRStdErrorJoin&&plan.unwrapMethod==0{return fail()}
     wrap:=-1
+    var ordinaryWrap *typedIROrdinaryImmutableErrorWrap
     switch plan.kind{
     case typedIRStdErrorJoin:
         if len(i.Inputs)!=1||plan.errorMethod==0||plan.unwrapManyMethod==0{return fail()}
@@ -268,6 +272,8 @@ func(s *preparedTypedIRStock) errorWrappingSite(f *IRFunction,block IRBlockID,in
         var ok bool
         wrap,ok=q.errorfWraps[key]
         if !ok||wrap< -1{return fail()}
+        ordinaryWrap=q.ordinaryErrorWraps[key]
+        if ordinaryWrap!=nil&&(wrap<0||ordinaryWrap.wrapped!=wrap||ordinaryWrap.root==nil){return fail()}
         if wrap>=0&&typedIRSameInitOrderedErrorWrapScope(p,f){
             if err:=typedIRRecheckSameInitErrorWrapLoads(q,f,i);err!=nil{return out,err}
         }
@@ -277,7 +283,7 @@ func(s *preparedTypedIRStock) errorWrappingSite(f *IRFunction,block IRBlockID,in
     stored.Inputs=append([]IRValueID(nil),i.Inputs...)
     stored.Results=append([]IRValueID(nil),i.Results...)
     return typedIRErrorWrappingSite{function:f,block:block,index:index,original:stored,kind:plan.kind,
-        owner:actual,wrapped:wrap,errorMethod:plan.errorMethod,unwrapMethod:plan.unwrapMethod,isMethod:plan.isMethod,unwrapManyMethod:plan.unwrapManyMethod},nil
+        owner:actual,wrapped:wrap,errorMethod:plan.errorMethod,unwrapMethod:plan.unwrapMethod,isMethod:plan.isMethod,unwrapManyMethod:plan.unwrapManyMethod,ordinaryWrap:ordinaryWrap},nil
 }
 
 // Each operation is authenticated against the same final checked stock
@@ -338,7 +344,7 @@ func prepareTypedIRErrorWrapping(s *preparedTypedIRStock)(*preparedTypedIRErrorW
 func(a typedIRErrorWrappingSite) same(b typedIRErrorWrappingSite)bool{
     return a.function==b.function&&a.block==b.block&&a.index==b.index&&a.kind==b.kind&&
         a.owner==b.owner&&a.wrapped==b.wrapped&&a.errorMethod==b.errorMethod&&a.unwrapMethod==b.unwrapMethod&&a.isMethod==b.isMethod&&
-        a.unwrapManyMethod==b.unwrapManyMethod&&typedIRSamePushCall(a.original,b.original)
+        a.unwrapManyMethod==b.unwrapManyMethod&&a.ordinaryWrap==b.ordinaryWrap&&typedIRSamePushCall(a.original,b.original)
 }
 
 func(p *preparedTypedIRErrorWrapping) owns(s *preparedTypedIRStock,f *IRFunction,i IRInstr)bool{
@@ -349,6 +355,7 @@ func(p *preparedTypedIRErrorWrapping) owns(s *preparedTypedIRStock,f *IRFunction
         now,err:=s.errorWrappingSite(f,site.block,site.index,i)
         if err!=nil||!site.same(now){return false}
         if site.kind==typedIRStdErrorIs&&p.comparableSource==nil{return false}
+        if site.ordinaryWrap!=nil&&p.ordinaryConstructors==nil{return false}
         found++
     }
     return found==1
@@ -356,6 +363,9 @@ func(p *preparedTypedIRErrorWrapping) owns(s *preparedTypedIRStock,f *IRFunction
 func(p *preparedTypedIRErrorWrapping) revalidate(s *preparedTypedIRStock)error{
     if p==nil||p.stock!=s||s==nil||!s.matches(s.program,s.owner){return fmt.Errorf("different actual final error wrapping transaction")}
     now,err:=prepareTypedIRErrorWrapping(s);if err!=nil{return err}
+    if err=now.sealOrdinaryImmutableErrorWraps(s);err!=nil{return err}
+    if (p.ordinaryConstructors==nil)!=(now.ordinaryConstructors==nil){return fmt.Errorf("different final ordinary immutable error constructor scope")}
+    if p.ordinaryConstructors!=nil{if err=p.ordinaryConstructors.revalidate(s);err!=nil{return err}}
     if len(now.sites)!=len(p.sites)||len(now.inventory)!=len(p.inventory){return fmt.Errorf("different final error wrapping scope")}
     for j,site:=range p.sites{if !site.same(now.sites[j]){return fmt.Errorf("different final error wrapping site")}}
     for path,inv:=range p.inventory{
