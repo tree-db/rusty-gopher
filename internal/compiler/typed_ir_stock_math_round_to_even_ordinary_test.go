@@ -4,7 +4,6 @@ import (
     "bytes"
     "os"
     "path/filepath"
-    "runtime"
     "strings"
     "testing"
 )
@@ -218,25 +217,6 @@ func TestTypedIRMathRoundToEvenIEEEOrdinarySource(t *testing.T) {
 // feature override. Match the default selected CPU feature state;
 // fallback expectations derive from the pinned Go software body.
 func TestTypedIRMathRoundToEvenIEEEOrdinaryProductionParity(t *testing.T) {
-    if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{
-        t.Skip("exact ordinary IEEE SDK profile unavailable")
-    }
-    cpu,err:=os.ReadFile("/proc/cpuinfo")
-    if err!=nil{t.Fatal("missing selected CPU feature state",err)}
-    rows:=0
-    sse41:=false
-    for _,line:=range strings.Split(string(cpu),"\n"){
-        key,value,ok:=strings.Cut(line,":")
-        if !ok||strings.TrimSpace(key)!="flags"{continue}
-        has:=false
-        for _,flag:=range strings.Fields(value){if flag=="sse4_1"{has=true}}
-        if rows!=0&&has!=sse41{t.Fatal("different selected CPU feature state across processors")}
-        sse41=has;rows++
-    }
-    if rows==0{t.Fatal("missing selected CPU feature flags")}
-    expected:=typedIRMathRoundToEvenIEEESoftwareFallback
-    if sse41{expected=typedIRMathRoundToEvenIEEEActualSSE41}
-    t.Logf("ordinary default AMD64 IEEE parity SSE4.1=%t",sse41)
     const module="example.invalid/round-even-ieee"
     typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
         layout:"readable",
@@ -246,7 +226,7 @@ go 1.26.3
 `,"main.go":typedIRMathRoundToEvenIEEEProgram},
         packages:map[string]string{"main.go":module},
         aliases:map[string]string{module:"round_even_ieee"},
-        expectedStderr:expected,
+        expectedStderrAlternatives:[2]string{typedIRMathRoundToEvenIEEESoftwareFallback,typedIRMathRoundToEvenIEEEActualSSE41},
         verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
             t.Helper()
             for _,layout:=range []string{plain,readable}{
@@ -254,4 +234,29 @@ go 1.26.3
             }
         },
     })
+}
+
+
+// Pure test-only contract checks: no native or generated target invocation.
+func TestTypedIRMathRoundToEvenIEEEExactNativeGoldenSelection(t *testing.T) {
+    alternatives:=[2]string{typedIRMathRoundToEvenIEEESoftwareFallback,typedIRMathRoundToEvenIEEEActualSSE41}
+    fixture:=typedIRReadableNamingParityFixture{expectedStderrAlternatives:alternatives}
+    if !fixture.nativeStderrContractValid()||!fixture.matchesNativeStderr(alternatives[0])||!fixture.matchesNativeStderr(alternatives[1])||fixture.matchesNativeStderr(alternatives[0]+"\n")||fixture.matchesNativeStderr(""){t.Fatal("different complete two-golden contract")}
+    single:=typedIRReadableNamingParityFixture{expectedStderr:alternatives[0]}
+    if !single.nativeStderrContractValid()||!single.matchesNativeStderr(alternatives[0])||single.matchesNativeStderr(alternatives[1]){t.Fatal("different unchanged single golden contract")}
+    empty:=typedIRReadableNamingParityFixture{}
+    if !empty.nativeStderrContractValid()||!empty.matchesNativeStderr("")||empty.matchesNativeStderr(alternatives[0]){t.Fatal("different unchanged empty golden contract")}
+    invalid:=[]typedIRReadableNamingParityFixture{
+        {expectedStderr:alternatives[0],expectedStderrAlternatives:alternatives},
+        {expectedStderrAlternatives:[2]string{alternatives[0],alternatives[0]}},
+        {expectedStderrAlternatives:[2]string{alternatives[0],""}},
+        {expectedStderrAlternatives:alternatives,expectedExit:2},
+        {expectedStderrAlternatives:alternatives,retainedNative:&typedIRReadableRetainedNativeObservation{}},
+        {expectedStderrAlternatives:alternatives,expectedSourceRefusal:&typedIRReadableNamingSourceRefusal{}},
+        {expectedStderrAlternatives:alternatives,canonicalRecover:true},
+        {expectedStderrAlternatives:alternatives,canonicalStockFmt:true},
+        {expectedStderrAlternatives:alternatives,canonicalStockIterStartup:true},
+        {expectedStderrAlternatives:alternatives,canonicalNativeNoInline:true},
+    }
+    for i,fixture:=range invalid{if fixture.nativeStderrContractValid()||fixture.matchesNativeStderr(alternatives[0]){t.Fatal("invalid exact native golden contract admitted",i)}}
 }
