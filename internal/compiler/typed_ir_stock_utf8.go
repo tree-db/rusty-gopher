@@ -152,6 +152,7 @@ type typedIRUTF8Provider struct {
 	validBytes  bool // Set only by the complete checked canonical operation census.
 	lastRune    bool // Both canonical last-rune variants share this selected suffix asset.
 	encodeRuneUsed bool // Exact proved concrete fresh local byte slice call census.
+	fullRune bool // Exact checked direct FullRune call census; optional suffix only.
 }
 
 func typedIRReadUTF8Profile(profile *typedIRStockProfile) (typedIRUTF8SDKSnapshot, *typedIRStockInventoryReceipt, error) {
@@ -207,7 +208,7 @@ func (u *typedIRUTF8Provider) operation(f *IRFunction, i IRInstr) (string, error
 	p := s.program
 	obj, _ := p.Symbols[i.Symbol].Object.(*types.Func)
 	fail := func() (string, error) {
-		return "", irUnsupported(i.Span, "unicode/utf8 provider only supports direct canonical ValidString, RuneCountInString, DecodeRuneInString, DecodeRune, Valid, DecodeLastRuneInString, DecodeLastRune and proved local EncodeRune calls")
+		return "", irUnsupported(i.Span, "unicode/utf8 provider only supports direct canonical ValidString, RuneCountInString, DecodeRuneInString, DecodeRune, Valid, DecodeLastRuneInString, DecodeLastRune, FullRune and proved local EncodeRune calls")
 	}
 	if obj == nil || obj.Pkg() != u.owner || !p.Symbols[i.Symbol].External || i.Op != IRCall ||
 		i.Callee != 0 || i.Closure != 0 || i.Receiver != IRReceiverNone || i.Spread || i.Ellipsis ||
@@ -225,6 +226,9 @@ func (u *typedIRUTF8Provider) operation(f *IRFunction, i IRInstr) (string, error
 		op, outputs = "valid", []types.Type{types.Typ[types.Bool]}
 	case "Valid":
 		op, outputs = "valid_bytes", []types.Type{types.Typ[types.Bool]}
+		input = types.NewSlice(types.Typ[types.Uint8])
+	case "FullRune":
+		op, outputs = "full_rune", []types.Type{types.Typ[types.Bool]}
 		input = types.NewSlice(types.Typ[types.Uint8])
 	case "RuneCountInString":
 		op, outputs = "count", []types.Type{types.Typ[types.Int]}
@@ -261,6 +265,21 @@ func (u *typedIRUTF8Provider) operation(f *IRFunction, i IRInstr) (string, error
 	}
 	if err = s.checkExternalInstance(i); err != nil {
 		return "", err
+	}
+	if op == "full_rune" {
+		// A canonical direct source receipt, never a retained function
+		// reference or a same-signature copied physical operation.
+		if f == nil || len(f.Blocks) == 0 || len(i.SelectCases) != 0 || i.SelectDefault { return fail() }
+		count := 0
+		for _, block := range f.Blocks[1:] {
+			for index, actual := range block.Instrs {
+				if !typedIRSamePushCall(actual, i) { continue }
+				checked, e := typedIRCheckedDirectDependencyFunctionCall(s.bindings, f, block.ID, index, obj)
+				if e != nil || checked == nil { return fail() }
+				count++
+			}
+		}
+		if count != 1 { return fail() }
 	}
 	return op, nil
 }
@@ -317,6 +336,7 @@ func prepareTypedIRUTF8Provider(s *preparedTypedIRStock) (*typedIRUTF8Provider, 
 				u.validBytes = u.validBytes || op == "valid_bytes"
 				u.lastRune = u.lastRune || op == "decode_last_string" || op == "decode_last_bytes"
 				u.encodeRuneUsed = u.encodeRuneUsed || op == "encode_rune"
+				u.fullRune = u.fullRune || op == "full_rune"
 				if err = s.owner.recordStandardUse(f.Package, i.Symbol); err != nil {
 					return nil, err
 				}
@@ -347,6 +367,9 @@ func (u *typedIRUTF8Provider) instruction(e irRustEmitter, i IRInstr) (string, b
 	}
 	if op == "valid_bytes" && !u.validBytes {
 		return "", true, fmt.Errorf("different prepared unicode/utf8 byte validity census")
+	}
+	if op == "full_rune" && !u.fullRune {
+		return "", true, fmt.Errorf("different prepared unicode/utf8 FullRune census")
 	}
 	if (op == "decode_last_string" || op == "decode_last_bytes") && !u.lastRune {
 		return "", true, fmt.Errorf("different prepared unicode/utf8 last-rune census")
@@ -384,7 +407,7 @@ func (u *typedIRUTF8Provider) asset() ([]byte, error) {
 		return nil, fmt.Errorf("selected unicode/utf8 startup source changed")
 	}
 	// Rejoin the actual last-rune IR census before adding the new asset.
-	last, encode := false, false
+	last, encode, full := false, false, false
 	for _, f := range s.program.Functions {
 		for _, b := range f.Blocks[1:] {
 			for _, i := range b.Instrs {
@@ -393,15 +416,18 @@ func (u *typedIRUTF8Provider) asset() ([]byte, error) {
 				if err != nil { return nil, err }
 				last = last || op == "decode_last_string" || op == "decode_last_bytes"
 				encode = encode || op == "encode_rune"
+				full = full || op == "full_rune"
 			}
 		}
 	}
 	if last != u.lastRune { return nil, fmt.Errorf("different final unicode/utf8 last-rune census") }
 	if encode != u.encodeRuneUsed { return nil, fmt.Errorf("different final unicode/utf8 EncodeRune census") }
+	if full != u.fullRune { return nil, fmt.Errorf("different final unicode/utf8 FullRune census") }
 	asset := typedIRUTF8Runtime
 	if u.validBytes { asset += typedIRUTF8ValidBytesRuntime }
 	if u.lastRune { asset += typedIRUTF8LastRuneRuntime }
 	if u.encodeRuneUsed { asset += typedIRUTF8EncodeRuneRuntime }
+	if u.fullRune { asset += typedIRUTF8FullRuneRuntime }
 	return []byte(asset), nil
 }
 
@@ -506,5 +532,37 @@ pub(crate) fn decode_last_bytes(bytes: &crate::go_memory::Slice<u8>) -> (i32, i6
         suffix[i as usize] = bytes.get(end - n + i);
     }
     decode_last_string(&suffix[..n as usize])
+}
+`
+
+// FullRune's selected Go definition is a first-rune completeness test,
+// not validation. The exact pinned first-byte and accept-range table
+// semantics include a known-invalid prefix as a complete RuneError.
+// Read only the actual visible prefix; no capacity or backing access.
+const typedIRUTF8FullRuneRuntime = `
+pub(crate) fn full_rune(bytes: &crate::go_memory::Slice<u8>) -> bool {
+    let n = bytes.len();
+    if n == 0 { return false; }
+    let first = bytes.get(0);
+    let (width, lo, hi) = match first {
+        0xc2..=0xdf => (2, 0x80, 0xbf),
+        0xe0 => (3, 0xa0, 0xbf),
+        0xe1..=0xec | 0xee..=0xef => (3, 0x80, 0xbf),
+        0xed => (3, 0x80, 0x9f),
+        0xf0 => (4, 0x90, 0xbf),
+        0xf1..=0xf3 => (4, 0x80, 0xbf),
+        0xf4 => (4, 0x80, 0x8f),
+        _ => return true, // ASCII or a width-one error rune.
+    };
+    if n >= width { return true; }
+    if n > 1 {
+        let second = bytes.get(1);
+        if second < lo || second > hi { return true; }
+    }
+    if n > 2 {
+        let third = bytes.get(2);
+        if third < 0x80 || third > 0xbf { return true; }
+    }
+    false
 }
 `

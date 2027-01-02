@@ -1,0 +1,8 @@
+ascii 4 false true true true
+unicode 2 false true true true
+subview 1 false true true true
+all-space 0 true true true true
+empty-view 0 true true true true
+nil 0 true true true true
+edge 3 false true true true
+unchanged 3 false true true true

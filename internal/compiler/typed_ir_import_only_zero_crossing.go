@@ -195,6 +195,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     add("stock.sorts",s.sorts)
     add("stock.order",s.order)
     add("stock.bits",s.bits)
+    if s.bytesProvider!=nil&&s.bytesProvider.trimSpace!=nil{return nil,fmt.Errorf("actual stock bytes.TrimSpace provider is outside dependency capsule scope")}
     add("stock.bytesProvider",s.bytesProvider)
     add("stock.varints",s.varints)
     add("stock.slices",s.slices)

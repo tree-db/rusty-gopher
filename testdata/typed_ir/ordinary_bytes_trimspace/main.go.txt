@@ -1,0 +1,29 @@
+package main
+
+import "bytes"
+
+func row(tag string, b []byte, lo, hi, first, n int) {
+    t := bytes.TrimSpace(b[lo:hi])
+    if n == 0 {
+        println(tag, len(t), t == nil, cap(t) == 0, true, true)
+        return
+    }
+    contents := len(t) == n && t[0] == b[first] && t[n-1] == b[first+n-1]
+    capacity := cap(t) == cap(b)-first
+    old := b[first]
+    t[0] = old ^ 1
+    alias := b[first] == old ^ 1
+    t[0] = old
+    println(tag, len(t), t == nil, capacity, contents, alias && b[first] == old)
+}
+
+func main() {
+    row("ascii", []byte(" xx y  "), 0, 7, 1, 4)
+    row("unicode", []byte("\u2003é\u00a0"), 0, 7, 3, 2)
+    row("subview", []byte("a x z"), 1, 4, 2, 1)
+    row("all-space", []byte(" \t\u2003"), 0, 5, 0, 0)
+    row("empty-view", []byte("abc"), 1, 1, 0, 0)
+    row("nil", nil, 0, 0, 0, 0)
+    row("edge", []byte("ab\u3000漢\u202fcd"), 2, 11, 5, 3)
+    row("unchanged", []byte("猫"), 0, 3, 0, 3)
+}

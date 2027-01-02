@@ -258,6 +258,7 @@ type typedIRBytesProvider struct {
     profile *typedIRBytesSourceProfile
     searchSource *typedIRBytesSearchSourceProfile
     buffer *typedIRBytesBuffer
+    trimSpace *typedIRBytesTrimSpaceProvider
 }
 
 func(q *typedIRBytesProvider) symbol(id IRSymbolID)types.Object{
@@ -342,6 +343,7 @@ func prepareTypedIRBytesProviderWithBuffer(p *IRProgram,profile *typedIRBytesSou
     }
     var err error
     q.buffer,err=q.prepareLocalBuffer(b);if err!=nil{return nil,err}
+    q.trimSpace,err=prepareTypedIRBytesTrimSpace(q,b);if err!=nil{return nil,err}
     for _,t:=range p.Types[1:]{
         if q.rejectsStockType(t.Go){return nil,fmt.Errorf("native bytes comparison does not own stock named storage type")}
     }
@@ -367,6 +369,8 @@ func prepareTypedIRBytesProviderWithBuffer(p *IRProgram,profile *typedIRBytesSou
             }
             if q.buffer.method(obj){
                 if _,err:=q.buffer.checkedMethod(f,i);err!=nil{return nil,err}
+            }else if q.trimSpace!=nil&&obj==q.trimSpace.origin{
+                if err=q.trimSpace.checkCall(f,i);err!=nil{return nil,err}
             }else if _,err:=q.checkCall(f,i);err!=nil{return nil,err}
             q.owners[source.Type]=true
         }}
@@ -395,6 +399,7 @@ func(q *typedIRBytesProvider) instruction(e irRustEmitter,i IRInstr)(string,bool
         return "",true,irUnsupported(i.Span,"bytes comparison has no actual initialized provider owner")
     }
     if q.buffer.method(obj){code,err:=q.buffer.instruction(e,i);return code,true,err}
+    if q.trimSpace!=nil&&obj==q.trimSpace.origin{return q.trimSpace.instruction(e,i)}
     op,err:=q.checkCall(e.fn,i)
     if err!=nil{return "",true,err}
     for operand,v:=range i.Inputs{

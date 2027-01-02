@@ -323,6 +323,8 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
                         }
                         if s.bytesProvider.buffer.method(obj){
                             if _,err=s.bytesProvider.buffer.checkedMethod(f,i);err!=nil{return nil,err}
+                        }else if s.bytesProvider.trimSpace!=nil&&obj==s.bytesProvider.trimSpace.origin{
+                            if err=s.bytesProvider.trimSpace.checkCall(f,i);err!=nil{return nil,err}
                         }else if _,err=s.bytesProvider.checkCall(f,i);err!=nil{return nil,err}
                         if err=s.checkExternalInstance(i);err!=nil{return nil,err}
                         if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
@@ -661,6 +663,7 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         if previous==nil||current.root!=previous.root||current.dir!=previous.dir||current.bytealgDir!=previous.bytealgDir{
             return fmt.Errorf("different prepared bytes/bytealg source owner")
         }
+        if s.bytesProvider.trimSpace!=nil{if err:=s.bytesProvider.trimSpace.revalidate(s.bytesProvider);err!=nil{return err}}
     }
     if s.stringBuilder!=nil{if err:=s.stringBuilder.recheckStartup();err!=nil{return err}}
     if s.scanner!=nil{if err:=s.scanner.recheckStartup();err!=nil{return err}}
