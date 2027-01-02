@@ -1,0 +1,188 @@
+{
+  "schema": "rusty-gopher-ordinary-source-parity-evidence/v1",
+  "scope": "Ordinary valid UTF-8 strings; direct canonical strconv.Quote and strconv.QuoteToASCII; preserves ordinary quoted ASCII escapes and printable Unicode, ASCII-only Unicode escapes with exact lower-case Go widths. This receipt does not claim arbitrary stock mixed operations, stored functions, unrelated NumError methods, resource failure, malformed input, or startup/recovery behavior.",
+  "compiler": {
+    "historical_base": "1f2ef3a55f950ab6277af19be6a114c504e452c3",
+    "historical_base_tree": "63fa90a302e70bad1893780cea9f7b7e621bf511",
+    "candidate_tree": "33f374db377968688b0a04f629b20e94eb4dbda5",
+    "standalone_binary_bytes": 69756374,
+    "standalone_binary_sha256": "e7b4b323c63558cacb560bf8278f54863dce64b6999f8864f42fe58cfa41befe",
+    "live_main_during_source": "d6b83c8fc73510ce0a391ab1006da17a691c9b76"
+  },
+  "fixture": {
+    "source": "internal/compiler/typed_ir_stock_strconv_quote_source_test.go:ordinaryStrconvQuoteProductionSource",
+    "go_name": "quoteprobe.go",
+    "module": "example.test/ordinary-strconv-quote",
+    "source_bytes": 381,
+    "source_sha256": "101adf7ce64dc69060adb43f7ef5b1e3a03791ea173dd807c169df72950ee974",
+    "module_sha256": "7fb52f313b33516952849bc8a803311fbf206877e6add75b4da0eaaf33ba7546"
+  },
+  "native": {
+    "go": "go1.26.3 linux/amd64",
+    "status": 0,
+    "stdout_bytes": 0,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_bytes": 97,
+    "stderr_sha256": "3329aff6ce947867d3c3074ded78d021a14dcef8105febe10c362edc360a82cb",
+    "stderr_utf8": "\"plain\"\n\"word \\\"quote\\\" \\\\ tab\\t newline\\n\"\n\"é猫🙂\"\n\"\\u00e9\\u732b\\U0001f642\"\n\"line\\n\\t\\\\\"\n\"\"\n",
+    "binary_sha256": "0cd570a437f6888c087ed3379ec16bf53d7c3d509d53cb14809a05ce373dc5b4"
+  },
+  "source_focus": {
+    "actual_outcomes": 7,
+    "combined_both_layouts": true,
+    "isolated_quote_both_layouts": true,
+    "isolated_quote_to_ascii_both_layouts": true,
+    "scope": "In-process source test Go status 0; outer status 1 only due final live protected ref changed. Historical source observations independently verified; no native or Rust replay."
+  },
+  "source_cli": {
+    "default": {
+      "status": 0,
+      "generated_files": 20,
+      "rust_sources": 14,
+      "typed_ir": {
+        "backend": "typed-ir",
+        "blocks": 3,
+        "closure_bodies": 0,
+        "concrete_instances": 3,
+        "declared_functions": 3,
+        "files": 1,
+        "functions": 3,
+        "legacy_fallback": false,
+        "operations": 22,
+        "original_test_roots": 0,
+        "package_initializers": 0,
+        "packages": 1,
+        "schema": "go2rust-typed-ir/v1"
+      },
+      "counterpart_sha256": "0ee17e5ad9cdbfb6b23b14c9d4193c059a83cf8a8729b0284c730fc15fca5e66"
+    },
+    "readable": {
+      "status": 0,
+      "generated_files": 20,
+      "rust_sources": 14,
+      "typed_ir": {
+        "backend": "typed-ir",
+        "blocks": 3,
+        "closure_bodies": 0,
+        "concrete_instances": 3,
+        "declared_functions": 3,
+        "files": 1,
+        "functions": 3,
+        "legacy_fallback": false,
+        "operations": 22,
+        "original_test_roots": 0,
+        "package_initializers": 0,
+        "packages": 1,
+        "schema": "go2rust-typed-ir/v1"
+      },
+      "counterpart_sha256": "a561ca7ba1cb5351742f314f4bcb7e7f157e27947d8b5ad699c4b1209ccd1283"
+    }
+  },
+  "formatter": {
+    "both": "83176/e18b8c128ad26abee0445f8388e76dc1acfb46d1a7fa671bb0b295c7e297dac5 exact",
+    "asciiBoth": "1004/797561a95222a18ad01e4fe77a00ee29cca9ee98b2d8457d44484f853c9b367d exact"
+  },
+  "retained": {
+    "archive_bytes": 126985,
+    "archive_sha256": "94c0275fe113a357d9e1e804704b5309c56d8f9b49386de0c2513820c3ff7d38",
+    "archive_regular": 47,
+    "archive_dirs": 9,
+    "all_modes_native_exact": true,
+    "go_free_platform_only": true,
+    "projection": [
+      {
+        "layout": "default",
+        "profile": "debug",
+        "paths": [
+          "quoteprobe/generated/default/src/go/quoteprobe.rs",
+          "quoteprobe/generated/default/src/go_callable.rs",
+          "quoteprobe/generated/default/src/go_exit.rs",
+          "quoteprobe/generated/default/src/go_fmt_scalar.rs",
+          "quoteprobe/generated/default/src/go_interface.rs",
+          "quoteprobe/generated/default/src/go_interface_std.rs",
+          "quoteprobe/generated/default/src/go_map.rs",
+          "quoteprobe/generated/default/src/go_memory.rs",
+          "quoteprobe/generated/default/src/go_memory_types.rs",
+          "quoteprobe/generated/default/src/go_strconv_quote_ascii.rs",
+          "quoteprobe/generated/default/src/go_string_range.rs",
+          "quoteprobe/generated/default/src/ir_pkg_1_g_main.rs",
+          "quoteprobe/generated/default/src/main.rs",
+          "quoteprobe/generated/default/src/typed_ir_runtime.rs"
+        ],
+        "counterpart": "0ee17e5ad9cdbfb6b23b14c9d4193c059a83cf8a8729b0284c730fc15fca5e66",
+        "cargo": "cargo quoteprobe default debug 0 4378 ae6332943276a32f417fcdb15dc7582b198000d1977e1c0f8481411991f476aa 197 9a9d365eb0a2a852dc8e60657054b6661ee0a9968a219a2fd51859c408763f1a",
+        "linked": "linked quoteprobe default debug binary 473c4a2b017edff8bd217d610c569ff69be46c94f7737f4ef506b97ecc2579ce dep-info 1624 d094d8441f2d7b37147ca62caa96fedeae8bec3790093e54e1a8fe8864d3eaaa actual quoteprobe.go counterpart SHA 0ee17e5ad9cdbfb6b23b14c9d4193c059a83cf8a8729b0284c730fc15fca5e66 rust paths 14 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 97 3329aff6ce947867d3c3074ded78d021a14dcef8105febe10c362edc360a82cb b'\"plain\"\\n\"word \\\\\"quote\\\\\" \\\\\\\\ tab\\\\t newline\\\\n\"\\n\"\\xc3\\xa9\\xe7\\x8c\\xab\\xf0\\x9f\\x99\\x82\"\\n\"\\\\u00e9\\\\u732b\\\\U0001f642\"\\n\"line\\\\n\\\\t\\\\\\\\\"\\n\"\"\\n'"
+      },
+      {
+        "layout": "default",
+        "profile": "release",
+        "paths": [
+          "quoteprobe/generated/default/src/go/quoteprobe.rs",
+          "quoteprobe/generated/default/src/go_callable.rs",
+          "quoteprobe/generated/default/src/go_exit.rs",
+          "quoteprobe/generated/default/src/go_fmt_scalar.rs",
+          "quoteprobe/generated/default/src/go_interface.rs",
+          "quoteprobe/generated/default/src/go_interface_std.rs",
+          "quoteprobe/generated/default/src/go_map.rs",
+          "quoteprobe/generated/default/src/go_memory.rs",
+          "quoteprobe/generated/default/src/go_memory_types.rs",
+          "quoteprobe/generated/default/src/go_strconv_quote_ascii.rs",
+          "quoteprobe/generated/default/src/go_string_range.rs",
+          "quoteprobe/generated/default/src/ir_pkg_1_g_main.rs",
+          "quoteprobe/generated/default/src/main.rs",
+          "quoteprobe/generated/default/src/typed_ir_runtime.rs"
+        ],
+        "counterpart": "0ee17e5ad9cdbfb6b23b14c9d4193c059a83cf8a8729b0284c730fc15fca5e66",
+        "cargo": "cargo quoteprobe default release 0 4388 22f53c83abc4043b2c15fa95a8140ddfbe6933281caeac76006e9b696b88c7d3 187 84c5564544329071c7efbce60caecf364e55489cad88a0ec945dedce863a0c71",
+        "linked": "linked quoteprobe default release binary fcf94b23bc48853a69306eaff655c9187ddcae3bf361c694600d27f12aeb879a dep-info 1628 595d2aca85b70f91d03609d77c521a1ed7235ff0261e197b80e19c5c2f286395 actual quoteprobe.go counterpart SHA 0ee17e5ad9cdbfb6b23b14c9d4193c059a83cf8a8729b0284c730fc15fca5e66 rust paths 14 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 97 3329aff6ce947867d3c3074ded78d021a14dcef8105febe10c362edc360a82cb b'\"plain\"\\n\"word \\\\\"quote\\\\\" \\\\\\\\ tab\\\\t newline\\\\n\"\\n\"\\xc3\\xa9\\xe7\\x8c\\xab\\xf0\\x9f\\x99\\x82\"\\n\"\\\\u00e9\\\\u732b\\\\U0001f642\"\\n\"line\\\\n\\\\t\\\\\\\\\"\\n\"\"\\n'"
+      },
+      {
+        "layout": "readable",
+        "profile": "debug",
+        "paths": [
+          "quoteprobe/generated/readable/src/go/quoteprobe.rs",
+          "quoteprobe/generated/readable/src/go_callable.rs",
+          "quoteprobe/generated/readable/src/go_exit.rs",
+          "quoteprobe/generated/readable/src/go_fmt_scalar.rs",
+          "quoteprobe/generated/readable/src/go_interface.rs",
+          "quoteprobe/generated/readable/src/go_interface_std.rs",
+          "quoteprobe/generated/readable/src/go_map.rs",
+          "quoteprobe/generated/readable/src/go_memory.rs",
+          "quoteprobe/generated/readable/src/go_memory_types.rs",
+          "quoteprobe/generated/readable/src/go_strconv_quote_ascii.rs",
+          "quoteprobe/generated/readable/src/go_string_range.rs",
+          "quoteprobe/generated/readable/src/main.rs",
+          "quoteprobe/generated/readable/src/ordinary_strconv_quote.rs",
+          "quoteprobe/generated/readable/src/typed_ir_runtime.rs"
+        ],
+        "counterpart": "a561ca7ba1cb5351742f314f4bcb7e7f157e27947d8b5ad699c4b1209ccd1283",
+        "cargo": "cargo quoteprobe readable debug 0 4386 bcfba50b4238a806b0e24c4e472702b2a811774fcb78562ee1f1cd3c4bb94838 198 4ff8d31e40cd9d73d6abde44168a12c49a4700b8271a3699b9debdaf0e818c29",
+        "linked": "linked quoteprobe readable debug binary 6a2ef253db67643e9d3a53de3420e532eee1dc419a078040c5dae558f0c8acfc dep-info 1646 b282f3a832af60c29ac1572bbd53a479df291d76f3634cf06d67d955b57b8d2d actual quoteprobe.go counterpart SHA a561ca7ba1cb5351742f314f4bcb7e7f157e27947d8b5ad699c4b1209ccd1283 rust paths 14 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 97 3329aff6ce947867d3c3074ded78d021a14dcef8105febe10c362edc360a82cb b'\"plain\"\\n\"word \\\\\"quote\\\\\" \\\\\\\\ tab\\\\t newline\\\\n\"\\n\"\\xc3\\xa9\\xe7\\x8c\\xab\\xf0\\x9f\\x99\\x82\"\\n\"\\\\u00e9\\\\u732b\\\\U0001f642\"\\n\"line\\\\n\\\\t\\\\\\\\\"\\n\"\"\\n'"
+      },
+      {
+        "layout": "readable",
+        "profile": "release",
+        "paths": [
+          "quoteprobe/generated/readable/src/go/quoteprobe.rs",
+          "quoteprobe/generated/readable/src/go_callable.rs",
+          "quoteprobe/generated/readable/src/go_exit.rs",
+          "quoteprobe/generated/readable/src/go_fmt_scalar.rs",
+          "quoteprobe/generated/readable/src/go_interface.rs",
+          "quoteprobe/generated/readable/src/go_interface_std.rs",
+          "quoteprobe/generated/readable/src/go_map.rs",
+          "quoteprobe/generated/readable/src/go_memory.rs",
+          "quoteprobe/generated/readable/src/go_memory_types.rs",
+          "quoteprobe/generated/readable/src/go_strconv_quote_ascii.rs",
+          "quoteprobe/generated/readable/src/go_string_range.rs",
+          "quoteprobe/generated/readable/src/main.rs",
+          "quoteprobe/generated/readable/src/ordinary_strconv_quote.rs",
+          "quoteprobe/generated/readable/src/typed_ir_runtime.rs"
+        ],
+        "counterpart": "a561ca7ba1cb5351742f314f4bcb7e7f157e27947d8b5ad699c4b1209ccd1283",
+        "cargo": "cargo quoteprobe readable release 0 4396 a55ac895682edb8e44a2f72699d827f912a81d14b02a6e23a25a019cc5000717 188 d603de03adc694c7b34550c3d56756301b96806ac956650dcc7808631bbe4da3",
+        "linked": "linked quoteprobe readable release binary 5983ff930c394bce5593daebbe7bc957c892b2d28102c16033c08d61f0740727 dep-info 1650 e86574d6e2c202dec82db63222cb6f04f55ba2a4139505f17c682fa36500ea15 actual quoteprobe.go counterpart SHA a561ca7ba1cb5351742f314f4bcb7e7f157e27947d8b5ad699c4b1209ccd1283 rust paths 14 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 97 3329aff6ce947867d3c3074ded78d021a14dcef8105febe10c362edc360a82cb b'\"plain\"\\n\"word \\\\\"quote\\\\\" \\\\\\\\ tab\\\\t newline\\\\n\"\\n\"\\xc3\\xa9\\xe7\\x8c\\xab\\xf0\\x9f\\x99\\x82\"\\n\"\\\\u00e9\\\\u732b\\\\U0001f642\"\\n\"line\\\\n\\\\t\\\\\\\\\"\\n\"\"\\n'"
+      }
+    ]
+  },
+  "qualification": "Historical private actual observations only; fresh hosted current-candidate source-first ordinary parity required."
+}

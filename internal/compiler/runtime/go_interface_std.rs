@@ -406,6 +406,18 @@ pub fn copy(dst:InterfaceValue,src:InterfaceValue,keys:IoKeys)->(i64,InterfaceVa
     }
 }
 
+// Go io.WriteString dispatches the actual dynamic StringWriter before
+// the ordinary mutable []byte(s) fallback. Neither branch acquires an
+// external writer: the compiler demanded the exact generated methods.
+pub fn write_string(writer:InterfaceValue,s:Vec<u8>,write:MethodKey,write_string:MethodKey)->(i64,InterfaceValue){
+    if writer.implements(&[write_string]){
+        return writer.bind_method::<(Vec<u8>,),(i64,InterfaceValue)>(write_string)
+            .expect("Go io.StringWriter method dispatch").call((s,));
+    }
+    writer.bind_method::<(Slice<u8>,),(i64,InterfaceValue)>(write)
+        .expect("Go io.Writer method dispatch").call((Slice::literal(s),))
+}
+
 pub fn read_at_least(reader:InterfaceValue,buf:Slice<u8>,min:i64,keys:IoKeys)->(i64,InterfaceValue){
     if buf.len()<min{return (0,io_error(IoError::ShortBuffer,keys.error));}
     let mut n=0i64;

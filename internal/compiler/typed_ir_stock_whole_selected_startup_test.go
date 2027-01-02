@@ -2,6 +2,7 @@ package compiler
 
 import (
  "bytes"
+ "encoding/json"
  "fmt"
  "os"
  "os/exec"
@@ -264,6 +265,53 @@ func TestTypedIRSelectedStartupTaskArchiveNativeReference(t *testing.T){
    run:=exec.Command(binary);run.Dir=dir
    var out,errout bytes.Buffer;run.Stdout=&out;run.Stderr=&errout
    if err:=run.Run();err!=nil||out.Len()!=0||errout.String()!=row.want{t.Fatal("different exact valid native startup trace",err,out.String(),errout.String())}
+  })
+ }
+}
+
+// The accepted zero-action carrier is a readiness vertex, not an
+// observable init action. Keep the full native/linked program trace
+// in the ordinary default/readable production parity harness.
+func TestTypedIRSelectedStartupTaskCarrierOrdinaryProductionParity(t *testing.T){
+ const want="B\nC\nA\nmain 1\n"
+ for _,readable:=range []bool{false,true}{
+  layout:="default";if readable{layout="readable"}
+  t.Run(layout,func(t *testing.T){
+   factory:=func(t *testing.T)typedIRNumericParityArchiveFixture{
+    t.Helper()
+    files:=typedIRSelectedStartupTaskRegressionFiles("carrier")
+    root:=typedIRSelectedStartupTaskRegressionDir(t,"carrier")
+    inputs:=map[string][]byte{}
+    expected:=map[string]string{}
+    linked:=[]string{"src/main.rs","src/go_iter_startup.rs","src/go/a/a.rs","src/go/b/b.rs","src/go/c/c.rs","src/go/main.rs","src/go/z/z.rs"}
+    for name,source:=range files{
+     path:=filepath.Join(root,name)
+     data,err:=os.ReadFile(path);if err!=nil||!bytes.Equal(data,[]byte(source)){t.Fatal("different ordinary carrier source",name,err)}
+     inputs[path]=data
+     if strings.HasSuffix(name,".go"){expected[name]="src/go/"+strings.TrimSuffix(name,".go")+".rs"}
+    }
+    if len(inputs)!=6||len(expected)!=5{t.Fatal("different ordinary carrier fixture roster",len(inputs),len(expected))}
+    return typedIRNumericParityLinkedFixture{root:root,inputs:inputs,mainRust:expected["main.go"],linkedRust:linked,
+     verifyEmission:func(t *testing.T,out string){
+      raw,err:=os.ReadFile(filepath.Join(out,"go2rust-manifest.json"))
+      var m struct{Schema,Backend string;NotSelected json.RawMessage `json:"not_selected"`;Files []Entry}
+      if err!=nil||json.Unmarshal(raw,&m)!=nil||m.Schema!="go2rust-manifest/v1"||m.Backend!="typed-ir"||!bytes.Equal(bytes.TrimSpace(m.NotSelected),[]byte("[]"))||len(m.Files)!=len(expected){t.Fatal("different carrier source manifest",err)}
+      seen:=map[string]bool{}
+      for _,row:=range m.Files{
+       path,ok:=expected[row.Go]
+       pkg:="example.org/taskorder"
+       if dir:=filepath.ToSlash(filepath.Dir(row.Go));dir!="."{pkg+="/"+dir}
+       if !ok||seen[row.Go]||row.Rust!=path||row.Package!=pkg||row.Role!="production"||row.SHA256!=typedIRManualDigest([]byte(files[row.Go])){t.Fatal("different carrier source counterpart",row)}
+       seen[row.Go]=true
+       if st,err:=os.Lstat(filepath.Join(out,path));err!=nil||!st.Mode().IsRegular(){t.Fatal("missing actual carrier counterpart",path,err)}
+      }
+      main,err:=os.ReadFile(filepath.Join(out,expected["main.go"]))
+      if err!=nil||bytes.Count(main,[]byte("__rg_needle.is_empty()"))!=1{t.Fatal("missing actual canonical Index",err)}
+      if st,err:=os.Lstat(filepath.Join(out,"go2rust-stock-iter-init.json"));err!=nil||!st.Mode().IsRegular(){t.Fatal("missing actual selected startup receipt",err)}
+     }}
+   }
+   stderr:=want
+   typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t,"","",nil,4,"",&stderr,true,factory,"",readable)
   })
  }
 }
