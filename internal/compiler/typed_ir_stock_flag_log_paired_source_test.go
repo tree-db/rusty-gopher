@@ -84,6 +84,16 @@ func TestTypedIRPrivateOrdinaryFlagLogPairedSource(t *testing.T) {
 						log.actionOrder.actions = v
 						return func() { log.actionOrder.actions = old }
 					})
+					reject("different private archive custody", func() func() {
+						old:=log.actionOrder.custodyFingerprint
+						log.actionOrder.custodyFingerprint[0]^=1
+						return func(){log.actionOrder.custodyFingerprint=old}
+					})
+					reject("different emitted archive identity", func() func() {
+						old:=log.actionOrder.fingerprint
+						log.actionOrder.fingerprint[0]^=1
+						return func(){log.actionOrder.fingerprint=old}
+					})
 					reject("half-ready owner", func() func() { old := log.ready; log.ready = false; return func() { log.ready = old } })
 					reject("missing direct user exit", func() func() { old := u.exit; u.exit = false; return func() { u.exit = old } })
 					reject("missing independent inherited stream", func() func() {
@@ -161,7 +171,7 @@ func TestTypedIRPrivateOrdinaryFlagLogPairedSource(t *testing.T) {
 						!command.Direct || !logger.Direct || !process.Direct || !reflect.DeepEqual(process.Operations, []string{"os.Exit(int)", "fmt.Fprintf(inherited standard stream)"}) || process.Source == nil || *process.Source != 0 || process.Physical == nil || *process.Physical != 0 {
 						t.Fatal("different actual paired source receipts")
 					}
-					t.Logf("ACTUAL_PAIRED_FLAG_LOG_SOURCE source=%s layout=%s prior=%d archive_order=%s exit=1 stream=1 private_args=1 log=3 dynamic=1 copied=6", fixture.name, layout, fixture.prior, strings.Join(order, ","))
+					t.Logf("ACTUAL_PAIRED_FLAG_LOG_SOURCE source=%s layout=%s prior=%d archive_order=%s exit=1 stream=1 private_args=1 log=3 dynamic=1 copied=8", fixture.name, layout, fixture.prior, strings.Join(order, ","))
 				})
 			}
 		})
@@ -193,4 +203,27 @@ func TestTypedIRPrivateOrdinaryFlagLogPairedSource(t *testing.T) {
 		})
 	}
 
+}
+
+func TestTypedIRMixedFlagLogArchiveFingerprintRelocation(t *testing.T) {
+ names:=[]string{"example.test/paired","flag","log"}
+ locals:=map[string]IRPackageID{"example.test/paired":1}
+ tasks:=map[string]typedIRSelectedStartupArchiveTask{
+  "example.test/paired":{path:"example.test/paired",export:"/cache/one/main.a",symbol:"main..inittask",bytes:51,size:16,digest:[32]byte{1}},
+  "flag":{path:"flag",export:"/cache/one/flag.a",symbol:"flag..inittask",bytes:52,size:16,digest:[32]byte{2}},
+  "log":{path:"log",export:"/cache/one/log.a",symbol:"log..inittask",bytes:53,size:16,digest:[32]byte{3}},
+ }
+ deps:=map[string][]string{"example.test/paired":{"flag","log"}}
+ order:=[]string{"flag","log","example.test/paired"}
+ projected:=[]string{"flag","log"}
+ localOrder:=[]IRPackageID{1}
+ a,c:=typedIRMixedFlagLogFingerprints(names,locals,tasks,deps,order,localOrder,projected)
+ for path,row:=range tasks{row.export=strings.Replace(row.export,"/cache/one/","/cache/two/",1);tasks[path]=row}
+ b,d:=typedIRMixedFlagLogFingerprints(names,locals,tasks,deps,order,localOrder,projected)
+ if a!=b||c==d{t.Fatal("archive relocation changed emitted identity or failed to change private custody")}
+ row:=tasks["flag"];row.digest[0]++;tasks["flag"]=row
+ b2,d2:=typedIRMixedFlagLogFingerprints(names,locals,tasks,deps,order,localOrder,projected)
+ if b2==b||d2==d{t.Fatal("different archive bytes retained old fingerprint")}
+ b3,d3:=typedIRMixedFlagLogFingerprints(names,locals,tasks,deps,[]string{"log","flag","example.test/paired"},localOrder,[]string{"log","flag"})
+ if b3==b2||d3==d2{t.Fatal("different action order retained old fingerprint")}
 }

@@ -80,3 +80,10 @@ func TestTypedIROrdinaryLogProviderSource(t *testing.T){
   })
  }
 }
+
+func TestTypedIROrdinaryLogEmptyInventoryDoesNotNominate(t *testing.T) {
+ for _,p:=range []*IRProgram{{},{Packages:[]IRPackage{}},{Packages:[]IRPackage{{}}}}{
+  r,e:=prepareTypedIROrdinaryLog(&typedIRInterfacePlanner{program:p})
+  if e!=nil||r!=nil{t.Fatal("logger nomination on absent source owner",r,e)}
+ }
+}

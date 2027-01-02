@@ -63,7 +63,8 @@ func prepareTypedIROrdinaryLog(q *typedIRInterfacePlanner)(*typedIROrdinaryLog,e
  if q==nil||q.program==nil{return nil,fmt.Errorf("missing actual ordinary logger interface owner")}
  p:=q.program
  var source *Package
- for _,row:=range p.Packages[1:]{
+ for i:=1;i<len(p.Packages);i++{
+  row:=p.Packages[i]
   if row.Source==nil||row.Source.Type==nil{continue}
   for _,dep:=range row.Source.Type.Imports(){if dep!=nil&&dep.Path()=="log"{
    if source!=nil{return nil,fmt.Errorf("different multiple ordinary canonical log source owners")};source=row.Source

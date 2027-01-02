@@ -104,7 +104,7 @@ func (r *typedIROrdinaryLog) validPairedOrder() bool {
 		return false
 	}
 	fresh, e := prepareTypedIRMixedFlagLogActionOrder(r.plan.mixed)
-	return e == nil && fresh.nomination == r.actionOrder.nomination && fresh.fingerprint == r.actionOrder.fingerprint && reflect.DeepEqual(fresh.actions, r.actionOrder.actions)
+	return e == nil && fresh.nomination == r.actionOrder.nomination && fresh.fingerprint == r.actionOrder.fingerprint && fresh.custodyFingerprint == r.actionOrder.custodyFingerprint && reflect.DeepEqual(fresh.actions, r.actionOrder.actions)
 }
 func typedIRFlagLogPairedActions(s *preparedTypedIRStock) bool {
 	if s == nil || s.owner == nil || s.flagBool == nil || s.owner.ordinaryLog == nil {

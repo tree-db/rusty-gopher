@@ -13,7 +13,8 @@ import (
 type typedIRMixedFlagLogActionOrder struct {
 	nomination  *typedIRMixedFlagLogNomination
 	actions     []string
-	fingerprint [32]byte
+	fingerprint [32]byte // emitted stable identity
+	custodyFingerprint [32]byte // private exact archive location identity
 }
 
 func prepareTypedIRMixedFlagLogActionOrder(r *typedIRMixedFlagLogNomination) (typedIRMixedFlagLogActionOrder, error) {
@@ -203,22 +204,35 @@ func prepareTypedIRMixedFlagLogActionOrder(r *typedIRMixedFlagLogNomination) (ty
 	if len(projected) != len(wanted) || projected[0] != "iter" {
 		return bad("different actual represented stock predecessor")
 	}
-	var seal bytes.Buffer
+	fingerprint, custody := typedIRMixedFlagLogFingerprints(names, locals, tasks, deps, order, r.order, projected)
+	return typedIRMixedFlagLogActionOrder{nomination:r, actions:projected, fingerprint:fingerprint, custodyFingerprint:custody}, nil
+}
+
+// The archive census still checks exact host paths and physical bytes. Keep
+// that path-sensitive custody seal private; receipts describe the ordered
+// selected archive identities without leaking the cache root.
+func typedIRMixedFlagLogFingerprints(names []string, locals map[string]IRPackageID, tasks map[string]typedIRSelectedStartupArchiveTask, deps map[string][]string, order []string, localOrder []IRPackageID, projected []string) ([32]byte, [32]byte) {
+	var public, custody bytes.Buffer
+	both := func(format string, args ...any) {
+		fmt.Fprintf(&public, format, args...)
+		fmt.Fprintf(&custody, format, args...)
+	}
 	for _, path := range names {
 		task := tasks[path]
-		fmt.Fprintf(&seal, "row=%q local=%d archive=%q bytes=%d digest=%x symbol=%q size=%d\n", path, locals[path], task.export, task.bytes, task.digest, task.symbol, task.size)
+		fmt.Fprintf(&public, "row=%q local=%d bytes=%d digest=%x symbol=%q size=%d\n", path, locals[path], task.bytes, task.digest, task.symbol, task.size)
+		fmt.Fprintf(&custody, "row=%q local=%d archive=%q bytes=%d digest=%x symbol=%q size=%d\n", path, locals[path], task.export, task.bytes, task.digest, task.symbol, task.size)
 		for _, d := range deps[path] {
-			fmt.Fprintf(&seal, "edge=%q\n", d)
+			both("edge=%q\n", d)
 		}
 	}
 	for _, path := range order {
-		fmt.Fprintf(&seal, "ready=%q\n", path)
+		both("ready=%q\n", path)
 	}
-	for _, id := range r.order {
-		fmt.Fprintf(&seal, "local=%d\n", id)
+	for _, id := range localOrder {
+		both("local=%d\n", id)
 	}
 	for _, path := range projected {
-		fmt.Fprintf(&seal, "represented=%q\n", path)
+		both("represented=%q\n", path)
 	}
-	return typedIRMixedFlagLogActionOrder{r, projected, sha256.Sum256(seal.Bytes())}, nil
+	return sha256.Sum256(public.Bytes()), sha256.Sum256(custody.Bytes())
 }
