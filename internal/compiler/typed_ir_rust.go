@@ -30,6 +30,7 @@ type irRustEmitter struct {
 	byteRegion *typedIRByteRegionEmission // one optional checked ordinary source/IR region transaction
 	byteSkip *typedIRByteSkipEmission // one optional checked ordinary natural-loop transaction
 	byteCapture *typedIRByteCaptureEmission // bounded later checked immutable capture regions
+	freshGrowth *typedIRFreshGrowthPlan // exact used-only explicit heap integer append transaction
 	readableLocals bool
 	readableStatics *typedIRReadableStaticNames // one immutable actual package census per emission
 	localTemplate *typedIRReadableLocalTemplate // one actual ordinary function only
@@ -940,6 +941,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
             }
 			if e.readableSSA!=nil{x=e.readableSSA.finish(fn,block.ID,index,i,x)}
 			if e.readableSlots!=nil{x=e.readableSlots.finish(fn,block.ID,index,i,x)}
+			x,err=e.freshGrowth.row(local,i,start,x,capture!=nil||external!=nil||capsule!=nil||ownedString!=nil||callerRelay!=nil||scalarPrintf!=nil||nativeIndexedString!=nil);if err!=nil{return "",err}
 			if err:=ownedString.record(local,i,start,x);err!=nil{return "",err}
 			if err:=callerRelay.record(local,i,start,x);err!=nil{return "",err}
 			if err:=scalarPrintf.record(local,i,start,x);err!=nil{return "",err}
@@ -1187,6 +1189,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		if diagnostics==nil&&e.byteRegion==nil{e.projectedArrayReads=prepareTypedIRProjectedArrayEmission(e)}
 		if diagnostics==nil&&e.byteRegion==nil{e.byteSkip=prepareTypedIRByteSkipEmission(e)}
 		if diagnostics==nil&&e.byteRegion==nil{e.byteCapture=prepareTypedIRByteCaptureEmission(e)}
+		if diagnostics==nil{e.freshGrowth=newTypedIRFreshGrowthPlan(e)}
 	}
 	if e.recoverPlan!=nil||e.fmtRecovery!=nil{root.WriteString("mod go_recover;\n");out["src/go_recover.rs"]=[]byte(typedIRRecoverRuntime)}
 	testMode:=len(p.TestRoots)!=0
@@ -1324,6 +1327,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 				if err:=e.identityPaths.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}
 				if err:=e.byteSkip.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}
 				if err:=e.byteCapture.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}
+				if err:=e.freshGrowth.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}
 				code.WriteString(x)
 				fmt.Fprintf(&module,"pub use self::%s::%s;\n",moduleName,e.unqualified(fn.Symbol))
 			}
@@ -1473,6 +1477,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if err:=e.byteSkip.finish(e,out);err!=nil{return err}
 	if err:=e.byteCapture.finish(e,out);err!=nil{return err}
 	if err:=e.directUnsignedPrintf.finish(e,out);err!=nil{return err}
+	if err:=e.freshGrowth.finish(e,out);err!=nil{return err}
 	if sourceMap!=nil{
 		// Maintenance and authenticated archive source append their
 		// exact ownership receipts after ordinary emission. Finish the
