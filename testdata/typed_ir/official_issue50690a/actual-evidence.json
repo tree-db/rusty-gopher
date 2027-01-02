@@ -1,0 +1,142 @@
+{
+  "scope": "Untouched official Go generic Ledger structural/method constraint with variadic function-valued field, accessors and slice spread; one valid deterministic no-argument case, not arbitrary generic callbacks. No compiler change in qualification.",
+  "official": {
+    "repository": "golang/go",
+    "tag": "go1.26.3",
+    "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+    "path": "test/typeparam/issue50690a.go",
+    "bytes": 1682,
+    "sha256": "63eed8a751629fc49783f276595af27f51489205caa9eb662ad986ba4e7378fc",
+    "git": "6691af0a07303657c12f0dc6ad6d227c2542d261"
+  },
+  "historicalCompiler": {
+    "base": "1adbb3178434d6d05485ff7b0756243b71a21ae0",
+    "tree": "d9a963554307d556d820720ec6d494e67ef725da"
+  },
+  "native": {
+    "binary": [
+      2406596,
+      "fc7dd16f8c18025efad8cc4df655fecb77ae33083d33734e37b31582cbe81e18"
+    ],
+    "predicted_match": true,
+    "status": 0,
+    "stderr": [
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "stdout": [
+      20,
+      "dde9e2b941f4394554d92cdfb7b8d682818a4fc5d9291746eb2c44f63180417e"
+    ]
+  },
+  "nativeStdout": "fake has a sum of 6\n",
+  "source": {
+    "default": {
+      "status": 0,
+      "rustFiles": 14,
+      "generatedFiles": 21,
+      "counterpart": "src/go/issue50690a.rs",
+      "counterpartSHA256": "d35012e325379da1b6c02d0851cb5c4c1cedde314157c12cce78be5ddab9cea4"
+    },
+    "readable": {
+      "status": 0,
+      "rustFiles": 14,
+      "generatedFiles": 21,
+      "counterpart": "src/go/issue50690a.rs",
+      "counterpartSHA256": "40d77868be6c97c3fb033a8ec43ff0f2de35ba2c49eff9df5871b5a072222cee"
+    }
+  },
+  "retainedArchive": {
+    "bytes": 130992,
+    "sha256": "85d6d48a683daede464c8be49725f3cfe8cccdd191888c6f0b54ee79e0de0bdf",
+    "git": "de381820c47000c452fa22ccb59a52263d006849",
+    "regularFiles": 49,
+    "directoryCount": 9
+  },
+  "linked": [
+    {
+      "layout": "default",
+      "profile": "debug",
+      "binarySHA256": "f4c00136bbcd432808043b64b478f5b75586997191758aa49841e76ba6fa3128",
+      "depInfoBytes": 1303,
+      "depInfoSHA256": "05d523d9d086c99856da688b114b5782c0ca4cad3f19f184e2e3a6ff8c902047",
+      "counterpartSHA256": "d35012e325379da1b6c02d0851cb5c4c1cedde314157c12cce78be5ddab9cea4",
+      "rustSourcePaths": 14,
+      "needed": [
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "status": 0,
+      "stdoutBytes": 20,
+      "stdoutSHA256": "dde9e2b941f4394554d92cdfb7b8d682818a4fc5d9291746eb2c44f63180417e",
+      "stderrBytes": 0,
+      "stderrSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "goFree": true
+    },
+    {
+      "layout": "default",
+      "profile": "release",
+      "binarySHA256": "7b9d98c9d86f8bb7ed9067026ae413fda3f458b6e6a83777ade03235c46b17d3",
+      "depInfoBytes": 1307,
+      "depInfoSHA256": "9019694d29576b9ac21739108797e2fc8944ab2b00a8c3c4b7855cdda36e072c",
+      "counterpartSHA256": "d35012e325379da1b6c02d0851cb5c4c1cedde314157c12cce78be5ddab9cea4",
+      "rustSourcePaths": 14,
+      "needed": [
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "status": 0,
+      "stdoutBytes": 20,
+      "stdoutSHA256": "dde9e2b941f4394554d92cdfb7b8d682818a4fc5d9291746eb2c44f63180417e",
+      "stderrBytes": 0,
+      "stderrSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "goFree": true
+    },
+    {
+      "layout": "readable",
+      "profile": "debug",
+      "binarySHA256": "4c714d7cbb66252d178bc5a79d52fadabdef38cd2f047c63db28a77590409c28",
+      "depInfoBytes": 1323,
+      "depInfoSHA256": "21bd4f277ecc03d7d6d7794ffa6c3faaa2e35312c174afae4b8ffa9a478a8959",
+      "counterpartSHA256": "40d77868be6c97c3fb033a8ec43ff0f2de35ba2c49eff9df5871b5a072222cee",
+      "rustSourcePaths": 14,
+      "needed": [
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "status": 0,
+      "stdoutBytes": 20,
+      "stdoutSHA256": "dde9e2b941f4394554d92cdfb7b8d682818a4fc5d9291746eb2c44f63180417e",
+      "stderrBytes": 0,
+      "stderrSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "goFree": true
+    },
+    {
+      "layout": "readable",
+      "profile": "release",
+      "binarySHA256": "5255fcf0bf4845f916c0bc8ac8c15eda4a8f0a96879e09a468b4dfc09ce9adf8",
+      "depInfoBytes": 1327,
+      "depInfoSHA256": "e14b4e105615f30b4e57faa96b4e4f151ace2dcd0f49453d375e87c6f0551cc3",
+      "counterpartSHA256": "40d77868be6c97c3fb033a8ec43ff0f2de35ba2c49eff9df5871b5a072222cee",
+      "rustSourcePaths": 14,
+      "needed": [
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "status": 0,
+      "stdoutBytes": 20,
+      "stdoutSHA256": "dde9e2b941f4394554d92cdfb7b8d682818a4fc5d9291746eb2c44f63180417e",
+      "stderrBytes": 0,
+      "stderrSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "goFree": true
+    }
+  ],
+  "nativeReplayed": false,
+  "sourceReplayed": false,
+  "fullArchiveInverse": true,
+  "durableWrapperPreviouslyInvoked": false
+}

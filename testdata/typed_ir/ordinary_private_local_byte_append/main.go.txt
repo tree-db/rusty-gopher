@@ -1,0 +1,25 @@
+package main
+import "unicode/utf8"
+var four=[4]byte{0xf0,0x9f,0x99,0x82}
+func build(pattern string)(string,string){
+ a:=make([]byte,0,len(pattern))
+ b:=make([]byte,0,len(pattern))
+ for i:=0;i<len(pattern);i++{
+  if pattern[i]=='?' {a=append(a,0); b=append(b,four[:]...)} else {a=append(a,pattern[i]); b=append(b,pattern[i])}
+ }
+ if len(b)!=0 {
+  r,n:=utf8.DecodeLastRune(b)
+  if r!=utf8.RuneError && r<utf8.MaxRune {
+   r++
+   if r>0x7f {t:=make([]byte,4);nn:=utf8.EncodeRune(t,r);b=append(b[:len(b)-n],t[:nn]...)} else {b=append(b[:len(b)-n],byte(r))}
+  }
+ }
+ return string(a),string(b)
+}
+func report(s string) {
+ a,b:=build(s)
+ println(len(a),len(b))
+ for i:=0;i<len(a);i++ {println(a[i])}
+ for i:=0;i<len(b);i++ {println(b[i])}
+}
+func main(){report("");report("abc");report("?");report("????");report("a?b");report("é");report("猫?")}

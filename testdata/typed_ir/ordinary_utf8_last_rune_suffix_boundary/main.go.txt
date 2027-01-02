@@ -1,0 +1,17 @@
+package main
+
+import "unicode/utf8"
+
+func observe(tag string, s string, b []byte) {
+ r,n:=utf8.DecodeLastRuneInString(s)
+ br,bn:=utf8.DecodeLastRune(b)
+ println(tag,r,n,br,bn)
+}
+
+func main() {
+ observe("stray","é\x80",[]byte{0xc3,0xa9,0x80})
+ s:="A猫Z"
+ b:=[]byte{65,0xe7,0x8c,0xab,90}
+ observe("truncated",s[1:3],b[1:3])
+ observe("complete",s[1:4],b[1:4])
+}
