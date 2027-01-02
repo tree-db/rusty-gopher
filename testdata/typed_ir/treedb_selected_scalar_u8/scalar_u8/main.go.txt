@@ -1,0 +1,34 @@
+package main
+
+func main() {
+    for _, n := range []int{1,3,8,17,33} {
+        backing:=make([]ScalarU8CenteredCode,n+2)
+        backing[0],backing[n+1]=-777,888
+        codes:=make([]byte,n)
+        for i:=range codes { codes[i]=byte((i*71+n*13)%256) }
+        q,s,ok:=PrepareScalarU8CenteredQuery(backing[1:1],codes,n)
+        println("prep",n,ok,q.Valid(),q.ValidForDims(n),q.Dims(),len(s),cap(s))
+        var wantSum int64
+        for i,code:=range codes {
+            w:=int64(2*int(code)-255)
+            value,valid:=q.Value(i)
+            wantSum+=w
+            println("value",n,i,int64(value),int64(s[i]),w,valid)
+        }
+        manual:=ScalarU8CenteredQuery{values:s}
+        println("sum",n,q.CenteredSum(),manual.CenteredSum(),wantSum)
+        rows:=make([]byte,n*3)
+        for i:=range rows { rows[i]=byte((i*29+n*43+255)%256) }
+        ids:=[]uint32{2,0,1,2}
+        result:=make([]int64,6)
+        result[0],result[5]=-987654321,123456789
+        dotScalarU8CenteredIndexedScalar(result[1:5],rows,q,ids,n,len(ids))
+        for i,id:=range ids {
+            row:=rows[int(id)*n:(int(id)+1)*n]
+            var want int64
+            for j,code:=range codes { want+=int64(2*int(code)-255)*int64(2*int(row[j])-255) }
+            println("dot",n,i,id,result[i+1],scalarU8CenteredDotScalar(q,row),want)
+        }
+        println("sentinel",n,backing[0]==-777,backing[n+1]==888,result[0]==-987654321,result[5]==123456789)
+    }
+}

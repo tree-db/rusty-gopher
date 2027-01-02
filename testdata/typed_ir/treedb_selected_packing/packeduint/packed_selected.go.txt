@@ -1,0 +1,118 @@
+package main
+
+import "fmt"
+
+func PackedUintRowBytes(elementsPerRow int, bitsPerElement int) (int, error) {
+	if elementsPerRow <= 0 {
+		return 0, fmt.Errorf("typedcolumn: packed_uint requires positive elements_per_row, got %d", elementsPerRow)
+	}
+	if err := validatePackedBitsPerElement(bitsPerElement); err != nil {
+		return 0, err
+	}
+	logicalBits, err := checkedMulInt(elementsPerRow, bitsPerElement, "packed_uint logical bits")
+	if err != nil {
+		return 0, err
+	}
+	withPadding, err := checkedAddInt(logicalBits, 7, "packed_uint rounded bits")
+	if err != nil {
+		return 0, err
+	}
+	return withPadding / 8, nil
+}
+
+func PackUintRow(dst []byte, values []uint8, bitsPerElement int) ([]byte, error) {
+	rowBytes, err := PackedUintRowBytes(len(values), bitsPerElement)
+	if err != nil {
+		return nil, err
+	}
+	out := dst
+	if cap(out) < rowBytes {
+		out = make([]byte, rowBytes)
+	} else {
+		out = out[:rowBytes]
+		clear(out)
+	}
+	maxValue := uint8((1 << uint(bitsPerElement)) - 1)
+	for element, value := range values {
+		if value > maxValue {
+			return nil, fmt.Errorf("packed_uint element %d value=%d exceeds %d bits", element, value, bitsPerElement)
+		}
+		setPackedUintElement(out, element, bitsPerElement, value)
+	}
+	return out, nil
+}
+
+// UnpackUintRow unpacks one row into dst after validating row shape and padding.
+// The returned slice may alias dst.
+func UnpackUintRow(dst []uint8, row []byte, elementsPerRow int, bitsPerElement int) ([]uint8, error) {
+	rowBytes, err := PackedUintRowBytes(elementsPerRow, bitsPerElement)
+	if err != nil {
+		return nil, err
+	}
+	if len(row) != rowBytes {
+		return nil, fmt.Errorf("typedcolumn: packed_uint row bytes=%d want %d", len(row), rowBytes)
+	}
+	if err := ValidatePackedUintRowPadding(row, elementsPerRow, bitsPerElement); err != nil {
+		return nil, err
+	}
+	out := dst
+	if cap(out) < elementsPerRow {
+		out = make([]uint8, elementsPerRow)
+	} else {
+		out = out[:elementsPerRow]
+	}
+	for element := 0; element < elementsPerRow; element++ {
+		out[element] = packedUintElement(row, element, bitsPerElement)
+	}
+	return out, nil
+}
+
+// ValidatePackedUintRowPadding validates zero unused high bits in the row's
+// final physical byte.
+func ValidatePackedUintRowPadding(row []byte, elementsPerRow int, bitsPerElement int) error {
+	rowBytes, err := PackedUintRowBytes(elementsPerRow, bitsPerElement)
+	if err != nil {
+		return err
+	}
+	if len(row) != rowBytes {
+		return fmt.Errorf("packed_uint row bytes=%d want %d", len(row), rowBytes)
+	}
+	logicalBits, err := checkedMulInt(elementsPerRow, bitsPerElement, "packed_uint logical bits")
+	if err != nil {
+		return err
+	}
+	paddingBits := rowBytes*8 - logicalBits
+	if paddingBits == 0 {
+		return nil
+	}
+	validBits := 8 - paddingBits
+	validMask := byte((1 << uint(validBits)) - 1)
+	if row[len(row)-1]&^validMask != 0 {
+		return fmt.Errorf("non-zero padding bits final_byte=0x%02x valid_mask=0x%02x", row[len(row)-1], validMask)
+	}
+	return nil
+}
+
+func validatePackedBitsPerElement(bitsPerElement int) error {
+	switch bitsPerElement {
+	case 1, 2, 4:
+		return nil
+	default:
+		return fmt.Errorf("typedcolumn: packed_uint bits_per_element=%d want 1, 2, or 4", bitsPerElement)
+	}
+}
+
+func packedUintElement(row []byte, element int, bitsPerElement int) uint8 {
+	bitOffset := element * bitsPerElement
+	byteIndex := bitOffset / 8
+	shift := uint(bitOffset % 8)
+	mask := uint8((1 << uint(bitsPerElement)) - 1)
+	return (row[byteIndex] >> shift) & mask
+}
+
+func setPackedUintElement(row []byte, element int, bitsPerElement int, value uint8) {
+	bitOffset := element * bitsPerElement
+	byteIndex := bitOffset / 8
+	shift := uint(bitOffset % 8)
+	row[byteIndex] |= value << shift
+}

@@ -1,0 +1,340 @@
+{
+  "base": "0d31e47eaf9541fb59f0f944faf450c8da1cff15",
+  "cases": {
+    "bytesplit": {
+      "actualLinked": [
+        "linked neutral default debug binary d4830f3271a2754b0571a55ab29771a01783a71539c02a4316d8e8e55e209eab dep-info 1442 b3a918b31c5518a67d046a99b468fc122859f9ae11411a89d7470f7b9f1f1902 actual three Go counterpart SHAs {\"bytesplit_selected.go\": \"c4623c581b9f9c28df285cc6b9dd79b4c89f4fa152c5358658324a7be1ec037a\", \"dense_selected.go\": \"102bfaf0f81b4ab6a70e46192fc3b587a2b887e716b81cec98bb192ef4ba26ee\", \"main.go\": \"db27620d7304b62262aa1f54b053cfb7f4df5ea4686a5cb32e95b6be456c7e85\"} rust paths 15 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 316 afc53fe409d4fc48e078950c8c12c56e34d2d6a0ebea73f285b27b7d5c61491a actual trace/result rows 56",
+        "linked neutral default release binary 11a16a46ea1effeeb78d7b38a842f276abf621f0db15786c169fe344e8654d8b dep-info 1446 85cb7fac528abf0bb5ee61fc74a682a236212e5fd27ea03aa9648d0ea325a407 actual three Go counterpart SHAs {\"bytesplit_selected.go\": \"c4623c581b9f9c28df285cc6b9dd79b4c89f4fa152c5358658324a7be1ec037a\", \"dense_selected.go\": \"102bfaf0f81b4ab6a70e46192fc3b587a2b887e716b81cec98bb192ef4ba26ee\", \"main.go\": \"db27620d7304b62262aa1f54b053cfb7f4df5ea4686a5cb32e95b6be456c7e85\"} rust paths 15 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 316 afc53fe409d4fc48e078950c8c12c56e34d2d6a0ebea73f285b27b7d5c61491a actual trace/result rows 56",
+        "linked neutral readable debug binary 9b34bc8761ef9478788ff6d79c4b92ca00201e5f7b4330cfb0a1fae40a6b05da dep-info 1469 c11b26f03752b53588ac8f7f62733255f62b49b827c93db8d30b8a8df6f6bdd1 actual three Go counterpart SHAs {\"bytesplit_selected.go\": \"25595930ff28fa2767ef656cd1fac996b95528bd3036177b30c1ac5331f65abd\", \"dense_selected.go\": \"4b2f40f4cec06a5a70a2188d98b2223e7af61e61819d4e7dcd6131136c684dfc\", \"main.go\": \"0a6de981ffa7f6c5353d8d2389e0d308c68186b5ef0c845a019e53682da85d85\"} rust paths 15 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 316 afc53fe409d4fc48e078950c8c12c56e34d2d6a0ebea73f285b27b7d5c61491a actual trace/result rows 56",
+        "linked neutral readable release binary 3659ebe298820fcc468717303dc84de0e622c827058f7d1714aaa5b094e51087 dep-info 1473 eba19ab231e6517f1a6fa042f31b02638b0e42ca65bc954cdbaf779f27c0e2df actual three Go counterpart SHAs {\"bytesplit_selected.go\": \"25595930ff28fa2767ef656cd1fac996b95528bd3036177b30c1ac5331f65abd\", \"dense_selected.go\": \"4b2f40f4cec06a5a70a2188d98b2223e7af61e61819d4e7dcd6131136c684dfc\", \"main.go\": \"0a6de981ffa7f6c5353d8d2389e0d308c68186b5ef0c845a019e53682da85d85\"} rust paths 15 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 316 afc53fe409d4fc48e078950c8c12c56e34d2d6a0ebea73f285b27b7d5c61491a actual trace/result rows 56"
+      ],
+      "native": {
+        "expected.stderr": {
+          "bytes": 316,
+          "git": "1b14bf5b16d919ddb88da4c163e831666e5f3fd5",
+          "sha256": "afc53fe409d4fc48e078950c8c12c56e34d2d6a0ebea73f285b27b7d5c61491a"
+        },
+        "native.status": {
+          "bytes": 2,
+          "git": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        },
+        "native.stdout": {
+          "bytes": 0,
+          "git": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "normalizedDeps": {
+        "default-debug": [
+          "src/go/bytesplit_selected.rs",
+          "src/go/dense_selected.rs",
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "default-release": [
+          "src/go/bytesplit_selected.rs",
+          "src/go/dense_selected.rs",
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "readable-debug": [
+          "src/go/bytesplit_selected.rs",
+          "src/go/dense_selected.rs",
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/main.rs",
+          "src/treedb_bytesplit2_selected.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "readable-release": [
+          "src/go/bytesplit_selected.rs",
+          "src/go/dense_selected.rs",
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/main.rs",
+          "src/treedb_bytesplit2_selected.rs",
+          "src/typed_ir_runtime.rs"
+        ]
+      },
+      "receipt": {
+        "bytes": 14577,
+        "git": "a1d2bf9318918f990aebf222474e7bb0cc7f78cf",
+        "sha256": "40e9af06b528117e38b579066b035d67e76e08bc9d5dfda2f7f97f8f99468a2e"
+      },
+      "runtimeTerminal": {
+        "bytes": 12674,
+        "git": "c3caaa1464805c36f3ae430bc2467da6a52b965d",
+        "sha256": "34d3f9d261fe08c0600073b1b1bd7ca579d89d44b089188cece75f79c827ea25"
+      },
+      "scope": "selected original declarations and authored ordinary valid driver; actual four historical linked modes; not whole package; no replay",
+      "sourceArchive": {
+        "bytes": 139222,
+        "git": "3db945d66e7c5df297c096e0cf6569548964438b",
+        "sha256": "a5ea9d51aca66716bc6afd7f643ae3c097649c5b6a768293b8770d5c4b5e4407"
+      }
+    },
+    "packbits32": {
+      "actualLinked": [
+        "linked neutral default debug binary 9901bc596153ab776d76bf32b16c6cfb7e0b87b0f3fb9f82f48d188e4abbb437 dep-info 1345 5c29d35cf38e66c491b0ab616a7626fbc8166334ff1f12488f55a26e501c8a9c actual two Go counterpart SHAs {\"bitpack_selected.go\": \"6d4380a60e8088d003ac5bd353c238ca12ac99803318749d906390b5009f8d79\", \"main.go\": \"16d79d0f72d0a278874c0272f6d72f58c9c9204d93f9417c13d0a9a292317889\"} rust paths 14 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 533 e69c9e91fa61cceb766aeb3684b346f224f14ba749a9f644cb4bee15f616fd0b actual trace/result rows 116",
+        "linked neutral default release binary 095b37aa5af2fb3c0de99180d5a73237c3181502859dc2be910a12c5ca50f4df dep-info 1349 e67274320c2965d3b0c35738199780554cdb38f3da160a06533eb39085f4b671 actual two Go counterpart SHAs {\"bitpack_selected.go\": \"6d4380a60e8088d003ac5bd353c238ca12ac99803318749d906390b5009f8d79\", \"main.go\": \"16d79d0f72d0a278874c0272f6d72f58c9c9204d93f9417c13d0a9a292317889\"} rust paths 14 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 533 e69c9e91fa61cceb766aeb3684b346f224f14ba749a9f644cb4bee15f616fd0b actual trace/result rows 116",
+        "linked neutral readable debug binary 4dd3fcae5427e989e74a12d621b1c5e31002784a9836430c4ea113f7796aebf4 dep-info 1371 8351c13f70ca925e0f79442044f9d791aed9056490f9768597619a59f45b7332 actual two Go counterpart SHAs {\"bitpack_selected.go\": \"5538b5ec08bd400faa3113a8cfad7122b305bae8ec2b952d2100d30793e8ceb0\", \"main.go\": \"8e82e6a7ae2cae2c3ab3ce660fe1986cd9e04a767f79408bd4199501477f528e\"} rust paths 14 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 533 e69c9e91fa61cceb766aeb3684b346f224f14ba749a9f644cb4bee15f616fd0b actual trace/result rows 116",
+        "linked neutral readable release binary 4d25d5cf848071c841ecd9f1c27558ec347e91de74ea90b1b632a9cba780eccd dep-info 1375 f0c9877223addb01699d670f1cf15ac86e3448b457a124b4bd3e47419f73fa39 actual two Go counterpart SHAs {\"bitpack_selected.go\": \"5538b5ec08bd400faa3113a8cfad7122b305bae8ec2b952d2100d30793e8ceb0\", \"main.go\": \"8e82e6a7ae2cae2c3ab3ce660fe1986cd9e04a767f79408bd4199501477f528e\"} rust paths 14 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 533 e69c9e91fa61cceb766aeb3684b346f224f14ba749a9f644cb4bee15f616fd0b actual trace/result rows 116"
+      ],
+      "native": {
+        "expected.stderr": {
+          "bytes": 533,
+          "git": "73053e69027574bac0a31409eaea5d89ded39ba6",
+          "sha256": "e69c9e91fa61cceb766aeb3684b346f224f14ba749a9f644cb4bee15f616fd0b"
+        },
+        "native.status": {
+          "bytes": 2,
+          "git": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        },
+        "native.stdout": {
+          "bytes": 0,
+          "git": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "normalizedDeps": {
+        "default-debug": [
+          "src/go/bitpack_selected.rs",
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "default-release": [
+          "src/go/bitpack_selected.rs",
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "readable-debug": [
+          "src/go/bitpack_selected.rs",
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/main.rs",
+          "src/treedb_packbits32_selected.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "readable-release": [
+          "src/go/bitpack_selected.rs",
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/main.rs",
+          "src/treedb_packbits32_selected.rs",
+          "src/typed_ir_runtime.rs"
+        ]
+      },
+      "receipt": {
+        "bytes": 13771,
+        "git": "00bac251bf1b511235ce4794e9997355d2fb16f4",
+        "sha256": "ac3bffcb7c2eebd9d5a8a9127865aecd1616df4e2ffd03b656d5672431b59155"
+      },
+      "runtimeTerminal": {
+        "bytes": 12192,
+        "git": "958ceeda78ee1d0387ed774f3288a775f400d8d0",
+        "sha256": "41bac1c96d63a699c02064ebebb184dc25851cbc51470c0d4f9c2414390aa798"
+      },
+      "scope": "selected original declarations and authored ordinary valid driver; actual four historical linked modes; not whole package; no replay",
+      "sourceArchive": {
+        "bytes": 133162,
+        "git": "df47cd5656e0710b187bdd782c2bbe581f9f149a",
+        "sha256": "0897e0ad268daad88ff944e68a51e7ec4512473a3f7866404ec5afc7d2ac796d"
+      }
+    },
+    "packeduint": {
+      "actualLinked": [
+        "linked neutral default debug binary 34ee5cc658b5574455a1eb7eb11d595be06d6258a866090cf4bc054dc3ff31b9 dep-info 1537 075f2ed3b0f630fbb26dc554cb44655ee5155073f1860d3f21d809372896068e actual three Go counterpart SHAs {\"arithmetic_selected.go\": \"c22129bd56a17a2a59d8119f38c9ad3b49c5fa6af88ebe6495d83e246c46af2a\", \"main.go\": \"ca13d094b059792fea791341ef65d54fa68e204aa42e4ca5ab4dfcd33451f943\", \"packed_selected.go\": \"710f563a2e872e4083865218284226c744112e410a991dc93985537c332b8dde\"} rust paths 16 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 1231 d5e9dacbf095cece4f8f6f2951fa9a631b99907ba2397c59cc9bdd37bf3b755f actual trace/result rows 120",
+        "linked neutral default release binary 22d903677ca1ee2bfc3ebd30e681e5e9750415d054b114cdd09abb395aed0c40 dep-info 1541 0c9efdd21be78837642b12c09f1ef8ba2c5f72eb691a369bede13870df92c402 actual three Go counterpart SHAs {\"arithmetic_selected.go\": \"c22129bd56a17a2a59d8119f38c9ad3b49c5fa6af88ebe6495d83e246c46af2a\", \"main.go\": \"ca13d094b059792fea791341ef65d54fa68e204aa42e4ca5ab4dfcd33451f943\", \"packed_selected.go\": \"710f563a2e872e4083865218284226c744112e410a991dc93985537c332b8dde\"} rust paths 16 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 1231 d5e9dacbf095cece4f8f6f2951fa9a631b99907ba2397c59cc9bdd37bf3b755f actual trace/result rows 120",
+        "linked neutral readable debug binary 6502bf9529d3f71f8ca38eb02c0993b9d2f2d3ae9e30f9a7b71cc3c8732a8dd3 dep-info 1565 9bcc0dc04e10daee9ea05891630575181a15297e2783d549ebb03283ba7f4afb actual three Go counterpart SHAs {\"arithmetic_selected.go\": \"9565538ed890dad63b5dab4333006fc00c17db7c732200c90898401479e3c8ed\", \"main.go\": \"572aa89055cb8bc5a388fe858187df88e0cb3724eb5cfad6720ea72fe718242d\", \"packed_selected.go\": \"f3d13f5d01be6d882f37174a36adcd47b114da2a6a167b2d57e50d2b12b3f56f\"} rust paths 16 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 1231 d5e9dacbf095cece4f8f6f2951fa9a631b99907ba2397c59cc9bdd37bf3b755f actual trace/result rows 120",
+        "linked neutral readable release binary e39db640c07e1a96717f0115637ed5b2cd955256e606e2af83b820a0ee7f68a7 dep-info 1569 637d5a77a42a899be5649612b6cd395f591cf5e23afeb951e3c82e628ed14047 actual three Go counterpart SHAs {\"arithmetic_selected.go\": \"9565538ed890dad63b5dab4333006fc00c17db7c732200c90898401479e3c8ed\", \"main.go\": \"572aa89055cb8bc5a388fe858187df88e0cb3724eb5cfad6720ea72fe718242d\", \"packed_selected.go\": \"f3d13f5d01be6d882f37174a36adcd47b114da2a6a167b2d57e50d2b12b3f56f\"} rust paths 16 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 1231 d5e9dacbf095cece4f8f6f2951fa9a631b99907ba2397c59cc9bdd37bf3b755f actual trace/result rows 120"
+      ],
+      "native": {
+        "expected.stderr": {
+          "bytes": 1231,
+          "git": "96bf94b5fb1e51580cebd04993b6539795837089",
+          "sha256": "d5e9dacbf095cece4f8f6f2951fa9a631b99907ba2397c59cc9bdd37bf3b755f"
+        },
+        "native.status": {
+          "bytes": 2,
+          "git": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        },
+        "native.stdout": {
+          "bytes": 0,
+          "git": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "normalizedDeps": {
+        "default-debug": [
+          "src/go/arithmetic_selected.rs",
+          "src/go/main.rs",
+          "src/go/packed_selected.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_iter_startup.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "default-release": [
+          "src/go/arithmetic_selected.rs",
+          "src/go/main.rs",
+          "src/go/packed_selected.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_iter_startup.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "readable-debug": [
+          "src/go/arithmetic_selected.rs",
+          "src/go/main.rs",
+          "src/go/packed_selected.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_iter_startup.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/main.rs",
+          "src/treedb_packeduint_selected.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "readable-release": [
+          "src/go/arithmetic_selected.rs",
+          "src/go/main.rs",
+          "src/go/packed_selected.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_iter_startup.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/main.rs",
+          "src/treedb_packeduint_selected.rs",
+          "src/typed_ir_runtime.rs"
+        ]
+      },
+      "receipt": {
+        "bytes": 15632,
+        "git": "cd53d15789f6cfc504e605a9ad7f96d17637642d",
+        "sha256": "2448de2baf48b4b69edc55dcd87831524e572cf5e50c839c9ce030dc6fb9604b"
+      },
+      "runtimeTerminal": {
+        "bytes": 14089,
+        "git": "baeaf63b55e79b1651a0d4a50fbbcba91e1b01ae",
+        "sha256": "4da8f6afab4618e55cfe955345a70d5b21908ba2f28dcd36771b2bf5f2b4a369"
+      },
+      "scope": "selected original declarations and authored ordinary valid driver; actual four historical linked modes; no whole package, no replay or dormant error execution",
+      "sourceArchive": {
+        "bytes": 150706,
+        "git": "82dbdd999b05964de231256f421654dbfd31555e",
+        "sha256": "bd5648d9aa9dc95e122a8c5a189abbf08bed3ab5a4e970957e4bc35858184d2e"
+      }
+    }
+  },
+  "schema": "rusty-gopher-selected-packing-evidence/v1",
+  "tree": "ba78bfc68a0017573423749f8e7b08518f2b9c78"
+}

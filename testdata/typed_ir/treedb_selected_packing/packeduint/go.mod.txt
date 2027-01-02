@@ -1,0 +1,3 @@
+module example.org/treedb-packeduint-selected
+
+go 1.26.3

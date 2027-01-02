@@ -1,0 +1,209 @@
+{
+  "archive": {
+    "bytes": 171595,
+    "dirs": 10,
+    "git": "81f1e84e54d505a541b3927b2198fb755bb0dd98",
+    "materials": 76,
+    "regular": 66,
+    "sha256": "31487668c63ccc7d9f4bfb3ed1d29809941544294048cec297e0e2a1055a95f2"
+  },
+  "compiler": {
+    "base": "0d31e47eaf9541fb59f0f944faf450c8da1cff15",
+    "candidate": "0d31e47eaf9541fb59f0f944faf450c8da1cff15",
+    "productMutated": false,
+    "sourceLive": "0d31e47eaf9541fb59f0f944faf450c8da1cff15"
+  },
+  "fixture": [
+    {
+      "git": "07cffb13c363a57d469614df63f9550342380416",
+      "name": "LICENSE-TreeDB",
+      "pin": [
+        1071,
+        "6e9e9b2eba48804d5cc3835ad63993a5a7298c0efc89d30654332195737e92cb"
+      ]
+    },
+    {
+      "git": "3308596f8aea3ecaf8cf11c5652a44c56c4375df",
+      "name": "expected.stderr",
+      "pin": [
+        1445,
+        "19d458a5b8a03dada7ad75a9985570a2284ce732a121b12c9baef7593ffc171f"
+      ]
+    },
+    {
+      "git": "6cf32e84df2ebecc2503560cef6ffac32e39945b",
+      "name": "go.mod",
+      "pin": [
+        52,
+        "28b913a7852541640e4af5cb895b9747eb6cb9dfef8f31c0e5d5a993057fa9ae"
+      ]
+    },
+    {
+      "git": "22804a45f052af5d41024f69061727d65fac9ac8",
+      "name": "main.go",
+      "pin": [
+        90,
+        "d36ebf71c9c7fcf9612021c739b8fe22590726736bcbb3d655f9c20e640c98b7"
+      ]
+    },
+    {
+      "git": "1454b8cede0550291afccab6dd3692d0fd111cf3",
+      "name": "pco/latent.go",
+      "pin": [
+        2717,
+        "7021f15d5fecd427d49c10c7781eee7ed252e0e194c803df821690b66549727e"
+      ]
+    },
+    {
+      "git": "448d63e55e980d32a0477458790aaa6d6ac66d5f",
+      "name": "pco/latent_exercise.go",
+      "pin": [
+        2106,
+        "384d758dabef47a78902cd4b87b461fe1ffadbc9169de048a439f8763cc38f77"
+      ]
+    }
+  ],
+  "fullInverse": true,
+  "native": {
+    "expected_pco_latent_rows_exact": true,
+    "status": 0,
+    "stderr": [
+      1445,
+      "19d458a5b8a03dada7ad75a9985570a2284ce732a121b12c9baef7593ffc171f"
+    ],
+    "stdout": [
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ]
+  },
+  "nativeReplayed": false,
+  "runtime": [
+    {
+      "depInfoRustPaths": 16,
+      "goFree": true,
+      "layout": "default",
+      "profile": "debug",
+      "status": 0,
+      "stderr": [
+        1445,
+        "19d458a5b8a03dada7ad75a9985570a2284ce732a121b12c9baef7593ffc171f"
+      ],
+      "stdout": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ]
+    },
+    {
+      "depInfoRustPaths": 16,
+      "goFree": true,
+      "layout": "default",
+      "profile": "release",
+      "status": 0,
+      "stderr": [
+        1445,
+        "19d458a5b8a03dada7ad75a9985570a2284ce732a121b12c9baef7593ffc171f"
+      ],
+      "stdout": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ]
+    },
+    {
+      "depInfoRustPaths": 16,
+      "goFree": true,
+      "layout": "readable",
+      "profile": "debug",
+      "status": 0,
+      "stderr": [
+        1445,
+        "19d458a5b8a03dada7ad75a9985570a2284ce732a121b12c9baef7593ffc171f"
+      ],
+      "stdout": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ]
+    },
+    {
+      "depInfoRustPaths": 16,
+      "goFree": true,
+      "layout": "readable",
+      "profile": "release",
+      "status": 0,
+      "stderr": [
+        1445,
+        "19d458a5b8a03dada7ad75a9985570a2284ce732a121b12c9baef7593ffc171f"
+      ],
+      "stdout": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ]
+    }
+  ],
+  "runtimeReceipt": {
+    "git": "2c13256ae58959b981173ad1a59714976dd211f5",
+    "pin": [
+      7833,
+      "10c2f5b21a0ac0041c55ce0f11ef43e19ff15d80ee3a610066c1bf5051301cd3"
+    ]
+  },
+  "schema": "rusty-gopher/selected-original-pco-latent-retained-parity/v1",
+  "scope": "Exact entire original latent.go, independent ordinary valid finite signed int32/int64/float32/float64 scalar and bulk driver. No whole PCO/TreeDB claim, no nonfinite or malformed execution.",
+  "source": [
+    {
+      "counterpart": {
+        "bytes": 28453,
+        "git": "398633263e0daf9f9594a6cb5e8ece8ce95eb9a3",
+        "mode": 384,
+        "sha256": "02a838cf00f64f8fe66c4b1fd3ed067bc29a55a73b3cbba2cc82d118cb3ddfb3"
+      },
+      "generated": 22,
+      "layout": "default",
+      "markers": {
+        "from_bits": 4,
+        "index_place": 16,
+        "to_bits": 4
+      },
+      "rustSources": 16,
+      "status": 0
+    },
+    {
+      "counterpart": {
+        "bytes": 26881,
+        "git": "3872ad62de0b4aacadff18fac4b5321850e626eb",
+        "mode": 384,
+        "sha256": "ee0fde39b1400f2014a24d1b83b2cffa13a6c2ad691d6a74e0e2bf2c50294116"
+      },
+      "generated": 22,
+      "layout": "readable",
+      "markers": {
+        "from_bits": 4,
+        "index_place": 16,
+        "to_bits": 4
+      },
+      "rustSources": 16,
+      "status": 0
+    }
+  ],
+  "sourceCustody": [
+    1176177,
+    "457252e493bbc7980e9fad9c045b2ab66aa6d80b7e58b3faa52dbb5c0abd1703"
+  ],
+  "sourceReceipt": {
+    "git": "830bb51e5d2b65dd667bff1b718cb615823b0824",
+    "pin": [
+      4336,
+      "b6b586e0d24aec2b5ba11490481392c7133f3a4437b64db70dcc74632700df65"
+    ]
+  },
+  "sourceReplayed": false,
+  "upstream": {
+    "git": "1454b8cede0550291afccab6dd3692d0fd111cf3",
+    "path": "internal/typedcolumn/pco/latent.go",
+    "pin": [
+      2717,
+      "7021f15d5fecd427d49c10c7781eee7ed252e0e194c803df821690b66549727e"
+    ],
+    "repo": "tree-db/treedb",
+    "revision": "ace46b9304665be7961dcce344bb19eb213fd860"
+  }
+}

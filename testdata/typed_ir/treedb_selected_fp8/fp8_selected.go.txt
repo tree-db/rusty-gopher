@@ -1,0 +1,87 @@
+package main
+
+import "math"
+
+func fp8E4M3ToFloat32One(code byte) float32 {
+	sign := uint32(code>>7) << 31
+	exp := uint32((code >> 3) & 0x0f)
+	mant := uint32(code & 0x07)
+
+	if exp == 0 {
+		if mant == 0 {
+			return math.Float32frombits(sign)
+		}
+		// Subnormal: (-1)^sign * 2^-6 * (mant / 8) = (-1)^sign * mant * 2^-9.
+		// Normalize mantissa so implicit 1 sits at bit 3 (0x08).
+		e := uint32(127 - 6)
+		for (mant & 0x08) == 0 {
+			mant <<= 1
+			e--
+		}
+		mant &= 0x07
+		return math.Float32frombits(sign | (e << 23) | (mant << 20))
+	}
+	if exp == 0x0f && mant == 0x07 {
+		// Quiet NaN preserving sign.
+		return math.Float32frombits(sign | 0x7fc00000)
+	}
+	return math.Float32frombits(sign | ((exp + (127 - 7)) << 23) | (mant << 20))
+}
+
+// float32ToFP8E4M3One converts a single IEEE-754 float32 to OCP FP8 E4M3FN
+// using round-to-nearest-even. Finite values exceeding ±448.0 (and ±Inf) clamp
+// to ±448.0 (0x7e / 0xfe). ±0.0 sign is preserved. NaN maps to sign|0x7f.
+func float32ToFP8E4M3One(f float32) byte {
+	bits := math.Float32bits(f)
+	sign := byte((bits >> 24) & 0x80)
+	exp := int((bits >> 23) & 0xff)
+	mant := bits & 0x007fffff
+
+	if exp == 0xff {
+		if mant != 0 {
+			return sign | 0x7f
+		}
+		// Saturate ±Inf to ±448.0.
+		return sign | 0x7e
+	}
+	if exp == 0 && mant == 0 {
+		return sign
+	}
+
+	e := exp - 127
+	if e > 8 {
+		// |f| >= 512 > 448: clamp to max finite.
+		return sign | 0x7e
+	}
+	if e >= -6 {
+		fp8Exp := uint32(e + 7)
+		fp8Mant := mant >> 20
+		rem := mant & 0x000fffff
+		if rem > 0x00080000 || (rem == 0x00080000 && (fp8Mant&1) != 0) {
+			fp8Mant++
+			if fp8Mant == 8 {
+				fp8Mant = 0
+				fp8Exp++
+			}
+		}
+		if fp8Exp > 15 || (fp8Exp == 15 && fp8Mant > 6) {
+			return sign | 0x7e
+		}
+		return sign | byte(fp8Exp<<3) | byte(fp8Mant)
+	}
+	if e >= -10 {
+		// Subnormal range (or exact halfway to min subnormal at e == -10).
+		// exp is in [117..120], so src is guaranteed normal float32.
+		sig := mant | 0x00800000
+		shift := uint(141 - exp) // 21..24
+		fp8Mant := sig >> shift
+		half := uint32(1) << (shift - 1)
+		rem := sig & ((uint32(1) << shift) - 1)
+		if rem > half || (rem == half && (fp8Mant&1) != 0) {
+			fp8Mant++
+		}
+		// If fp8Mant == 8 (0x08), this naturally encodes the smallest normal (exp=1, mant=0).
+		return sign | byte(fp8Mant)
+	}
+	return sign
+}

@@ -1,0 +1,33 @@
+package main
+
+func exercise(n int) {
+    source := make([]byte,n)
+    for i := range source { source[i] = byte(3*i+11) }
+    reused := make([]byte,0,n+3)
+    split := byteSplit2(reused,source)
+    reconstructed := byteUnsplit2(nil,split)
+    same := len(source)==len(reconstructed)
+    for i := range source { same = same && source[i]==reconstructed[i] }
+    println(n,len(split),len(reconstructed),same)
+    for i := range split { println(split[i]) }
+    if n>0 {
+        old := reused[:n]
+        split[0]=200
+        println(old[0],source[0],reconstructed[0])
+    }
+    allocated := byteSplit2(nil,source)
+    other := make([]byte,0,n+5)
+    round := byteUnsplit2(other,allocated)
+    same = len(source)==len(round)
+    for i := range source { same = same && source[i]==round[i] }
+    println(n,len(allocated),len(round),same)
+    if n>0 {
+        old := other[:n]
+        round[n-1]=201
+        println(old[n-1],source[n-1],allocated[0])
+    }
+}
+
+func main(){
+    for _,n := range []int{0,2,8,10,18}{exercise(n)}
+}

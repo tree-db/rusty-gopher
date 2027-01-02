@@ -1,0 +1,8 @@
+package main
+
+func ensureByteLen(dst []byte, n int) []byte {
+	if cap(dst) < n {
+		return make([]byte, n)
+	}
+	return dst[:n]
+}

@@ -1,0 +1,30 @@
+package main
+func main() {
+    for _, extent := range [][2]int64{
+        {0, 0},
+        {-9, -9},
+        {-1, 0},
+        {-8, 7},
+        {0, 255},
+        {0, 256},
+        {-1, 65534},
+        {-32768, 32767},
+        {-1, 4294967294},
+        {0, 72057594037927935},
+        {0, 72057594037927936},
+        {-1, 9223372036854775807},
+        {(-9223372036854775807 - 1), (-9223372036854775807 - 1)},
+        {(-9223372036854775807 - 1), -9223372036854775807},
+        {(-9223372036854775807 - 1), 9223372036854775807},
+        {9223372036854775807, 9223372036854775807},
+    } {
+        for _, n := range []int{0,1,2,7,8,9,255,257} {
+            println(extent[0], extent[1], n, forBitpackEncodedBytes(extent[0],extent[1],n), forBitpackBeneficial(extent[0],extent[1],n), maxFORBitpackRawBytes(n))
+        }
+    }
+    for _, minVal := range []int64{(-9223372036854775807 - 1),-9223372036854775807,-72057594037927936,-1,0,1,9223372036854775807} {
+        for _, width := range []uint8{0,1,7,8,16,32,56,57,63,64} {
+            println(minVal,width,forBitpackMaxOffset(minVal),forBitpackNeedsWrapCheck(minVal,width))
+        }
+    }
+}

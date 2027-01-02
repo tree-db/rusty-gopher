@@ -1,0 +1,63 @@
+package main
+
+import ("math"; "math/bits")
+
+const (
+	forBitpackVersion     = 1
+	forBitpackHeaderBytes = 10 // version (1) + bitWidth (1) + minValue (8)
+	// forBitpackMaxAutoBitWidth caps automatic selection of EncodingFORBitpack
+	// to values that save at least 1 byte/row (>=12.5%) over EncodingRawInt64.
+	// Above 56 bits/row, bitpacking saves <12.5% while giving up 8-byte
+	// alignment, zero-copy direct views, and SIMD unpack kernels. Explicit
+	// EncodingFORBitpack requests continue to support all bit widths 0..64.
+	forBitpackMaxAutoBitWidth = 56
+)
+
+// forBitpackBeneficial reports whether EncodingFORBitpack is strictly smaller
+// than raw 8-byte int64 storage and within forBitpackMaxAutoBitWidth.
+func forBitpackBeneficial(minVal, maxVal int64, rows int) bool {
+	if rows <= 0 {
+		return false
+	}
+	if bits.Len64(uint64(maxVal)-uint64(minVal)) > forBitpackMaxAutoBitWidth {
+		return false
+	}
+	return forBitpackEncodedBytes(minVal, maxVal, rows) < rows*8
+}
+
+// forBitpackEncodedBytes returns the exact uncompressed byte size of an
+// EncodingFORBitpack payload for rows int64 values spanning [minVal, maxVal].
+func forBitpackEncodedBytes(minVal, maxVal int64, rows int) int {
+	if rows <= 0 {
+		return 0
+	}
+	span := uint64(maxVal) - uint64(minVal)
+	bw := bits.Len64(span)
+	if bw == 0 {
+		return forBitpackHeaderBytes
+	}
+	return forBitpackHeaderBytes + (rows*bw+7)/8
+}
+
+func maxFORBitpackRawBytes(rows int) int {
+	if rows <= 0 {
+		return 0
+	}
+	return forBitpackHeaderBytes + rows*8
+}
+
+func forBitpackMaxOffset(minVal int64) uint64 {
+	return uint64(math.MaxInt64) - uint64(minVal)
+}
+
+func forBitpackNeedsWrapCheck(minVal int64, bitWidth uint8) bool {
+	if bitWidth == 0 {
+		return false
+	}
+	maxAllowed := forBitpackMaxOffset(minVal)
+	if bitWidth == 64 {
+		return maxAllowed != math.MaxUint64
+	}
+	maxRepresentable := (uint64(1) << bitWidth) - 1
+	return maxRepresentable > maxAllowed
+}

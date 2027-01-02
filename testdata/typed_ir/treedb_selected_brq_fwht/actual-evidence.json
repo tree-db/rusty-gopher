@@ -1,0 +1,474 @@
+{
+  "cases": [
+    {
+      "authoredDriver": "main.go",
+      "compilerCommit": "0d31e47eaf9541fb59f0f944faf450c8da1cff15",
+      "compilerTree": "ba78bfc68a0017573423749f8e7b08518f2b9c78",
+      "donors": {
+        "internal/vectorops/brq_popcnt.go": {
+          "git": "24f3d3ec5a9f4d3a8bd1bd9c9fdee2bfa776dc50",
+          "selected": [
+            [
+              3,
+              6
+            ],
+            [
+              49,
+              116
+            ]
+          ],
+          "shell": "package main and exact original selected imports/scalar bodies"
+        }
+      },
+      "goFree": true,
+      "linked": [
+        {
+          "binarySHA256": "5cec597778bc1946ae0271218da4c3477f0d007c8175c5db16a89dcf41921caf",
+          "counterparts": {
+            "brq_selected.go": "dcb1acc743221ca13d2709557c6348c83cb531fd2ea24dad14c7090fee29222d",
+            "main.go": "31cdad6ab36fa0a687a8bd6b76565dedf671cb3f20ebd751f722aeaee8bdc181"
+          },
+          "depInfoSHA256": "bab6591f1b5ab1b37289d2f21371587f88749757174916b4dca8aaaa6492b23e",
+          "layout": "default",
+          "prerequisiteCount": 15,
+          "prerequisites": [
+            "neutral/generated/default/src/go/brq_selected.rs",
+            "neutral/generated/default/src/go/main.rs",
+            "neutral/generated/default/src/go_callable.rs",
+            "neutral/generated/default/src/go_exit.rs",
+            "neutral/generated/default/src/go_fmt_scalar.rs",
+            "neutral/generated/default/src/go_interface.rs",
+            "neutral/generated/default/src/go_interface_std.rs",
+            "neutral/generated/default/src/go_iter_startup.rs",
+            "neutral/generated/default/src/go_map.rs",
+            "neutral/generated/default/src/go_memory.rs",
+            "neutral/generated/default/src/go_memory_types.rs",
+            "neutral/generated/default/src/go_string_range.rs",
+            "neutral/generated/default/src/ir_pkg_1_g_main.rs",
+            "neutral/generated/default/src/main.rs",
+            "neutral/generated/default/src/typed_ir_runtime.rs"
+          ],
+          "profile": "debug",
+          "status": 0
+        },
+        {
+          "binarySHA256": "ffead8dbcd66cdbb700414d57cf8d53a152028ba0d8a22ad8587f9452a83954b",
+          "counterparts": {
+            "brq_selected.go": "dcb1acc743221ca13d2709557c6348c83cb531fd2ea24dad14c7090fee29222d",
+            "main.go": "31cdad6ab36fa0a687a8bd6b76565dedf671cb3f20ebd751f722aeaee8bdc181"
+          },
+          "depInfoSHA256": "3cd92d2bc977f452c309fee4cb67e6aac481ae6fa514fee72f4e5a7f611384fd",
+          "layout": "default",
+          "prerequisiteCount": 15,
+          "prerequisites": [
+            "neutral/generated/default/src/go/brq_selected.rs",
+            "neutral/generated/default/src/go/main.rs",
+            "neutral/generated/default/src/go_callable.rs",
+            "neutral/generated/default/src/go_exit.rs",
+            "neutral/generated/default/src/go_fmt_scalar.rs",
+            "neutral/generated/default/src/go_interface.rs",
+            "neutral/generated/default/src/go_interface_std.rs",
+            "neutral/generated/default/src/go_iter_startup.rs",
+            "neutral/generated/default/src/go_map.rs",
+            "neutral/generated/default/src/go_memory.rs",
+            "neutral/generated/default/src/go_memory_types.rs",
+            "neutral/generated/default/src/go_string_range.rs",
+            "neutral/generated/default/src/ir_pkg_1_g_main.rs",
+            "neutral/generated/default/src/main.rs",
+            "neutral/generated/default/src/typed_ir_runtime.rs"
+          ],
+          "profile": "release",
+          "status": 0
+        },
+        {
+          "binarySHA256": "df8ed386518ed91aff265708510751c0f76d4e78e9b403f3a442a177c47819b1",
+          "counterparts": {
+            "brq_selected.go": "2dcaf4264c1d8a83d9ca32ca1efa81c6b360d26dfbaee795004f014e28fe9fce",
+            "main.go": "7e33523023d4efde0dccc613a4e98d54f818d5ab7aa0e2712e82f2a2fe7f4a86"
+          },
+          "depInfoSHA256": "27a3c6a7886290d0cbe204cd231cedc4bdca618e685b1db943af65b80d28fa97",
+          "layout": "readable",
+          "prerequisiteCount": 15,
+          "prerequisites": [
+            "neutral/generated/readable/src/brq_selected.rs",
+            "neutral/generated/readable/src/go/brq_selected.rs",
+            "neutral/generated/readable/src/go/main.rs",
+            "neutral/generated/readable/src/go_callable.rs",
+            "neutral/generated/readable/src/go_exit.rs",
+            "neutral/generated/readable/src/go_fmt_scalar.rs",
+            "neutral/generated/readable/src/go_interface.rs",
+            "neutral/generated/readable/src/go_interface_std.rs",
+            "neutral/generated/readable/src/go_iter_startup.rs",
+            "neutral/generated/readable/src/go_map.rs",
+            "neutral/generated/readable/src/go_memory.rs",
+            "neutral/generated/readable/src/go_memory_types.rs",
+            "neutral/generated/readable/src/go_string_range.rs",
+            "neutral/generated/readable/src/main.rs",
+            "neutral/generated/readable/src/typed_ir_runtime.rs"
+          ],
+          "profile": "debug",
+          "status": 0
+        },
+        {
+          "binarySHA256": "39b5b544dcac3780ce671ac3daea6d68666a9def61b5a942472ab177584b5cd4",
+          "counterparts": {
+            "brq_selected.go": "2dcaf4264c1d8a83d9ca32ca1efa81c6b360d26dfbaee795004f014e28fe9fce",
+            "main.go": "7e33523023d4efde0dccc613a4e98d54f818d5ab7aa0e2712e82f2a2fe7f4a86"
+          },
+          "depInfoSHA256": "f264a9ce5ff66cc2b5dadde656fa288255d3f227cc8503b64ce73f18b00975a1",
+          "layout": "readable",
+          "prerequisiteCount": 15,
+          "prerequisites": [
+            "neutral/generated/readable/src/brq_selected.rs",
+            "neutral/generated/readable/src/go/brq_selected.rs",
+            "neutral/generated/readable/src/go/main.rs",
+            "neutral/generated/readable/src/go_callable.rs",
+            "neutral/generated/readable/src/go_exit.rs",
+            "neutral/generated/readable/src/go_fmt_scalar.rs",
+            "neutral/generated/readable/src/go_interface.rs",
+            "neutral/generated/readable/src/go_interface_std.rs",
+            "neutral/generated/readable/src/go_iter_startup.rs",
+            "neutral/generated/readable/src/go_map.rs",
+            "neutral/generated/readable/src/go_memory.rs",
+            "neutral/generated/readable/src/go_memory_types.rs",
+            "neutral/generated/readable/src/go_string_range.rs",
+            "neutral/generated/readable/src/main.rs",
+            "neutral/generated/readable/src/typed_ir_runtime.rs"
+          ],
+          "profile": "release",
+          "status": 0
+        }
+      ],
+      "name": "brq",
+      "native": {
+        "rows": 30,
+        "status": 0,
+        "stderr": {
+          "bytes": 517,
+          "git": "6e66a75b2134dff1820b60fe52b33d4fef2a5cb1",
+          "sha256": "235c9f2cf9f231bcc443de4e6f955b31361207d6bf8f87a25c66c49f878bc265"
+        },
+        "stdout": {
+          "bytes": 0,
+          "git": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "noLocalReplay": true,
+      "source": {
+        "default": {
+          "files": 22,
+          "roles": {
+            "brq_selected.go": "src/go/brq_selected.rs",
+            "main.go": "src/go/main.rs"
+          },
+          "rust": 15,
+          "status": 0,
+          "typedIR": {
+            "backend": "typed-ir",
+            "blocks": 69,
+            "closure_bodies": 0,
+            "concrete_instances": 5,
+            "declared_functions": 5,
+            "files": 2,
+            "functions": 5,
+            "legacy_fallback": false,
+            "operations": 552,
+            "original_test_roots": 0,
+            "package_initializers": 0,
+            "packages": 1,
+            "schema": "go2rust-typed-ir/v1"
+          }
+        },
+        "readable": {
+          "files": 22,
+          "roles": {
+            "brq_selected.go": "src/go/brq_selected.rs",
+            "main.go": "src/go/main.rs"
+          },
+          "rust": 15,
+          "status": 0,
+          "typedIR": {
+            "backend": "typed-ir",
+            "blocks": 69,
+            "closure_bodies": 0,
+            "concrete_instances": 5,
+            "declared_functions": 5,
+            "files": 2,
+            "functions": 5,
+            "legacy_fallback": false,
+            "operations": 552,
+            "original_test_roots": 0,
+            "package_initializers": 0,
+            "packages": 1,
+            "schema": "go2rust-typed-ir/v1"
+          }
+        }
+      },
+      "sourceArchive": {
+        "bytes": 144148,
+        "git": "5ca62bf0b8060f3ecd570d4dd6029dd5f382b324",
+        "sha256": "3fc298b4fc593f7fc6866cacf628bccb0252a2c239d964a5e373cb51e5587aae"
+      },
+      "sourceArchiveFiles": 53,
+      "sourcePins": {
+        "LICENSE": {
+          "bytes": 1071,
+          "git": "07cffb13c363a57d469614df63f9550342380416",
+          "sha256": "6e9e9b2eba48804d5cc3835ad63993a5a7298c0efc89d30654332195737e92cb"
+        },
+        "brq_selected.go": {
+          "bytes": 2072,
+          "git": "623420a6169e3be87d3a1bbd7b53db6f03adcb7f",
+          "sha256": "93368192b03b9da6bfcf4269890ceedc522cf8b616e41ca93b53c742512eeb54"
+        },
+        "go.mod": {
+          "bytes": 43,
+          "git": "8583300f8bbf1e2d65393582d1150bd8b87ce1b1",
+          "sha256": "cc3f11e58448d1016106db464cc6c5a9e41a7e439f33f2c981ca08f176e81b8c"
+        },
+        "main.go": {
+          "bytes": 1301,
+          "git": "5153e52b7d5f85ce661d7d8d79e9826f22d958aa",
+          "sha256": "958ea949e840e891390cd4c7bdcd867c6dc941a2bf499c4e629ab6995de83370"
+        }
+      }
+    },
+    {
+      "authoredDriver": "main.go",
+      "compilerCommit": "0e1c6627da8a56832bf06d0108e95292b0aad4d2",
+      "compilerTree": "2852776a60c4cc466f5cfd29515df4e5ead61c6d",
+      "donors": {
+        "internal/vectorops/fwht_rotate.go": {
+          "git": "0678df0d6aec75f1d1e992120883147c3a068f29",
+          "selected": [
+            [
+              468,
+              488
+            ],
+            [
+              522,
+              589
+            ]
+          ],
+          "shell": "package main and exact original scalar declarations"
+        }
+      },
+      "goFree": true,
+      "linked": [
+        {
+          "binarySHA256": "a133a5111881779cec245029d8e8f047ce5a31116fc020c860f483b63577ec87",
+          "counterparts": {
+            "fwht_selected.go": "61fa0050ceef89919218bf8674a02353f92d581067f9a7de34911a34fc5a48c5",
+            "main.go": "9ba8cd7f28aa6c54cda0153eb0d78f2ae90c6b019799de3634daffcc5883affb"
+          },
+          "depInfoSHA256": "70321d1fd2e44932ab1a12be869a09363ec1df0af64d4c286ce4f78d474c4218",
+          "layout": "default",
+          "prerequisiteCount": 14,
+          "prerequisites": [
+            "neutral/generated/default/src/go/fwht_selected.rs",
+            "neutral/generated/default/src/go/main.rs",
+            "neutral/generated/default/src/go_callable.rs",
+            "neutral/generated/default/src/go_exit.rs",
+            "neutral/generated/default/src/go_fmt_scalar.rs",
+            "neutral/generated/default/src/go_interface.rs",
+            "neutral/generated/default/src/go_interface_std.rs",
+            "neutral/generated/default/src/go_map.rs",
+            "neutral/generated/default/src/go_memory.rs",
+            "neutral/generated/default/src/go_memory_types.rs",
+            "neutral/generated/default/src/go_string_range.rs",
+            "neutral/generated/default/src/ir_pkg_1_g_main.rs",
+            "neutral/generated/default/src/main.rs",
+            "neutral/generated/default/src/typed_ir_runtime.rs"
+          ],
+          "profile": "debug",
+          "status": 0
+        },
+        {
+          "binarySHA256": "63977e61a8e293806d94723754eccca033ddd95ac0be3fb74c4eaf77c285dda1",
+          "counterparts": {
+            "fwht_selected.go": "61fa0050ceef89919218bf8674a02353f92d581067f9a7de34911a34fc5a48c5",
+            "main.go": "9ba8cd7f28aa6c54cda0153eb0d78f2ae90c6b019799de3634daffcc5883affb"
+          },
+          "depInfoSHA256": "cbcfeb822f04b0eef16add3190ed89db0809ed7e494d3f23306f4e50dd171fc0",
+          "layout": "default",
+          "prerequisiteCount": 14,
+          "prerequisites": [
+            "neutral/generated/default/src/go/fwht_selected.rs",
+            "neutral/generated/default/src/go/main.rs",
+            "neutral/generated/default/src/go_callable.rs",
+            "neutral/generated/default/src/go_exit.rs",
+            "neutral/generated/default/src/go_fmt_scalar.rs",
+            "neutral/generated/default/src/go_interface.rs",
+            "neutral/generated/default/src/go_interface_std.rs",
+            "neutral/generated/default/src/go_map.rs",
+            "neutral/generated/default/src/go_memory.rs",
+            "neutral/generated/default/src/go_memory_types.rs",
+            "neutral/generated/default/src/go_string_range.rs",
+            "neutral/generated/default/src/ir_pkg_1_g_main.rs",
+            "neutral/generated/default/src/main.rs",
+            "neutral/generated/default/src/typed_ir_runtime.rs"
+          ],
+          "profile": "release",
+          "status": 0
+        },
+        {
+          "binarySHA256": "26e95fe9cc9720df55d21b2c90fef440a73cd8242b60f44450afa505fe56e965",
+          "counterparts": {
+            "fwht_selected.go": "47fca54516807b7401fd894c9366e07b98cafadc8e037a60057ebc47d135b1d1",
+            "main.go": "9384c58078018f6c91216f089de9461075fba2e3f00523ef7089db5c128077b3"
+          },
+          "depInfoSHA256": "613a237f398daa81504e110ab51009fb1126263b46d399a538db50ffe3e7411d",
+          "layout": "readable",
+          "prerequisiteCount": 14,
+          "prerequisites": [
+            "neutral/generated/readable/src/fwht_selected.rs",
+            "neutral/generated/readable/src/go/fwht_selected.rs",
+            "neutral/generated/readable/src/go/main.rs",
+            "neutral/generated/readable/src/go_callable.rs",
+            "neutral/generated/readable/src/go_exit.rs",
+            "neutral/generated/readable/src/go_fmt_scalar.rs",
+            "neutral/generated/readable/src/go_interface.rs",
+            "neutral/generated/readable/src/go_interface_std.rs",
+            "neutral/generated/readable/src/go_map.rs",
+            "neutral/generated/readable/src/go_memory.rs",
+            "neutral/generated/readable/src/go_memory_types.rs",
+            "neutral/generated/readable/src/go_string_range.rs",
+            "neutral/generated/readable/src/main.rs",
+            "neutral/generated/readable/src/typed_ir_runtime.rs"
+          ],
+          "profile": "debug",
+          "status": 0
+        },
+        {
+          "binarySHA256": "d6e2fb0ed24aa793b8b1cfac29c77a750889991fd3a051dcb8143e371f9c49e5",
+          "counterparts": {
+            "fwht_selected.go": "47fca54516807b7401fd894c9366e07b98cafadc8e037a60057ebc47d135b1d1",
+            "main.go": "9384c58078018f6c91216f089de9461075fba2e3f00523ef7089db5c128077b3"
+          },
+          "depInfoSHA256": "f446f7e92abeb6326e3887c57eb4b9ed80eb81e7f73a77697d832c39f253961a",
+          "layout": "readable",
+          "prerequisiteCount": 14,
+          "prerequisites": [
+            "neutral/generated/readable/src/fwht_selected.rs",
+            "neutral/generated/readable/src/go/fwht_selected.rs",
+            "neutral/generated/readable/src/go/main.rs",
+            "neutral/generated/readable/src/go_callable.rs",
+            "neutral/generated/readable/src/go_exit.rs",
+            "neutral/generated/readable/src/go_fmt_scalar.rs",
+            "neutral/generated/readable/src/go_interface.rs",
+            "neutral/generated/readable/src/go_interface_std.rs",
+            "neutral/generated/readable/src/go_map.rs",
+            "neutral/generated/readable/src/go_memory.rs",
+            "neutral/generated/readable/src/go_memory_types.rs",
+            "neutral/generated/readable/src/go_string_range.rs",
+            "neutral/generated/readable/src/main.rs",
+            "neutral/generated/readable/src/typed_ir_runtime.rs"
+          ],
+          "profile": "release",
+          "status": 0
+        }
+      ],
+      "name": "fwht",
+      "native": {
+        "rows": 141,
+        "status": 0,
+        "stderr": {
+          "bytes": 3721,
+          "git": "f01578ebc260d90fe845354276d16b70da7dc163",
+          "sha256": "81bc6f10f6e4c14532fa07446f2ccb3a1e8ff4b0b33447890fe6e7017a0c86f5"
+        },
+        "stdout": {
+          "bytes": 0,
+          "git": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "noLocalReplay": true,
+      "source": {
+        "default": {
+          "files": 20,
+          "roles": {
+            "fwht_selected.go": "src/go/fwht_selected.rs",
+            "main.go": "src/go/main.rs"
+          },
+          "rust": 14,
+          "status": 0,
+          "typedIR": {
+            "backend": "typed-ir",
+            "blocks": 90,
+            "closure_bodies": 0,
+            "concrete_instances": 3,
+            "declared_functions": 3,
+            "files": 2,
+            "functions": 3,
+            "legacy_fallback": false,
+            "operations": 806,
+            "original_test_roots": 0,
+            "package_initializers": 0,
+            "packages": 1,
+            "schema": "go2rust-typed-ir/v1"
+          }
+        },
+        "readable": {
+          "files": 20,
+          "roles": {
+            "fwht_selected.go": "src/go/fwht_selected.rs",
+            "main.go": "src/go/main.rs"
+          },
+          "rust": 14,
+          "status": 0,
+          "typedIR": {
+            "backend": "typed-ir",
+            "blocks": 90,
+            "closure_bodies": 0,
+            "concrete_instances": 3,
+            "declared_functions": 3,
+            "files": 2,
+            "functions": 3,
+            "legacy_fallback": false,
+            "operations": 806,
+            "original_test_roots": 0,
+            "package_initializers": 0,
+            "packages": 1,
+            "schema": "go2rust-typed-ir/v1"
+          }
+        }
+      },
+      "sourceArchive": {
+        "bytes": 146549,
+        "git": "ccbf04fd60e7228cb8d33bd31da68f47c47d453a",
+        "sha256": "d692324068c2c720328857d6b4ab1a7a53e538afd34ac988c77d2df5ab65a643"
+      },
+      "sourceArchiveFiles": 49,
+      "sourcePins": {
+        "LICENSE": {
+          "bytes": 1071,
+          "git": "07cffb13c363a57d469614df63f9550342380416",
+          "sha256": "6e9e9b2eba48804d5cc3835ad63993a5a7298c0efc89d30654332195737e92cb"
+        },
+        "fwht_selected.go": {
+          "bytes": 2066,
+          "git": "8ee84c8138eea1aacb482772a160e56ba05d336a",
+          "sha256": "601027c4b68e9bb2ea4a63e709bc84ff94bc59836a734c059dde97d9840d6f8b"
+        },
+        "go.mod": {
+          "bytes": 44,
+          "git": "48d6ea33110cafef5bae3e5d2c1772239ee81eac",
+          "sha256": "64d7fa67126fdb5d24ad729d13177e90273e54a53ffa7de68948f99997f5cdb2"
+        },
+        "main.go": {
+          "bytes": 1071,
+          "git": "0ec3b404911ebb48faa558464ad92413ecce6bbc",
+          "sha256": "c869d1eef3457805c73bce186db7a506cf62a68c837eec7278185e8165a58f14"
+        }
+      }
+    }
+  ],
+  "scope": "Historical selected original scalar TreeDB BRQ weighted bit-plane and FWHT finite power-of-two butterfly only. No whole vectorops, SIMD/dispatch, error or stress coverage. These receipts were independently physically checked; fresh hosted source-first parity is separate.",
+  "upstream": {
+    "commit": "aaa0cb37b027b9ab7d8d1cc6106a349b8e8f8a30",
+    "repo": "tree-db/treedb",
+    "tree": "22990a8287040901376840e01200799d6416ad04"
+  }
+}

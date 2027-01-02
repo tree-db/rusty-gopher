@@ -1,0 +1,5 @@
+package main
+
+import "example.invalid/treedb-pco-latent/pco"
+
+func main(){pco.Exercise()}

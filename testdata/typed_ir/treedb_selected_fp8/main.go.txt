@@ -1,0 +1,49 @@
+package main
+
+import "math"
+
+func main() {
+    for i := 0; i < 256; i++ {
+        if i == 127 || i == 255 { continue }
+        code := byte(i)
+        value := fp8E4M3ToFloat32One(code)
+        println(i, math.Float32bits(value), float32ToFP8E4M3One(value))
+    }
+    for _, original := range []uint32{
+        0x00000000,
+        0x80000000,
+        0x00000001,
+        0x80000001,
+        0x3a7fffff,
+        0x3a800000,
+        0x3a800001,
+        0xba800000,
+        0x3ac00000,
+        0x3b000000,
+        0x3b400000,
+        0x3b800000,
+        0x3c600000,
+        0x3c700000,
+        0x3c800000,
+        0xbc700000,
+        0x3f800000,
+        0x3f880000,
+        0x3f900000,
+        0x3f980000,
+        0xbf880000,
+        0xbf980000,
+        0x43700000,
+        0x43780000,
+        0x43800000,
+        0x43d80000,
+        0x43e00000,
+        0x43e80000,
+        0x44000000,
+        0xc4000000,
+        0x7f7fffff,
+        0xff7fffff,
+    } {
+        code := float32ToFP8E4M3One(math.Float32frombits(original))
+        println(original, code, math.Float32bits(fp8E4M3ToFloat32One(code)))
+    }
+}

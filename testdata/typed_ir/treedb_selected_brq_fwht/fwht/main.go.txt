@@ -1,0 +1,32 @@
+package main
+
+func main() {
+    for _, n := range []int{1,2,4,8,16,32,64} {
+        a := make([]float32,n+2)
+        b := make([]float64,n+2)
+        a[0],a[n+1] = -123,456
+        b[0],b[n+1] = -123,456
+        for i:=0;i<n;i++ {
+            x := (i*7+3)%17-8
+            a[i+1]=float32(x)/4
+            b[i+1]=float64(x)/4
+        }
+        x,y := a[1:n+1],b[1:n+1]
+        fwhtInPlaceFloat32(x)
+        fwhtInPlaceFloat64(y)
+        println("shape",n,len(x),len(y),a[0]==-123&&a[n+1]==456&&b[0]==-123&&b[n+1]==456)
+        for i:=0;i<n;i++ {
+            u,v:=int64(x[i]*4),int64(y[i]*4)
+            println("lane",n,i,u,v,x[i]*4==float32(u),y[i]*4==float64(v))
+        }
+        fwhtInPlaceFloat32(x)
+        fwhtInPlaceFloat64(y)
+        exact32,exact64:=true,true
+        for i:=0;i<n;i++ {
+            original := (i*7+3)%17-8
+            exact32 = exact32 && a[i+1]==float32(original*n)/4
+            exact64 = exact64 && b[i+1]==float64(original*n)/4
+        }
+        println("inverse",n,exact32,exact64,a[0]==-123&&a[n+1]==456&&b[0]==-123&&b[n+1]==456)
+    }
+}

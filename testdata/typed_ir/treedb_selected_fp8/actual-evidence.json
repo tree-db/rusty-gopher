@@ -1,0 +1,296 @@
+{
+  "archive": {
+    "bytes": 140493,
+    "git": "e3f8b2dcbaad7b715fdf0924eb4f6510bf6cbf64",
+    "sha256": "4c60b40ea25d4052d133c1fef04726a480616cc9897fe0526adfc7bffd3faec2"
+  },
+  "compiler": {
+    "binary": [
+      70218920,
+      "08027c1951c4f8d722ee871fa1f6b6b15667113afef892610063709eae2cd524"
+    ],
+    "commit": "0d31e47eaf9541fb59f0f944faf450c8da1cff15",
+    "tree": "ba78bfc68a0017573423749f8e7b08518f2b9c78"
+  },
+  "historicalInverse": true,
+  "linked": {
+    "default/debug": {
+      "actualNormalizedDepInfo": [
+        "src/go/fp8_selected.rs",
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/ir_pkg_1_g_main.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "cargoLogLine": {
+        "bytes": 170,
+        "git": "66242035955c90fd9b44485a8525a7d938c531d4",
+        "sha256": "bbbd3375da2a3688b9a53113b1841c41263c5a58fb3e59d3c24b7010eff85a7a"
+      },
+      "cargoStatus": 0,
+      "counterparts": {
+        "fp8_selected.go": {
+          "bytes": 17529,
+          "git": "7986cf28cab7a7af3f5e0177ce4e177dfad2615e",
+          "sha256": "043bf6fdd5183d657564bdda049a20635c149bc09f36c0f6ae6258aab1ae89e7"
+        },
+        "main.go": {
+          "bytes": 7495,
+          "git": "fdee21c8eab9ed8441aa8d5af1b95121c9ae408a",
+          "sha256": "3439deb1baa1ef9e1f3c0d4ca8d980d8e7255b4b8130079d67867fb035d04bba"
+        }
+      },
+      "linkedLogLine": {
+        "bytes": 649,
+        "git": "b51a7e858f8fea4f1c43eb8c109d6a4275777ea5",
+        "sha256": "f0e91b7156bab7930ba09edb0ef4b3dac64e808b0cb5fa9da434aef10af6c895"
+      },
+      "linkedStatus": 0,
+      "nativeStderr": [
+        5333,
+        "9bcca7eb987d878d9f174d9b0e5021bbdf0718040fc53a409cde44d5f86e47e1",
+        "6e3dcfa80dc31a7f4e016675413d0bfda0c054a0"
+      ],
+      "platformOnly": true
+    },
+    "default/release": {
+      "actualNormalizedDepInfo": [
+        "src/go/fp8_selected.rs",
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/ir_pkg_1_g_main.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "cargoLogLine": {
+        "bytes": 172,
+        "git": "671c5837f709de2995d218ecf33d33fa5d9709d5",
+        "sha256": "43d3eb9faf77a4391d3d8d53720472bafac004d4b1f10439c959fa0a7c32e367"
+      },
+      "cargoStatus": 0,
+      "counterparts": {
+        "fp8_selected.go": {
+          "bytes": 17529,
+          "git": "7986cf28cab7a7af3f5e0177ce4e177dfad2615e",
+          "sha256": "043bf6fdd5183d657564bdda049a20635c149bc09f36c0f6ae6258aab1ae89e7"
+        },
+        "main.go": {
+          "bytes": 7495,
+          "git": "fdee21c8eab9ed8441aa8d5af1b95121c9ae408a",
+          "sha256": "3439deb1baa1ef9e1f3c0d4ca8d980d8e7255b4b8130079d67867fb035d04bba"
+        }
+      },
+      "linkedLogLine": {
+        "bytes": 651,
+        "git": "01d2077b743af37722c4226de1229457ae103111",
+        "sha256": "d028d09086340e705748f397bd600c80bd517b823cf8a860fc7cd97416c80d0c"
+      },
+      "linkedStatus": 0,
+      "nativeStderr": [
+        5333,
+        "9bcca7eb987d878d9f174d9b0e5021bbdf0718040fc53a409cde44d5f86e47e1",
+        "6e3dcfa80dc31a7f4e016675413d0bfda0c054a0"
+      ],
+      "platformOnly": true
+    },
+    "readable/debug": {
+      "actualNormalizedDepInfo": [
+        "src/go/fp8_selected.rs",
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/main.rs",
+        "src/treedb_fp8_selected.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "cargoLogLine": {
+        "bytes": 171,
+        "git": "fe7990cd47d38afb1aa38424bb6cac41dd8d4947",
+        "sha256": "31c14db768de98e061ac7d1d897dc932ad603c9ace23338f1bfb332520376a82"
+      },
+      "cargoStatus": 0,
+      "counterparts": {
+        "fp8_selected.go": {
+          "bytes": 16707,
+          "git": "2f66d3ae8ab325367a8bd9a7e06d0d03ca6bd292",
+          "sha256": "74e1fdfab4d0b56b40edf908b42972071c9050911eddc9e0aa169eca966b06af"
+        },
+        "main.go": {
+          "bytes": 7320,
+          "git": "b1d30b25974ef6a6f433bd989a17fec8c1ad37e6",
+          "sha256": "bc20a5b7679caf8835397ef129f8d93c8ffc84a2f9a8541a36813ef138d46deb"
+        }
+      },
+      "linkedLogLine": {
+        "bytes": 650,
+        "git": "8e686ca8d5a90f43bea4d8675ff9a905050a0a38",
+        "sha256": "40cc4bba1a0b42f63b31ff16e3c0d3db8072f02bd17e156b8efcd85b8ce60f50"
+      },
+      "linkedStatus": 0,
+      "nativeStderr": [
+        5333,
+        "9bcca7eb987d878d9f174d9b0e5021bbdf0718040fc53a409cde44d5f86e47e1",
+        "6e3dcfa80dc31a7f4e016675413d0bfda0c054a0"
+      ],
+      "platformOnly": true
+    },
+    "readable/release": {
+      "actualNormalizedDepInfo": [
+        "src/go/fp8_selected.rs",
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/main.rs",
+        "src/treedb_fp8_selected.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "cargoLogLine": {
+        "bytes": 173,
+        "git": "31456cbe7dc8d358a6becd3c85463be698828148",
+        "sha256": "955ade819ecd82bd64b152ab533708edce5115bf96167fa701787d96c5431c6b"
+      },
+      "cargoStatus": 0,
+      "counterparts": {
+        "fp8_selected.go": {
+          "bytes": 16707,
+          "git": "2f66d3ae8ab325367a8bd9a7e06d0d03ca6bd292",
+          "sha256": "74e1fdfab4d0b56b40edf908b42972071c9050911eddc9e0aa169eca966b06af"
+        },
+        "main.go": {
+          "bytes": 7320,
+          "git": "b1d30b25974ef6a6f433bd989a17fec8c1ad37e6",
+          "sha256": "bc20a5b7679caf8835397ef129f8d93c8ffc84a2f9a8541a36813ef138d46deb"
+        }
+      },
+      "linkedLogLine": {
+        "bytes": 652,
+        "git": "d578c89c0fe0d729c7e765cee909ff0053498f61",
+        "sha256": "12e419f7219f9a5e81e49f2c79b02af8c7e5b7c279e81fc00b18ae51e1ba8352"
+      },
+      "linkedStatus": 0,
+      "nativeStderr": [
+        5333,
+        "9bcca7eb987d878d9f174d9b0e5021bbdf0718040fc53a409cde44d5f86e47e1",
+        "6e3dcfa80dc31a7f4e016675413d0bfda0c054a0"
+      ],
+      "platformOnly": true
+    }
+  },
+  "native": {
+    "neutral": {
+      "binary": [
+        1823131,
+        "784f66d42911a4cb4e123c037c0e9b159799c0a83658fa25eadbb250f56e96cc"
+      ],
+      "predicted_match": true,
+      "prediction_scope": "status0/stdout0/286 rows/5333 bytes predicted; actual native bytes retained",
+      "status": 0,
+      "stderr": [
+        5333,
+        "9bcca7eb987d878d9f174d9b0e5021bbdf0718040fc53a409cde44d5f86e47e1"
+      ],
+      "stdout": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ]
+    }
+  },
+  "prebuildHarnessStop": "Original retained-only first prebuild failed before Cargo due stale copied bitpack counterpart name; exact sole corrected path and first four successful builds/run afterward, no native/source replay.",
+  "scope": "Historical selected immutable TreeDB scalar FP8 E4M3 only: exact original two declaration bodies and authored ordinary finite driver, all254 finite codes and32 finite binary32 boundaries; no NaN/inf/SIMD/LUT or whole package claim. Actual source-first archive immutable native/source/linked evidence measured on historical0d31; fresh regression test not invoked when packet prepared.",
+  "source": {
+    "default": {
+      "accepted": true,
+      "roles": {
+        "fp8_selected.go": "src/go/fp8_selected.rs",
+        "main.go": "src/go/main.rs"
+      },
+      "rust_files": 14,
+      "status": 0,
+      "typed_ir": {
+        "backend": "typed-ir",
+        "blocks": 83,
+        "closure_bodies": 0,
+        "concrete_instances": 3,
+        "declared_functions": 3,
+        "files": 2,
+        "functions": 3,
+        "legacy_fallback": false,
+        "operations": 391,
+        "original_test_roots": 0,
+        "package_initializers": 0,
+        "packages": 1,
+        "schema": "go2rust-typed-ir/v1"
+      }
+    },
+    "readable": {
+      "accepted": true,
+      "roles": {
+        "fp8_selected.go": "src/go/fp8_selected.rs",
+        "main.go": "src/go/main.rs"
+      },
+      "rust_files": 14,
+      "status": 0,
+      "typed_ir": {
+        "backend": "typed-ir",
+        "blocks": 83,
+        "closure_bodies": 0,
+        "concrete_instances": 3,
+        "declared_functions": 3,
+        "files": 2,
+        "functions": 3,
+        "legacy_fallback": false,
+        "operations": 391,
+        "original_test_roots": 0,
+        "package_initializers": 0,
+        "packages": 1,
+        "schema": "go2rust-typed-ir/v1"
+      }
+    }
+  },
+  "sourceReceipt": {
+    "bytes": 13727,
+    "git": "1e4ad73666fbbd2c129772d218d87d8a7e488acc",
+    "sha256": "ef916644eb208d892a67c0c019eff5a7fe6df4ce30a4569101d0fbdc596d6512"
+  },
+  "upstream": {
+    "blob": "476a9bc2c87aa6b2aa675392b3a192d8d8ddb850",
+    "commit": "ace46b9304665be7961dcce344bb19eb213fd860",
+    "path": "internal/vectorops/fp8.go",
+    "selectedLines": [
+      42,
+      124
+    ],
+    "sourceSHA256": "96c758dab72343f05a6f30a1c0dc86d7688566f1e71ca69e0345ee088ffa98f3"
+  }
+}
