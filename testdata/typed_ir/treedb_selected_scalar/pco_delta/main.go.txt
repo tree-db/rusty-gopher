@@ -1,0 +1,36 @@
+package main
+
+func exercise(width uint8, order uint8, input []uint64) {
+    work := make([]uint64, len(input))
+    encoded := make([]uint64, len(input))
+    copy(work, input)
+    seeds := encodeDeltaForWidth(work, order, width)
+    copy(encoded, work)
+    decodeDeltaForWidth(work, seeds, order, width)
+    println("seed", width, order, seeds[0], seeds[1], seeds[2])
+    for i := range work {
+        println("row", width, order, i, input[i], encoded[i], work[i], work[i] == input[i])
+    }
+}
+
+func main() {
+    a := []uint64{100, 109, 120, 133, 148, 165, 184, 205, 228, 253, 280, 309}
+    b := []uint64{99999999880, 99999999871, 99999999860, 99999999847, 99999999832, 99999999815, 99999999796, 99999999775, 99999999752, 99999999727, 99999999700, 99999999671}
+    for o := uint8(1); o <= 3; o++ {
+        exercise(32, o, a)
+        exercise(64, o, b)
+    }
+    exercise(32, chooseDeltaOrderForWidth(a, 32), a)
+    exercise(64, chooseDeltaOrderForWidth(b, 64), b)
+    c := []uint32{100, 109, 120, 133, 148, 165, 184, 205, 228, 253, 280, 309}
+    x := make([]uint32, len(c))
+    y := make([]uint32, len(c))
+    copy(x, c)
+    seeds := encodeDelta32(x, 2)
+    copy(y, x)
+    decodeDelta32(x, seeds, 2)
+    println("seed32", seeds[0], seeds[1], seeds[2])
+    for i := range x {
+        println("row32", i, c[i], y[i], x[i], x[i] == c[i])
+    }
+}

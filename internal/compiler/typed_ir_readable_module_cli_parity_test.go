@@ -49,6 +49,7 @@ type typedIRReadableNamingParityFixture struct{
  aliases map[string]string
  packages map[string]string
  expectedStderr string
+ expectedStderrAlternatives [2]string // two complete distinct goldens for a fresh ordinary successful native run only
  expectedExit int // ordinary success (zero default) or canonical fatal (2)
  canonicalRecover bool // exact separately declared ordinary recovery runtime asset
  canonicalStockFmt bool // existing fresh formatter command with independently authenticated stock iter startup
@@ -57,6 +58,23 @@ type typedIRReadableNamingParityFixture struct{
  expectedSourceRefusal *typedIRReadableNamingSourceRefusal // exact source-only regression, never native/Rust
  retainedNative *typedIRReadableRetainedNativeObservation
  verifySources func(*testing.T,func(string,string)[]byte,string,string)
+}
+
+// A two-golden fixture observes the actual qualified native stream once.
+// Both complete goldens are fixed; unrelated existing fixture contracts
+// remain exactly single-golden. Linked runs still match the actual native.
+func (fixture typedIRReadableNamingParityFixture) nativeStderrContractValid() bool {
+ alternatives:=fixture.expectedStderrAlternatives
+ if alternatives==([2]string{}) {return true}
+ return alternatives[0]!=""&&alternatives[1]!=""&&alternatives[0]!=alternatives[1]&&
+  fixture.expectedStderr==""&&fixture.expectedExit==0&&fixture.retainedNative==nil&&fixture.expectedSourceRefusal==nil&&
+  !fixture.canonicalRecover&&!fixture.canonicalStockFmt&&!fixture.canonicalStockIterStartup&&!fixture.canonicalNativeNoInline
+}
+func (fixture typedIRReadableNamingParityFixture) matchesNativeStderr(got string) bool {
+ if !fixture.nativeStderrContractValid(){return false}
+ alternatives:=fixture.expectedStderrAlternatives
+ if alternatives==([2]string{}){return got==fixture.expectedStderr}
+ return got==alternatives[0]||got==alternatives[1]
 }
 
 // A known actual source-first compiler boundary. Exact checked source and
@@ -232,6 +250,7 @@ func sequence(yield func(int)bool){
 
 func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableNamingParityFixture){
  t.Helper()
+ if !fixture.nativeStderrContractValid(){t.Fatal("different exact native stderr alternative contract")}
  if fixture.expectedExit!=0&&fixture.expectedExit!=2{t.Fatal("different ordinary runtime exit contract")}
  if fixture.canonicalStockFmt&&fixture.canonicalStockIterStartup{t.Fatal("duplicate fresh stock iter startup qualification contract")}
  canonicalStockIterStartup:=fixture.canonicalStockFmt||fixture.canonicalStockIterStartup
@@ -475,7 +494,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
   if info,err:=os.Lstat(native);err!=nil||!info.Mode().IsRegular(){t.Fatal("missing actual freshly linked native")}
   checkRunIsolation()
   nativeOut,nativeErr=run("fresh native Go command",empty,runEnv,fixture.expectedExit,10*time.Second,native)
-  if len(nativeOut)!=0||string(nativeErr)!=fixture.expectedStderr{t.Fatalf("unexpected exact native streams %q %q",nativeOut,nativeErr)}
+  if len(nativeOut)!=0||!fixture.matchesNativeStderr(string(nativeErr)){t.Fatalf("unexpected exact native streams %q %q",nativeOut,nativeErr)}
  }
  for _,crate:=range []string{plain,readable}{
   // Inspect the entire physical generated crate before Cargo sees it.

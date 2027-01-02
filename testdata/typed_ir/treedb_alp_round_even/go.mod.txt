@@ -1,0 +1,3 @@
+module example.invalid/treedb-alp-finite
+
+go 1.26.3
