@@ -169,21 +169,13 @@ func(r *typedIRRecursiveCallablePlan)call(f *IRFunction,i IRInstr)bool{
 // arbitrary value with its signature and source span. Join its exact
 // checker object, instance slot, place and unique producing load.
 func(r *typedIRRecursiveCallablePlan)localCallableSample(f *IRFunction,id IRValueID,source *Package,ident *ast.Ident)bool{
-    p,b:=r.program,r.bindings
-    if source==nil||source.Info==nil||ident==nil||id==0||int(id)>=len(f.Values){return false}
+    p:=r.program
+    if f==nil||source==nil||source.Info==nil||ident==nil||id==0||int(id)>=len(f.Values){return false}
     v:=f.Values[id]
     obj,ok:=source.Info.Uses[ident].(*types.Var)
-    if !ok||obj==nil||v.ID!=id||v.Span!=p.SpanNode(ident)||!types.Identical(obj.Type(),typedIRRecursiveCallableType(p,v.Type)){return false}
-    slot:=b.locals[f.Instance][obj]
-    if slot==0||int(slot)>=len(p.Symbols){return false}
-    sym:=p.Symbols[slot]
-    if sym.ID!=slot||sym.Object!=obj||sym.Kind!=IRSymbolVar||sym.Global||sym.External||sym.Package!=f.Package||sym.Type!=v.Type{return false}
-    count:=0
-    for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals}{
-        n:=0;for _,s:=range group{if s==slot{n++}}
-        if n>1{return false};count+=n
-    }
-    if count==0{return false}
+    if !ok||obj==nil||v.ID!=id||v.Span!=p.SpanNode(ident){return false}
+    slot,ok:=r.localCallableSlot(f,source,obj)
+    if !ok||p.Symbols[slot].Type!=v.Type{return false}
     var producer IRInstr
     producers:=0
     for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{for _,result:=range op.Results{
@@ -436,7 +428,7 @@ func(r *typedIRRecursiveCallablePlan)convert(f *IRFunction,i IRInstr)bool{
     if a==nil||z==nil||!types.Identical(a.Underlying(),z.Underlying()){return false}
     if !types.AssignableTo(a,z)&&!types.ConvertibleTo(a,z){return false}
     expr,source,_,ok:=typedIRWorkerLocalSource(r.bindings,f,i.Span,func(e ast.Expr)bool{return true})
-    if !ok||source==nil||source.Info==nil{return r.valueSpecConvert(f,i,a,z)||r.returnConvert(f,i,a,z)}
+    if !ok||source==nil||source.Info==nil{return r.valueSpecConvert(f,i,a,z)||r.returnConvert(f,i,a,z)||r.assignmentConvert(f,i,a,z)}
     if call,yes:=expr.(*ast.CallExpr);yes&&source.Info.Types[call.Fun].IsType(){
         return len(call.Args)==1&&types.Identical(source.Info.TypeOf(call),z)&&
             types.Identical(source.Info.TypeOf(call.Args[0]),a)&&f.Values[i.Inputs[0]].Span==p.SpanNode(call.Args[0])&&
@@ -977,7 +969,7 @@ func prepareTypedIRRecursiveCallables(p *IRProgram,b *typedIRInstanceBindings)(*
     members,reachable:=typedIRRecursiveCallableRootProjection(p,b,members);if len(members)==0{return nil,nil}
     fail:=func()(*typedIRRecursiveCallablePlan,error){return nil,fmt.Errorf("recursive named callable requires exact ordinary direct nominal SCC profile")}
     if b==nil||b.Program!=p||b.Graph==nil||p.Entry==0||len(p.TestRoots)!=0||p.archiveSource!=nil||p.manualPlan!=nil||
-        p.ownedV7!=nil||p.IntBits!=64||p.GoSizes==nil||!typedIRChannelOrdinaryOwnership(p)||p.Compiler==nil||(p.Compiler.typedIRReadableLocals||p.Compiler.typedIRReadableModules){return fail()}
+        p.ownedV7!=nil||p.IntBits!=64||p.GoSizes==nil||!typedIRChannelOrdinaryOwnership(p)||p.Compiler==nil{return fail()}
     if len(members)>32{return fail()}
     for _,pkg:=range p.Packages[1:]{if pkg.Source==nil||pkg.Source.Type==nil||len(pkg.Source.Type.Imports())!=0{return fail()}}
     r:=&typedIRRecursiveCallablePlan{p,b,members,map[IRTypeID]bool{}}
@@ -998,11 +990,17 @@ func prepareTypedIRRecursiveCallables(p *IRProgram,b *typedIRInstanceBindings)(*
         for _,field:=range row.Fields{if !r.leaf(field.Type){return fail()}}
     }
     for _,sym:=range p.Symbols[1:]{if r.related[sym.Type]&&sym.Kind==IRSymbolVar&&(sym.Global||sym.External){return fail()}}
+    needFormation,formed:=map[IRClosureID]bool{},map[IRClosureID]int{}
     for _,f:=range p.Functions{
         if f==nil||f.ManualAdapter!=0||f.localResource!=nil{return fail()}
-        if r.related[f.Signature]&&(f.Receiver!=0||f.Closure!=0||f.InitOwner||len(f.Captures)!=0||f.RangeDeferOwner!=0){return fail()}
-        for _,id:=range append(append([]IRSymbolID(nil),f.Captures...),f.CapturedCells...){
-            if id==0||int(id)>=len(p.Symbols)||r.related[p.Symbols[id].Type]{return fail()}
+        if r.related[f.Signature]&&(f.Receiver!=0||f.InitOwner||f.RangeDeferOwner!=0||f.Closure==0&&len(f.Captures)!=0){return fail()}
+        if !r.relatedCaptureFrame(f){return fail()}
+        relatedClosure:=r.related[f.Signature]
+        for _,id:=range f.Captures{if id==0||int(id)>=len(p.Symbols){return fail()};relatedClosure=relatedClosure||r.related[p.Symbols[id].Type]}
+        if f.Closure!=0&&relatedClosure{
+            if !r.literalFrame(f)||!r.signature(f.Signature)||needFormation[f.Closure]{return fail()}
+            for _,id:=range f.Captures{if !r.leaf(p.Symbols[id].Type){return fail()}}
+            needFormation[f.Closure]=true
         }
         for _,pl:=range f.Places[1:]{if r.related[pl.Type]&&pl.Kind!=IRPlaceSymbol&&pl.Kind!=IRPlaceBlank{return fail()}}
         for _,block:=range f.Blocks[1:]{
@@ -1016,7 +1014,12 @@ func prepareTypedIRRecursiveCallables(p *IRProgram,b *typedIRInstanceBindings)(*
                 if i.Symbol!=0{if int(i.Symbol)>=len(p.Symbols){return fail()};related=related||r.related[p.Symbols[i.Symbol].Type]}
                 if !related{continue}
                 switch i.Op{
-                case IRDeclare,IRZero,IRLoad,IRStore,IRTuple,IRExtract,IRIsNil:
+                case IRDeclare,IRZero,IRStore,IRTuple,IRExtract,IRIsNil:
+                case IRLoad:if !r.relatedCapturedLoad(f,i){return fail()}
+                case IRMakeClosure:
+                    target,_,err:=typedIRWorkerLocalClosure(b,f,i)
+                    if err!=nil||target==nil||!r.literalFrame(target)||!r.signature(i.Type)||!typedIRWorkerLocalCells(b,f){return fail()}
+                    formed[i.Closure]++
                 case IRFuncRef:if _,_,err:=typedIRWorkerLocalFuncRef(b,f,i);err!=nil{return fail()}
                 case IRConvert:if !r.convert(f,i){return fail()}
                 case IRCall:if !r.call(f,i){return fail()}
@@ -1025,6 +1028,9 @@ func prepareTypedIRRecursiveCallables(p *IRProgram,b *typedIRInstanceBindings)(*
             }
         }
     }
+    if len(formed)!=len(needFormation){return fail()}
+    for id:=range needFormation{if formed[id]!=1{return fail()}}
+    if (p.Compiler.typedIRReadableLocals||p.Compiler.typedIRReadableModules)&&!r.readableLayoutOwnership(){return fail()}
     return r,nil
 }
 func(e irRustEmitter) recursiveCallableMember(id IRTypeID)bool{

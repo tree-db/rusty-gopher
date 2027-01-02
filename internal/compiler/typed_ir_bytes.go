@@ -257,6 +257,7 @@ type typedIRBytesProvider struct {
     owners map[*types.Package]bool
     profile *typedIRBytesSourceProfile
     searchSource *typedIRBytesSearchSourceProfile
+    buffer *typedIRBytesBuffer
 }
 
 func(q *typedIRBytesProvider) symbol(id IRSymbolID)types.Object{
@@ -310,6 +311,7 @@ func(q *typedIRBytesProvider) checkCall(f *IRFunction,i IRInstr)(typedIRBytesOpe
 // registers child types, so an actual stock named type is visible even
 // inside a pointer, slice or record.
 func(q *typedIRBytesProvider) rejectsStockType(t types.Type)bool{
+    if q.buffer.allows(t){return false}
     switch x:=t.(type){
     case *types.Named:return x.Obj()!=nil&&x.Obj().Pkg()==q.stock
     case *types.Alias:return x.Obj()!=nil&&x.Obj().Pkg()==q.stock
@@ -318,6 +320,10 @@ func(q *typedIRBytesProvider) rejectsStockType(t types.Type)bool{
 }
 
 func prepareTypedIRBytesProvider(p *IRProgram,profile *typedIRBytesSourceProfile)(*typedIRBytesProvider,error){
+    return prepareTypedIRBytesProviderWithBuffer(p,profile,nil)
+}
+
+func prepareTypedIRBytesProviderWithBuffer(p *IRProgram,profile *typedIRBytesSourceProfile,b *typedIRInstanceBindings)(*typedIRBytesProvider,error){
     if p==nil||len(p.Packages)==0{return nil,fmt.Errorf("missing typed IR program")}
     q:=&typedIRBytesProvider{program:p,profile:profile,owners:map[*types.Package]bool{}}
     imported:=map[*types.Package]bool{}
@@ -334,6 +340,8 @@ func prepareTypedIRBytesProvider(p *IRProgram,profile *typedIRBytesSourceProfile
     if profile==nil||profile.dir==""||profile.bytealgDir==""||p.IntBits!=64{
         return nil,fmt.Errorf("bytes comparison needs the verified Go source and linux/amd64 int width")
     }
+    var err error
+    q.buffer,err=q.prepareLocalBuffer(b);if err!=nil{return nil,err}
     for _,t:=range p.Types[1:]{
         if q.rejectsStockType(t.Go){return nil,fmt.Errorf("native bytes comparison does not own stock named storage type")}
     }
@@ -357,7 +365,9 @@ func prepareTypedIRBytesProvider(p *IRProgram,profile *typedIRBytesSourceProfile
                 if err!=nil{return nil,err}
                 q.searchSource=receipt
             }
-            if _,err:=q.checkCall(f,i);err!=nil{return nil,err}
+            if q.buffer.method(obj){
+                if _,err:=q.buffer.checkedMethod(f,i);err!=nil{return nil,err}
+            }else if _,err:=q.checkCall(f,i);err!=nil{return nil,err}
             q.owners[source.Type]=true
         }}
     }
@@ -384,6 +394,7 @@ func(q *typedIRBytesProvider) instruction(e irRustEmitter,i IRInstr)(string,bool
     if source==nil||!q.ownsStandardImport(source.Type,obj.Pkg()){
         return "",true,irUnsupported(i.Span,"bytes comparison has no actual initialized provider owner")
     }
+    if q.buffer.method(obj){code,err:=q.buffer.instruction(e,i);return code,true,err}
     op,err:=q.checkCall(e.fn,i)
     if err!=nil{return "",true,err}
     for operand,v:=range i.Inputs{

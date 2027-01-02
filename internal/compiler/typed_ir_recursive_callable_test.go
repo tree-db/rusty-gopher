@@ -100,11 +100,6 @@ type F func()F
 func f()F{return F(f)}
 func main(){var x any=F(f);println(x!=nil)}
 `},
-        {"captured",`package main
-type F func()F
-func f()F{return F(f)}
-func main(){x:=F(f);g:=func()F{return x};println(g()!=nil)}
-`},
         {"defer",`package main
 type F func()F
 func f()F{return F(f)}

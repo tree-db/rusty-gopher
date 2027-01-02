@@ -1,0 +1,18 @@
+package typedcolumn
+
+import "fmt"
+
+const (
+	DefaultRowsPerGranule = 8192
+	maxGranuleDecodeRows  = 1 << 20
+)
+
+func validateGranuleDecodeRows(rows int) error {
+	if rows < 0 {
+		return fmt.Errorf("typedcolumn: negative rows=%d", rows)
+	}
+	if rows > maxGranuleDecodeRows {
+		return fmt.Errorf("typedcolumn: rows=%d exceed cap %d", rows, maxGranuleDecodeRows)
+	}
+	return nil
+}

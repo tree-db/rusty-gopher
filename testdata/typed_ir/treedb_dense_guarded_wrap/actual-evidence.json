@@ -1,0 +1,214 @@
+{
+  "scope": "Selected exact original TreeDB dense float32 and uint32 ordinary valid encoders/decoders. Authored driver only valid finite rows, existing ordinary typed-IR CLI in both layouts; neither full package nor dormant error branch qualification.",
+  "upstream": {
+    "repo": "tree-db/treedb",
+    "ref": "112c58b1709cd9426c2b5988430607a0d2206e4b",
+    "files": [
+      {
+        "path": "internal/typedcolumn/dense.go",
+        "pin": [
+          25369,
+          "6235aa6b18105e6018057f8af5f48cadd8dd6962d0fd1f0318950742d4c9d6e5"
+        ],
+        "git": "d225167214365a4289376c735b7ca6348c824798",
+        "exactLineSpans": [
+          [
+            244,
+            310
+          ]
+        ]
+      },
+      {
+        "path": "internal/typedcolumn/scalar_float.go",
+        "pin": [
+          5796,
+          "9ae526c6a284d60a0e6380789f8789e5a8bcadb7cf2a787b2c2b6e705202da7f"
+        ],
+        "git": "0ed59f8c0a679eecd1176c8fec277877483e02e6",
+        "exactLineSpans": [
+          [
+            135,
+            144
+          ]
+        ]
+      },
+      {
+        "path": "internal/typedcolumn/fixed_width.go",
+        "pin": [
+          3439,
+          "d9d3a034e13a3ad03afb5acca52053b48d14eb3b1a258a3a05cf1f3de90b549a"
+        ],
+        "git": "d1690523b268090136457e57a47c7b50faf255e2",
+        "exactLineSpans": [
+          [
+            1,
+            7
+          ],
+          [
+            13,
+            15
+          ],
+          [
+            32,
+            41
+          ],
+          [
+            76,
+            78
+          ],
+          [
+            84,
+            86
+          ],
+          [
+            92,
+            94
+          ],
+          [
+            100,
+            109
+          ],
+          [
+            128,
+            133
+          ]
+        ]
+      },
+      {
+        "path": "internal/typedcolumn/granule.go",
+        "pin": [
+          48870,
+          "70c4367ced188fff5a89286a6b21e98add6ae2150a64be1e04f3b7c3e315ee45"
+        ],
+        "git": "75e8a5e20569ac6aa6a1f324042f921f12042498",
+        "exactLineSpans": [
+          [
+            21,
+            24
+          ],
+          [
+            1126,
+            1134
+          ]
+        ]
+      },
+      {
+        "path": "internal/typedcolumn/part_image_decode.go",
+        "pin": [
+          252105,
+          "ecc43f9ff02f35ea65563ab814f9692e65bc220f13764bcaaea31064b502e3fb"
+        ],
+        "git": "0402be5c6468f8f40478fe03bbbb5809d113944a",
+        "exactLineSpans": [
+          [
+            1167,
+            1175
+          ]
+        ]
+      }
+    ],
+    "license": {
+      "path": "LICENSE",
+      "pin": [
+        1071,
+        "6e9e9b2eba48804d5cc3835ad63993a5a7298c0efc89d30654332195737e92cb"
+      ],
+      "git": "07cffb13c363a57d469614df63f9550342380416"
+    }
+  },
+  "selected": {
+    "LICENSE-TreeDB": {
+      "bytes": 1071,
+      "sha256": "6e9e9b2eba48804d5cc3835ad63993a5a7298c0efc89d30654332195737e92cb",
+      "git": "07cffb13c363a57d469614df63f9550342380416"
+    },
+    "expected.stderr": {
+      "bytes": 2165,
+      "sha256": "a9f68dd5b3fedefd834b8b948b53929ca48c04c6294e7ccbb10a03b40bfc9d72",
+      "git": "ce7f0c7b6c96e84b68f7616b8bed88a7ac2d1f26"
+    },
+    "go.mod": {
+      "bytes": 55,
+      "sha256": "83c8c3767e9b99f6426c68449734d2782b84206869a40a78b7570ce15efadf0f",
+      "git": "6d6c902838da071b25d67d58bd7b2a070201589b"
+    },
+    "main.go": {
+      "bytes": 112,
+      "sha256": "7a05cee38f38a31889fb85cdb574ccc3163d4d78e0473f00d3b72d5014973bb7",
+      "git": "0c1cb62991735b447d2e3dd82c2a813f7c7ac3b2"
+    },
+    "typedcolumn/dense.go": {
+      "bytes": 2250,
+      "sha256": "fb8e8395a59f55fe7c4c2ab8f4ef4a3e43a294a1dc7a736881b736245f09ee08",
+      "git": "1b8dcf66c9103c80fa276d8185104cf5f1c18b9e"
+    },
+    "typedcolumn/dense_exercise.go": {
+      "bytes": 2549,
+      "sha256": "42407335db1c15108809e1b9a6b425992dce1b551a83eabe8fedd20822d7a637",
+      "git": "c7ad6b4f511cceb46326b66d2b23aab9bc18959b"
+    },
+    "typedcolumn/fixed_width.go": {
+      "bytes": 1154,
+      "sha256": "3edaa03990c9092e9d89cd9e3f909f2361c376d9b6ba15b6ef09b9045512ab60",
+      "git": "664810be6623f1f36cd748613fdb113bea3e2f7c"
+    },
+    "typedcolumn/granule.go": {
+      "bytes": 372,
+      "sha256": "81adfffc1957b0b0ccf132e304655828efb94716a3a09c0b64c768061949bc03",
+      "git": "b5ffbf256748f849f0e4a5057c69afde4b59002a"
+    },
+    "typedcolumn/part_image_decode.go": {
+      "bytes": 310,
+      "sha256": "1e2498c110f422c98c4b0bcf62af9e2f92e8a389dce44ca01b5d41a4b8298995",
+      "git": "8b79a877065480df4e0bc5331736edd4d4368f70"
+    },
+    "typedcolumn/scalar_float.go": {
+      "bytes": 299,
+      "sha256": "cb2fd26626de9f608976d43ab9cf06395369edf2881ded359a18098a006cc1b8",
+      "git": "011ead7c198edd047ea0b80c8e7688617510711c"
+    }
+  },
+  "reduction": "Selected original declaration spans retained; unused imports omitted from the selected closure; authored main and dense_exercise are separate.",
+  "measured": {
+    "compilerBase": "86995bb39123f54e27df272a6c3675c092694b61",
+    "compilerCandidate": "2499276f4e18b9bf1ac8cf10b8450cd734a33d6f",
+    "native": {
+      "status": 0,
+      "stdoutBytes": 0,
+      "stderrBytes": 2165,
+      "stderrSha256": "a9f68dd5b3fedefd834b8b948b53929ca48c04c6294e7ccbb10a03b40bfc9d72",
+      "rows": 112
+    },
+    "source": {
+      "default": {
+        "status": 0,
+        "generated": 28,
+        "rust": 21,
+        "formattedError": 7,
+        "wrap": 2
+      },
+      "readable": {
+        "status": 0,
+        "generated": 28,
+        "rust": 21,
+        "formattedError": 7,
+        "wrap": 2
+      }
+    },
+    "retained": {
+      "archiveBytes": 215084,
+      "archiveSha256": "99c334ea2fc254964b211bd737998aa97048d2a47dd5543a6a1ec87077d2987f",
+      "modes": [
+        "default-debug",
+        "default-release",
+        "readable-debug",
+        "readable-release"
+      ],
+      "allCargoAndLinkedStatus": 0,
+      "allExactNative": true,
+      "eachDepInfoRustPaths": 21,
+      "goRuntime": false
+    }
+  },
+  "scopeLimitation": "Valid ordinary scope; no dormant error path execution. Fresh ordinary CI must independently exercise the permanent regression."
+}
