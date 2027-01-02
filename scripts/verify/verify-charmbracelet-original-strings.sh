@@ -7,7 +7,7 @@ cli=$(realpath -e "$1")
 checkout=$(realpath -e "$2")
 mkdir -- "$3"
 out=$(realpath -e "$3")
-top=$(cd "$(dirname "$0")/../.." && pwd)
+top=$(cd "$(dirname "$0")/../.." && pwd -P)
 w=$(mktemp -d)
 trap 'rm -rf -- "$w"' EXIT
 mkdir "$w/source" "$w/path" "$w/home" "$w/blank"
@@ -21,9 +21,11 @@ python3 -IB "$top/scripts/verify/materialize-pinned-checkout.py" "$checkout" \
 tar -xf "$out/upstream.tar" -C "$w/source"
 src="$w/source/$module"
 cp "$w/source/LICENSE" "$out/LICENSE-charmbracelet"
+verifier_metadata=$(python3 -IB "$top/scripts/verify/materialize-pinned-checkout.py" --metadata "$top")
+read -r verifier_commit verifier_tree <<<"$verifier_metadata"
 printf 'Upstream commit: %s\nUpstream tree: %s\nModule path: %s\nModule tree: %s\nVerifier checkout: %s\nVerifier tree: %s\n' \
     "$commit" "$tree" "$module" "$module_tree" \
-    "$(git -C "$top" rev-parse HEAD)" "$(git -C "$top" rev-parse 'HEAD^{tree}')" >"$out/PROVENANCE.txt"
+    "$verifier_commit" "$verifier_tree" >"$out/PROVENANCE.txt"
 sha256sum "$cli" "$0" >>"$out/PROVENANCE.txt"
 go version -m "$cli" >>"$out/PROVENANCE.txt"
 printf "Source custody: pinned physical checkout v1 (upstream-roster.json)\nTranslation postprocess: none\n" >>"$out/PROVENANCE.txt"

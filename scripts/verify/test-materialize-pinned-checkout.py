@@ -62,6 +62,14 @@ class MaterializePinnedCheckout(unittest.TestCase):
                 self.assertEqual(tar.extractfile("exp/strings/nested/run").read(), script.read_bytes())
                 self.assertEqual(tar.getmember("exp/strings/source.go").mode, 0o644)
                 self.assertEqual(tar.getmember("exp/strings/nested/run").mode, 0o755)
+            metadata = subprocess.run([sys.executable, "-IB", str(HELPER),
+                "--metadata", str(checkout)], capture_output=True)
+            self.assertEqual(metadata.returncode, 0, metadata.stderr.decode())
+            self.assertEqual(metadata.stdout.decode().split(), pins[:2])
+            subdir = subprocess.run([sys.executable, "-IB", str(HELPER),
+                "--metadata", str(checkout / "exp")], capture_output=True)
+            self.assertNotEqual(subdir.returncode, 0)
+            self.assertIn(b"different checkout root", subdir.stderr)
             script.unlink()
             failed, bad_archive, bad_receipt = invoke("missing")
             self.assertNotEqual(failed.returncode, 0)

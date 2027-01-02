@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 import subprocess
+import sys
 import tarfile
 
 
@@ -29,6 +30,27 @@ def blob(raw):
     return hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
 
 
+def checkout_git(checkout):
+    checkout = Path(checkout)
+    require(checkout.is_absolute() and checkout.resolve(strict=True) == checkout
+            and checkout.is_dir(), "checkout is not a canonical directory")
+    # Metadata commands only. Ignore inherited repository-local selection
+    # variables; never change the caller's environment or contact a remote.
+    env = dict(os.environ)
+    names = subprocess.check_output(
+        ["git", "rev-parse", "--local-env-vars"]).decode("ascii").splitlines()
+    for name in names:
+        env.pop(name, None)
+    env.update(GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="")
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "--no-replace-objects", "-c", "protocol.allow=never",
+             "-C", str(checkout), *args], env=env)
+    require(os.fsdecode(git("rev-parse", "--show-toplevel").rstrip(b"\n"))
+            == str(checkout), "different checkout root")
+    return git
+
+
 def materialize(checkout, commit, root_tree, module, module_tree, archive, receipt):
     checkout = Path(checkout)
     require(checkout.is_absolute() and checkout.resolve(strict=True) == checkout
@@ -38,13 +60,7 @@ def materialize(checkout, commit, root_tree, module, module_tree, archive, recei
     for oid in (commit, root_tree, module_tree):
         require(re.fullmatch(r"[0-9a-f]{40}", oid), "invalid Git object pin")
 
-    # Tree metadata only. Explicitly prohibit remote transport; never ask Git
-    # to show/archive a blob or permit a partial clone to fetch missing objects.
-    env = dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="")
-    def git(*args):
-        return subprocess.check_output(
-            ["git", "--no-replace-objects", "-c", "protocol.allow=never",
-             "-C", str(checkout), *args], env=env)
+    git = checkout_git(checkout)
     require(git("rev-parse", "HEAD").strip().decode("ascii") == commit, "different HEAD")
     require(git("rev-parse", "HEAD^{tree}").strip().decode("ascii") == root_tree,
             "different checkout tree")
@@ -152,6 +168,12 @@ def materialize(checkout, commit, root_tree, module, module_tree, archive, recei
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--metadata":
+        git = checkout_git(sys.argv[2])
+        pins = [git("rev-parse", item).strip().decode("ascii") for item in ("HEAD", "HEAD^{tree}")]
+        require(all(re.fullmatch(r"[0-9a-f]{40}", pin) for pin in pins), "invalid checkout metadata")
+        print(*pins)
+        raise SystemExit(0)
     parser = argparse.ArgumentParser(description=__doc__)
     for field in ("checkout", "commit", "root_tree", "module", "module_tree", "archive", "receipt"):
         parser.add_argument(field)
