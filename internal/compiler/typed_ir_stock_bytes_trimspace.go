@@ -289,34 +289,40 @@ func(q *typedIRBytesTrimSpaceProvider) checked(f *IRFunction,block IRBlockID,row
  return site,nil
 }
 
-// Preserve the already supported binary comparison owner for the narrow
-// inactive-only situation: the extra canonical TrimSpace spelling belongs
-// entirely to genuinely unreferenced, private, non-method declarations with
-// no concrete graph/physical body or TrimSpace contact. A pending method,
-// closure, retained reference, referenced declaration, or actual unary
-// contact never obtains this exception. The old comparison owner must still
-// prove every actual operation in its own existing transaction.
+// Preserve an already supported old owner only when every extra canonical
+// TrimSpace spelling belongs to a private, non-method, nongeneric declaration
+// in the complete unrooted direct-call closure. No member can have an actual
+// graph/physical body or reference, and every incoming lexical reference must
+// be an exact direct call from another such member, outside closures. External,
+// retained, exported, method, generic or ambiguous references cannot enter
+// this set. The old owner still proves every actual operation in its existing
+// transaction; no active or pending unary ownership is granted here.
 func typedIRBytesTrimSpaceInactiveUnrooted(q *typedIRBytesProvider,b *typedIRInstanceBindings,fn *types.Func,expected map[*ast.Ident]bool)bool{
  if q==nil||q.program==nil||q.stock==nil||fn==nil||fn.Pkg()!=q.stock||len(expected)==0||b==nil||b.Program!=q.program||b.Graph==nil{return false}
  p,g:=q.program,b.Graph
  if !typedIRMathPureOrdinaryCommand(p,p.StockProfile)||g.expanded!=len(g.instances){return false}
- referenced,physical:=map[*types.Func]bool{},map[*types.Func]bool{}
+ physical:=map[*types.Func]bool{}
  oldOwners:=map[*types.Package]bool{}
  // Search authentication normally occurs lazily in the existing full
  // provider loop. A private value copy can establish that old owner
  // for nomination only, without publishing a receipt or modifying q.
  searchProbe:=*q
+ // The actual complete physical inventory includes references as well
+ // as entered bodies. The graph inventory is joined separately below.
+ markPhysical:=func(obj types.Object)bool{
+  if f,ok:=obj.(*types.Func);ok&&f!=nil{physical[f.Origin()]=true;if f==fn{return false}}
+  return true
+ }
  for _,pkg:=range p.Packages[1:]{
   if pkg.Source==nil||pkg.Source.Info==nil||pkg.Source.Type==nil{return false}
-  for _,obj:=range pkg.Source.Info.Uses{if f,ok:=obj.(*types.Func);ok&&f!=nil{referenced[f.Origin()]=true}}
  }
  for _,f:=range p.Functions{
   if f==nil{return false}
-  if obj,ok:=q.symbol(f.Symbol).(*types.Func);ok&&obj!=nil{physical[obj.Origin()]=true;if obj==fn{return false}}
-  for _,place:=range f.Places[1:]{if q.symbol(place.Symbol)==fn{return false}}
+  if !markPhysical(q.symbol(f.Symbol)){return false}
+  for _,place:=range f.Places[1:]{if !markPhysical(q.symbol(place.Symbol)){return false}}
   source:=p.SourcePackage(f.Package);if source==nil||source.Type==nil{return false}
   for _,bb:=range f.Blocks[1:]{for _,i:=range bb.Instrs{
-   obj:=q.symbol(i.Symbol);if obj==fn{return false}
+   obj:=q.symbol(i.Symbol);if !markPhysical(obj){return false}
    if obj==nil||obj.Pkg()!=q.stock{continue}
    // The exact old Buffer plan was already prepared before unary
    // nomination. Recognize only the existing checked physical method
@@ -342,10 +348,59 @@ func typedIRBytesTrimSpaceInactiveUnrooted(q *typedIRBytesProvider,b *typedIRIns
   if instance==nil{return false};if instance.Origin==nil{if instance.InitOwner{continue};return false}
   if instance.Origin==fn{return false};physical[instance.Origin.Origin()]=true
  }
- covered:=map[*ast.Ident]bool{}
+ // Initially nominate only exact private source declarations in a
+ // package with an authenticated old operation and no actual graph or
+ // physical contact. Other declarations are never traversed for demand.
+ candidates:=map[*types.Func]bool{}
  for owner,decl:=range g.decls{
-  if owner==nil||owner.Origin()!=owner||owner.Exported()||owner.Name()=="init"||owner.Name()=="main"||referenced[owner]||physical[owner]||len(g.byOrigin[owner])!=0||decl.p==nil||decl.p.Type!=owner.Pkg()||!oldOwners[decl.p.Type]||g.packages[owner.Pkg()]!=decl.p||decl.p.Info==nil||decl.decl==nil||decl.decl.Recv!=nil||decl.decl.Body==nil||decl.p.Info.Defs[decl.decl.Name]!=owner{continue}
+  if owner==nil||owner.Origin()!=owner||owner.Exported()||owner.Name()=="init"||owner.Name()=="main"||physical[owner]||len(g.byOrigin[owner])!=0||decl.p==nil||decl.p.Type!=owner.Pkg()||!oldOwners[decl.p.Type]||g.packages[owner.Pkg()]!=decl.p||decl.p.Info==nil||decl.decl==nil||decl.decl.Recv!=nil||decl.decl.Body==nil||decl.p.Info.Defs[decl.decl.Name]!=owner{continue}
   sig,ok:=owner.Type().(*types.Signature);if !ok||sig.Recv()!=nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{continue}
+  candidates[owner]=true
+ }
+ // Every incoming checked lexical reference must rejoin an exact direct
+ // call in another candidate's declaration body. Exact direct lexical
+ // calls in go/defer statements are also edges only in this wholly
+ // unentered set; no executed go/defer operation is admitted. Closures,
+ // indirect or retained function values have no direct-edge receipt.
+ type directEdge struct{from,to *types.Func}
+ direct:=map[*ast.Ident]directEdge{}
+ successors:=map[*types.Func][]*types.Func{}
+ ambiguous:=false
+ for owner:=range candidates{
+  decl:=g.decls[owner]
+  ast.Inspect(decl.decl.Body,func(n ast.Node)bool{
+   if _,ok:=n.(*ast.FuncLit);ok{return false}
+   call,ok:=n.(*ast.CallExpr);if !ok{return true}
+   id,ok:=ast.Unparen(call.Fun).(*ast.Ident);if !ok{return true}
+   f,ok:=decl.p.Info.Uses[id].(*types.Func)
+   if !ok||f==nil||f.Origin()!=f||!candidates[f]||f.Pkg()!=decl.p.Type||decl.p.Info.TypeOf(call.Fun)==nil||!types.Identical(decl.p.Info.TypeOf(call.Fun),f.Type()){return true}
+   if _,exists:=direct[id];exists{ambiguous=true;return false}
+   direct[id]=directEdge{owner,f};successors[owner]=append(successors[owner],f)
+   return true
+  })
+ }
+ if ambiguous{return false}
+ // Remove every candidate with an incoming reference outside this
+ // complete direct-edge inventory, then propagate invalidity along its
+ // possible outgoing calls. Worklist visits each removed node once;
+ // no recursive reachability guess or whole-body demand is performed.
+ excluded:=map[*types.Func]bool{};var work []*types.Func
+ exclude:=func(f *types.Func){if candidates[f]&&!excluded[f]{excluded[f]=true;work=append(work,f)}}
+ joined:=map[*ast.Ident]bool{}
+ for _,pkg:=range p.Packages[1:]{
+  for id,obj:=range pkg.Source.Info.Uses{
+   f,ok:=obj.(*types.Func);if !ok||f==nil||!candidates[f.Origin()]{continue}
+   edge,ok:=direct[id]
+   if !ok||edge.to!=f||!candidates[edge.from]||edge.from.Pkg()!=pkg.Source.Type||joined[id]{exclude(f.Origin());continue}
+   joined[id]=true
+  }
+ }
+ if len(joined)!=len(direct){return false}
+ for head:=0;head<len(work);head++{for _,f:=range successors[work[head]]{exclude(f)}}
+ covered:=map[*ast.Ident]bool{}
+ for owner:=range candidates{
+  if excluded[owner]{continue}
+  decl:=g.decls[owner]
   ast.Inspect(decl.decl.Body,func(n ast.Node)bool{
    if _,ok:=n.(*ast.FuncLit);ok{return false}
    call,ok:=n.(*ast.CallExpr);if !ok||len(call.Args)!=1||call.Ellipsis.IsValid(){return true}

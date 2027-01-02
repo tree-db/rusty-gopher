@@ -133,7 +133,7 @@ func TestTypedIRStockBytesTrimSpaceInactiveNearRefusals(t *testing.T){
  typedIRErrorsJoinRequireOrdinaryProfile(t,true)
  for _,c:=range []struct{name,source string}{
   {"reached",strings.Replace(typedIRBytesTrimSpaceDormantComparisonSource,"println(bytes.Equal(a,b))","println(bytes.Equal(a,b),unused(a))",1)},
-  {"referenced-dormant",typedIRBytesTrimSpaceDormantComparisonSource+`func wrapper(a []byte)bool{return unused(a)}`},
+  {"referenced-dormant",typedIRBytesTrimSpaceDormantComparisonSource+`func Wrapper(a []byte)bool{return unused(a)}` },
   {"exported",strings.Replace(typedIRBytesTrimSpaceDormantComparisonSource,"func unused(","func Unused(",1)},
   {"retained-dormant",strings.Replace(typedIRBytesTrimSpaceDormantComparisonSource,"v:=bytes.TrimSpace(a[:])","trim:=bytes.TrimSpace;v:=trim(a[:])",1)},
   {"method-dormant",strings.Replace(typedIRBytesTrimSpaceDormantComparisonSource,"func unused(","type receiver struct{};func (receiver) unused(",1)},
@@ -194,7 +194,7 @@ func TestTypedIRStockBytesTrimSpaceDormantOldOwnersNearRefusal(t *testing.T){
   for _,v:=range []struct{name,source string}{
    {"active",strings.Replace(c.source,"func main(){","func main(){println(unused([]byte(\" x \")));",1)},
    {"retained",strings.Replace(c.source,"v:=bytes.TrimSpace(a[:])","trim:=bytes.TrimSpace;v:=trim(a[:])",1)},
-   {"referenced",c.source+`func wrapper(a []byte)bool{return unused(a)}`},
+   {"referenced",c.source+`func Wrapper(a []byte)bool{return unused(a)}` },
    {"method",strings.Replace(c.source,"func unused(","type receiver struct{};func (receiver) unused(",1)},
   }{t.Run(v.name,func(t *testing.T){for _,layout:=range []string{"default","readable"}{t.Run(layout,func(t *testing.T){
    p:=typedIRBytesTrimSpaceTestProgram(t,v.source,layout=="readable")
@@ -202,6 +202,80 @@ func TestTypedIRStockBytesTrimSpaceDormantOldOwnersNearRefusal(t *testing.T){
    if e==nil||!strings.Contains(e.Error(),"bytes.TrimSpace"){t.Fatal("different actual non-exempt old-owner refusal",e)}
    if len(p.Compiler.files)!=0{t.Fatal("unexpected output on unproved old-owner source")}
    t.Logf("ACTUAL_DORMANT_BYTES_OLDOWNERS_NEAR_REFUSAL case=%s variant=%s layout=%s no_runtime",c.name,v.name,layout)
+  })}})}
+ })}
+}
+
+
+// The formerly rejected direct private dormant wrapper is now proved as
+// part of a complete unrooted closure. A reference from an exported
+// wrapper remains the old near-refusal above. Use the same three exact
+// ordinary old-owner fixtures observed before and after the regression.
+func typedIRBytesTrimSpaceDormantClosedOwnerSources() []struct{name,source string;markers []string}{
+ rows:=[]struct{name,source string;markers []string}{
+  {"equal",typedIRBytesTrimSpaceDormantComparisonSource,[]string{"if __rg_na != __rg_nb { false } else { let mut __rg_eq = true;"}},
+ }
+ rows=append(rows,typedIRBytesTrimSpaceDormantOldOwnerSources()...)
+ for i:=range rows{rows[i].source+=`
+func wrapper(a []byte)bool{return unused(a)}
+func outer(a []byte)bool{return wrapper(a)}
+`}
+ return rows
+}
+func TestTypedIRStockBytesTrimSpaceDormantClosedOwnersInactive(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,true)
+ rows:=typedIRBytesTrimSpaceDormantClosedOwnerSources()
+ eq:=rows[0]
+ for _,v:=range []struct{name,source string}{
+  {"equal-async-edge",eq.source+`func delayed(a []byte){go outer(a)}`},
+  {"equal-deferred-edge",eq.source+`func delayed(a []byte){defer outer(a)}`},
+  {"equal-async-leaf",strings.Replace(eq.source,"v:=bytes.TrimSpace(a[:]);return len(v)>0","go bytes.TrimSpace(a[:]);return false",1)},
+  {"equal-deferred-leaf",strings.Replace(eq.source,"v:=bytes.TrimSpace(a[:]);return len(v)>0","defer bytes.TrimSpace(a[:]);return false",1)},
+ }{rows=append(rows,struct{name,source string;markers []string}{v.name,v.source,eq.markers})}
+ for _,c:=range rows{t.Run(c.name,func(t *testing.T){for _,layout:=range []string{"default","readable"}{t.Run(layout,func(t *testing.T){
+  p:=typedIRBytesTrimSpaceTestProgram(t,c.source,layout=="readable")
+  q,s,e:=typedIRErrorsJoinPrepareOrdinary(p)
+  if e!=nil||q==nil||s==nil||s.bytesProvider==nil||s.bytesProvider.trimSpace!=nil{t.Fatal("closed unrooted lexical chain activated unary owner or lost actual old operation",e)}
+  r:=s.bytesProvider;calls:=0
+  for _,f:=range p.Functions{for _,bb:=range f.Blocks[1:]{for _,op:=range bb.Instrs{
+   obj:=r.symbol(op.Symbol);if obj==nil||obj.Pkg()!=r.stock{continue}
+   if c.name=="buffer"{
+    if r.buffer==nil||r.searchSource!=nil||!r.buffer.method(obj){t.Fatal("different old Buffer owner",obj)}
+    if _,e=r.buffer.checkedMethod(f,op);e!=nil{t.Fatal(e)}
+   }else{
+    if r.buffer!=nil||(c.name=="search")!=(r.searchSource!=nil){t.Fatal("different old binary/search receipt")}
+    checked,e:=r.checkCall(f,op);if e!=nil||strings.HasPrefix(c.name,"equal")&&checked.name!="Equal"||c.name=="search"&&checked.name!="Index"&&checked.name!="IndexByte"{t.Fatal("different old binary/search site",e)}
+   }
+   calls++
+  }}}
+  if calls!=len(c.markers){t.Fatal("different exact old contact census",calls)}
+  if e=emitTypedIR(p,q);e!=nil{t.Fatal("old operation source refused",e)}
+  main:=string(p.Compiler.files["src/go/main.rs"])
+  for _,marker:=range c.markers{if strings.Count(main,marker)!=1{t.Fatal("different old operation marker",marker)}}
+  if strings.Contains(main,"__rg_input.view(Some(__rg_begin as i64)"){t.Fatal("unexpected dormant unary output")}
+  t.Logf("ACTUAL_DORMANT_BYTES_CLOSED_OWNERS_INACTIVE case=%s layout=%s direct=%d trim=0 no_runtime",c.name,layout,calls)
+ })}})}
+}
+func TestTypedIRStockBytesTrimSpaceDormantClosedOwnersNearRefusal(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,true)
+ for _,c:=range typedIRBytesTrimSpaceDormantClosedOwnerSources(){t.Run(c.name,func(t *testing.T){
+  cases:=[]struct{name,source string}{
+   {"exported",c.source+`func Exported(a []byte)bool{return outer(a)}`},
+   {"retained",c.source+`func holder(a []byte)bool{f:=outer;return f(a)}`},
+   {"active",strings.Replace(c.source,"func main(){","func main(){println(outer([]byte(\" x \")));",1)},
+   {"method",c.source+`type driver struct{};func(driver) call(a []byte)bool{return outer(a)}`},
+   {"generic",c.source+`func generic[T any](a []byte)bool{return outer(a)}`},
+   {"closure",c.source+`func nested(a []byte)bool{f:=func()bool{return outer(a)};return f()}`},
+  }
+  if c.name=="equal"{cases=append(cases,
+   struct{name,source string}{"async-rooted",c.source+`func delayed(a []byte){go outer(a)};func Exported(a []byte){delayed(a)}`},
+   struct{name,source string}{"deferred-retained",c.source+`func delayed(a []byte){defer outer(a)};func holder(a []byte){f:=delayed;f(a)}`})}
+  for _,v:=range cases{t.Run(v.name,func(t *testing.T){for _,layout:=range []string{"default","readable"}{t.Run(layout,func(t *testing.T){
+   p:=typedIRBytesTrimSpaceTestProgram(t,v.source,layout=="readable")
+   q,s,e:=typedIRErrorsJoinPrepareOrdinary(p);if e==nil&&q!=nil&&s!=nil{e=emitTypedIR(p,q)}
+   if e==nil||!strings.Contains(e.Error(),"bytes.TrimSpace"){t.Fatal("different actual non-exempt old-owner closure refusal",e)}
+   if len(p.Compiler.files)!=0{t.Fatal("unexpected output on unproved old-owner closure")}
+   t.Logf("ACTUAL_DORMANT_BYTES_CLOSED_OWNERS_NEAR_REFUSAL case=%s variant=%s layout=%s no_runtime",c.name,v.name,layout)
   })}})}
  })}
 }
