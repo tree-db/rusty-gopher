@@ -266,7 +266,7 @@ func TestTypedIRFreshGrowthActualPhysicalAndAssetInverse(t *testing.T) {
 		}
 	}
 	asset := string(out["src/go_memory.rs"])
-	destination := typedIRFreshGrowthTestDestinationOnlyAsset(t,asset)
+	destination = typedIRFreshGrowthTestDestinationOnlyAsset(t,asset)
 	before := strings.Replace(destination, typedIRFreshGrowthNewMethod, "", 1)
 	expected, ok := typedIRFreshGrowthRuntime(before)
 	if !ok || asset != expected || strings.Count(destination, typedIRFreshGrowthNewMethod) != 1 ||
