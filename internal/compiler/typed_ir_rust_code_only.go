@@ -13,7 +13,17 @@ import (
 // A malformed or unterminated comment/literal fails closed.
 func typedIRRustCodeOnly(source string) (string, error) {
 	const limit = 512 << 10
-	if len(source) > limit || !utf8.ValidString(source) {
+	if len(source) > limit {
+		return "", fmt.Errorf("focused Rust lexical source extent/encoding")
+	}
+	return typedIRRustCodeOnlyEmitted(source)
+}
+
+// Use the same exact masking and byte positions on already rendered ordinary
+// Rust files. The focused diagnostic caller retains its own extent bound;
+// ordinary generated files can legitimately exceed that focused bound.
+func typedIRRustCodeOnlyEmitted(source string) (string, error) {
+	if !utf8.ValidString(source) {
 		return "", fmt.Errorf("focused Rust lexical source extent/encoding")
 	}
 	out := []byte(source)
