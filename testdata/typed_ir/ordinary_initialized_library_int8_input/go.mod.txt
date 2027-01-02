@@ -1,0 +1,3 @@
+module example.invalid/ordinary-int8-copy
+
+go 1.26

@@ -1,0 +1,40 @@
+package main
+
+import (
+    "fmt"
+    "example.invalid/ordinary-int8-copy/lib"
+)
+
+// Model the documented external independent copy-in contract in native
+// Go; the actual selected library methods are unchanged.
+func clone(x []int8) []int8 {
+    if x == nil { return nil }
+    y := make([]int8, len(x))
+    copy(y,x)
+    return y
+}
+func observation(label string, a []int8, marker int8, b []int8, want int64) {
+    av,bv := clone(a),clone(b)
+    r:=lib.Inspect(clone(a),marker,clone(b))
+    if r!=want || len(av)!=len(a) || len(bv)!=len(b) { panic("native signed copy result") }
+    for i:=range a { if a[i]!=av[i] { panic("caller a changed") } }
+    for i:=range b { if b[i]!=bv[i] { panic("caller b changed") } }
+    fmt.Println(label,r)
+}
+func main(){
+    observation("nil-nil",nil,0,nil,3)
+    observation("empty-nil",[]int8{},0,nil,2)
+    observation("nil-empty",nil,0,[]int8{},1)
+    observation("empty-empty",[]int8{},0,[]int8{},0)
+    shared:=[]int8{127,-128}
+    observation("shared",shared,-1,shared,-990673)
+    left:=[]int8{51,9,-128,-77}
+    right:=[]int8{44,-128,127,23}
+    observation("offset",left[1:3:4],127,right[1:3:4],127009072)
+    observation("negative",nil,-128,[]int8{-128},-127990127)
+    saved:=[]int8{127,-128,12}
+    if lib.Hold(clone(saved))!=127 { panic("hold") }
+    saved[0]=-9
+    if lib.Read(clone([]int8{7}))!=134 || lib.Read(nil)!=127 || lib.Read(clone([]int8{}))!=127 { panic("retained signed input") }
+    fmt.Println("retained",lib.Read(clone([]int8{7})),lib.Read(nil),lib.Read(clone([]int8{})))
+}

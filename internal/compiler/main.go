@@ -914,7 +914,7 @@ func Run() (exit int) {
 	}()
 	if len(os.Args)>1&&os.Args[1]=="diagnose-rust"{return runTypedIRDiagnoseRust(os.Args[2:])}
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--crate-name auto|NAME] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--manual-maintain [--manual-previous DIR] [--manual-previous-ledger-sha256 SHA] [--manual-candidate ID] [--manual-dependency-review]] [--diagnostics NEW_JSON [--diagnostic-scope reachable|selected] [--diagnostic-startup-obligations] [--archive-source-module-limit 24|32 [--archive-admission-census-only [--archive-admission-focus DECLARATION_ID [--archive-admission-local-body [--archive-admission-local-fragment [--archive-admission-local-fragment-append-profile go1.26.3-linux-amd64-v1-heap]] | --archive-admission-focus-cuts-only [--archive-admission-focus-closure BYTE_OFFSET [--archive-admission-focus-closure-local-ir [--archive-admission-focus-closure-fragment-profile go1.26.3-linux-amd64-v1-heap]]] | --archive-admission-focus-cut-local-ir [--archive-admission-focus-cut-fragment]]]]]] [--rust-source-map] [--sdk-source-spec VERSIONED_CORPUS] [--source-dispositions MANIFEST] [--manual-local-resources MANIFEST] [--external-manual-adapters MANIFEST] [--manual-dependency-capsules MANIFEST --native-init-evidence RECEIPT] [--initialized-library-export NAME | --initialized-library-byte-snapshot-export NAME | --initialized-library-byte-input-export NAME | --initialized-library-byte-error-export NAME (repeat; typed-ir ordinary library) | --initialized-library-resource-factory NAME --initialized-library-resource-method NAME | --initialized-library-resource-byte-input-method NAME | --initialized-library-resource-byte-error-method NAME (repeat method selections)] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--crate-name auto|NAME] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--manual-maintain [--manual-previous DIR] [--manual-previous-ledger-sha256 SHA] [--manual-candidate ID] [--manual-dependency-review]] [--diagnostics NEW_JSON [--diagnostic-scope reachable|selected] [--diagnostic-startup-obligations] [--archive-source-module-limit 24|32 [--archive-admission-census-only [--archive-admission-focus DECLARATION_ID [--archive-admission-local-body [--archive-admission-local-fragment [--archive-admission-local-fragment-append-profile go1.26.3-linux-amd64-v1-heap]] | --archive-admission-focus-cuts-only [--archive-admission-focus-closure BYTE_OFFSET [--archive-admission-focus-closure-local-ir [--archive-admission-focus-closure-fragment-profile go1.26.3-linux-amd64-v1-heap]]] | --archive-admission-focus-cut-local-ir [--archive-admission-focus-cut-fragment]]]]]] [--rust-source-map] [--sdk-source-spec VERSIONED_CORPUS] [--source-dispositions MANIFEST] [--manual-local-resources MANIFEST] [--external-manual-adapters MANIFEST] [--manual-dependency-capsules MANIFEST --native-init-evidence RECEIPT] [--initialized-library-export NAME | --initialized-library-byte-snapshot-export NAME | --initialized-library-byte-input-export NAME | --initialized-library-byte-error-export NAME (repeat; typed-ir ordinary library) | --initialized-library-int8-input-export NAME (repeat distinct; typed-ir ordinary stock-free signed copy-in library) | --initialized-library-resource-factory NAME --initialized-library-resource-method NAME | --initialized-library-resource-byte-input-method NAME | --initialized-library-resource-byte-error-method NAME (repeat method selections)] [--postprocess fix|check|fmt|none]")
 		fmt.Fprintln(os.Stderr,"       go2rust diagnose-rust --generated PROJECT --report NEW_JSON [--expected-source-map-sha256 SHA256]")
 		return 2
 	}
@@ -947,6 +947,7 @@ func Run() (exit int) {
 	f.Func("test-file", "active same-package _test.go basename, repeat with --tests unit or named-unit", func(s string) error { testFiles = append(testFiles, s); return nil })
 	selector := f.String("package", "", "one package directory relative to the module root, e.g. ./internal/foo")
 	var initializedLibraryExports,initializedLibraryByteSnapshots,initializedLibraryByteInputs,initializedLibraryByteErrors []string
+	var initializedLibraryInt8Inputs []string
 	var initializedLibraryResourceFactory string
 	var initializedLibraryResourceMethods, initializedLibraryResourceByteInputs, initializedLibraryResourceByteErrors []string
 	f.Func("initialized-library-export", "select one exported scalar Go function for an explicit initialized ordinary typed-ir library (repeat as needed)", func(name string) error {
@@ -967,6 +968,11 @@ func Run() (exit int) {
 	f.Func("initialized-library-byte-error-export", "select an explicit owned []byte,error result pair with checked initialized singleton identity and scalar or copied byte inputs (repeat as needed)", func(name string) error {
 		if name==""{return fmt.Errorf("empty initialized library byte error export")}
 		initializedLibraryByteErrors=append(initializedLibraryByteErrors,name)
+		return nil
+	})
+	f.Func("initialized-library-int8-input-export", "select independently copied []int8 inputs with scalar parameters and one scalar result (distinct stock-free initialized library mode)", func(name string) error {
+		if name==""{return fmt.Errorf("empty initialized library signed int8 input export")}
+		initializedLibraryInt8Inputs=append(initializedLibraryInt8Inputs,name)
 		return nil
 	})
 	f.Func("initialized-library-resource-factory", "select one actual local pointer-returning Go factory for a session-borrowed Rust handle", func(name string) error {
@@ -1069,6 +1075,21 @@ func Run() (exit int) {
 			}
 		})
 		return runTypedIRWithSDKSourceSpec(*src,*selector,*out,sdkSpecName,*layout=="readable")
+	}
+	if len(initializedLibraryInt8Inputs)!=0{
+		if len(initializedLibraryExports)+len(initializedLibraryByteSnapshots)+len(initializedLibraryByteInputs)+len(initializedLibraryByteErrors)+len(initializedLibraryResourceMethods)+len(initializedLibraryResourceByteInputs)+len(initializedLibraryResourceByteErrors)!=0||initializedLibraryResourceFactory!=""{
+			fail("typed-ir-initialized-library","signed int8 input copy selection is separate from other library exports and resources")
+		}
+		if *backend!="typed-ir"||*tests!="omit"||*mode!="none"||*selector==""{
+			fail("typed-ir-initialized-library","explicit signed int8 input copy requires typed-ir, --package, --tests omit and --postprocess none")
+		}
+		f.Visit(func(option *flag.Flag){
+			switch option.Name{
+			case "source","out","backend","package","tests","postprocess","initialized-library-int8-input-export":
+			default:fail("typed-ir-initialized-library","incompatible explicit option --"+option.Name)
+			}
+		})
+		return runTypedIRInitializedLibraryInt8Inputs(*src,*selector,*out,initializedLibraryInt8Inputs)
 	}
 	if initializedLibraryResourceFactory!=""||len(initializedLibraryResourceMethods)+len(initializedLibraryResourceByteInputs)+len(initializedLibraryResourceByteErrors)!=0{
 		if len(initializedLibraryExports)+len(initializedLibraryByteSnapshots)+len(initializedLibraryByteInputs)+len(initializedLibraryByteErrors)!=0{
