@@ -326,6 +326,9 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
     // authenticated selected source permits a constant-only import
     // edge without a runtime operation. The distinct active-call
     // owner still requires the physical standardUses ledger.
+    if dep.Path()=="unicode"&&q.stock!=nil&&q.stock.unicodePure!=nil{
+        return q.stock.matches(q.program,q)&&q.standardUses[source][dep]&&q.stock.unicodePure.owns(source,dep)
+    }
     if dep.Path()=="math"{
         if q.stock==nil||!q.stock.matches(q.program,q)||q.stock.mathPure==nil{return false}
         if !q.standardUses[source][dep]&&q.stock.mathPure.ownsConstantStandardImport(source,dep){return true}

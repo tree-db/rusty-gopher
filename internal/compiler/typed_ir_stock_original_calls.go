@@ -15,7 +15,7 @@ type typedIRStockOriginalSelector struct { path, operation string }
 // Immutable caller-owned selector roster. Capture has no readiness or
 // provider admission effect; only explicit consumers may use these rows.
 func typedIRStockOriginalSelectors()[]typedIRStockOriginalSelector{
- return []typedIRStockOriginalSelector{{"flag","Bool"},{"flag","String"},{"flag","Parse"},{"flag","Args"},{"sort","Search"},{"sort","Sort"},{"sort","Slice"},{"io","WriteString"},{"path","Join"}}
+ return []typedIRStockOriginalSelector{{"flag","Bool"},{"flag","String"},{"flag","Parse"},{"flag","Args"},{"sort","Search"},{"sort","Sort"},{"sort","Slice"},{"io","WriteString"},{"path","Join"},{"unicode","IsLetter"},{"unicode","IsDigit"},{"unicode","IsSpace"}}
 }
 type typedIRStockOriginalTypeValue struct {
  present bool
@@ -237,8 +237,8 @@ func typedIRCaptureStockOriginalCalls(source *Package,checked *types.Package,sel
  for _,row:=range selectors{if row.path==""||row.operation==""||selected[row]{return nil,false};selected[row]=true}
  // Cheap early exit for source packages with no relevant actual direct
  // import. No subtree analysis for unrelated ordinary packages.
- relevant:=false
- for _,dep:=range checked.Imports(){for _,row:=range selectors{if dep.Path()==row.path{relevant=true}}}
+ relevant,unicodeContact:=false,false
+ for _,dep:=range checked.Imports(){for _,row:=range selectors{if dep.Path()==row.path{relevant=true;if row.path=="unicode"{unicodeContact=true}}}}
  if !relevant{return result,true}
  var initOK bool
  result.initOrder,initOK=typedIRStockOriginalInitOrder(source,checked);if !initOK{return nil,false}
@@ -247,6 +247,20 @@ func typedIRCaptureStockOriginalCalls(source *Package,checked *types.Package,sel
   if file==nil{return nil,false}
   for ownerIndex,owner:=range file.Decls{
   if owner==nil{return nil,false}
+  // Capture every original checked declaration contacting the selected
+  // Unicode package, not just nominated direct scalar call declarations.
+  // A later erased table/contact cannot lend startup authority.
+  if unicodeContact{
+   contact:=false
+   ast.Inspect(owner,func(n ast.Node)bool{
+    id,ok:=n.(*ast.Ident);if !ok{return true}
+    obj:=source.Info.Uses[id]
+    if obj!=nil&&obj.Pkg()!=nil&&obj.Pkg().Path()=="unicode"{contact=true}
+    if q,ok:=obj.(*types.PkgName);ok&&q.Imported().Path()=="unicode"{contact=true}
+    return !contact
+   })
+   if contact{rows,ok:=typedIRStockOriginalCheckedSubtree(source.Info,owner);if !ok{return nil,false};result.owners[owner]=rows}
+  }
   ast.Inspect(owner,func(n ast.Node)bool{
    if !valid{return false}
    call,ok:=n.(*ast.CallExpr);if !ok{return true}

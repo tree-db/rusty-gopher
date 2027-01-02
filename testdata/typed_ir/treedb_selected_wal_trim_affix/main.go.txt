@@ -1,0 +1,13 @@
+package main
+
+func main(){
+    for _, name := range []string{
+        "commit-1.log", "commit-000042.log", "commit-18446744073709551615.log",
+        "value-9.log", "value-000001.log", "wal-23.log", "wal-4294967296.log",
+        "vlog-17.log", "vlog-9223372036854775808.log", "commit-l0-1.log",
+        "commit-l3-000042.log", "value-l1-9.log", "value-l7-18446744073709551615.log",
+    } {
+        lane, seq, value, ok := parseLogSeq(name)
+        println(name, lane, seq, value, ok)
+    }
+}

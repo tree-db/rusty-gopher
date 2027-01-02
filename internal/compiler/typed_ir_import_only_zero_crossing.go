@@ -129,6 +129,9 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     // fixed command profile. An inactive descriptor has no observer role;
     // actual activation must refuse rather than expanding the census.
     if s.utf8!=nil{return nil,fmt.Errorf("actual unicode/utf8 provider is outside dependency capsule scope")}
+    // Ordinary Unicode scalar predicates have no role in this fixed capsule.
+    // Preparation must leave the provider absent, not merely unobserved.
+    if s.unicodePure!=nil{return nil,fmt.Errorf("actual stock Unicode provider is outside dependency capsule scope")}
     // The canonical strings.Index provider belongs only to ordinary
     // direct commands. An inactive descriptor has no capsule role.
     if s.stringIndex!=nil{return nil,fmt.Errorf("actual strings.Index provider is outside dependency capsule scope")}
@@ -189,7 +192,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     // These are actual identity/analysis fields, not further providers.
     knownStock:=map[string]bool{"program":true,"owner":true,"bindings":true,"profile":true,
         "ioStartup":true,"runtimeTarget":true,"errorWrapping":true,"noopStartup":true,"iterStartup":true,
-        "pushIter":true,"sorts":true,"sortInts":true,"order":true,"bits":true,"mathPure":true,"bytesProvider":true,"stringIndex":true,"pathJoin":true,"stringBuilder":true,"scanner":true,"varints":true,
+        "pushIter":true,"sorts":true,"sortInts":true,"order":true,"bits":true,"mathPure":true,"unicodePure":true,"bytesProvider":true,"stringIndex":true,"pathJoin":true,"stringBuilder":true,"scanner":true,"varints":true,
         "slices":true,"endianUsed":true,"randUsed":true,"atomics":true,"utf8":true,"processExit":true,"flagBool":true,"waitGroup":true,"syncStartup":true}
     stockType:=reflect.TypeOf(*s)
     if stockType.NumField()!=len(knownStock){return nil,fmt.Errorf("unclassified prepared stock provider component")}

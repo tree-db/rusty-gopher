@@ -1,0 +1,3 @@
+module example.org/ordinary-sql-setting-selected
+
+go 1.26.3

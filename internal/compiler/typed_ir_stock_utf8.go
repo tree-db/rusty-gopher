@@ -149,6 +149,7 @@ type typedIRUTF8Provider struct {
 	owner       *types.Package
 	sdk         typedIRUTF8SDKSnapshot // Recheck the same selected inputs until publication.
 	inventory   *typedIRStockInventoryReceipt
+	validBytes  bool // Set only by the complete checked canonical operation census.
 }
 
 func typedIRReadUTF8Profile(profile *typedIRStockProfile) (typedIRUTF8SDKSnapshot, *typedIRStockInventoryReceipt, error) {
@@ -204,7 +205,7 @@ func (u *typedIRUTF8Provider) operation(f *IRFunction, i IRInstr) (string, error
 	p := s.program
 	obj, _ := p.Symbols[i.Symbol].Object.(*types.Func)
 	fail := func() (string, error) {
-		return "", irUnsupported(i.Span, "unicode/utf8 provider only supports direct canonical ValidString, RuneCountInString, DecodeRuneInString and DecodeRune calls")
+		return "", irUnsupported(i.Span, "unicode/utf8 provider only supports direct canonical ValidString, RuneCountInString, DecodeRuneInString, DecodeRune and Valid calls")
 	}
 	if obj == nil || obj.Pkg() != u.owner || !p.Symbols[i.Symbol].External || i.Op != IRCall ||
 		i.Callee != 0 || i.Closure != 0 || i.Receiver != IRReceiverNone || i.Spread || i.Ellipsis ||
@@ -218,6 +219,9 @@ func (u *typedIRUTF8Provider) operation(f *IRFunction, i IRInstr) (string, error
 	switch obj.Name() {
 	case "ValidString":
 		op, outputs = "valid", []types.Type{types.Typ[types.Bool]}
+	case "Valid":
+		op, outputs = "valid_bytes", []types.Type{types.Typ[types.Bool]}
+		input = types.NewSlice(types.Typ[types.Uint8])
 	case "RuneCountInString":
 		op, outputs = "count", []types.Type{types.Typ[types.Int]}
 	case "DecodeRuneInString":
@@ -297,9 +301,11 @@ func prepareTypedIRUTF8Provider(s *preparedTypedIRStock) (*typedIRUTF8Provider, 
 				if !u.matchesSymbol(i.Symbol) {
 					continue
 				}
-				if _, err = u.operation(f, i); err != nil {
-					return nil, err
+				op, opErr := u.operation(f, i)
+				if opErr != nil {
+					return nil, opErr
 				}
+				u.validBytes = u.validBytes || op == "valid_bytes"
 				if err = s.owner.recordStandardUse(f.Package, i.Symbol); err != nil {
 					return nil, err
 				}
@@ -328,6 +334,9 @@ func (u *typedIRUTF8Provider) instruction(e irRustEmitter, i IRInstr) (string, b
 	if err != nil {
 		return "", true, err
 	}
+	if op == "valid_bytes" && !u.validBytes {
+		return "", true, fmt.Errorf("different prepared unicode/utf8 byte validity census")
+	}
 	call := fmt.Sprintf("crate::go_native_utf8_string::%s(&%s)", op, e.value(i.Inputs[0]))
 	switch len(i.Results) {
 	case 0:
@@ -355,6 +364,9 @@ func (u *typedIRUTF8Provider) asset() ([]byte, error) {
 	}
 	if now != u.sdk || !u.inventory.same(inv) {
 		return nil, fmt.Errorf("selected unicode/utf8 startup source changed")
+	}
+	if u.validBytes {
+		return []byte(typedIRUTF8Runtime + typedIRUTF8ValidBytesRuntime), nil
 	}
 	return []byte(typedIRUTF8Runtime), nil
 }
@@ -394,5 +406,38 @@ pub(crate) fn decode_bytes(bytes: &crate::go_memory::Slice<u8>) -> (i32, i64) {
         prefix[i as usize] = bytes.get(i);
     }
     decode_string(&prefix[..len as usize])
+}
+`
+
+
+// Valid([]byte) reuses the already authenticated nonempty raw decoder,
+// sampling only the visible slice. Keep the previous runtime asset exact
+// for programs without this canonical checked call.
+const typedIRUTF8ValidBytesRuntime = `
+// At a non-ASCII byte, width one is the decoder's invalid-sequence
+// result; U+FFFD encoded as a valid rune has width three. Never inspect
+// bytes beyond the visible length, including a subview's spare capacity.
+pub(crate) fn valid_bytes(bytes: &crate::go_memory::Slice<u8>) -> bool {
+    let len = bytes.len();
+    let mut at = 0;
+    while at < len {
+        let first = bytes.get(at);
+        if first < 128 {
+            at += 1;
+            continue;
+        }
+        let n = (len - at).min(4);
+        let mut prefix = [0u8; 4];
+        prefix[0] = first;
+        for i in 1..n {
+            prefix[i as usize] = bytes.get(at + i);
+        }
+        let (_, width) = decode_string(&prefix[..n as usize]);
+        if width == 1 {
+            return false;
+        }
+        at += width;
+    }
+    true
 }
 `

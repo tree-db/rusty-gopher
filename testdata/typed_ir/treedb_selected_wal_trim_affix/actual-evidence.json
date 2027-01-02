@@ -1,0 +1,255 @@
+{
+  "base": "08a2f035d658f1436282dce4ba8e497a1f625c52",
+  "candidate": "f4a43e00be242daf68480c3a3acd5357e2dfbcd3",
+  "noReplay": true,
+  "origin": {
+    "commit": "271a2df0081ca24627910726c9178ebed79cafbf",
+    "fullBytes": 62772,
+    "fullGit": "2e50c472888ea028745e4a67c8c6974ad1bb01ab",
+    "fullSHA256": "bf78fc71b8f2572639b4775e557114925503c3f02a2d7c9e7f343a806fb1afb2",
+    "lines": [
+      185,
+      255
+    ],
+    "repo": "tree-db/treedb",
+    "selectedSHA256": "43871640a4665db3dab0c68b04ad736cd7ecfec863c0f2763fe1e0305e0ed16b"
+  },
+  "retained": {
+    "all4": true,
+    "cleanup": "EXACT_REMOTE_OWNED_CLEANUP_2",
+    "inverse": "full46 project/55file archive inverse, platform only; owned scratch removed and transfer before/after exact",
+    "modes": {
+      "default/debug": {
+        "cargo": "cargo neutral default debug 0 96895 f9f2b39dd6bc23b99f06a89efc84f4f73f575dc5f88f3dbc125bf6f8555fd729 178 2ac253b100f2a91631d69153e31dea8ac0366063cffce973938335f5b3c78ff3",
+        "counterparts": {
+          "main.go": "486943e0a9eb48c70d066bd34aebcb9e3f2affed523d1fa0750ab314d0f6cea4",
+          "wal_logseq_selected.go": "b631467202bb6c8e0c935fc1ee119f958953d88ed82c41e61a5fb4398e6b482f"
+        },
+        "dependencies": [
+          "src/go/main.rs",
+          "src/go/wal_logseq_selected.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_iter_startup.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_parse_uint_core.rs",
+          "src/go_string_range.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "linked": "linked neutral default debug binary d89e40254cf4fa336be59d1cb9a5486cdc8da07856411a4c3ccfcc0724900cca dep-info 1520 dd854a3c614f56b1ea4e7165c2bfd2400f27cc8b2196b221e863dece152bd1b4 actual two Go counterpart SHAs {\"main.go\": \"486943e0a9eb48c70d066bd34aebcb9e3f2affed523d1fa0750ab314d0f6cea4\", \"wal_logseq_selected.go\": \"b631467202bb6c8e0c935fc1ee119f958953d88ed82c41e61a5fb4398e6b482f\"} rust paths 16 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 507 8d599f30ca96ff5514b8712ff12278be3faeaec18bbb3ecf6044d7da1de9d31f actual trace/result rows 13"
+      },
+      "default/release": {
+        "cargo": "cargo neutral default release 0 96905 b83c9190ddaae35984c6cea9d47974f57f41f53aeb95ba4c5d84d1115239cc9c 168 fda34ab5289f7d0e78f9ca2309355b8ccbde6bc7b70531a846586121edc27b38",
+        "counterparts": {
+          "main.go": "486943e0a9eb48c70d066bd34aebcb9e3f2affed523d1fa0750ab314d0f6cea4",
+          "wal_logseq_selected.go": "b631467202bb6c8e0c935fc1ee119f958953d88ed82c41e61a5fb4398e6b482f"
+        },
+        "dependencies": [
+          "src/go/main.rs",
+          "src/go/wal_logseq_selected.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_iter_startup.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_parse_uint_core.rs",
+          "src/go_string_range.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "linked": "linked neutral default release binary 902513e428ba07382fb45fe3847bd0b209965c95aaa6a7a40cccf2b2fa70ce53 dep-info 1524 912554f81e7b26c2c1a75235a2a2e46f713e4bcb6b2e8d532b069465a1707ad1 actual two Go counterpart SHAs {\"main.go\": \"486943e0a9eb48c70d066bd34aebcb9e3f2affed523d1fa0750ab314d0f6cea4\", \"wal_logseq_selected.go\": \"b631467202bb6c8e0c935fc1ee119f958953d88ed82c41e61a5fb4398e6b482f\"} rust paths 16 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 507 8d599f30ca96ff5514b8712ff12278be3faeaec18bbb3ecf6044d7da1de9d31f actual trace/result rows 13"
+      },
+      "readable/debug": {
+        "cargo": "cargo neutral readable debug 0 97020 7c408adf5dfd02e4c121387f51b4c1d215188c48f43b8b313b39d075b62b87c7 179 a11c93bcbd78138f232556bf844ff6da22a160efa3323314a42995e609ecda45",
+        "counterparts": {
+          "main.go": "2e42c4e5d158b2b32fa53881fa92bf4a7e972569df705d2b0df2c38d01b5e78a",
+          "wal_logseq_selected.go": "2aa8b5a5e3d47313f1fe80dca6d029507e29fdd3ec06a7dc3287a76d92153447"
+        },
+        "dependencies": [
+          "src/go/main.rs",
+          "src/go/wal_logseq_selected.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_iter_startup.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_parse_uint_core.rs",
+          "src/go_string_range.rs",
+          "src/main.rs",
+          "src/ordinary_wal_logseq_selected.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "linked": "linked neutral readable debug binary 9a80ea555809c1115e6243a7aaac0f409448be33ca372f67c9fba65651d2de9d dep-info 1550 2e2dcba0f9dd8d61376571ece82f131a34d6821bd9f2e5788a62c5bf6b4f798f actual two Go counterpart SHAs {\"main.go\": \"2e42c4e5d158b2b32fa53881fa92bf4a7e972569df705d2b0df2c38d01b5e78a\", \"wal_logseq_selected.go\": \"2aa8b5a5e3d47313f1fe80dca6d029507e29fdd3ec06a7dc3287a76d92153447\"} rust paths 16 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 507 8d599f30ca96ff5514b8712ff12278be3faeaec18bbb3ecf6044d7da1de9d31f actual trace/result rows 13"
+      },
+      "readable/release": {
+        "cargo": "cargo neutral readable release 0 97030 cc72411383322f219de991625c11b496fe4fa7c0a182bbf637befa30ba9780f9 169 849c87d913b4e74d04b598640c9ed504f7a47d6d2e3164c06064731d782c2b94",
+        "counterparts": {
+          "main.go": "2e42c4e5d158b2b32fa53881fa92bf4a7e972569df705d2b0df2c38d01b5e78a",
+          "wal_logseq_selected.go": "2aa8b5a5e3d47313f1fe80dca6d029507e29fdd3ec06a7dc3287a76d92153447"
+        },
+        "dependencies": [
+          "src/go/main.rs",
+          "src/go/wal_logseq_selected.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_iter_startup.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_parse_uint_core.rs",
+          "src/go_string_range.rs",
+          "src/main.rs",
+          "src/ordinary_wal_logseq_selected.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "linked": "linked neutral readable release binary 2d11e6afd1c5c4df4e1baea318742891b32c2642193ff5ffbbbbdc9d1790e5e3 dep-info 1554 cdfa676f855eb5851a4edaa13b7944a7ba11dd9f50994b16cb2a497cbc705ac8 actual two Go counterpart SHAs {\"main.go\": \"2e42c4e5d158b2b32fa53881fa92bf4a7e972569df705d2b0df2c38d01b5e78a\", \"wal_logseq_selected.go\": \"2aa8b5a5e3d47313f1fe80dca6d029507e29fdd3ec06a7dc3287a76d92153447\"} rust paths 16 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 507 8d599f30ca96ff5514b8712ff12278be3faeaec18bbb3ecf6044d7da1de9d31f actual trace/result rows 13"
+      }
+    }
+  },
+  "scope": "Selected original TreeDB WAL lexical filename parser normal valid names only, no file I/O, concurrency, malformed/error execution or broad mixed provider claims. Prior actual current08a2 private candidate. Source-first parity in fresh hosted tests is separate.",
+  "source": {
+    "archive": {
+      "dirs": 9,
+      "files": 55,
+      "members": 64,
+      "pin": {
+        "bytes": 144305,
+        "git": "c53e1ea9e51db3ffe043ea6b649bbf18a1dc0e1d",
+        "mode": 384,
+        "sha256": "564a3e72de8646f66c85154899da1fac762d0d9112d177f0aa8a5f55dc9bf3b5"
+      }
+    },
+    "base": "08a2f035d658f1436282dce4ba8e497a1f625c52",
+    "candidate": "f4a43e00be242daf68480c3a3acd5357e2dfbcd3",
+    "cleanup": "EXACT_REMOTE_OWNED_CLEANUP_79",
+    "inverse": {
+      "all_fixture_exact": true,
+      "archive_exact": true,
+      "base_full": true,
+      "bundle_exact": true,
+      "candidate_full_inverse": true,
+      "compiler_binary_exact": true,
+      "deadline": true,
+      "final_deadline": true,
+      "fixture_exact": true,
+      "frozen_native_receipt_exact": true,
+      "immutable_base_exact": true,
+      "native_stream_exact_neutral": true,
+      "owned_work_absent": true,
+      "pair_exact": true,
+      "retained_copy": true,
+      "retained_copy_final": true,
+      "retained_pair": true,
+      "sdk_full": true,
+      "source_neutral-default_exact": true,
+      "source_neutral-readable_exact": true,
+      "tool_bytes": true
+    },
+    "native": {
+      "neutral": {
+        "binary": [
+          1877223,
+          "6bcf1594519bdd7e9c72d835221df9b8c52a5470f032f5bc19770c3d2125d114"
+        ],
+        "predicted_match": true,
+        "prediction_scope": "status0/stdout0/13 selected WAL filename rows exact prediction only; actual separately retained",
+        "status": 0,
+        "stderr": [
+          507,
+          "8d599f30ca96ff5514b8712ff12278be3faeaec18bbb3ecf6044d7da1de9d31f"
+        ],
+        "stdout": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ]
+      }
+    },
+    "noReplay": true,
+    "outer": 0,
+    "qualified": true,
+    "roster": {
+      "dirs": 1,
+      "files": 61,
+      "logs": 59
+    },
+    "scope": "Actual original frozen native507/13 unchanged, first ordinary current08a2 private candidate default/readable both accepted, distinct two source counterparts and exact 6/1 trim markers, no native replay/Rust yet.",
+    "source": {
+      "default": {
+        "accepted": true,
+        "files": 23,
+        "roles": {
+          "main.go": "src/go/main.rs",
+          "wal_logseq_selected.go": "src/go/wal_logseq_selected.rs"
+        },
+        "rust": 16,
+        "status": 0
+      },
+      "readable": {
+        "accepted": true,
+        "files": 23,
+        "roles": {
+          "main.go": "src/go/main.rs",
+          "wal_logseq_selected.go": "src/go/wal_logseq_selected.rs"
+        },
+        "rust": 16,
+        "status": 0
+      }
+    },
+    "tree": "db1b3e58600863f261c096a7807ada8ed4234d75"
+  },
+  "sourceFocus": {
+    "inverse": {
+      "archive_exact": true,
+      "bundle_exact": true,
+      "candidate_exact_inverse": true,
+      "compiler_source_pristine": true,
+      "deadline": true,
+      "final_deadline": true,
+      "no_generated_outputs": true,
+      "no_native_source_or_rust": true,
+      "original_source_exact": true,
+      "owned_work_absent": true,
+      "protected_exact": true,
+      "retained_copy": true,
+      "retained_copy_final": true,
+      "sdk_full": true,
+      "tool_bytes": true
+    },
+    "markers": [
+      "typed_ir_stock_strings_trim_affix_source_test.go:179: ACTUAL_WAL_TRIM_NEUTRAL=default trims=2 total=5",
+      "typed_ir_stock_strings_trim_affix_source_test.go:179: ACTUAL_WAL_TRIM_NEUTRAL=readable trims=2 total=5",
+      "typed_ir_stock_strings_trim_affix_source_test.go:229: ACTUAL_WAL_TRIM_ORIGINAL=default strings=15 numeric=6",
+      "typed_ir_stock_strings_trim_affix_source_test.go:236: ACTUAL_WAL_TRIM_NEXT=default ordinary stock preparation accepted (no emission claim)",
+      "typed_ir_stock_strings_trim_affix_source_test.go:229: ACTUAL_WAL_TRIM_ORIGINAL=readable strings=15 numeric=6",
+      "typed_ir_stock_strings_trim_affix_source_test.go:236: ACTUAL_WAL_TRIM_NEXT=readable ordinary stock preparation accepted (no emission claim)",
+      "typed_ir_stock_strings_trim_affix_source_test.go:276: ACTUAL_WAL_TRIM_REFUSED=retained",
+      "typed_ir_stock_strings_trim_affix_source_test.go:276: ACTUAL_WAL_TRIM_REFUSED=dormant",
+      "typed_ir_stock_strings_trim_affix_source_test.go:276: ACTUAL_WAL_TRIM_REFUSED=join",
+      "typed_ir_stock_strings_trim_affix_source_test.go:276: ACTUAL_WAL_TRIM_REFUSED=fields",
+      "typed_ir_stock_strings_trim_affix_source_test.go:276: ACTUAL_WAL_TRIM_REFUSED=other-import",
+      "typed_ir_stock_strings_trim_affix_source_test.go:276: ACTUAL_WAL_TRIM_REFUSED=case"
+    ],
+    "status": 0,
+    "strict": 13
+  },
+  "tree": "db1b3e58600863f261c096a7807ada8ed4234d75"
+}
