@@ -1,0 +1,34 @@
+package main
+
+func main() {
+    distributions := [][]uint32{{4,4,4,4}, {1,2,17}, {1,1,1}, {1,1,1,1,1,1}}
+    for caseID, counts := range distributions {
+        bins := make([]binSpec, len(counts))
+        total := 0
+        for i, count := range counts {
+            lo := uint64(100*i)
+            hi := lo + uint64(i*3)
+            bins[i] = binSpec{lower:lo, upper:hi, count:count, offsetBits:offsetBitsForRange(lo,hi,32)}
+            total += int(count)
+        }
+        tableLog := chooseTableLogAndWeights(bins,total)
+        tableSize := 1 << tableLog
+        var sc ansScratch
+        sum := 0
+        for i, bin := range bins {
+            sc.binWeights[i] = bin.weight
+            sc.binOffBits[i] = bin.offsetBits
+            sum += int(bin.weight)
+        }
+        buildANSTables(&sc,len(bins),tableLog,true)
+        println("shape",caseID,len(bins),tableLog,sum)
+        for i, bin := range bins {
+            enc := sc.encSymbols[i]
+            println("bin",caseID,i,bin.count,bin.weight,bin.offsetBits,enc.cumWeight,enc.maxBits,enc.threshold)
+        }
+        for i:=0;i<tableSize;i++ {
+            dec := sc.ansTable[i]
+            println("table",caseID,i,dec.symbol,dec.nextStateBase,dec.bitsToRead,dec.offsetBits,sc.encTable[i])
+        }
+    }
+}

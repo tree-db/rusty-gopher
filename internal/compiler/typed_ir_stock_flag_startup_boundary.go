@@ -234,7 +234,7 @@ func typedIRFlagStartupBoundarySourceMode(p *IRProgram,flag *types.Package,gener
         }
         for from,to:=range src.ImportMap{if from!=to{return nil,fmt.Errorf("remapped actual flag startup source import")}}
     }
-    if flagEdges!=1||!roots["fmt"]||generic==nil&&!roots["os"]||generic!=nil&&roots["os"]{
+    if flagEdges!=1||!roots["fmt"]||generic==nil&&!roots["os"]||generic!=nil&&roots["os"]&&generic.usage==nil{
         return nil,fmt.Errorf("missing independent existing flag startup baseline source edges")
     }
     for path:=range roots{result.baseline=append(result.baseline,path)}
@@ -431,18 +431,20 @@ func prepareTypedIRFlagGenericStartupBoundary(g *flagCommandSourcePlan)(*typedIR
 func(r *typedIRFlagStartupBoundary) rejoinGenericOwners(s *preparedTypedIRStock,final bool)error{
     if r==nil||r.nomination!=nil||r.generic==nil||s==nil||s.program!=r.p||!s.matches(r.p,s.owner)||s.bindings!=r.b||
         s.flagBool==nil||s.flagBool.plan!=nil||s.flagBool.generic!=r.generic||s.flagBool.boundary!=r||
-        s.processExit==nil||s.processExit.internalFlag!=r.generic||s.processExit.exit||s.processExit.streams!=nil||s.processExit.os!=r.os||
+        s.processExit==nil||s.processExit.internalFlag!=r.generic||s.processExit.exit!=typedIRFlagLogPairedExit(s,r.generic)||s.processExit.os!=r.os||
         s.processExit.console!=r.generic.console||s.processExit.args==nil||s.processExit.args.flagObserver!=s.flagBool||
         s.processExit.args.internalFlag!=r.generic||s.processExit.args.transaction!=s||s.processExit.args.variable!=r.generic.stock.osArgs||
         s.processExit.args.classes==""||s.processExit.args.proof==""{
         return fmt.Errorf("missing actual exact shared private flag process Args startup transaction")
     }
+    role,err:=typedIRFlagGenericDirectStreamRole(s,r.generic);if err!=nil{return err};if role!=s.processExit.streams{return fmt.Errorf("different final generic flag stream role")}
     prior:=s.iterStartup;actions:=s.initializationActions()
     if prior==nil||prior.stock!=s{return fmt.Errorf("missing actual existing iter predecessor")}
     if !final{
         if s.flagBool.ready||len(actions)!=1||actions[0]!=prior{return fmt.Errorf("different actual generic flag pre-registration startup actions")}
     }else{
-        if !s.flagBool.ready||len(actions)!=2||actions[0]!=prior||actions[1]!=s.flagBool||r.priorIter!=prior{
+        paired:=typedIRFlagLogPairedExit(s,r.generic)
+        if !s.flagBool.ready||r.priorIter!=prior||(!paired&&(len(actions)!=2||actions[0]!=prior||actions[1]!=s.flagBool))||paired&&!typedIRFlagLogPairedActions(s){
             return fmt.Errorf("different actual final generic iter/flag startup actions")
         }
     }
@@ -475,7 +477,10 @@ func(r *typedIRFlagStartupBoundary) rejoinGenericOwners(s *preparedTypedIRStock,
     // No extra source import acquires startup permission from this role.
     if r.redundant!=nil||r.dormantFmt!=nil{return fmt.Errorf("unexpected legacy relative flag startup receipt")}
     for _,edge:=range r.edges{
-        if !s.owner.ownsStandardImport(edge.source,edge.dep){return fmt.Errorf("missing independently admitted generic flag startup baseline edge: %s -> %s",edge.source.Path(),edge.dep.Path())}
+        if !s.owner.ownsStandardImport(edge.source,edge.dep){
+            paired,e:=typedIRFlagLogPairedNomination(s,r.generic)
+            if final||e!=nil||paired==nil||edge.source!=paired.source.Type||edge.dep!=paired.log||edge.id!=paired.entry.Package||s.owner.ordinaryLog.actionOrder.nomination!=paired{return fmt.Errorf("missing independently admitted generic flag startup baseline edge: %s -> %s",edge.source.Path(),edge.dep.Path())}
+        }
     }
     if final||r.priorIter!=nil{
         if r.priorIter!=prior||!reflect.DeepEqual(r.priorIterDue,due){return fmt.Errorf("different actual retained generic flag iter predecessor")}

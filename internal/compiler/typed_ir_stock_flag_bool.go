@@ -12,7 +12,7 @@ import (
 
 //go:embed runtime/go_typed_flag_bool.rs
 var typedIRFlagBoolRuntime []byte
-const typedIRFlagBoolRuntimeSHA="d178609d11db9cac747a1d40dd9ec4a25836f1f4931f761948fb1eef4319d674"
+const typedIRFlagBoolRuntimeSHA="b9eb3cc2450f832380cc6df3851d39e60b958a56fec6fffd56d45a42bd38fb20"
 
 type typedIRFlagBoolProvider struct{
  transaction *preparedTypedIRStock
@@ -27,8 +27,8 @@ func prepareTypedIRFlagBoolProvider(s *preparedTypedIRStock)(*typedIRFlagBoolPro
  if s==nil||s.program==nil||s.bindings==nil{return nil,nil}
  p:=s.program
  // The actual common eager original source receipt supplies only
- // provenance. Select the generic no-direct-user-os path using its
- // exact caller/profile/source owner, not a package or fixture key.
+ // provenance. Select the exact generic flag path with private process
+ // backing and, where separately proved, the inherited stream role.
  original,expected,genericCandidate,err:=typedIRFlagGenericOriginalFor(s)
  if err!=nil{return nil,err}
  if genericCandidate{return prepareTypedIRGenericFlagProvider(s,original,expected)}

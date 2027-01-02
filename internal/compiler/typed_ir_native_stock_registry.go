@@ -107,6 +107,15 @@ func(s *preparedTypedIRStock) initializationActions()[]typedIRStockStartupAction
     if s==nil{return nil}
     var actions []typedIRStockStartupAction
     if s.iterStartup!=nil{actions=append(actions,s.iterStartup)}
+    if s.owner!=nil&&s.owner.ordinaryLog!=nil&&s.owner.ordinaryLog.plan!=nil&&s.owner.ordinaryLog.plan.mixed!=nil{
+        log:=s.owner.ordinaryLog
+        if s.flagBool==nil||s.syncStartup!=nil||s.owner.inheritedFile!=nil{return nil}
+        if !log.ready&&!s.flagBool.ready{return actions}
+        if !log.ready||!s.flagBool.ready||log.stock!=s||s.iterStartup==nil||log.actionOrder.nomination!=log.plan.mixed||len(log.actionOrder.actions)!=3||log.actionOrder.actions[0]!="iter"{return nil}
+        for _,path:=range log.actionOrder.actions[1:]{switch path{case "flag":actions=append(actions,s.flagBool);case "log":actions=append(actions,log);default:return nil}}
+        return actions
+    }
+    if s.owner!=nil&&s.owner.ordinaryLog!=nil&&s.owner.ordinaryLog.ready&&s.owner.ordinaryLog.stock==s{actions=append(actions,s.owner.ordinaryLog)}
     if s.owner!=nil&&s.owner.inheritedFile!=nil&&s.owner.inheritedFile.stock==s{actions=append(actions,s.owner.inheritedFile)}
     if s.flagBool!=nil&&s.flagBool.ready{actions=append(actions,s.flagBool)}
     if s.syncStartup!=nil{actions=append(actions,s.syncStartup)}
@@ -404,7 +413,12 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     if err=q.inheritedFile.sealStartup(s);err!=nil{return nil,err}
     if err=q.nativeReturned.revalidate(s);err!=nil{return nil,err}
     q.stock=s
-    if s.flagBool!=nil{if err=s.flagBool.finalize(s);err!=nil{q.stock=nil;return nil,err}}
+    if q.ordinaryLog!=nil&&q.ordinaryLog.plan!=nil&&q.ordinaryLog.plan.mixed!=nil{
+        if err=finalizeTypedIRFlagLogPair(s);err!=nil{q.stock=nil;return nil,err}
+    }else{
+        if s.flagBool!=nil{if err=s.flagBool.finalize(s);err!=nil{q.stock=nil;return nil,err}}
+        if q.ordinaryLog!=nil{if err=q.ordinaryLog.finalize(s);err!=nil{q.stock=nil;return nil,err}}
+    }
     return s,nil
 }
 
@@ -504,6 +518,7 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     if s.flagBool!=nil{
         if code,handled,err:=s.flagBool.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
+    if code,handled,err:=s.owner.ordinaryLog.instruction(e,i);handled||err!=nil{return code,handled,err}
     if s.processExit!=nil{
         if code,handled,err:=s.processExit.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
@@ -543,6 +558,7 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         }
     }
     if s.flagBool!=nil{if err:=s.flagBool.appendAssets(s,root,out);err!=nil{return err}}
+    if err:=q.ordinaryLog.appendAssets(p,q,root,out);err!=nil{return err}
     noopReceipt,err:=s.noopStartup.finalReceipt(p,q);if err!=nil{return err}
     if len(noopReceipt)!=0{
         path:="go2rust-stock-noop-init.json"

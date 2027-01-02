@@ -164,6 +164,7 @@ func(i *typedIRInterfaceInventory) finishWithDiagnostics(diagnostics *typedIRDia
     }
     if err:=q.processStreams.prepareFormats();err!=nil{return nil,err}
     if err:=q.inheritedFile.prepareUses(i);err!=nil{return nil,err}
+    ordinaryLog,err:=prepareTypedIROrdinaryLog(q);if err!=nil{return nil,err};q.ordinaryLog=ordinaryLog
     sprintPhase:=newTypedIRDirectSprintPhase(q)
     for pendingIndex,pending:=range i.pending{
         f:=pending.function

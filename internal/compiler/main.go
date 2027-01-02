@@ -55,6 +55,7 @@ type Package struct {
 	typedIRLocalGenericRHS map[*ast.TypeSpec]typedIRLocalGenericRHSSource
 	typedIRProcessOriginal *typedIRProcessOriginalSources // exact checker-time process occurrences; custody only
 	typedIRStockOriginalCalls *typedIRStockOriginalCalls // exact checker-time common stock occurrences; provenance only
+	typedIRStockOriginalUsage *typedIRStockOriginalUsageReceipt // exact checker-time canonical Usage variable occurrences; provenance only
 	rebuiltFmt        *rebuiltFmtEdge
 	externalOwner     *Package
 	externalTables    map[*types.Var]*externalTableInit

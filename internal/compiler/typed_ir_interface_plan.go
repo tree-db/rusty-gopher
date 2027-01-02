@@ -93,6 +93,7 @@ type typedIRInterfacePlanner struct {
     stock *preparedTypedIRStock
     processStreams *typedIRProcessStreams // exact nonescaping inherited stream physical owner
     inheritedFile *typedIRInheritedFileProvider // distinct checked retained File neutral owner
+    ordinaryLog *typedIROrdinaryLog // actual independently checked sole canonical logger owner
     nativeReturned *typedIRNativeReturnProof // exact provisional native return producers, rejoined to final stock
     nativeReturnBuilding bool // private complete final interface proof only
     directFamilies *typedIRDirectFamilies

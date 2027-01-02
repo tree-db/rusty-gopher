@@ -360,6 +360,9 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
     if dep.Path()=="flag"{
         return q.stock!=nil&&q.stock.matches(q.program,q)&&q.stock.flagBool.owns(source,dep)
     }
+    if dep.Path()=="log"{
+        return q.stock!=nil&&q.stock.matches(q.program,q)&&q.ordinaryLog.owns(source,dep)
+    }
     // An independently checked ordinary folded-only os.Args importer
     // has no executable os operation and must own its redundant startup
     // edge separately. Preserve the generic/dormant fallback below.

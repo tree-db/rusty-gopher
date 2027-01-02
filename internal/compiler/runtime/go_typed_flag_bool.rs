@@ -221,8 +221,12 @@ use crate::go_fmt_scalar::{aggregate_quoted_string, Spec};
 
 #[derive(Clone)]
 struct FlagError { text: Raw }
+type UsageCallable = crate::go_callable::Func<(), ()>;
 struct FlagProcess {
     command: BoolCommandLine,
+    // None denotes the authentic startup default, not a source-observable nil.
+    // Only a checked ordinary named function assignment can replace it.
+    usage: Option<UsageCallable>,
     err_help: Ptr<FlagError>,
     err_parse: Ptr<FlagError>,
     // The complete selected source declares this even where the
@@ -231,6 +235,7 @@ struct FlagProcess {
 }
 struct FlagStop {
     stop: ParseStop,
+    usage: Option<UsageCallable>,
     usage_rows: Vec<UsageRow>,
     err_help: Ptr<FlagError>,
     err_parse: Ptr<FlagError>,
@@ -242,12 +247,11 @@ impl FlagProcess {
         let err_help = Ptr::new(FlagError { text: b"flag: help requested".to_vec() });
         let err_parse = Ptr::new(FlagError { text: b"parse error".to_vec() });
         let err_range = Ptr::new(FlagError { text: b"value out of range".to_vec() });
-        // The source's initialized Usage function value is the sealed
-        // late default continuation in FlagStop::write_usage. No
-        // rebinding or alternate method value is admitted. CommandLine
-        // is constructed only after the action samples the real Args.
+        // The source's initialized Usage function value is represented
+        // by the late default continuation in FlagStop::write_usage.
+        // A checked actual ordinary assignment replaces that slot.
         let command = BoolCommandLine::initialize(argv);
-        Self { command, err_help, err_parse, err_range }
+        Self { command, usage:None, err_help, err_parse, err_range }
     }
     fn bool(&mut self, name: Raw, value: bool, usage: Raw) -> Ptr<bool> {
         assert!(name.iter().all(|b| (32..=126).contains(b)) &&
@@ -259,9 +263,7 @@ impl FlagProcess {
                 usage.iter().all(|b| (32..=126).contains(b) || *b == b'\n'));
         self.command.string(name,value,usage)
     }
-    fn begin_parse(&mut self, argv: &Slice<Raw>) -> FlagStop {
-        let stop = self.command.parse(argv);
-        assert!(!self.command.entries.is_empty(),"missing checked flag registrations");
+    fn sorted_usage_rows(&self) -> Vec<UsageRow> {
         let mut usage_rows: Vec<UsageRow> = self.command.entries.iter().map(|entry| {
             let default=match &entry.value {
                 EntryValue::Bool { default, .. } => UsageDefault::Bool(*default),
@@ -270,7 +272,12 @@ impl FlagProcess {
             UsageRow{name:entry.name.clone(),usage:entry.usage.clone(),default}
         }).collect();
         usage_rows.sort_by(|a,b|a.name.cmp(&b.name));
-        FlagStop { stop, usage_rows, err_help: self.err_help.clone(), err_parse: self.err_parse.clone() }
+        usage_rows
+    }
+    fn begin_parse(&mut self, argv: &Slice<Raw>) -> FlagStop {
+        let stop = self.command.parse(argv);
+        assert!(!self.command.entries.is_empty(),"missing checked flag registrations");
+        FlagStop { stop, usage:self.usage.clone(), usage_rows:self.sorted_usage_rows(), err_help: self.err_help.clone(), err_parse: self.err_parse.clone() }
     }
 }
 
@@ -288,29 +295,11 @@ fn unquote_usage(row: &UsageRow) -> (Raw, Raw) {
     (kind,row.usage.clone())
 }
 
-impl FlagStop {
-    fn message(&self) -> Option<Raw> {
-        match &self.stop {
-            ParseStop::Done | ParseStop::Help => None,
-            ParseStop::BadSyntax(token) => Some([&b"bad flag syntax: "[..], token].concat()),
-            ParseStop::Unknown(name) => Some([&b"flag provided but not defined: -"[..], name].concat()),
-            ParseStop::MissingValue(name) => Some([&b"flag needs an argument: -"[..], name].concat()),
-            ParseStop::InvalidBool { name, raw } => {
-                // Reuse the authentic typed Go raw-string quote semantics,
-                // not Rust Debug or a second bespoke UTF-8 decoder.
-                let q=aggregate_quoted_string(raw.as_slice(),Spec{verb:b'q',flags:0,width:None,precision:None})
-                    .expect("checked flag raw scalar quote");
-                let reason=self.err_parse.deref_place().load();
-                Some([&b"invalid boolean value "[..],&q,&b" for -"[..],name,&b": "[..],&reason.text].concat())
-            }
-        }
-    }
-    fn write_usage(&self, argv: &Slice<Raw>, write: &mut impl FnMut(&[u8])) {
-        // Canonical global Usage: not the startup-captured command name.
-        // Sample at this logical write, after an earlier failf message.
-        let name=argv.get(0);
-        write(&[&b"Usage of "[..],&name,&b":\n"[..]].concat());
-        for entry in &self.usage_rows {
+// The canonical sorted PrintDefaults renderer deliberately emits no
+// Usage header. Callers snapshot rows before any borrowed state can
+// overlap a real callback or inherited writer.
+fn write_usage_defaults(rows: &[UsageRow], write: &mut impl FnMut(&[u8])) {
+        for entry in rows {
             let (kind,usage)=unquote_usage(entry);
             let mut row=b"  -".to_vec();
             row.extend_from_slice(&entry.name);
@@ -335,6 +324,39 @@ impl FlagStop {
             row.push(b'\n');
             write(&row);
         }
+
+}
+
+impl FlagStop {
+    fn message(&self) -> Option<Raw> {
+        match &self.stop {
+            ParseStop::Done | ParseStop::Help => None,
+            ParseStop::BadSyntax(token) => Some([&b"bad flag syntax: "[..], token].concat()),
+            ParseStop::Unknown(name) => Some([&b"flag provided but not defined: -"[..], name].concat()),
+            ParseStop::MissingValue(name) => Some([&b"flag needs an argument: -"[..], name].concat()),
+            ParseStop::InvalidBool { name, raw } => {
+                // Reuse the authentic typed Go raw-string quote semantics,
+                // not Rust Debug or a second bespoke UTF-8 decoder.
+                let q=aggregate_quoted_string(raw.as_slice(),Spec{verb:b'q',flags:0,width:None,precision:None})
+                    .expect("checked flag raw scalar quote");
+                let reason=self.err_parse.deref_place().load();
+                Some([&b"invalid boolean value "[..],&q,&b" for -"[..],name,&b": "[..],&reason.text].concat())
+            }
+        }
+    }
+    fn write_usage(&self, argv: &Slice<Raw>, write: &mut impl FnMut(&[u8])) {
+        if let Some(actual)=&self.usage {
+            // No COMMAND_LINE or pointer storage borrow survives begin_parse.
+            // The actual common callable executes normally, so a callback
+            // may invoke PrintDefaults or a separately proved stream owner.
+            actual.call_or((),crate::go_callable::nil_call);
+            return;
+        }
+        // Canonical global Usage: not the startup-captured command name.
+        // Sample at this logical write, after an earlier failf message.
+        let name=argv.get(0);
+        write(&[&b"Usage of "[..],&name,&b":\n"[..]].concat());
+        write_usage_defaults(&self.usage_rows,write);
     }
     fn finish(self, argv: &Slice<Raw>, mut write: impl FnMut(&[u8])) -> Option<i32> {
         // The emission boundary must pass only the owned host writer.
@@ -390,6 +412,27 @@ pub(crate) fn flag_args() -> Slice<Raw> {
     COMMAND_LINE.with(|cell|{
         cell.borrow().as_ref().expect("missing checked flag startup").command.tail()
     })
+}
+// These internal operations require the ordinary provider's checked source
+// and physical external global Store/Load receipts. They use the existing
+// ordinary callable carrier, not a static rewrite of the generated target.
+pub(crate) fn flag_usage_store(actual: UsageCallable) {
+    assert!(!actual.is_nil(),"missing checked nonnil ordinary Usage callback");
+    COMMAND_LINE.with(|cell|{
+        cell.borrow_mut().as_mut().expect("missing checked flag startup").usage=Some(actual);
+    });
+}
+pub(crate) fn flag_usage_load() -> UsageCallable {
+    COMMAND_LINE.with(|cell|{
+        cell.borrow().as_ref().expect("missing checked flag startup").usage.clone().expect("missing dominating ordinary Usage assignment")
+    })
+}
+// This internal continuation has no source/provider admission by itself.
+pub(crate) fn flag_print_defaults(mut write: impl FnMut(&[u8])) {
+    let rows=COMMAND_LINE.with(|cell|{
+        cell.borrow().as_ref().expect("missing checked flag startup").sorted_usage_rows()
+    });
+    write_usage_defaults(&rows,&mut write);
 }
 // Returns only an internal requested process exit; the exact checked
 // caller must route it through the independently owned existing process
@@ -482,6 +525,42 @@ mod generic_command_tests {
             assert_eq!(g.deref_place().load(),word.to_vec());
             assert_eq!(cmd.tail().to_vec(),tail.iter().map(|s|s.to_vec()).collect::<Vec<_>>());
         }
+    }
+    std::thread_local! {
+        static USAGE_WRITES: std::cell::RefCell<Vec<Raw>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    fn usage_write(row: &[u8]) {
+        USAGE_WRITES.with(|cell|cell.borrow_mut().push(row.to_vec()));
+    }
+    fn actual_custom_usage(_: ()) {
+        usage_write(b"callback\n");
+        flag_print_defaults(usage_write);
+    }
+    #[test]
+    fn custom_usage_uses_same_callable_slot_outside_flag_state_borrow() {
+        let a=argv(&[b"app",b"-unknown"]);
+        initialize_flag_command(&a);
+        let _=flag_bool(b"v".to_vec(),false,b"verbose".to_vec());
+        let target=UsageCallable::direct(actual_custom_usage);
+        flag_usage_store(target);
+        flag_usage_load().call_or((),crate::go_callable::nil_call);
+        usage_write(b"continued\n");
+        assert_eq!(USAGE_WRITES.with(|cell|cell.take()),vec![b"callback\n".to_vec(),b"  -v\tverbose\n".to_vec(),b"continued\n".to_vec()]);
+        assert_eq!(flag_parse(&a,usage_write),Some(2));
+        assert_eq!(USAGE_WRITES.with(|cell|cell.take()),vec![b"flag provided but not defined: -unknown\n".to_vec(),b"callback\n".to_vec(),b"  -v\tverbose\n".to_vec()]);
+        COMMAND_LINE.with(|cell|{let _=cell.take();});
+    }
+    #[test]
+    fn actual_sorted_print_defaults_rows_have_no_header() {
+        let a=argv(&[b"flag-usage-neutral"]);
+        let mut proc=FlagProcess::initialize(&a);
+        let _=proc.string(b"name".to_vec(),b"world".to_vec(),b"greet `name`".to_vec());
+        let _=proc.bool(b"v".to_vec(),false,b"verbose output".to_vec());
+        let _=proc.bool(b"usage".to_vec(),false,b"show usage and return".to_vec());
+        let mut rows=Vec::<Raw>::new();
+        write_usage_defaults(&proc.sorted_usage_rows(),&mut |row|rows.push(row.to_vec()));
+        assert_eq!(rows,vec![b"  -name name\n    \tgreet name (default \"world\")\n".to_vec(),
+            b"  -usage\n    \tshow usage and return\n".to_vec(),b"  -v\tverbose output\n".to_vec()]);
     }
     #[test]
     fn exact_sorted_default_usage_and_string_missing_effect() {

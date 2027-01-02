@@ -52,10 +52,12 @@ type flagCommandSourcePlan struct{
  registrations []flagCommandRegistration
  parse flagCommandSourceSite
  args []flagCommandSourceSite
+ usageOriginal *typedIRStockOriginalUsageReceipt
+ usage *flagUsagePhysicalPlan
 }
 
 func flagCommandOriginalSelectors() []typedIRStockOriginalSelector{
- return []typedIRStockOriginalSelector{{path:"flag",operation:"Bool"},{path:"flag",operation:"String"},{path:"flag",operation:"Parse"},{path:"flag",operation:"Args"}}
+ return []typedIRStockOriginalSelector{{path:"flag",operation:"Bool"},{path:"flag",operation:"String"},{path:"flag",operation:"Parse"},{path:"flag",operation:"Args"},{path:"flag",operation:"PrintDefaults"}}
 }
 func flagCommandSelectorSubset(expected []typedIRStockOriginalSelector)bool{
  need:=map[typedIRStockOriginalSelector]int{}
@@ -223,7 +225,7 @@ func prepareFlagCommandSourcePlan(p *IRProgram,b *typedIRInstanceBindings,origin
  if transitive!=1{return bad("actual canonical flag dependency os")}
  for _,dep:=range []*types.Package{r.canonical,r.os,r.console}{if p.packageIDs[dep]!=0||!p.StockPaths[dep.Path()]||!dep.Complete(){return bad("actual canonical stock profile owner")}}
  r.stock,e=typedIRFlagBoolActualStockSource(p,r.canonical,r.os);if e!=nil{return nil,e}
- if e=flagCommandStockAddedABI(p,r.canonical,r.stock);e!=nil{return nil,e}
+ if e=flagCommandStockAddedABI(p,r.canonical,r.stock,source.typedIRStockOriginalUsage!=nil&&len(source.typedIRStockOriginalUsage.occurrences)!=0);e!=nil{return nil,e}
  for _,row:=range p.Packages[1:]{
   src:=row.Source;if src==nil||src.Type==nil||src.Info==nil||p.SourcePackage(row.ID)!=src{return bad("actual source package owner")}
   for _,dep:=range src.Type.Imports(){if dep==nil{return bad("actual source dependency")};if dep.Path()=="flag"&&(src!=source||dep!=r.canonical){return bad("different actual flag source owner")}}
@@ -235,7 +237,7 @@ func prepareFlagCommandSourcePlan(p *IRProgram,b *typedIRInstanceBindings,origin
  signatures:=map[string]struct{in,out []types.Type}{
   "Bool":{[]types.Type{st,bt,st},[]types.Type{types.NewPointer(bt)}},
   "String":{[]types.Type{st,st,st},[]types.Type{types.NewPointer(st)}},
-  "Parse":{nil,nil},"Args":{nil,[]types.Type{types.NewSlice(st)}},
+  "Parse":{nil,nil},"Args":{nil,[]types.Type{types.NewSlice(st)}},"PrintDefaults":{nil,nil},
  }
  bySpan:=map[IRSpan]typedIRStockOriginalCall{};byIdent:=map[*ast.Ident]bool{}
  for call,site:=range original.calls{
@@ -246,8 +248,16 @@ func prepareFlagCommandSourcePlan(p *IRProgram,b *typedIRInstanceBindings,origin
   span:=p.SpanNode(call);if bySpan[span].call!=nil||byIdent[sel.Sel]{return bad("duplicate source flag occurrence")}
   bySpan[span]=site;byIdent[sel.Sel]=true
  }
+ r.usageOriginal=source.typedIRStockOriginalUsage
+ usageOriginal,hasUsage,e:=flagUsageOriginalFrom(r.usageOriginal,source,nil)
+ if e!=nil{return bad("additional selected flag source observation")}
+ if hasUsage{
+  if usageOriginal.canonical!=r.canonical{return bad("different actual original Usage canonical owner")}
+  for _,id:=range usageOriginal.allowed{if id==nil||byIdent[id]{return bad("duplicate original canonical flag variable occurrence")};byIdent[id]=true}
+ }
  for _,row:=range p.Packages[1:]{for id,obj:=range row.Source.Info.Uses{if obj!=nil&&obj.Pkg()!=nil&&obj.Pkg().Path()=="flag"&&(row.Source!=source||obj.Pkg()!=r.canonical||!byIdent[id]){return bad("additional selected flag source observation")}}}
  seen:=map[IRSpan]bool{};names:=map[string]bool{};slots:=map[IRSymbolID]bool{}
+ var usageDefaults []flagCommandSourceSite
  for _,frame:=range p.Functions{
   if frame==nil{return bad("actual physical frame")}
   for _,block:=range frame.Blocks[1:]{for j,i:=range block.Instrs{
@@ -270,6 +280,11 @@ func prepareFlagCommandSourcePlan(p *IRProgram,b *typedIRInstanceBindings,origin
    case "Args":
     if frame!=entry||block.ID!=entry.Entry{return bad("actual Args result after entry Parse")}
     r.args=append(r.args,physical)
+   case "PrintDefaults":
+    if !hasUsage{return bad("additional selected flag source observation")}
+    parent:=flagCommandDirectParent(parentNodes(site.file),site.call)
+    stmt,ok:=parent.(*ast.ExprStmt);if !ok||ast.Unparen(stmt.X)!=site.call{return bad("actual discarded PrintDefaults source statement")}
+    usageDefaults=append(usageDefaults,physical)
    }
   }}
  }
@@ -282,15 +297,22 @@ func prepareFlagCommandSourcePlan(p *IRProgram,b *typedIRInstanceBindings,origin
   if reg.initial==nil&&(reg.site.frame!=r.parse.frame||reg.site.block!=r.parse.block||reg.storeIndex>=r.parse.index){return bad("actual local registration before Parse")}
  }
  for _,site:=range r.args{if site.frame!=r.parse.frame||site.block!=r.parse.block||site.index<=r.parse.index{return bad("actual Args after Parse")}}
+ if hasUsage{
+  original,ok,e:=flagUsageOriginalFrom(r.usageOriginal,source,usageDefaults)
+  if e!=nil||!ok{return bad("actual original Usage/PrintDefaults receipt")}
+  r.usage,e=prepareFlagUsagePhysicalPlan(p,b,entry,r.parse,original)
+  if e!=nil{return nil,e}
+  if r.usage==nil{return bad("missing actual Usage physical owner")}
+ }
  return r,nil
 }
 
 
 // Independently recheck the same selected physical flagged source member
-// for the two added ABI connections. The fresh package can never replace
+// for the added ABI connections. The fresh package can never replace
 // the canonical actual export owner. The previously authenticated Bool,
 // Parse, startup sentinels and exact four os.Args uses remain required.
-func flagCommandStockAddedABI(p *IRProgram,canonical *types.Package,stock typedIRFlagBoolStockSource)error{
+func flagCommandStockAddedABI(p *IRProgram,canonical *types.Package,stock typedIRFlagBoolStockSource,usage bool)error{
  bad:=func(detail string)error{return fmt.Errorf("unproved generic flag added stock ABI: %s",detail)}
  if p==nil||p.Compiler==nil||p.StockProfile==nil||canonical==nil||stock.inventory==nil{return bad("owner")}
  spec:=typedIRStockInventorySpec{path:"flag",name:"flag",selected:[]string{"flag.go"},sources:map[string]string{"flag.go":typedIRFlagBoolStockDigest}}
@@ -301,6 +323,7 @@ func flagCommandStockAddedABI(p *IRProgram,canonical *types.Package,stock typedI
  checked,e:=cfg.Check("flag",fs,files,info);if e!=nil{return e}
  if checked==nil||checked==canonical||!checked.Complete(){return bad("independent checked source")}
  st:=types.Typ[types.String];want:=map[string]struct{in,out []types.Type}{"String":{[]types.Type{st,st,st},[]types.Type{types.NewPointer(st)}},"Args":{nil,[]types.Type{types.NewSlice(st)}}}
+ if usage{want["PrintDefaults"]=struct{in,out []types.Type}{nil,nil}}
  functions:=map[string]*types.Func{};decls:=map[string]*ast.FuncDecl{}
  for name,sig:=range want{
   actual,aok:=canonical.Scope().Lookup(name).(*types.Func);source,sok:=checked.Scope().Lookup(name).(*types.Func)
@@ -334,6 +357,7 @@ func flagCommandStockAddedABI(p *IRProgram,canonical *types.Package,stock typedI
  for j,arg:=range call.Args{id,ok:=arg.(*ast.Ident);if !ok||info.Uses[id]!=sig.Params().At(j){return bad("actual String forwarded operand")}}
  methodObject,ok:=expected.(*types.Func);if !ok{return bad("actual String method declaration")}
  if e=flagCommandStockStringImplementation(files[0],checked,info,command.Type(),methodObject);e!=nil{return e}
+ if usage{if e=flagCommandStockUsageImplementation(files[0],canonical,checked,info,command,functions["PrintDefaults"],decls["PrintDefaults"]);e!=nil{return e}}
  return nil
 }
 
@@ -407,11 +431,59 @@ func flagCommandStockStringImplementation(file *ast.File,checked *types.Package,
 func(r *flagCommandSourcePlan) same(other *flagCommandSourcePlan)bool{
  if r==nil||other==nil{return r==other}
  if r.self!=r||other.self!=other||r.p!=other.p||r.b!=other.b||r.source!=other.source||r.original!=other.original||r.canonical!=other.canonical||r.os!=other.os||r.console!=other.console||r.entry!=other.entry||r.initFrame!=other.initFrame||!reflect.DeepEqual(r.selectors,other.selectors)||r.stock.osArgs!=other.stock.osArgs||r.stock.observerOffsets!=other.stock.observerOffsets||r.stock.initNames!=other.stock.initNames||!r.stock.inventory.same(other.stock.inventory){return false}
- return reflect.DeepEqual(r.registrations,other.registrations)&&reflect.DeepEqual(r.parse,other.parse)&&reflect.DeepEqual(r.args,other.args)
+ return reflect.DeepEqual(r.registrations,other.registrations)&&reflect.DeepEqual(r.parse,other.parse)&&reflect.DeepEqual(r.args,other.args)&&r.usageOriginal==other.usageOriginal&&reflect.DeepEqual(r.usage,other.usage)
 }
 func(r *flagCommandSourcePlan) revalidate()error{
  if r==nil||r.self!=r{return fmt.Errorf("missing actual generic flag source owner")}
  next,e:=prepareFlagCommandSourcePlan(r.p,r.b,r.original,r.selectors)
  if e!=nil{return e};if !r.same(next){return fmt.Errorf("different actual generic flag original source/physical nomination")}
+ return nil
+}
+
+// Rejoin the actual selected flag.go wrapper and late callback variable.
+// The existing exact selected file digest and writable Parse/error proof
+// remain mandatory; this corroborates new public variable/call ABI roles.
+func flagCommandStockUsageImplementation(file *ast.File,canonical,checked *types.Package,info *types.Info,command *types.Var,defaults *types.Func,wrapper *ast.FuncDecl)error{
+ bad:=func(detail string)error{return fmt.Errorf("unproved selected flag Usage/PrintDefaults implementation: %s",detail)}
+ if file==nil||canonical==nil||checked==nil||info==nil||command==nil||defaults==nil||wrapper==nil||wrapper.Body==nil||len(wrapper.Body.List)!=1{return bad("actual source owner")}
+ usage,ok:=checked.Scope().Lookup("Usage").(*types.Var);actual,yes:=canonical.Scope().Lookup("Usage").(*types.Var)
+ if !ok||!yes||usage==nil||actual==nil||usage.Pkg()!=checked||actual.Pkg()!=canonical||!flagUsageExactSignature(usage.Type())||!flagUsageExactSignature(actual.Type())||!types.Identical(usage.Type(),actual.Type()){return bad("canonical Usage variable signature")}
+ exprCall:=func(stmt ast.Stmt)*ast.CallExpr{e,ok:=stmt.(*ast.ExprStmt);if !ok{return nil};c,_:=ast.Unparen(e.X).(*ast.CallExpr);return c}
+ idIs:=func(expr ast.Expr,obj types.Object)bool{id,ok:=ast.Unparen(expr).(*ast.Ident);return ok&&obj!=nil&&info.Uses[id]==obj}
+ call:=exprCall(wrapper.Body.List[0]);if call==nil||len(call.Args)!=0||call.Ellipsis.IsValid(){return bad("actual PrintDefaults wrapper expression")}
+ sel,ok:=ast.Unparen(call.Fun).(*ast.SelectorExpr);if !ok||!idIs(sel.X,command){return bad("actual PrintDefaults CommandLine receiver")}
+ method,_,_:=types.LookupFieldOrMethod(command.Type(),true,checked,"PrintDefaults")
+ selection:=info.Selections[sel]
+ if selection==nil||selection.Kind()!=types.MethodVal||selection.Obj()!=method||!flagUsageExactSignature(selection.Type()){return bad("actual canonical PrintDefaults method")}
+ late,ok:=checked.Scope().Lookup("commandLineUsage").(*types.Func);if !ok||late.Pkg()!=checked||!flagUsageExactSignature(late.Type()){return bad("actual late Usage function")}
+ var initial *ast.FuncLit;var forwarding *ast.FuncDecl;var startup *ast.FuncDecl
+ for _,d:=range file.Decls{
+  switch x:=d.(type){
+  case *ast.GenDecl:
+   if x.Tok!=token.VAR{continue}
+   for _,row:=range x.Specs{spec,ok:=row.(*ast.ValueSpec);if !ok{continue};for _,id:=range spec.Names{if info.Defs[id]!=usage{continue}
+    if initial!=nil||len(spec.Names)!=1||len(spec.Values)!=1{return bad("different actual Usage default source declaration")}
+    initial,_=ast.Unparen(spec.Values[0]).(*ast.FuncLit);if initial==nil||initial.Body==nil||len(initial.Body.List)!=2||!flagUsageExactSignature(info.TypeOf(initial)){return bad("actual default Usage function literal")}
+   }}
+  case *ast.FuncDecl:
+   if info.Defs[x.Name]==late{if forwarding!=nil{return bad("duplicate late Usage forwarding declaration")};forwarding=x}
+   if x.Recv==nil&&x.Name.Name=="init"{if startup!=nil{return bad("different actual flag startup declaration")};startup=x}
+  }
+ }
+ if initial==nil||forwarding==nil||forwarding.Body==nil||len(forwarding.Body.List)!=1||startup==nil||startup.Body==nil{return bad("actual Usage initializer/forwarding/startup owner")}
+ finalDefault:=exprCall(initial.Body.List[1])
+ if finalDefault==nil||len(finalDefault.Args)!=0||!idIs(finalDefault.Fun,defaults){return bad("actual default Usage calls PrintDefaults")}
+ dynamic:=exprCall(forwarding.Body.List[0])
+ if dynamic==nil||len(dynamic.Args)!=0||dynamic.Ellipsis.IsValid()||!idIs(dynamic.Fun,usage){return bad("actual late mutable global Usage call")}
+ // The selected startup installs the forwarding function, not a copy
+ // of Usage, so Parse help/error observes the current callback slot.
+ count:=0
+ for _,stmt:=range startup.Body.List{
+  assign,ok:=stmt.(*ast.AssignStmt);if !ok||assign.Tok!=token.ASSIGN||len(assign.Lhs)!=1||len(assign.Rhs)!=1{continue}
+  field,ok:=ast.Unparen(assign.Lhs[0]).(*ast.SelectorExpr);if !ok||!idIs(field.X,command){continue}
+  pick:=info.Selections[field];if pick==nil||pick.Kind()!=types.FieldVal||pick.Obj().Name()!="Usage"||pick.Obj().Pkg()!=checked||!flagUsageExactSignature(pick.Type()){continue}
+  if !idIs(assign.Rhs[0],late){return bad("different startup Usage forwarding value")};count++
+ }
+ if count!=1{return bad("missing single late Usage startup binding")}
  return nil
 }

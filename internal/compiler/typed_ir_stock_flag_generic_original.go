@@ -19,17 +19,22 @@ func typedIRFlagGenericOriginalFor(s *preparedTypedIRStock)(*typedIRStockOrigina
  }
  f:=p.Function(p.Entry);if f==nil{return nil,nil,false,nil}
  source:=p.SourcePackage(f.Package);if source==nil||source.Type==nil{return nil,nil,false,nil}
- directFlag,directFmt:=false,false
+ directFlag,directFmt,directOS:=false,false,false
  for _,dep:=range source.Type.Imports(){
   if dep==nil{return nil,nil,false,fmt.Errorf("missing actual generic flag candidate dependency")}
-  switch dep.Path(){case "flag":directFlag=true;case "fmt":directFmt=true;case "os":return nil,nil,false,nil}
+  switch dep.Path(){case "flag":directFlag=true;case "fmt":directFmt=true;case "os":directOS=true}
  }
  if !directFlag||!directFmt{return nil,nil,false,nil}
- // Preserve all previous direct user os paths; this first generic
- // variant may only request private internal process backing.
+ // Preserve legacy direct-os paths; only a genuine checked Usage receipt
+ // with independently nominated inherited stream demand may enter here.
  for _,row:=range p.Packages[1:]{
   if row.Source==nil||row.Source.Type==nil{return nil,nil,false,fmt.Errorf("missing actual generic flag source owner")}
-  for _,dep:=range row.Source.Type.Imports(){if dep==nil{return nil,nil,false,fmt.Errorf("missing actual generic flag source dependency")};if dep.Path()=="os"{return nil,nil,false,nil}}
+  for _,dep:=range row.Source.Type.Imports(){if dep==nil{return nil,nil,false,fmt.Errorf("missing actual generic flag source dependency")};if dep.Path()=="os"{directOS=true}}
+ }
+ if directOS {
+  usage:=source.typedIRStockOriginalUsage
+  if usage==nil||len(usage.occurrences)==0||s.owner.processStreams==nil{return nil,nil,false,nil}
+  if !usage.matches(source,source.Type){return nil,nil,false,fmt.Errorf("different actual original flag Usage receipt")}
  }
  expected:=typedIRStockOriginalSelectors()
  original:=source.typedIRStockOriginalCalls

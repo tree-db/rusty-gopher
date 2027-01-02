@@ -22,6 +22,8 @@ import (
 type typedIRFlagWritableEffects struct {
     plan *typedIRFlagBoolSourcePlan
     generic *flagCommandSourcePlan
+    streams *typedIRProcessStreams // separately authenticated nonescaping user inherited stream role, if any
+    logContact *typedIRFlagLogSelectedStderrContact // one actual selected logger constructor contact only
     stderr *types.Var
     fmtPkg,errorsPkg,ioPkg *types.Package
     flagInventory *typedIRStockInventoryReceipt
@@ -62,8 +64,15 @@ var typedIRFlagEffectCalls=[]typedIRFlagEffectCall{
 }
 
 func typedIRFlagWritableStockCensus(p *IRProgram) (string,error){
+ return typedIRFlagWritableStockCensusWithLog(p,nil)
+}
+func typedIRFlagWritableStockCensusWithLog(p *IRProgram,contact *typedIRFlagLogSelectedStderrContact) (string,error){
     bad:=func(path string)(string,error){return "",fmt.Errorf("unproved actual selected flag stderr stock observation %s",path)}
     profile:=p.StockProfile
+    if contact!=nil{
+        current,e:=prepareTypedIRFlagLogSelectedStderrContact(contact.generic,contact.streams)
+        if e!=nil||current==nil||contact.generic.p!=p||!contact.same(current){return bad("different actual selected logger stderr contact")}
+    }
     // Same complete physical inventory envelope as ordinary process Args
     // and Exit; no synthetic alternate checker or stock package waiver.
     paths:=[]string{}
@@ -73,7 +82,7 @@ func typedIRFlagWritableStockCensus(p *IRProgram) (string,error){
     }
     sort.Strings(paths)
     hash:=sha256.New()
-    foundFlag,foundOS:=false,false
+    foundFlag,foundOS,foundLog:=false,false,false
     for _,path:=range paths{
         meta:=profile.packages[path]
         actual,err:=typedIRPrivateInitActualStockMetadata(profile,path,meta.Name)
@@ -86,6 +95,11 @@ func typedIRFlagWritableStockCensus(p *IRProgram) (string,error){
             case "flag/flag.go":
                 if foundFlag||externalSHA(raw)!=typedIRFlagBoolStockDigest{return bad(member)}
                 foundFlag=true
+            case "log/log.go":
+                if contact!=nil{
+                    if foundLog||externalSHA(raw)!="57ac96bed54d29c3ed472f6af3001a6258021d123363068d3630875b7704ecf0"{return bad(member)}
+                    foundLog=true
+                }
             case "os/file.go":
                 if foundOS||externalSHA(raw)!="85a4adcd383c9947d6133b65ccd01e95b68ce1d07b8474b7b7aad8ca9f3b8139"{return bad(member)}
                 foundOS=true
@@ -117,7 +131,7 @@ func typedIRFlagWritableStockCensus(p *IRProgram) (string,error){
                     if sel,ok:=n.(*ast.SelectorExpr);ok&&sel.Sel.Name=="Stderr"{
                         if id,ok:=sel.X.(*ast.Ident);ok&&aliases[id.Name]{
                             // Exact checked canonical Output return below.
-                            if member!="flag/flag.go"{invalid=true}else{count++}
+                            if member=="flag/flag.go"{count++}else if member=="log/log.go"&&contact!=nil&&int(sel.Pos()-f.Pos())==contact.start&&int(sel.End()-f.Pos())==contact.end{count++}else{invalid=true}
                         }
                     }
                     return !invalid
@@ -125,28 +139,30 @@ func typedIRFlagWritableStockCensus(p *IRProgram) (string,error){
                 for _,group:=range f.Comments{for _,comment:=range group.List{
                     if strings.HasPrefix(comment.Text,"//go:linkname")&&strings.Contains(comment.Text,"os.Stderr"){invalid=true}
                 }}
-                if invalid||member=="flag/flag.go"&&count!=1||member=="os/file.go"&&count!=2{return bad(member)}
+                if invalid||member=="flag/flag.go"&&count!=1||member=="os/file.go"&&count!=2||member=="log/log.go"&&contact!=nil&&count!=1{return bad(member)}
             }else if strings.Contains(string(raw),"os.Stderr")||strings.Contains(string(raw),"os·Stderr"){return bad(member)}
             fmt.Fprintf(hash,"%s\x00%x\n",member,sha256.Sum256(raw))
         }
     }
-    if !foundFlag||!foundOS{return bad("missing exact flag/os source")}
+    if !foundFlag||!foundOS||contact!=nil&&!foundLog{return bad("missing exact flag/os or paired logger source")}
     return fmt.Sprintf("%x",hash.Sum(nil)),nil
 }
 
 func prepareTypedIRFlagWritableEffects(plan *typedIRFlagBoolSourcePlan)(*typedIRFlagWritableEffects,error){
     if plan==nil{return nil,fmt.Errorf("unproved ordinary flag writable effects: missing actual flag source/IR nomination")}
     if err:=plan.revalidate();err!=nil{return nil,err}
-    r,err:=prepareTypedIRFlagWritableEffectsSource(plan.p,plan.canonical,plan.os,plan.console,plan.stock.inventory)
+    r,err:=prepareTypedIRFlagWritableEffectsSource(plan.p,plan.canonical,plan.os,plan.console,plan.stock.inventory,nil)
     if err!=nil{return nil,err}
     r.plan=plan
     return r,nil
 }
 
-func prepareTypedIRFlagGenericWritableEffects(g *flagCommandSourcePlan)(*typedIRFlagWritableEffects,error){
+func prepareTypedIRFlagGenericWritableEffects(g *flagCommandSourcePlan,streams *typedIRProcessStreams)(*typedIRFlagWritableEffects,error){
     if g==nil{return nil,fmt.Errorf("missing actual generic flag source/IR nomination")}
     if err:=g.revalidate();err!=nil{return nil,err}
-    r,err:=prepareTypedIRFlagWritableEffectsSource(g.p,g.canonical,g.os,g.console,g.stock.inventory)
+    if streams!=nil&&(g.usage==nil||streams.b!=g.b){return nil,fmt.Errorf("different actual generic Usage writable stream role")}
+    contact,err:=prepareTypedIRFlagLogSelectedStderrContact(g,streams);if err!=nil{return nil,err}
+    r,err:=prepareTypedIRFlagWritableEffectsSourceWithLog(g.p,g.canonical,g.os,g.console,g.stock.inventory,streams,contact)
     if err!=nil{return nil,err}
     r.generic=g
     return r,nil
@@ -154,7 +170,10 @@ func prepareTypedIRFlagGenericWritableEffects(g *flagCommandSourcePlan)(*typedIR
 
 // One actual selected writable effect source proof for the two
 // independently authenticated source nomination variants.
-func prepareTypedIRFlagWritableEffectsSource(p *IRProgram,flagPkg,osPkg,console *types.Package,stock *typedIRStockInventoryReceipt)(*typedIRFlagWritableEffects,error){
+func prepareTypedIRFlagWritableEffectsSource(p *IRProgram,flagPkg,osPkg,console *types.Package,stock *typedIRStockInventoryReceipt,streams *typedIRProcessStreams)(*typedIRFlagWritableEffects,error){
+ return prepareTypedIRFlagWritableEffectsSourceWithLog(p,flagPkg,osPkg,console,stock,streams,nil)
+}
+func prepareTypedIRFlagWritableEffectsSourceWithLog(p *IRProgram,flagPkg,osPkg,console *types.Package,stock *typedIRStockInventoryReceipt,streams *typedIRProcessStreams,contact *typedIRFlagLogSelectedStderrContact)(*typedIRFlagWritableEffects,error){
     bad:=func(detail string)(*typedIRFlagWritableEffects,error){return nil,fmt.Errorf("unproved ordinary flag writable effects: %s",detail)}
     if p==nil||flagPkg==nil||osPkg==nil||console==nil||stock==nil{return bad("missing actual selected effect source owner")}
     for path,want:=range map[string]*types.Package{"flag":flagPkg,"os":osPkg,"fmt":console}{
@@ -170,13 +189,35 @@ func prepareTypedIRFlagWritableEffectsSource(p *IRProgram,flagPkg,osPkg,console 
         !types.Identical(std.Type(),types.NewPointer(file.Type())){return bad("canonical *os.File stderr identity")}
     wi,ok:=writer.Type().Underlying().(*types.Interface)
     if !ok||!types.Implements(std.Type(),wi){return bad("canonical io.Writer membership")}
-    // Current source profile permits no other selected source use of
-    // this mutable handle (including assignment, capture and method value).
+    // Legacy/private-only profiles permit no user stderr use. A
+    // separately prepared inherited-stream plan may own only its exact
+    // original, nonescaping direct discarded Fprintf source identifier.
+    // The mutable handle itself never becomes general writer authority.
+    allowed:=map[*ast.Ident]*Package{}
+    if streams!=nil{
+        if streams.self!=streams||streams.q==nil||streams.q.program!=p||streams.q.processStreams!=streams||
+            streams.b==nil||streams.b.Program!=p||streams.os!=osPkg||streams.fmt!=console||len(streams.sites)==0{return bad("different actual inherited writable stream role")}
+        if err:=streams.revalidateGeometry();err!=nil{return nil,err}
+        for _,site:=range streams.sites{
+            if site.source.variable!=std{continue}
+            src:=site.source.source
+            if src==nil||src.Type==nil||src.Info==nil||site.source.stream==nil||site.format==nil||
+                src.Info.Uses[site.source.stream.Sel]!=std||!streams.allowed[site.source.stream.Sel]||
+                allowed[site.source.stream.Sel]!=nil{return bad("different actual independently admitted stderr occurrence")}
+            allowed[site.source.stream.Sel]=src
+        }
+    }
+    seenStreamRoles:=map[*ast.Ident]bool{}
     for _,row:=range p.Packages[1:]{
         src:=row.Source
         if src==nil||src.Type==nil||src.Info==nil||p.SourcePackage(row.ID)!=src||len(row.Files)!=len(src.Files){return bad("missing actual local source owner")}
-        for _,obj:=range src.Info.Uses{if obj==std{return bad("additional actual source stderr observer")}}
+        for id,obj:=range src.Info.Uses{
+            if obj!=std{continue}
+            if id==nil||allowed[id]!=src||seenStreamRoles[id]{return bad("additional actual source stderr observer")}
+            seenStreamRoles[id]=true
+        }
     }
+    if len(seenStreamRoles)!=len(allowed){return bad("different actual complete independently admitted stderr roster")}
     spec:=typedIRStockInventorySpec{path:"flag",name:"flag",selected:[]string{"flag.go"},sources:map[string]string{"flag.go":typedIRFlagBoolStockDigest}}
     inv,err:=authenticateTypedIRStockInventory(p.StockProfile,spec)
     if err!=nil{return nil,err}
@@ -248,13 +289,13 @@ func prepareTypedIRFlagWritableEffectsSource(p *IRProgram,flagPkg,osPkg,console 
     // independently of the new flag-owned runtime callback. No selected
     // new output descriptor, user callback, closed pipe or allocation
     // observer is admitted by this receipt.
-    census,err:=typedIRFlagWritableStockCensus(p)
+    census,err:=typedIRFlagWritableStockCensusWithLog(p,contact)
     if err!=nil{return nil,err}
-    return &typedIRFlagWritableEffects{stderr:std,fmtPkg:console,errorsPkg:ep,ioPkg:ioPkg,flagInventory:inv,streamCensus:census},nil
+    return &typedIRFlagWritableEffects{stderr:std,fmtPkg:console,errorsPkg:ep,ioPkg:ioPkg,flagInventory:inv,streamCensus:census,streams:streams,logContact:contact},nil
 }
 
 func(r *typedIRFlagWritableEffects) revalidate(plan *typedIRFlagBoolSourcePlan)error{
-    if r==nil||r.generic!=nil||r.plan!=plan{return fmt.Errorf("different actual flag writable effect nomination")}
+    if r==nil||r.generic!=nil||r.streams!=nil||r.logContact!=nil||r.plan!=plan{return fmt.Errorf("different actual flag writable effect nomination")}
     n,err:=prepareTypedIRFlagWritableEffects(plan)
     if err!=nil{return err}
     if n.stderr!=r.stderr||n.fmtPkg!=r.fmtPkg||n.errorsPkg!=r.errorsPkg||n.ioPkg!=r.ioPkg||
@@ -277,9 +318,9 @@ func(r *typedIRFlagWritableEffects) revalidateFinal(s *preparedTypedIRStock,plan
 
 func(r *typedIRFlagWritableEffects) revalidateGeneric(g *flagCommandSourcePlan)error{
     if r==nil||r.plan!=nil||r.generic!=g{return fmt.Errorf("different actual generic flag writable effect nomination")}
-    n,err:=prepareTypedIRFlagGenericWritableEffects(g)
+    n,err:=prepareTypedIRFlagGenericWritableEffects(g,r.streams)
     if err!=nil{return err}
-    if n.generic!=g||n.stderr!=r.stderr||n.fmtPkg!=r.fmtPkg||n.errorsPkg!=r.errorsPkg||n.ioPkg!=r.ioPkg||
+    if n.generic!=g||n.streams!=r.streams||!n.logContact.same(r.logContact)||n.stderr!=r.stderr||n.fmtPkg!=r.fmtPkg||n.errorsPkg!=r.errorsPkg||n.ioPkg!=r.ioPkg||
         !n.flagInventory.same(r.flagInventory)||n.streamCensus!=r.streamCensus{return fmt.Errorf("different actual generic flag writable effect source receipt")}
     return nil
 }
@@ -290,12 +331,13 @@ func(r *typedIRFlagWritableEffects) revalidateGeneric(g *flagCommandSourcePlan)e
 func(r *typedIRFlagWritableEffects) revalidateFinalGeneric(s *preparedTypedIRStock,g *flagCommandSourcePlan)error{
     if err:=r.revalidateGeneric(g);err!=nil{return err}
     if s==nil||!s.matches(g.p,s.owner)||s.bindings!=g.b||s.flagBool==nil||s.flagBool.plan!=nil||s.flagBool.generic!=g||s.flagBool.effects!=r||
-        s.processExit==nil||s.processExit.exit||s.processExit.streams!=nil||s.processExit.internalFlag!=g||
+        s.processExit==nil||s.processExit.exit!=typedIRFlagLogPairedExit(s,g)||s.processExit.internalFlag!=g||
         s.processExit.transaction!=s||s.processExit.os!=g.os||s.processExit.console!=g.console||
         s.processExit.args==nil||s.processExit.args.flagObserver!=s.flagBool||s.processExit.args.internalFlag!=g||
         s.processExit.args.variable!=g.stock.osArgs||g.source==nil||!s.owner.ownsStandardImport(g.source.Type,g.console){
         return fmt.Errorf("missing exact private generic flag writable process/Args owner")
     }
+    role,err:=typedIRFlagGenericDirectStreamRole(s,g);if err!=nil{return err};if role!=s.processExit.streams||role!=r.streams{return fmt.Errorf("different actual generic flag writable stream role")}
     proof,err:=authenticateTypedIRProcessExitSource(s.profile)
     if err!=nil||proof!=s.processExit.sourceProof{return fmt.Errorf("different actual generic flag private process-exit effect proof")}
     return nil
