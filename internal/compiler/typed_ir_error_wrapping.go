@@ -83,7 +83,11 @@ func(d *typedIRFmtDomain) wrapErrorOperand(v IRValueID,active map[IRValueID]bool
         if immutable{return nil}
         slot:=place.Symbol
         if slot==0||int(slot)>=len(p.Symbols)||!d.locals[slot]||d.escaped[slot]||
-            p.Symbols[slot].Global||!d.definite[v]||len(d.writes[slot])==0{return unknown()}
+            p.Symbols[slot].Global{return unknown()}
+        if !d.definite[v]||len(d.writes[slot])==0{
+            if d.provedGuardedLocalErrorOperand(v,slot){return nil}
+            return unknown()
+        }
         // The already-sampled same-block store proves the initial nil
         // has been replaced; conservatively check every actual store.
         for _,input:=range d.writes[slot]{

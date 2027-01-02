@@ -1,0 +1,69 @@
+package typedcolumn
+
+func Exercise() {
+	f32 := []float32{1.25, -2.5, 0, 8.75, -0.25, 16}
+	fbuf := make([]byte, 32)
+	fbuf[31] = 91
+	fraw, e := encodeFloat32DensePayload(fbuf[:0], f32)
+	println("float-encode", e == nil, len(fraw), cap(fraw), &fraw[0] == &fbuf[0], int(fbuf[31]))
+	for i, v := range fraw {
+		println("float-byte", i, int(v))
+	}
+	fd := make([]float32, 8)
+	fd[7] = 88
+	fout, e := DecodeRawFloat32VectorPayload(fd[:0], fraw, 2, 3)
+	println("float-decode", e == nil, len(fout), cap(fout), &fout[0] == &fd[0], int(fd[7]))
+	for i, v := range fout {
+		println("float-value", i, int(v*4))
+	}
+	fraw[0] = 44
+	println("float-independent", int(fbuf[0]), int(fout[0]*4))
+
+	fsmall := []byte{77, 78}
+	fraw2, e := encodeFloat32DensePayload(fsmall, []float32{-3.25, 7.5, 0.5, 2})
+	println("float-grow-encode", e == nil, len(fraw2), cap(fraw2), &fraw2[0] != &fsmall[0], int(fsmall[0]), int(fsmall[1]))
+	for i, v := range fraw2 {
+		println("float-grow-byte", i, int(v))
+	}
+	fs := []float32{55}
+	fout2, e := DecodeRawFloat32VectorPayload(fs, fraw2, 1, 4)
+	println("float-grow-decode", e == nil, len(fout2), cap(fout2), &fout2[0] != &fs[0], int(fs[0]))
+	for i, v := range fout2 {
+		println("float-grow-value", i, int(v*4))
+	}
+	fout2[0] = 6.5
+	println("float-grow-independent", int(fs[0]), int(fraw2[3]))
+
+	u32 := []uint32{1, 256, 65537, 0, 305419896, 4294967295}
+	ubuf := make([]byte, 32)
+	ubuf[31] = 92
+	uraw, e := encodeUint32DensePayload(ubuf[:0], u32)
+	println("uint-encode", e == nil, len(uraw), cap(uraw), &uraw[0] == &ubuf[0], int(ubuf[31]))
+	for i, v := range uraw {
+		println("uint-byte", i, int(v))
+	}
+	ud := make([]uint32, 8)
+	ud[7] = 99
+	uout, e := DecodeRawUint32DensePayload(ud[:0], uraw, 2, 3)
+	println("uint-decode", e == nil, len(uout), cap(uout), &uout[0] == &ud[0], int(ud[7]))
+	for i, v := range uout {
+		println("uint-value", i, uint64(v))
+	}
+	uraw[0] = 45
+	println("uint-independent", int(ubuf[0]), int(uout[0]))
+
+	usmall := []byte{79, 80}
+	uraw2, e := encodeUint32DensePayload(usmall, []uint32{42, 4096, 16777216, 257})
+	println("uint-grow-encode", e == nil, len(uraw2), cap(uraw2), &uraw2[0] != &usmall[0], int(usmall[0]), int(usmall[1]))
+	for i, v := range uraw2 {
+		println("uint-grow-byte", i, int(v))
+	}
+	us := []uint32{56}
+	uout2, e := DecodeRawUint32DensePayload(us, uraw2, 1, 4)
+	println("uint-grow-decode", e == nil, len(uout2), cap(uout2), &uout2[0] != &us[0], int(us[0]))
+	for i, v := range uout2 {
+		println("uint-grow-value", i, uint64(v))
+	}
+	uout2[0] = 77
+	println("uint-grow-independent", int(us[0]), int(uraw2[0]))
+}

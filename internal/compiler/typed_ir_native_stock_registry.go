@@ -224,7 +224,7 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     if directBytes{
         bytesProfile,err=authenticateTypedIRBytesSource(profile);if err!=nil{return nil,err}
     }
-    s.bytesProvider,err=prepareTypedIRBytesProvider(p,bytesProfile);if err!=nil{return nil,err}
+    s.bytesProvider,err=prepareTypedIRBytesProviderWithBuffer(p,bytesProfile,b);if err!=nil{return nil,err}
     // The two actual binary varint free functions have their own
     // direct-site proof. Endian methods retain their existing owner.
     s.varints,err=prepareTypedIRVarintProvider(p,profile);if err!=nil{return nil,err}
@@ -297,7 +297,9 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
                         if source==nil||!s.bytesProvider.ownsStandardImport(source.Type,obj.Pkg()){
                             return nil,irUnsupported(i.Span,"missing prepared canonical bytes comparison import owner")
                         }
-                        if _,err=s.bytesProvider.checkCall(f,i);err!=nil{return nil,err}
+                        if s.bytesProvider.buffer.method(obj){
+                            if _,err=s.bytesProvider.buffer.checkedMethod(f,i);err!=nil{return nil,err}
+                        }else if _,err=s.bytesProvider.checkCall(f,i);err!=nil{return nil,err}
                         if err=s.checkExternalInstance(i);err!=nil{return nil,err}
                         if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                     }

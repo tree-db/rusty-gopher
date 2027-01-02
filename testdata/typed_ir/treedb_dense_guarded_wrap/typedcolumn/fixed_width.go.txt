@@ -1,0 +1,51 @@
+package typedcolumn
+
+import (
+	"encoding/binary"
+	"math"
+)
+
+type littleEndian4Scalar interface {
+	~uint32 | ~int32
+}
+
+func encodeLittleEndian4Payload[T littleEndian4Scalar](dst []byte, values []T, name string) ([]byte, error) {
+	out, err := resizeFixedWidthPayload(dst, len(values), 4, name)
+	if err != nil {
+		return nil, err
+	}
+	for i, value := range values {
+		binary.LittleEndian.PutUint32(out[i*4:], uint32(value))
+	}
+	return out, nil
+}
+
+func readLittleEndianUint32(raw []byte) uint32 {
+	return binary.LittleEndian.Uint32(raw)
+}
+
+func float32FromLittleEndian(raw []byte) float32 {
+	return math.Float32frombits(readLittleEndianUint32(raw))
+}
+
+func putLittleEndianFloat32(dst []byte, value float32) {
+	binary.LittleEndian.PutUint32(dst, math.Float32bits(value))
+}
+
+func resizeFixedWidthPayload(dst []byte, values int, width int, name string) ([]byte, error) {
+	need, err := checkedMulInt(values, width, name)
+	if err != nil {
+		return nil, err
+	}
+	if cap(dst) < need {
+		return make([]byte, need), nil
+	}
+	return dst[:need], nil
+}
+
+func resizeFixedWidthValues[T any](dst []T, n int) []T {
+	if cap(dst) < n {
+		return make([]T, n)
+	}
+	return dst[:n]
+}

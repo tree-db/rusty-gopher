@@ -1,0 +1,12 @@
+package typedcolumn
+
+func encodeFloat32Payload(dst []byte, values []float32) ([]byte, error) {
+	out, err := resizeFixedWidthPayload(dst, len(values), 4, "float32")
+	if err != nil {
+		return nil, err
+	}
+	for i, value := range values {
+		putLittleEndianFloat32(out[i*4:], value)
+	}
+	return out, nil
+}

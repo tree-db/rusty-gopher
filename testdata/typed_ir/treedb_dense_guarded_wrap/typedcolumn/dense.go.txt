@@ -1,0 +1,71 @@
+package typedcolumn
+
+import "fmt"
+
+func encodeFloat32DensePayload(dst []byte, values []float32) ([]byte, error) {
+	return encodeFloat32Payload(dst, values)
+}
+
+func encodeUint32DensePayload(dst []byte, values []uint32) ([]byte, error) {
+	return encodeLittleEndian4Payload(dst, values, "uint32 dense")
+}
+
+func DecodeRawFloat32VectorPayload(dst []float32, raw []byte, rows int, elementsPerRow int) ([]float32, error) {
+	if err := validateDensePayloadBytes(len(raw), rows, elementsPerRow, 4, "float32_vector"); err != nil {
+		return nil, err
+	}
+	elements, err := checkedMulInt(rows, elementsPerRow, "float32_vector elements")
+	if err != nil {
+		return nil, err
+	}
+	out := resizeFixedWidthValues(dst, elements)
+	for i := range out {
+		out[i] = float32FromLittleEndian(raw[i*4:])
+	}
+	return out, nil
+}
+
+func DecodeRawUint32DensePayload(dst []uint32, raw []byte, rows int, elementsPerRow int) ([]uint32, error) {
+	if err := validateDensePayloadBytes(len(raw), rows, elementsPerRow, 4, "uint32 dense"); err != nil {
+		return nil, err
+	}
+	elements, err := checkedMulInt(rows, elementsPerRow, "uint32 dense elements")
+	if err != nil {
+		return nil, err
+	}
+	out := resizeFixedWidthValues(dst, elements)
+	for i := range out {
+		out[i] = readLittleEndianUint32(raw[i*4:])
+	}
+	return out, nil
+}
+
+func validateDensePayloadBytes(rawBytes int, rows int, elementsPerRow int, elementBytes int, name string) error {
+	if rawBytes < 0 {
+		return fmt.Errorf("typedcolumn: %s raw bytes=%d", name, rawBytes)
+	}
+	if rows <= 0 {
+		return fmt.Errorf("typedcolumn: invalid %s rows %d", name, rows)
+	}
+	if elementsPerRow <= 0 {
+		return fmt.Errorf("typedcolumn: %s requires positive fixed-width elements", name)
+	}
+	if elementBytes <= 0 {
+		return fmt.Errorf("typedcolumn: %s requires positive element bytes", name)
+	}
+	if err := validateGranuleDecodeRows(rows); err != nil {
+		return err
+	}
+	elements, err := checkedMulInt(rows, elementsPerRow, "elements")
+	if err != nil {
+		return fmt.Errorf("%s %w", name, err)
+	}
+	wantBytes, err := checkedMulInt(elements, elementBytes, "raw bytes")
+	if err != nil {
+		return fmt.Errorf("%s %w", name, err)
+	}
+	if rawBytes != wantBytes {
+		return fmt.Errorf("typedcolumn: %s raw bytes=%d want=%d", name, rawBytes, wantBytes)
+	}
+	return nil
+}
