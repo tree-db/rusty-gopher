@@ -6,6 +6,7 @@ import (
  "os"
  "path/filepath"
  "reflect"
+ "strings"
  "testing"
 )
 
@@ -65,6 +66,12 @@ func TestTypedIROrdinaryIOWriteStringSource(t *testing.T) {
    for id,v:=range boxed{if !writerIDs[id]{q.boxed[id]=v}}
    reject=q.proveOrdinaryIOWriteString(frame,*physical);q.boxed=boxed
    if reject==nil||q.proveOrdinaryIOWriteString(frame,*physical)!=nil{t.Fatal("different actual local writer roster refusal/restoration",reject)}
+   incoming,ok:=typedIRClosedDirectIncomingRoster(p,q.familyBindings,frame)
+   if !ok||len(incoming)!=2{t.Fatal("different actual complete local Writer incoming roster")}
+   first:=incoming[0];callerOp:=&first.caller.Blocks[first.at.block].Instrs[first.at.index]
+   callerArgs:=callerOp.Inputs;callerOp.Inputs=append([]IRValueID(nil),callerArgs...);callerOp.Inputs[0]=callerArgs[1]
+   reject=q.proveOrdinaryIOWriteString(frame,*physical);callerOp.Inputs=callerArgs
+   if reject==nil||q.proveOrdinaryIOWriteString(frame,*physical)!=nil{t.Fatal("different actual incoming writer operand refusal/restoration",reject)}
    if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual ordinary io.WriteString source emission",e)}
    out:=p.Compiler.files
    if bytes.Count(out["src/go/main.rs"],[]byte("crate::go_interface_std::write_string("))!=1||
@@ -73,7 +80,56 @@ func TestTypedIROrdinaryIOWriteStringSource(t *testing.T) {
       len(p.Compiler.manifest)!=1||p.Compiler.manifest[0].Go!="main.go"||!reflect.DeepEqual(before,typedIRFlagOrdinaryTree(t,dir)){
      t.Fatal("different actual ordinary io.WriteString generated counterpart")
    }
-   t.Logf("ACTUAL_ORDINARY_IO_WRITESTRING_SOURCE layout=%s direct=1 local=2 special=1 fallback=1 method_bindings=3 copied=3 actual_io_startup=1",layout)
+   t.Logf("ACTUAL_ORDINARY_IO_WRITESTRING_SOURCE layout=%s direct=1 local=2 special=1 fallback=1 method_bindings=3 copied=4 actual_io_startup=1",layout)
+  })
+ }
+}
+
+// Only source preparation and generation are invoked here. The nil forms
+// are valid Go source outside the ordinary selected Writer provider; no
+// nil application or panic is executed.
+func TestTypedIROrdinaryIOWriteStringNonNilBoundary(t *testing.T){
+ typedIRFlagOrdinaryRequireProfile(t)
+ const concrete=`package main
+import "io"
+type sink struct{}
+func (w *sink) Write(p []byte)(int,error){return len(p),nil}
+`
+ const direct=concrete+`func main(){var w sink; n,e:=io.WriteString(&w,"λ"); println(n,e==nil)}`
+ const nilInterface=concrete+`func main(){var w sink; _,_=io.WriteString(&w,"ok"); var absent io.Writer; _,_=io.WriteString(absent,"x")}`
+ const typedNil=concrete+`func dispatch(w io.Writer,s string)(int,error){return io.WriteString(w,s)}
+func main(){var w sink; _,_=dispatch(&w,"ok"); var absent *sink; _,_=dispatch(absent,"x")}`
+ const nilFormal=concrete+`func dispatch(w io.Writer,s string)(int,error){return io.WriteString(w,s)}
+func main(){var w sink; _,_=dispatch(&w,"ok"); _,_=dispatch(nil,"x")}`
+ for _,tc:=range []struct{name,module,source string;positive bool}{
+  {"owned-copy","example.test/ordinary_io_write_string_ownedcopy",typedIRIOWriteStringOwnedCopyFixture,true},
+  {"direct-local","example.test/ordinary_io_write_string_nonnil",direct,true},
+  {"nil-interface","example.test/ordinary_io_write_string_nonnil",nilInterface,false},
+  {"typed-nil-formal","example.test/ordinary_io_write_string_nonnil",typedNil,false},
+  {"nil-formal","example.test/ordinary_io_write_string_nonnil",nilFormal,false},
+ }{
+  t.Run(tc.name,func(t *testing.T){
+   for _,readable:=range []bool{false,true}{
+    layout:="default";if readable{layout="readable"}
+    t.Run(layout,func(t *testing.T){
+     dir:=t.TempDir()
+     for n,raw:=range map[string]string{"go.mod":"module "+tc.module+"\n\ngo 1.26.3\n","main.go":tc.source}{if e:=os.WriteFile(filepath.Join(dir,n),[]byte(raw),0600);e!=nil{t.Fatal(e)}}
+     before:=typedIRFlagOrdinaryTree(t,dir)
+     p,e:=loadTypedIR(dir,".","omit");if e!=nil{t.Fatal(e)}
+     p.Compiler.typedIRReadableLocals=readable;p.Compiler.typedIRReadableModules=readable
+     q,s,e:=typedIRErrorsJoinPrepareOrdinary(p)
+     if !tc.positive{
+      if e==nil||!strings.Contains(e.Error(),"actual nonnil local Writer operand or immutable direct callers")||len(p.Compiler.files)!=0||len(p.Compiler.manifest)!=0{t.Fatal("different actual source-only unsupported nil Writer boundary",e)}
+      t.Logf("ACTUAL_IO_WRITESTRING_NONNULL_REFUSAL case=%s layout=%s source_only=true",tc.name,layout)
+     }else{
+      if e!=nil||q==nil||s==nil||s.ioStartup==nil{t.Fatal("different actual proved nonnil Writer",e)}
+      if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual nonnil Writer source emission",e)}
+      if bytes.Count(p.Compiler.files["src/go/main.rs"],[]byte("crate::go_interface_std::write_string("))!=1||len(p.Compiler.manifest)!=1||!bytes.Equal(p.Compiler.files["src/go_interface_std.rs"],typedIRInterfaceStdRuntime){t.Fatal("different actual nonnil Writer source emission")}
+      t.Logf("ACTUAL_IO_WRITESTRING_NONNULL_SOURCE case=%s layout=%s source_only=true",tc.name,layout)
+     }
+     if !reflect.DeepEqual(before,typedIRFlagOrdinaryTree(t,dir)){t.Fatal("different original source after source-only observation")}
+    })
+   }
   })
  }
 }

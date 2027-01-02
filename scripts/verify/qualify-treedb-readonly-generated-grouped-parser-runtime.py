@@ -20,22 +20,22 @@ FINALIZER_ASSETS={
  "selected-finalizer-template.json":"0a4f75eca22fa71f41031a5281d312a69891037d727072b2495063fbe5310f15",
  "fresh-selected-finalizer-fill.py":"7452eab80a5c5d996ca32b16514ee2a9dc3ac177b418f39b8e5d0b4bb623d895",
  "source-graft.py":"04ae392b2dc460821daf0b175869a29ce20004a14bb91f9f3861644ff26acdb2",
- "fresh-source-abi-binder.py":"53a212e9455ae2e3e0e5a81c0d318bee55de0df2e217c6b7a7a3bbe94acf36f6",
- "static-abi-pins.json":"d1bbef2d1a12221153a51a1bc90810ad63f6e5fdf1dfa1ccdacc684da4d99c75",
+ "fresh-source-abi-binder.py":"36f4916347ace2862ac4fac2516c0b21327490b97b7570b0d197f7157e71cc24",
+ "static-abi-pins.json":"8d603d29e7b54819bda02bcbebf2cd240f5c416259f21a24594a2ed78a6239d9",
  "recursive-record-rejoin.json":"10efa270645525fcb9168206aa4c908fa3d43fb700c95a06b7fc320bce4fdc41",
  "body-rejoin.json":"ae77cd8cf1be169df36fa5cb5c0d41118299afbd6b33480deb817675f9bb7f75",
  "lexical-rejoin.json":"d3f3e9d09a8f6442f6891eb1128bf84d499961c28ae9f9fd6f316e7ad6bdb5c7",
  "host-transform.json":"a09b1ab328427648a1abb3f6bed965bb81be8dc5364bbfdc9d6365bfdde754d1",
  "driver-transform.json":"d479a638b3dfef2aaa9e5ab9d7bc13f4ba11312f1fc583dd47f8aa45863578bd",
  "a19-host-rebind.json":"c8e5d61d0b6f771f778428d8ee1f80e6ea4147b1436ad17e872314b441dcda31",
- "assemble-finalizer.py":"be3046223651edb5d7944fc0c4f443b73d10190872e21161da7cc4b81eeb10a8",
+ "assemble-finalizer.py":"6b399b11e3b2c4aca21265cdef6cda27277ccb074d94c000691595b17bccd964",
 }
 ASSETS={
   "fresh-runtime.py": "e5644218a8d97c7fd76140451b6e0a87ffa060107a12e24f8400559aff09ee2c",
-  "fresh-source-abi-binder.py": "6ae8307ca9f9f531d8bf4a500b22aa0ef7b4a1d7cbc17bdaf8d093ec3c536a50",
-  "static-abi-pins.json": "4787fdc39888eab3038e88fb80d19b3345e3635e5281378a06a755791320b7b2",
+  "fresh-source-abi-binder.py": "2c33e07afd21d085897c4330f66e199a64fff5f0c0f5f4e1f063fd9d012f1c44",
+  "static-abi-pins.json": "9af7d7eb1303f06010356593293292eb71e74ffba5fe56efaa0076fa86958934",
   "host-rebind.json": "99b380ac54d020596007e18fe1bacf5a8456e0ac5e9b60d8525c50ce8e9fc3a4",
-  "assemble-grouped.py": "3bfef14902ce1ebbcb8d09dd867b05871b63492b22f412b8878219de0c26779a",
+  "assemble-grouped.py": "946038203663647cd54ee959a0ac4dbd8939624f1797106e8f13128abf68b1cf",
   "host-transform.json": "de1604038bee02db56e813607ac4c1fee037424fcd2564a7e315affb5b1eae2b",
   "driver-transform.json": "f367f460a6bf1d1fee2433f241b3b21581c215b48f0a76e7244aba9c893bb10a",
   "grouped-source-graft.py": "4f8d258f5efee27ac9d9732933e29a8ad34e9830221df9a32804e591d5f5423a",
@@ -52,7 +52,7 @@ ASSETS={
   "absolute-budget.py": "e5a7c0e17b582a59c8f592c2a5eb9c576e9eb1449e1e1b75abcbd9218aac7c70"
 }
 PREDECESSOR_OUTER="scripts/verify/qualify-treedb-readonly-generated-finalizer-runtime.py"
-PREDECESSOR_OUTER_SHA="7fd6e9c0798a9308b1bbe10ccfa5adef567d16228cfd40323d9cc177fc4f16eb"
+PREDECESSOR_OUTER_SHA="e23e3fd7a7f10e132684f34480aabbf67e316c67c7bcb5eeecb09d41d4625ebe"
 PHASE="initial";BUDGET=None
 def req(x,why):
     if not x:raise ValueError(why)
