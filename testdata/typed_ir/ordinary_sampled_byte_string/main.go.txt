@@ -1,0 +1,17 @@
+package main
+import "strconv"
+func sample(v []byte,w int,want float64,label int){
+ n,e:=strconv.ParseFloat(string(v),w)
+ println(label,n,e==nil,n==want)
+}
+func main(){
+ a:=[]byte("12.5")
+ alias:=a
+ sample(a,64,12.5,0)
+ alias[0]='2'
+ sample(a,32,22.5,1)
+ sample([]byte("0x1.8p+1"),64,3,2)
+ sample([]byte("-0.25"),64,-0.25,3)
+ sample([]byte("1.125"),32,1.125,4)
+ sample([]byte("3e2"),64,300,5)
+}
