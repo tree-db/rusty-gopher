@@ -104,6 +104,7 @@ func(l *typedIRLoader) check(path string)(*types.Package,error){
 	p.typedIRLocalGenericRHS=typedIRCaptureLocalGenericSources(p.Files,p.Info)
 	p.typedIRProcessOriginal=typedIRCaptureProcessOriginalSources(p,checked)
 	if original,ok:=typedIRCaptureStockOriginalCalls(p,checked,typedIRStockOriginalSelectors());ok{p.typedIRStockOriginalCalls=original}
+	if original,ok:=typedIRCaptureStockOriginalUsage(p,checked);ok{p.typedIRStockOriginalUsage=original}
 	// The shared lexical-storage plan uses each actual checked file version:
 	// old loop declarations share their cell, modern ones refresh it.
 	for _,source:=range p.Files{

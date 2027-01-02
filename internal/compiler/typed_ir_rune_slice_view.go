@@ -85,7 +85,7 @@ func (e irRustEmitter) memoryRuneSliceConvert(i IRInstr, from, to IRTypeID, targ
 	if src == nil || dst == nil || !types.ConvertibleTo(src, dst) {
 		return "", true, fmt.Errorf("typed memory: unproved string to rune slice conversion")
 	}
-	if !typedIRRuneSliceReadUsesWithConversion(e.fn, i.Results[0], func(consumer IRInstr) bool {
+	readOnly := typedIRRuneSliceReadUsesWithConversion(e.fn, i.Results[0], func(consumer IRInstr) bool {
 		if len(consumer.Results) != 1 || len(consumer.Places) != 0 || consumer.Callee != 0 {
 			return false
 		}
@@ -94,7 +94,8 @@ func (e irRustEmitter) memoryRuneSliceConvert(i IRInstr, from, to IRTypeID, targ
 		result, ok3 := e.memoryShape(toID)
 		return ok && ok2 && ok3 && fromID == to && result.Kind == IRTypeBasic && result.Basic == types.String &&
 			e.p.Types[toID].Go != nil && types.ConvertibleTo(dst, e.p.Types[toID].Go)
-	}) {
+	})
+	if !readOnly && (e.interfaces == nil || !typedIRLocalRuneSliceSlotProof(e.p, e.interfaces.familyBindings, e.fn, i)) {
 		return "", true, fmt.Errorf("typed memory: string to rune slice requires capacity-blind direct index, length, or range uses (including direct checked string conversion)")
 	}
 	return "crate::go_memory::Slice::literal(crate::go_string_range::StringRange::new((" +

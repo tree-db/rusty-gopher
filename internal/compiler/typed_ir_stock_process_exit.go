@@ -565,7 +565,7 @@ func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProv
     internal,err:=typedIRFlagInternalProcessCandidate(s)
     if err!=nil{return nil,err}
     if internal!=nil{
-        if target!=nil{return nil,fmt.Errorf("private generic flag process backing cannot also own a direct os import")}
+        if target!=nil{role,e:=typedIRFlagGenericDirectStreamRole(s,internal);if e!=nil{return nil,e};if role==nil||target!=internal.os{return nil,fmt.Errorf("different private flag backing and direct stream owner")}}
         target=internal.os
     }
 	if target == nil {
@@ -616,7 +616,7 @@ func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProv
         if u.foldedArgs!=nil&&len(u.foldedArgs.source)!=0{return nil,fmt.Errorf("missing actual evaluated os.Args physical demand")}
     }
  if streams!=nil{
-  if streams.os!=target||streams.fmt!=console||u.args!=nil||u.foldedArgs!=nil||streams.stock!=nil{return nil,fmt.Errorf("unsupported mixed inherited stream and process argument proof")}
+  if streams.os!=target||streams.fmt!=console||(u.args!=nil&&(internal==nil||u.args.internalFlag!=internal))||u.foldedArgs!=nil||streams.stock!=nil{return nil,fmt.Errorf("unsupported mixed inherited stream and process argument proof")}
   if err:=streams.revalidateGeometry();err!=nil{return nil,err}
  }
  u.independent,err=u.prepareIndependentStartup()
@@ -689,7 +689,7 @@ func (u *typedIRProcessExitProvider) revalidate(s *preparedTypedIRStock) error {
     internal,e:=typedIRFlagInternalProcessCandidate(s)
     if e!=nil{return e};if internal!=u.internalFlag{return fmt.Errorf("different actual final private flag process backing")}
     if u.internalFlag!=nil{
-        if typedIRProcessArgsDemand(s.program,u.os)||u.exit||u.streams!=nil||u.foldedArgs!=nil||u.args==nil||u.args.internalFlag!=u.internalFlag{return fmt.Errorf("different actual zero direct user os process role")}
+        if typedIRProcessArgsDemand(s.program,u.os)||u.exit!=typedIRFlagLogPairedExit(s,u.internalFlag)||u.foldedArgs!=nil||u.args==nil||u.args.internalFlag!=u.internalFlag{return fmt.Errorf("different actual zero direct user os process role")}
         fresh,err:=prepareTypedIRFlagInternalArgs(s,u.os,u.console,u.internalFlag)
         if err!=nil{return err}
         if !u.args.same(fresh){return fmt.Errorf("different actual final private flag Args receipt")}

@@ -1,0 +1,199 @@
+package main
+
+import (
+	"math"
+	"math/bits"
+)
+
+const (
+	maxBins        = 256
+	maxANSTableLog = 12
+	maxANSTableLen = 1 << maxANSTableLog
+	ansStreams     = 4
+)
+
+// binSpec describes one PCO quantization bin.
+type binSpec struct {
+	lower      uint64
+	upper      uint64 // inclusive upper bound used during encoder partitioning
+	count      uint32 // exact element count during encoding
+	weight     uint16 // normalized tANS weight (>= 1, sum == 1<<tableLog)
+	offsetBits uint8  // 0..64 (or 0..32 for 32-bit streams)
+}
+
+// ansDecodeNode is an 8-byte aligned tANS decoder state transition entry.
+type ansDecodeNode struct {
+	nextStateBase uint16
+	symbol        uint8
+	bitsToRead    uint8
+	offsetBits    uint8
+	_             [3]byte
+}
+
+// ansEncodeSymbol holds precomputed encoding parameters for one bin symbol.
+type ansEncodeSymbol struct {
+	weight    uint16
+	cumWeight uint16
+	maxBits   uint8
+	threshold uint16 // weight << maxBits (in [L, 2L))
+}
+
+// ansScratch holds reusable buffers for zero-alloc encoding and decoding.
+type ansScratch struct {
+	bins       []binSpec
+	binLowers  [maxBins]uint64
+	binOffBits [maxBins]uint8
+	binWeights [maxBins]uint16
+	symbols    []uint8
+	offsets    []uint64
+	ansTable   [maxANSTableLen]ansDecodeNode
+	encTable   [maxANSTableLen]uint16
+	encSymbols [maxBins]ansEncodeSymbol
+	spreadSyms [maxANSTableLen]uint8
+	symPos     [maxBins]uint16
+	sample64   []uint64
+	ansBuf     []byte
+	offsetBuf  []byte
+	binMins    [maxBins]uint64
+	binMaxs    [maxBins]uint64
+	binCounts  [maxBins]uint32
+}
+
+func offsetBitsForRange(lo, hi uint64, maxBits uint8) uint8 {
+	if hi <= lo {
+		return 0
+	}
+	span := hi - lo
+	ob := uint8(bits.Len64(span))
+	if ob > maxBits {
+		ob = maxBits
+	}
+	return ob
+}
+
+// chooseTableLogAndWeights selects tableLog in [1..maxANSTableLog] and assigns
+// integer weights >= 1 summing to 1<<tableLog.
+func chooseTableLogAndWeights(bins []binSpec, totalCount int) uint8 {
+	numBins := len(bins)
+	if numBins <= 1 {
+		return 0
+	}
+	minLog := uint8(bits.Len(uint(numBins - 1)))
+	if minLog < 4 {
+		minLog = 4
+	}
+	targetLog := uint8(bits.Len(uint(totalCount)))
+	if targetLog > maxANSTableLog {
+		targetLog = maxANSTableLog
+	}
+	if targetLog > minLog+4 {
+		targetLog = minLog + 4
+	}
+	if targetLog > maxANSTableLog {
+		targetLog = maxANSTableLog
+	}
+	if targetLog < minLog {
+		targetLog = minLog
+	}
+	tableSize := 1 << targetLog
+
+	// Proportional initial weights (each >= 1).
+	sum := 0
+	for i := range bins {
+		w := int(math.Round(float64(bins[i].count) * float64(tableSize) / float64(totalCount)))
+		if w < 1 {
+			w = 1
+		}
+		bins[i].weight = uint16(w)
+		sum += w
+	}
+
+	// Adjust sum to match tableSize exactly by nudging bins with minimal KL error.
+	for sum > tableSize {
+		best := -1
+		bestCost := math.Inf(1)
+		for i := range bins {
+			if bins[i].weight <= 1 {
+				continue
+			}
+			w := float64(bins[i].weight)
+			c := float64(bins[i].count)
+			cost := c * math.Log2(w/(w-1))
+			if cost < bestCost {
+				bestCost = cost
+				best = i
+			}
+		}
+		bins[best].weight--
+		sum--
+	}
+	for sum < tableSize {
+		best := -1
+		bestGain := math.Inf(-1)
+		for i := range bins {
+			w := float64(bins[i].weight)
+			c := float64(bins[i].count)
+			gain := c * math.Log2((w+1)/w)
+			if gain > bestGain {
+				bestGain = gain
+				best = i
+			}
+		}
+		bins[best].weight++
+		sum++
+	}
+	return targetLog
+}
+
+// buildANSTables constructs both the tANS decode table and its exact inverse
+// encode table for a given tableLog and bin weights.
+func buildANSTables(sc *ansScratch, numBins int, tableLog uint8, buildEncode bool) {
+	tableSize := 1 << tableLog
+	mask := tableSize - 1
+	step := (tableSize >> 1) + (tableSize >> 3) + 3
+
+	// Deterministic symbol spread across all tableSize slots.
+	pos := 0
+	for s := 0; s < numBins; s++ {
+		w := int(sc.binWeights[s])
+		for k := 0; k < w; k++ {
+			sc.spreadSyms[pos] = uint8(s)
+			pos = (pos + step) & mask
+		}
+	}
+
+	var cum uint16
+	for s := 0; s < numBins; s++ {
+		w := sc.binWeights[s]
+		sc.symPos[s] = w
+		if buildEncode {
+			m := uint8(bits.Len16(w) - 1)
+			maxBits := tableLog - m
+			sc.encSymbols[s] = ansEncodeSymbol{
+				weight:    w,
+				cumWeight: cum,
+				maxBits:   maxBits,
+				threshold: w << maxBits,
+			}
+		}
+		cum += w
+	}
+
+	for slot := 0; slot < tableSize; slot++ {
+		s := sc.spreadSyms[slot]
+		x := sc.symPos[s]
+		sc.symPos[s] = x + 1
+		k := tableLog - uint8(bits.Len16(x)-1)
+		nextBase := (x << k) - uint16(tableSize)
+		sc.ansTable[slot] = ansDecodeNode{
+			nextStateBase: nextBase,
+			symbol:        s,
+			bitsToRead:    k,
+			offsetBits:    sc.binOffBits[s],
+		}
+		if buildEncode {
+			es := sc.encSymbols[s]
+			sc.encTable[es.cumWeight+(x-es.weight)] = uint16(slot)
+		}
+	}
+}

@@ -164,6 +164,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     // outside this fixed capsule. A provisional or active stream descriptor
     // must not be admitted as an inactive observer.
     if q.processStreams!=nil||q.inheritedFile!=nil{return nil,fmt.Errorf("actual ordinary inherited stream provider is outside dependency capsule scope")}
+    if q.ordinaryLog!=nil{return nil,fmt.Errorf("actual ordinary canonical logger provider is outside dependency capsule scope")}
     // Ordinary pointer formatting is explicitly outside the capsule.
     // Recognize its three planner fields only when all remain inert.
     if q.fmtPlainPointerScanned||q.fmtPlainPointerOrdinary||len(q.fmtPlainPointerRoots)!=0{
@@ -227,7 +228,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     knownInterface:=map[string]bool{"program":true,"inventoryPending":true,"dynamic":true,"methods":true,
         "standardUses":true,"boxed":true,"demanded":true,"methodSymbols":true,"nativeStringReader":true,
         "nativeStringReaderError":true,"nativeStringReaderMethods":true,"nativeNumError":true,
-        "nativeNumErrorMethods":true,"stock":true,"processStreams":true,"inheritedFile":true,"nativeReturned":true,"nativeReturnBuilding":true,"directFamilies":true,"familyBindings":true,"fmtPieces":true,
+        "nativeNumErrorMethods":true,"stock":true,"processStreams":true,"inheritedFile":true,"ordinaryLog":true,"nativeReturned":true,"nativeReturnBuilding":true,"directFamilies":true,"familyBindings":true,"fmtPieces":true,
         "errorfWraps":true,"fmtRecoveryCandidates":true,"fmtRecoverySealed":true,"fmtNestedMethods":true,"fmtNestedRoots":true,"fmtPlainPointerScanned":true,"fmtPlainPointerOrdinary":true,"fmtPlainPointerRoots":true,"deferredFmt":true,
         "testingShort":true,"deferredTesting":true,"guardedResourceWrap":true}
     interfaceType:=reflect.TypeOf(*q)
