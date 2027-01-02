@@ -390,6 +390,10 @@ func typedIRRetainedFileRejectPipe(t *testing.T, binary, runtimePath string) {
 
 func typedIRCheckRetainedFileEmitted(t *testing.T, generated string, read func(string) []byte) {
 	t.Helper()
+	typedIRCheckRetainedFileEmittedStartup(t, generated, read, "actual independent iter action before os File roots before sole local source")
+}
+func typedIRCheckRetainedFileEmittedStartup(t *testing.T, generated string, read func(string) []byte, startup string) {
+	t.Helper()
 	var receipt struct {
 		Schema, Scope, Startup string
 		File, PathError, Errno IRTypeID
@@ -408,7 +412,7 @@ func typedIRCheckRetainedFileEmitted(t *testing.T, generated string, read func(s
 		SelectedStock map[string]string
 	}
 	if e := json.Unmarshal(read("go2rust-stock-inherited-file.json"), &receipt); e != nil || receipt.Schema != "go2rust-retained-inherited-file-neutral/v1" ||
-		receipt.Scope == "" || receipt.Startup != "actual independent iter action before os File roots before sole local source" ||
+		receipt.Scope == "" || receipt.Startup != startup ||
 		receipt.File == 0 || receipt.PathError == 0 || receipt.Errno == 0 || len(receipt.Methods) != 4 || len(receipt.Roles) != 3 || len(receipt.SelectedStock) != 7 {
 		t.Fatal("different genuine retained File provider receipt", e, receipt)
 	}

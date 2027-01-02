@@ -37,12 +37,13 @@ type typedIRInheritedFileFlowUse struct {
 	comparison bool
 }
 type typedIRInheritedFileLocalFlowProof struct {
-	source  *typedIRInheritedFileSourceReceipt
-	calls   []*typedIRInheritedFileFlowCall
-	formals []*typedIRInheritedFileFlowFormal
-	uses    []typedIRInheritedFileFlowUse
-	rows    []typedIRInheritedCarrierRow
-	places  []typedIRInheritedCarrierPlace
+	source    *typedIRInheritedFileSourceReceipt
+	formatted *typedIRRetainedFileFprintfSource // separately revalidated source contact, not a stock grant
+	calls     []*typedIRInheritedFileFlowCall
+	formals   []*typedIRInheritedFileFlowFormal
+	uses      []typedIRInheritedFileFlowUse
+	rows      []typedIRInheritedCarrierRow
+	places    []typedIRInheritedCarrierPlace
 }
 
 func typedIRInheritedFileFormalMethod(o *typedIRInheritedFileSourceReceipt, form *typedIRInheritedFileFlowFormal) (*types.Func, string) {
@@ -67,6 +68,14 @@ func typedIRInheritedFileFormalMethod(o *typedIRInheritedFileSourceReceipt, form
 	return f, name
 }
 func observeTypedIRInheritedFileLocalFlow(o *typedIRInheritedFileSourceReceipt) (*typedIRInheritedFileLocalFlowProof, error) {
+	return observeTypedIRInheritedFileLocalFlowWithFprintf(o, nil)
+}
+
+// A separately checked canonical Fprintf contact can partition only its
+// one exact original retained field load and direct discarded call. All
+// other contacts retain the existing private formal/method flow census.
+// No imported stock operation or startup is admitted by this partition.
+func observeTypedIRInheritedFileLocalFlowWithFprintf(o *typedIRInheritedFileSourceReceipt, formatted *typedIRRetainedFileFprintfSource) (*typedIRInheritedFileLocalFlowProof, error) {
 	bad := func(why string) (*typedIRInheritedFileLocalFlowProof, error) {
 		return nil, fmt.Errorf("unproved inherited File local interface flow: %s", why)
 	}
@@ -77,7 +86,17 @@ func observeTypedIRInheritedFileLocalFlow(o *typedIRInheritedFileSourceReceipt) 
 		return nil, err
 	}
 	g, p, b := o.geometry, o.program, o.bindings
-	r := &typedIRInheritedFileLocalFlowProof{source: o}
+	if formatted != nil {
+		if formatted.source != o || formatted.q == nil || formatted.q.program != p || formatted.q.familyBindings != b ||
+			formatted.origin == nil || len(formatted.sites) == 0 {
+			return bad("different independently observed Fprintf contact owner")
+		}
+		if err := formatted.revalidate(); err != nil {
+			return nil, err
+		}
+	}
+	r := &typedIRInheritedFileLocalFlowProof{source: o, formatted: formatted}
+	coveredFmt := map[int]bool{}
 	type callKey struct {
 		frame *IRFunction
 		at    typedIRStaticCallablePosition
@@ -90,6 +109,25 @@ func observeTypedIRInheritedFileLocalFlow(o *typedIRInheritedFileSourceReceipt) 
 	targets := map[*types.Func]*IRFunction{}
 	indices := map[*IRFunction]*typedIRInheritedCarrierIndex{}
 	for _, u := range g.uses {
+		if formatted != nil && u.target.Origin == formatted.origin {
+			found := -1
+			for j, site := range formatted.sites {
+				if site.source == g.source && site.call == u.call && site.frame == u.frame &&
+					site.position == u.consumer && site.ordinal == u.ordinal &&
+					site.value == u.value && site.fieldLoad == u.fieldLoad && site.fieldPlace == u.fieldPlace &&
+					u.arg == 0 {
+					if found != -1 {
+						return bad("ambiguous independently observed Fprintf contact")
+					}
+					found = j
+				}
+			}
+			if found < 0 || coveredFmt[found] {
+				return bad("unowned or duplicate actual Fprintf transport contact")
+			}
+			coveredFmt[found] = true
+			continue
+		}
 		if u.target.Kind != typedIRDirectFunction || u.target.Origin == nil || u.target.Origin.Pkg() != g.source.Type || u.target.Origin.Exported() || u.target.DynamicInterface || u.target.Closure != 0 || u.target.Signature == nil {
 			return bad("consumer is not actual private direct local function")
 		}
@@ -181,6 +219,9 @@ func observeTypedIRInheritedFileLocalFlow(o *typedIRInheritedFileSourceReceipt) 
 			return bad("different actual local formal identity")
 		}
 		f.roles[role] = true
+	}
+	if formatted != nil && len(coveredFmt) != len(formatted.sites) {
+		return bad("incomplete actual Fprintf transport contact partition")
 	}
 	if len(r.calls) == 0 || len(r.formals) == 0 {
 		return bad("missing local direct transport contacts")
@@ -468,7 +509,7 @@ func (r *typedIRInheritedFileLocalFlowProof) revalidate() error {
 	if r == nil || r.source == nil {
 		return fmt.Errorf("missing actual inherited File local flow")
 	}
-	fresh, err := observeTypedIRInheritedFileLocalFlow(r.source)
+	fresh, err := observeTypedIRInheritedFileLocalFlowWithFprintf(r.source, r.formatted)
 	if err != nil {
 		return err
 	}

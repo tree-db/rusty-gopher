@@ -35,6 +35,7 @@ type typedIRInheritedFileProvider struct {
 	q                                      *typedIRInterfacePlanner
 	source                                 *typedIRInheritedFileSourceReceipt
 	flow                                   *typedIRInheritedFileLocalFlowProof
+	formatted                              *typedIRRetainedFileFprintfProvider
 	errors                                 *typedIRInheritedFileErrorSourceReceipt
 	allowed                                map[*ast.Ident]bool
 	errorKey                               typedIRMethodID
@@ -46,6 +47,9 @@ type typedIRInheritedFileProvider struct {
 }
 
 func typedIRInheritedFileNeutralProfile(p *IRProgram) bool {
+	return typedIRInheritedFileLocalProfile(p, false)
+}
+func typedIRInheritedFileLocalProfile(p *IRProgram, formatted bool) bool {
 	if !typedIRProcessExitOrdinary(p) || p.archiveSource != nil || p.ownedV7 != nil ||
 		p.pureSDKDiagnostic != nil || p.exampleSourceProofMode || typedIRHasGoSource(p) ||
 		len(p.Packages) != 2 || len(p.InitPackages) != 1 || p.InitPackages[0] != p.Packages[1].ID ||
@@ -53,19 +57,23 @@ func typedIRInheritedFileNeutralProfile(p *IRProgram) bool {
 		return false
 	}
 	src := p.Packages[1].Source
-	if src == nil || src.Type == nil || src.Type.Name() != "main" || len(src.Type.Imports()) != 2 ||
+	imports := 2
+	if formatted {
+		imports = 3
+	}
+	if src == nil || src.Type == nil || src.Type.Name() != "main" || len(src.Type.Imports()) != imports ||
 		len(p.Packages[1].InitOrder) != 0 || len(p.Packages[1].InitFuncs) != 0 || p.Packages[1].InitFunction != 0 {
 		return false
 	}
 	seen := map[string]bool{}
 	for _, dep := range src.Type.Imports() {
 		if dep == nil || !p.StockPaths[dep.Path()] || p.packageIDs[dep] != 0 ||
-			dep.Path() != "os" && dep.Path() != "io" || seen[dep.Path()] {
+			dep.Path() != "os" && dep.Path() != "io" && (!formatted || dep.Path() != "fmt") || seen[dep.Path()] {
 			return false
 		}
 		seen[dep.Path()] = true
 	}
-	return seen["os"] && seen["io"]
+	return seen["os"] && seen["io"] && seen["fmt"] == formatted
 }
 
 // Complete an already existing checked package, not an invented nominal
@@ -101,19 +109,59 @@ func typedIRInheritedFileCompleteErrorOwner(q *typedIRInterfacePlanner, path, na
 // complete independently verified local flow, never archived Gojo stock
 // consumers or another ordinary profile.
 func prepareTypedIRInheritedFileNeutral(q *typedIRInterfacePlanner) (*typedIRInheritedFileProvider, error) {
-	if q == nil || q.program == nil || q.familyBindings == nil || !typedIRInheritedFileNeutralProfile(q.program) {
+	if q == nil || q.program == nil || q.familyBindings == nil {
 		return nil, nil
+	}
+	formatted := false
+	if !typedIRInheritedFileNeutralProfile(q.program) {
+		if !typedIRInheritedFileLocalProfile(q.program, true) {
+			return nil, nil
+		}
+		formatted = true
 	}
 	p, b := q.program, q.familyBindings
 	g, err := typedIRInheritedCarrierGeometry(p, b)
 	if err != nil {
 		return nil, nil
 	}
+	if formatted {
+		// A selected fmt import alone does not nominate this new provider.
+		// Preserve the original stream refusal for an actual carrier that
+		// has no entered canonical Fprintf field consumer (e.g. only an
+		// unrelated fmt.Println). Full source/physical/format/stock proof
+		// below is still independently required on every nominated case.
+		canonical, err := q.actualStockPackage("fmt")
+		if err != nil || canonical == nil || !canonical.Complete() ||
+			!typedIRProcessExitDirectImport(g.source, canonical) {
+			return nil, nil
+		}
+		origin, _ := canonical.Scope().Lookup("Fprintf").(*types.Func)
+		if origin == nil || origin.Pkg() != canonical || origin.Origin() != origin {
+			return nil, nil
+		}
+		nominated := false
+		for _, use := range g.uses {
+			if use.target.Origin == origin {
+				nominated = true
+				break
+			}
+		}
+		if !nominated {
+			return nil, nil
+		}
+	}
 	o, err := authenticateTypedIRInheritedFileSource(p, b, g)
 	if err != nil {
 		return nil, err
 	}
-	flow, err := observeTypedIRInheritedFileLocalFlow(o)
+	var fmtSource *typedIRRetainedFileFprintfSource
+	if formatted {
+		fmtSource, err = observeTypedIRRetainedFileFprintfSource(q, o)
+		if err != nil {
+			return nil, err
+		}
+	}
+	flow, err := observeTypedIRInheritedFileLocalFlowWithFprintf(o, fmtSource)
 	if err != nil {
 		return nil, err
 	}
@@ -131,6 +179,12 @@ func prepareTypedIRInheritedFileNeutral(q *typedIRInterfacePlanner) (*typedIRInh
 	}
 	r := &typedIRInheritedFileProvider{q: q, source: o, flow: flow, errors: errors, allowed: map[*ast.Ident]bool{}, sourceOwner: p.Packages[1].ID}
 	r.self = r
+	if formatted {
+		r.formatted, err = prepareTypedIRRetainedFileFprintf(r, fmtSource)
+		if err != nil {
+			return nil, err
+		}
+	}
 	for _, role := range g.roles {
 		if role.source == nil || role.source.Sel == nil || r.allowed[role.source.Sel] {
 			return nil, fmt.Errorf("different actual inherited File source root identifier")
@@ -214,7 +268,7 @@ func (r *typedIRInheritedFileProvider) prepareUses(i *typedIRInterfaceInventory)
 			return err
 		}
 	}
-	return nil
+	return r.formatted.prepareFormats(i)
 }
 
 func (r *typedIRInheritedFileProvider) method(d *typedIRDynamicType, m typedIRMethodBinding, declaring types.Type) (typedIRInheritedFileNativeMethod, error) {
@@ -260,10 +314,10 @@ func (r *typedIRInheritedFileProvider) sealStartup(s *preparedTypedIRStock) erro
 	}
 	p := r.source.program
 	if r.self != r || r.q != s.owner || s.program != p || s.bindings != r.source.bindings || r.stock != nil ||
-		s.processExit == nil || s.processExit.os != r.source.os || s.processExit.independent == nil ||
+		s.processExit == nil || s.processExit.os != r.source.os ||
 		s.processExit.streams != nil || s.processExit.args != nil || s.processExit.foldedArgs != nil ||
 		s.processExit.internalFlag != nil || !s.processExit.exit || s.iterStartup == nil ||
-		s.processExit.independent.iter != s.iterStartup || !s.iterStartup.dueFor(r.sourceOwner) ||
+		!s.iterStartup.dueFor(r.sourceOwner) ||
 		len(s.initializationActions()) != 1 || s.initializationActions()[0] != s.iterStartup ||
 		!s.ioStartup.owns(p, r.source.io) {
 		return fmt.Errorf("unowned actual retained File neutral startup transaction")
@@ -272,9 +326,16 @@ func (r *typedIRInheritedFileProvider) sealStartup(s *preparedTypedIRStock) erro
 	// This admits one separate os action after the independently owned
 	// iter action, and only under the explicit runtime blocking preflight.
 	src := p.SourcePackage(r.sourceOwner)
-	if src == nil || s.processExit.independent.owners[src.Type] != r.sourceOwner ||
+	if src == nil ||
 		!r.q.standardUses[src.Type][r.source.io] || !r.q.standardUses[src.Type][r.source.os] {
 		return fmt.Errorf("different exact neutral File/Exit/io source edge")
+	}
+	if r.formatted == nil {
+		if s.processExit.independent == nil || s.processExit.independent.iter != s.iterStartup || s.processExit.independent.owners[src.Type] != r.sourceOwner {
+			return fmt.Errorf("different exact independent neutral File/Exit source startup")
+		}
+	} else if err := r.formatted.sealStartup(s); err != nil {
+		return err
 	}
 	if err := r.source.revalidate(); err != nil {
 		return err
@@ -287,9 +348,8 @@ func (r *typedIRInheritedFileProvider) sealStartup(s *preparedTypedIRStock) erro
 }
 func (r *typedIRInheritedFileProvider) revalidate() error {
 	if r == nil || r.self != r || r.stock == nil || r.q == nil || r.q.inheritedFile != r ||
-		!r.stock.matches(r.source.program, r.q) || !typedIRInheritedFileNeutralProfile(r.source.program) ||
-		r.stock.processExit == nil || r.stock.processExit.independent == nil ||
-		r.stock.processExit.independent.iter != r.stock.iterStartup || r.stock.iterStartup == nil ||
+		!r.stock.matches(r.source.program, r.q) || !typedIRInheritedFileLocalProfile(r.source.program, r.formatted != nil) ||
+		r.stock.processExit == nil || r.stock.iterStartup == nil ||
 		!r.stock.iterStartup.dueFor(r.sourceOwner) ||
 		r.errnoBox == nil || r.pathBox == nil || r.errnoBox.Dynamic == nil || r.pathBox.Dynamic == nil ||
 		r.errnoBox.Dynamic.ID != r.errnoID || r.pathBox.Dynamic.ID != r.pathPointerID ||
@@ -313,9 +373,16 @@ func (r *typedIRInheritedFileProvider) revalidate() error {
 	}
 	p := r.source.program
 	if r.sourceOwner != p.Packages[1].ID || r.q.processStreams != nil || len(r.stock.initializationActions()) != 2 ||
-		r.stock.initializationActions()[0] != r.stock.iterStartup || r.stock.initializationActions()[1] != r ||
-		r.stock.processExit.independent.owners[p.SourcePackage(r.sourceOwner).Type] != r.sourceOwner {
+		r.stock.initializationActions()[0] != r.stock.iterStartup || r.stock.initializationActions()[1] != r {
 		return fmt.Errorf("different final retained File owner/action order")
+	}
+	if r.formatted == nil {
+		if r.stock.processExit.independent == nil || r.stock.processExit.independent.iter != r.stock.iterStartup ||
+			r.stock.processExit.independent.owners[p.SourcePackage(r.sourceOwner).Type] != r.sourceOwner {
+			return fmt.Errorf("different final independent retained File owner")
+		}
+	} else if err := r.formatted.revalidate(r.stock); err != nil {
+		return err
 	}
 	for _, entry := range []struct {
 		id IRTypeID
@@ -456,6 +523,10 @@ func (r *typedIRInheritedFileProvider) appendAssets(e irRustEmitter, root *strin
 	for _, x := range r.source.owners {
 		owners[x.meta.ImportPath] = x.sourceDigest
 	}
+	startup := "actual independent iter action before os File roots before sole local source"
+	if r.formatted != nil {
+		startup = "actual mixed fmt-to-os Exit owner, iter action before os File roots before sole local source"
+	}
 	receipt := struct {
 		Schema, Scope, Startup string
 		File, PathError, Errno IRTypeID
@@ -465,7 +536,7 @@ func (r *typedIRInheritedFileProvider) appendAssets(e irRustEmitter, root *strin
 	}{
 		"go2rust-retained-inherited-file-neutral/v1",
 		"single local ordinary command, borrowed numbered valid blocking regular/directory or exact null/full descriptors; disallowed runtime effect exits 125 before source or at unowned effect; no universal os startup, poll, signal or archive consumer claim",
-		"actual independent iter action before os File roots before sole local source",
+		startup,
 		r.fileID, r.pathPointerID, r.errnoID, methods, roles, owners,
 	}
 	data, err := json.Marshal(receipt)
@@ -477,7 +548,7 @@ func (r *typedIRInheritedFileProvider) appendAssets(e irRustEmitter, root *strin
 		return fmt.Errorf("duplicate actual retained File qualification receipt")
 	}
 	out[path] = append(data, '\n')
-	return nil
+	return r.formatted.appendReceipt(e, out)
 }
 func (r *typedIRInheritedFileProvider) ownsFileRecord(p *IRProgram, id IRTypeID) bool {
 	return r != nil && r.self == r && r.q != nil && r.q.inheritedFile == r && r.stock.matches(p, r.q) && r.source.program == p && r.fileID == id && id != 0 && int(id) < len(p.Types) && types.Identical(p.Types[id].Go, r.source.file.Type())
@@ -489,6 +560,9 @@ func (r *typedIRInheritedFileProvider) instruction(e irRustEmitter, i IRInstr) (
 	}
 	if err := r.checkEmitter(&e); err != nil {
 		return "", true, err
+	}
+	if code, handled, err := r.formatted.instruction(e, i); handled || err != nil {
+		return code, handled, err
 	}
 	if e.fn == nil || i.Op != IRLoad {
 		return "", false, nil
