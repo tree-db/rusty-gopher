@@ -302,6 +302,10 @@ func typedIRBytesTrimSpaceInactiveUnrooted(q *typedIRBytesProvider,b *typedIRIns
  if !typedIRMathPureOrdinaryCommand(p,p.StockProfile)||g.expanded!=len(g.instances){return false}
  referenced,physical:=map[*types.Func]bool{},map[*types.Func]bool{}
  oldOwners:=map[*types.Package]bool{}
+ // Search authentication normally occurs lazily in the existing full
+ // provider loop. A private value copy can establish that old owner
+ // for nomination only, without publishing a receipt or modifying q.
+ searchProbe:=*q
  for _,pkg:=range p.Packages[1:]{
   if pkg.Source==nil||pkg.Source.Info==nil||pkg.Source.Type==nil{return false}
   for _,obj:=range pkg.Source.Info.Uses{if f,ok:=obj.(*types.Func);ok&&f!=nil{referenced[f.Origin()]=true}}
@@ -313,10 +317,24 @@ func typedIRBytesTrimSpaceInactiveUnrooted(q *typedIRBytesProvider,b *typedIRIns
   source:=p.SourcePackage(f.Package);if source==nil||source.Type==nil{return false}
   for _,bb:=range f.Blocks[1:]{for _,i:=range bb.Instrs{
    obj:=q.symbol(i.Symbol);if obj==fn{return false}
-   if obj==nil||obj.Pkg()!=q.stock||i.Op!=IRCall{continue}
-   // This is only an existing direct comparison census, not a new owner.
+   if obj==nil||obj.Pkg()!=q.stock{continue}
+   // The exact old Buffer plan was already prepared before unary
+   // nomination. Recognize only the existing checked physical method
+   // receipt, including its sampled receiver and complete revalidation.
+   if q.buffer.method(obj){
+    if _,e:=q.buffer.checkedMethod(f,i);e==nil{oldOwners[source.Type]=true}
+    continue
+   }
+   if i.Op!=IRCall{continue}
+   // This is only an existing old-operation census, not a new owner.
    // The normal provider below still authenticates every actual use.
-   if op,e:=q.checkCall(f,i);e==nil&&!typedIRBytesSearchName(op.name){oldOwners[source.Type]=true}
+   if typedIRBytesSearchName(obj.Name()){
+    if searchProbe.searchSource==nil{
+     receipt,e:=authenticateTypedIRBytesSearchSource(p.StockProfile,q.profile)
+     if e!=nil{return false};searchProbe.searchSource=receipt
+    }
+    if op,e:=searchProbe.checkCall(f,i);e==nil&&typedIRBytesSearchName(op.name){oldOwners[source.Type]=true}
+   }else if op,e:=q.checkCall(f,i);e==nil&&!typedIRBytesSearchName(op.name){oldOwners[source.Type]=true}
   }}
  }
  if len(oldOwners)==0{return false}

@@ -146,3 +146,62 @@ func TestTypedIRStockBytesTrimSpaceInactiveNearRefusals(t *testing.T){
   t.Logf("ACTUAL_DORMANT_BYTES_COMPARISON_NEAR_REFUSAL case=%s layout=%s no_runtime",c.name,layout)
  })}})}
 }
+
+
+// Keep the same exact benign review fixtures. Inactive nomination of
+// the unary provider must not take authority away from either old owner.
+func typedIRBytesTrimSpaceDormantOldOwnerSources() []struct{name,source string; markers []string}{
+ return []struct{name,source string;markers []string}{
+  {"buffer",typedIRNonEntryLocalBytesBufferProgram+`
+func unused(a []byte)bool {v:=bytes.TrimSpace(a[:]);return len(v)>0}
+`,[]string{"buf.load().view(Some(off.load()), None, None).to_vec()","data.extend_from_slice(&arguments.0)"}},
+  {"search",`package main
+import "bytes"
+func unused(a []byte)bool {v:=bytes.TrimSpace(a[:]);return len(v)>0}
+func main(){a:=[]byte("abc");b:=[]byte("bc");println(bytes.Index(a,b),bytes.IndexByte(a,'c'))}
+`,[]string{"__rg_na - __rg_nb","let __rg_c: u8"}},
+ }
+}
+func TestTypedIRStockBytesTrimSpaceDormantOldOwnersInactive(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,true)
+ for _,c:=range typedIRBytesTrimSpaceDormantOldOwnerSources(){t.Run(c.name,func(t *testing.T){for _,layout:=range []string{"default","readable"}{t.Run(layout,func(t *testing.T){
+  p:=typedIRBytesTrimSpaceTestProgram(t,c.source,layout=="readable")
+  q,s,e:=typedIRErrorsJoinPrepareOrdinary(p)
+  if e!=nil||q==nil||s==nil||s.bytesProvider==nil||s.bytesProvider.trimSpace!=nil{t.Fatal("dormant lexical helper activated unary owner or lost actual old operation",e)}
+  r:=s.bytesProvider;direct:=0
+  for _,f:=range p.Functions{for _,bb:=range f.Blocks[1:]{for _,op:=range bb.Instrs{
+   obj:=r.symbol(op.Symbol);if obj==nil||obj.Pkg()!=r.stock{continue}
+   if c.name=="buffer"{
+    if r.buffer==nil||r.searchSource!=nil||!r.buffer.method(obj){t.Fatal("different old Buffer owner",obj)}
+    if _,e=r.buffer.checkedMethod(f,op);e!=nil{t.Fatal(e)}
+   }else{
+    if r.buffer!=nil||r.searchSource==nil{t.Fatal("missing old search source receipt")}
+    checked,e:=r.checkCall(f,op);if e!=nil||(checked.name!="Index"&&checked.name!="IndexByte"){t.Fatal("different old search owner",e)}
+   }
+   direct++
+  }}}
+  if direct!=2{t.Fatal("different exact existing physical old operation census",direct)}
+  if e=emitTypedIR(p,q);e!=nil{t.Fatal("ordinary old operation source refused",e)}
+  main:=string(p.Compiler.files["src/go/main.rs"])
+  for _,marker:=range c.markers{if strings.Count(main,marker)!=1{t.Fatal("different exact old owner marker",marker)}}
+  if strings.Contains(main,"__rg_input.view(Some(__rg_begin as i64)"){t.Fatal("unexpected dormant unary marker")}
+  t.Logf("ACTUAL_DORMANT_BYTES_OLDOWNERS_INACTIVE case=%s layout=%s direct=2 trim=0 no_runtime",c.name,layout)
+ })}})}
+}
+func TestTypedIRStockBytesTrimSpaceDormantOldOwnersNearRefusal(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,true)
+ for _,c:=range typedIRBytesTrimSpaceDormantOldOwnerSources(){t.Run(c.name,func(t *testing.T){
+  for _,v:=range []struct{name,source string}{
+   {"active",strings.Replace(c.source,"func main(){","func main(){println(unused([]byte(\" x \")));",1)},
+   {"retained",strings.Replace(c.source,"v:=bytes.TrimSpace(a[:])","trim:=bytes.TrimSpace;v:=trim(a[:])",1)},
+   {"referenced",c.source+`func wrapper(a []byte)bool{return unused(a)}`},
+   {"method",strings.Replace(c.source,"func unused(","type receiver struct{};func (receiver) unused(",1)},
+  }{t.Run(v.name,func(t *testing.T){for _,layout:=range []string{"default","readable"}{t.Run(layout,func(t *testing.T){
+   p:=typedIRBytesTrimSpaceTestProgram(t,v.source,layout=="readable")
+   q,s,e:=typedIRErrorsJoinPrepareOrdinary(p);if e==nil&&q!=nil&&s!=nil{e=emitTypedIR(p,q)}
+   if e==nil||!strings.Contains(e.Error(),"bytes.TrimSpace"){t.Fatal("different actual non-exempt old-owner refusal",e)}
+   if len(p.Compiler.files)!=0{t.Fatal("unexpected output on unproved old-owner source")}
+   t.Logf("ACTUAL_DORMANT_BYTES_OLDOWNERS_NEAR_REFUSAL case=%s variant=%s layout=%s no_runtime",c.name,v.name,layout)
+  })}})}
+ })}
+}
