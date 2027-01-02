@@ -290,8 +290,10 @@ func prepareTypedIRComplexScalarsWithFrozenArrays(p *IRProgram,shared *typedIRSh
 func prepareTypedIRComplexScalarsWithInterfaces(p *IRProgram,shared *typedIRSharedPointerPlan,frozen *typedIRFrozenArrayPlan,interfaces *typedIRInterfacePlanner)(bool,error){
     return prepareTypedIRComplexScalarsWithFmtBoxes(p,shared,frozen,interfaces,nil)
 }
-func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRSharedPointerPlan,frozen *typedIRFrozenArrayPlan,interfaces *typedIRInterfacePlanner,fmtReceipt *typedIRComplexFmtBoxes)(bool,error){
+func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRSharedPointerPlan,frozen *typedIRFrozenArrayPlan,interfaces *typedIRInterfacePlanner,fmtReceipt *typedIRComplexFmtBoxes,plainReceipt ...*typedIRComplexFmtBoxes)(bool,error){
     if fmtReceipt!=nil{*fmtReceipt=nil}
+    if len(plainReceipt)>1{return false,fmt.Errorf("unexpected ordinary default complex fmt receipt")}
+    if len(plainReceipt)==1&&plainReceipt[0]!=nil{*plainReceipt[0]=nil}
     if frozen!=nil&&frozen.program!=p{return false,fmt.Errorf("different checked frozen-array complex program")}
     if p==nil{return false,fmt.Errorf("missing actual typed complex program")}
     // No ordinary non-complex program pays for the recursive ownership
@@ -364,8 +366,21 @@ func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRShared
     }
     if threaded&&(!typedIRChannelOrdinaryOwnership(p)||p.Function(p.Entry)==nil||p.TestingPackage!=nil||p.TestingType!=nil){return false,bad()}
     if !typedIRComplexOrdinaryStockImports(p,interfaces,threaded){return false,bad()}
-    var fmtBoxes typedIRComplexFmtBoxes
-    if !threaded{fmtBoxes=typedIRComplexDirectFmtBoxes(p,interfaces)}
+    var fmtBoxes,plainBoxes typedIRComplexFmtBoxes
+    if !threaded{
+        fmtBoxes=typedIRComplexDirectFmtBoxes(p,interfaces)
+        plainBoxes=typedIRComplexPlainPrintBoxes(p,interfaces)
+        if len(plainBoxes)!=0{
+            if fmtBoxes==nil{fmtBoxes=typedIRComplexFmtBoxes{}}
+            for f,boxes:=range plainBoxes{
+                if fmtBoxes[f]==nil{fmtBoxes[f]=map[IRValueID]bool{}}
+                for v:=range boxes{
+                    if fmtBoxes[f][v]{return false,bad()}
+                    fmtBoxes[f][v]=true
+                }
+            }
+        }
+    }
     // An ordinary non-format empty-interface complex scalar may
     // coexist with stock calls only under the separate closed native
     // use proof. Existing direct format and import-free paths remain.
@@ -659,6 +674,7 @@ func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRShared
     }
     if threaded&&!complexTransport&&(frozen==nil||complexChannelSelected||workerComplex){return false,bad()}
     if fmtReceipt!=nil{*fmtReceipt=fmtBoxes}
+    if len(plainReceipt)==1&&plainReceipt[0]!=nil{*plainReceipt[0]=plainBoxes}
     return true,nil
 }
 
@@ -713,6 +729,12 @@ func(e irRustEmitter) complexConvert(i IRInstr,from,to IRTypeID,x string)(string
     if !aok&&!bok{return "",false,nil}
     if from==0||int(from)>=len(e.p.Types)||to==0||int(to)>=len(e.p.Types){return "",true,fmt.Errorf("invalid checked complex conversion identity")}
     source,target:=e.p.Types[from].Go,e.p.Types[to].Go
+    if bok{
+        if value,proved,err:=e.complexGenericConstantConversion(i,from,to);proved||err!=nil{
+            if err!=nil{return "",true,err}
+            return e.complexConstant(to,value)
+        }
+    }
     if !bok||!types.ConvertibleTo(source,target)&&!types.AssignableTo(source,target){return "",true,fmt.Errorf("unproved checked complex conversion")}
     // Exact untyped numeric constants use the destination rounding once,
     // not a pre-rounded complex128 temporary when narrowing to complex64.
