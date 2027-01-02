@@ -1,0 +1,182 @@
+{
+  "base": "5d569f223e112f0fa032aa5aae5bb2b86470b145",
+  "candidate": "5f84850ee7916ca52a628d8946928ebd9e9b3b78",
+  "frozenNative": {
+    "neutral": {
+      "binary": [
+        1827758,
+        "a9f4726d2728c1301b47518ed29bac20e14603ef457b178f02a3316a4dff08dd"
+      ],
+      "frozen": true,
+      "predicted_match": true,
+      "status": 0,
+      "stderr": [
+        279,
+        "e093dcdd4ba5d6b5cf03da12e397d200908a8004b51ee9046be2f2dc00e9ada1"
+      ],
+      "stdout": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ]
+    }
+  },
+  "rustModes": {
+    "default/debug": {
+      "binarySHA256": "9e5edccfa4eb47ec7b9a6bebc7a1cdd50512718e2f1e53fe2a51cf7a20f753be",
+      "cargoStatus": 0,
+      "counterparts": {
+        "main.go": "8e5db7596c303c82c41d77d25e43295db6b9d290ff305bcd97829b9cd11715f4"
+      },
+      "depInfoBytes": 1332,
+      "depInfoSHA256": "0a7315915a398162de27db611bea7dcd8ca2d3e5f07384f3ad65301de33fb1bd",
+      "normalizedRustPaths": [
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_native_utf8_string.rs",
+        "src/go_string_range.rs",
+        "src/ir_pkg_1_g_main.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "platformLibraries": [
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "rows": 12,
+      "status": 0,
+      "stderrBytes": 279,
+      "stderrSHA256": "e093dcdd4ba5d6b5cf03da12e397d200908a8004b51ee9046be2f2dc00e9ada1",
+      "stdoutBytes": 0
+    },
+    "default/release": {
+      "binarySHA256": "37b23be7f2523c857c019b49e46335e7b88fe9f0939000abf29fad7b55ace475",
+      "cargoStatus": 0,
+      "counterparts": {
+        "main.go": "8e5db7596c303c82c41d77d25e43295db6b9d290ff305bcd97829b9cd11715f4"
+      },
+      "depInfoBytes": 1336,
+      "depInfoSHA256": "7dbb61c941b04e9ccc6c7a1e999befd3495f66e623ae9b86ef2bdcda41983ca4",
+      "normalizedRustPaths": [
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_native_utf8_string.rs",
+        "src/go_string_range.rs",
+        "src/ir_pkg_1_g_main.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "platformLibraries": [
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "rows": 12,
+      "status": 0,
+      "stderrBytes": 279,
+      "stderrSHA256": "e093dcdd4ba5d6b5cf03da12e397d200908a8004b51ee9046be2f2dc00e9ada1",
+      "stdoutBytes": 0
+    },
+    "readable/debug": {
+      "binarySHA256": "4cefea8557e7f21c2eb947f29954aee9e9351efd8a32bff79c1ee8adb0382754",
+      "cargoStatus": 0,
+      "counterparts": {
+        "main.go": "53e8b68a824fbd579353d7766cced8a5fdc93a1d91b4838e8f316102c42149a7"
+      },
+      "depInfoBytes": 1354,
+      "depInfoSHA256": "ec09957e26ff2f1c23d5c582c9d49feffe1830a3a9211b08b5e3a7a00614540f",
+      "normalizedRustPaths": [
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_native_utf8_string.rs",
+        "src/go_string_range.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs",
+        "src/utf8_last_rune_neutral.rs"
+      ],
+      "platformLibraries": [
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "rows": 12,
+      "status": 0,
+      "stderrBytes": 279,
+      "stderrSHA256": "e093dcdd4ba5d6b5cf03da12e397d200908a8004b51ee9046be2f2dc00e9ada1",
+      "stdoutBytes": 0
+    },
+    "readable/release": {
+      "binarySHA256": "e71912583c08e1dadb13c76c06803873833cca132f212a46c7518c20a40058f4",
+      "cargoStatus": 0,
+      "counterparts": {
+        "main.go": "53e8b68a824fbd579353d7766cced8a5fdc93a1d91b4838e8f316102c42149a7"
+      },
+      "depInfoBytes": 1358,
+      "depInfoSHA256": "6f7fa4dbf715f8d91ca6de1ae03e7c2ffdaa5962d790c86181a5fdb8ec5c8908",
+      "normalizedRustPaths": [
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_native_utf8_string.rs",
+        "src/go_string_range.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs",
+        "src/utf8_last_rune_neutral.rs"
+      ],
+      "platformLibraries": [
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "rows": 12,
+      "status": 0,
+      "stderrBytes": 279,
+      "stderrSHA256": "e093dcdd4ba5d6b5cf03da12e397d200908a8004b51ee9046be2f2dc00e9ada1",
+      "stdoutBytes": 0
+    }
+  },
+  "scope": "Ordinary canonical DecodeLastRune and DecodeLastRuneInString plus checked immutable literal byte views. Native actual twelve valid nil/empty/ASCII/UTF8/offset views; both ordinary layouts source accepted and four Go-free linked debug/release modes byte-exact. No malformed/adverse/whole tidwall Match claim. Historical exact current5d569f private selected candidate.",
+  "sourceArchive": {
+    "bytes": 130913,
+    "git": "70babbcb6e00081ee6c6d1d8611bbc1b84b57768",
+    "sha256": "b9eada673a852d645c0ce4fb33277e3657eb545bafd0ca9593246bf225a5c923"
+  },
+  "sourceFocusRoots": {
+    "lastRune": 4,
+    "literalStringSlice": 5
+  },
+  "sourceNativeNotReplayed": true,
+  "sourcePairReceipt": {
+    "bytes": 13378,
+    "git": "9454875b6679a0645c38c6978f320d94d0241f02",
+    "sha256": "1e8866578adbf9d601cadb24b718d61ae90e0e6a4cf1f2afdbbc2186a906c643"
+  },
+  "tree": "af76984bf28cb836b2cef7383494096ef687858d"
+}

@@ -15,7 +15,7 @@ type typedIRStockOriginalSelector struct { path, operation string }
 // Immutable caller-owned selector roster. Capture has no readiness or
 // provider admission effect; only explicit consumers may use these rows.
 func typedIRStockOriginalSelectors()[]typedIRStockOriginalSelector{
- return []typedIRStockOriginalSelector{{"flag","Bool"},{"flag","String"},{"flag","Parse"},{"flag","Args"},{"flag","PrintDefaults"},{"sort","Search"},{"sort","Sort"},{"sort","Slice"},{"io","WriteString"},{"path","Join"},{"unicode","IsLetter"},{"unicode","IsDigit"},{"unicode","IsSpace"},{"log","SetFlags"},{"log","SetPrefix"},{"log","Printf"},{"log","Fatalf"}}
+ return []typedIRStockOriginalSelector{{"flag","Bool"},{"flag","String"},{"flag","Parse"},{"flag","Args"},{"flag","PrintDefaults"},{"sort","Search"},{"sort","Sort"},{"sort","Stable"},{"sort","Slice"},{"io","WriteString"},{"path","Join"},{"unicode","IsLetter"},{"unicode","IsDigit"},{"unicode","IsSpace"},{"log","SetFlags"},{"log","SetPrefix"},{"log","Printf"},{"log","Fatalf"}}
 }
 type typedIRStockOriginalTypeValue struct {
  present bool

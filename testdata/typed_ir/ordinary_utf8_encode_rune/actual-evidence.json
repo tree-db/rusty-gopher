@@ -1,0 +1,151 @@
+{
+  "allInverse": true,
+  "archive": {
+    "bytes": 152640,
+    "git": "6b25ff0fabc1c7da80220e7f1ccfb967ac020685",
+    "sha256": "4895e03e1ed07892b27f8825062a9b9b26cfcf58310cf4a9c67fa734803d6277"
+  },
+  "compilerBase": "70d2c166995e4bf74b8b0e17081df8539fe23dc8",
+  "compilerCandidate": "f094ea38f0b3070996432e7868344c9210a9265b",
+  "modes": {
+    "default/debug": {
+      "binarySHA256": "3fe33f130c353f7501b59492a15b5ae01103b9c05e0e33f84770772a36e715d2",
+      "cargoStatus": 0,
+      "counterpartSHA256": {
+        "src/go/main.rs": "5e7bbadca56fbb046641b6c8ecfc8c3182f1974c9c4d27f19ef5cf60228d6b35"
+      },
+      "depInfoBytes": 1159,
+      "depInfoSHA256": "887a4c8447327f2c23268a202d571f8fd920d4e066b461533aeb48534daeebeb",
+      "goFreePlatformOnly": true,
+      "normalizedRustPaths": [
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_native_utf8_string.rs",
+        "src/go_string_range.rs",
+        "src/ir_pkg_1_g_main.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "rows": 11,
+      "status": 0,
+      "stderrBytes": 419,
+      "stderrSHA256": "4ee6ae38353133e2157a4c9c192b3ce05ec73df3197bc4440ca91c72b68e2daa",
+      "stdoutBytes": 0
+    },
+    "default/release": {
+      "binarySHA256": "069e1c8132342e6e21e4c4f695cb98186cc07536b72c5932f9eeb6c5e06edda9",
+      "cargoStatus": 0,
+      "counterpartSHA256": {
+        "src/go/main.rs": "5e7bbadca56fbb046641b6c8ecfc8c3182f1974c9c4d27f19ef5cf60228d6b35"
+      },
+      "depInfoBytes": 1163,
+      "depInfoSHA256": "edfff2af2e4810bd9a0f4519bbaf413cb058c0908888a3878405469e5fb7fc22",
+      "goFreePlatformOnly": true,
+      "normalizedRustPaths": [
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_native_utf8_string.rs",
+        "src/go_string_range.rs",
+        "src/ir_pkg_1_g_main.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "rows": 11,
+      "status": 0,
+      "stderrBytes": 419,
+      "stderrSHA256": "4ee6ae38353133e2157a4c9c192b3ce05ec73df3197bc4440ca91c72b68e2daa",
+      "stdoutBytes": 0
+    },
+    "readable/debug": {
+      "binarySHA256": "3424a1d0067b1dced56cdc8c92ad9e27499110c40e5c521364c218d75e237b2d",
+      "cargoStatus": 0,
+      "counterpartSHA256": {
+        "src/go/main.rs": "7f0b0594d46931fc5b72d324728002f8f8f3b27e79b4f5d10504b1e7d1fbd720"
+      },
+      "depInfoBytes": 1183,
+      "depInfoSHA256": "b2ccf83fe8069f67b1ff8901e879b44cd8378a4da00e9cb00075d507e8040ed9",
+      "goFreePlatformOnly": true,
+      "normalizedRustPaths": [
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_native_utf8_string.rs",
+        "src/go_string_range.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs",
+        "src/utf8_encode_rune_neutral.rs"
+      ],
+      "rows": 11,
+      "status": 0,
+      "stderrBytes": 419,
+      "stderrSHA256": "4ee6ae38353133e2157a4c9c192b3ce05ec73df3197bc4440ca91c72b68e2daa",
+      "stdoutBytes": 0
+    },
+    "readable/release": {
+      "binarySHA256": "9109ed8d2a70458caa03b4f45bf45695282b960190e101ecd16965a3466735e4",
+      "cargoStatus": 0,
+      "counterpartSHA256": {
+        "src/go/main.rs": "7f0b0594d46931fc5b72d324728002f8f8f3b27e79b4f5d10504b1e7d1fbd720"
+      },
+      "depInfoBytes": 1187,
+      "depInfoSHA256": "580d72022f721dfd4b0decf2eebd72b06e4b5d512e3e1b8d28162b7843ad49b7",
+      "goFreePlatformOnly": true,
+      "normalizedRustPaths": [
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_native_utf8_string.rs",
+        "src/go_string_range.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs",
+        "src/utf8_encode_rune_neutral.rs"
+      ],
+      "rows": 11,
+      "status": 0,
+      "stderrBytes": 419,
+      "stderrSHA256": "4ee6ae38353133e2157a4c9c192b3ce05ec73df3197bc4440ca91c72b68e2daa",
+      "stdoutBytes": 0
+    }
+  },
+  "native": {
+    "expected_utf8_encode_rune_rows_exact": true,
+    "status": 0,
+    "stderr": [
+      419,
+      "4ee6ae38353133e2157a4c9c192b3ce05ec73df3197bc4440ca91c72b68e2daa"
+    ],
+    "stdout": [
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ]
+  },
+  "nativeReplay": false,
+  "scope": "Ordinary valid canonical EncodeRune on exact fresh local visible six-byte buffer, copied descriptor writes visible and untouched sentinel tail across eleven width boundary rows, both layouts source accepted and four standard Go-free linked modes exact; no broad unproved buffer or whole Match claim.",
+  "sourceBeforeRuntime": true
+}

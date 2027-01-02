@@ -1,0 +1,26 @@
+package main
+
+import "unicode/utf8"
+
+func observe(tag string, s string, b []byte) {
+	r, n := utf8.DecodeLastRuneInString(s)
+	br, bn := utf8.DecodeLastRune(b)
+	println(tag, r, n, br, bn)
+}
+
+func main() {
+	var nilBytes []byte
+	observe("nil", "", nilBytes)
+	observe("empty", "", []byte{})
+	observe("ascii", "abcZ", []byte{97, 98, 99, 90})
+	observe("two", "xé", []byte{120, 0xc3, 0xa9})
+	observe("three", "é猫", []byte{0xc3, 0xa9, 0xe7, 0x8c, 0xab})
+	observe("four", "猫🙂", []byte{0xe7, 0x8c, 0xab, 0xf0, 0x9f, 0x99, 0x82})
+	observe("replacement", "🙂�", []byte{0xf0, 0x9f, 0x99, 0x82, 0xef, 0xbf, 0xbd})
+	store := []byte{65, 0xc3, 0xa9, 0xe7, 0x8c, 0xab, 0xf0, 0x9f, 0x99, 0x82, 90}
+	observe("offset-two", "Aé猫🙂Z"[1:3], store[1:3])
+	observe("offset-three", "Aé猫🙂Z"[3:6], store[3:6])
+	observe("offset-four", "Aé猫🙂Z"[6:10], store[6:10])
+	observe("zero-view", "Aé猫🙂Z"[3:3], store[3:3])
+	observe("whole-visible", "Aé猫🙂Z", store)
+}

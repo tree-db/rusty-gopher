@@ -66,10 +66,55 @@ func (q *typedIRBytesProvider) prepareLocalBuffer(b *typedIRInstanceBindings) (*
 		!q.stock.Complete() || typedIRParamLen(value.TypeParams()) != 0 {
 		return fail("actual ordinary selected source profile")
 	}
-	frame := p.Function(p.Entry)
-	if frame == nil || frame.Closure != 0 || frame.Receiver != 0 || frame.InitOwner ||
+	// A single actual original frame must own every Buffer declaration.
+	// Select by checked lexical local storage, not by a name or entry-point
+	// assumption. The complete source/physical exclusion below still rejects
+	// every other Buffer place, value, capture, copy, or type occurrence.
+	var frame *IRFunction
+	for _, candidate := range p.Functions {
+		if candidate == nil {
+			return fail("actual complete physical frames")
+		}
+		if candidate.Body == nil {
+			continue
+		}
+		src := p.SourcePackage(candidate.Package)
+		if src == nil || src.Type == nil || src.Info == nil {
+			return fail("actual source package")
+		}
+		found := false
+		ast.Inspect(candidate.Body, func(n ast.Node) bool {
+			if _, nested := n.(*ast.FuncLit); nested {
+				return false
+			}
+			spec, ok := n.(*ast.ValueSpec)
+			if !ok {
+				return true
+			}
+			for _, id := range spec.Names {
+				v, ok := src.Info.Defs[id].(*types.Var)
+				if ok && types.Identical(v.Type(), value) {
+					found = true
+				}
+			}
+			return true
+		})
+		if found {
+			if frame != nil && frame != candidate {
+				return fail("single actual local Buffer owning frame")
+			}
+			frame = candidate
+		}
+	}
+	if frame == nil {
+		return fail("zero local declarations and original method call roster")
+	}
+	if frame.Closure != 0 || frame.Receiver != 0 || frame.InitOwner ||
 		len(frame.Captures) != 0 || len(frame.CapturedCells) != 0 || !typedIRStaticCallableFamilyBody(b, frame) {
-		return fail("ordinary local command entry frame")
+		return fail("ordinary local command owning frame")
+	}
+	if frame != p.Function(p.Entry) && !typedIRBytesBufferDirectFrameCalls(b, frame) {
+		return fail("actual ordinary direct non-entry Buffer owning frame calls")
 	}
 	source := p.SourcePackage(frame.Package)
 	if source == nil || source.Type == nil || source.Info == nil {
@@ -425,6 +470,108 @@ func (q *typedIRBytesProvider) prepareLocalBuffer(b *typedIRInstanceBindings) (*
 	}
 	return plan, nil
 }
+
+// A non-entry owner is a single actual ordinary declared function. Every
+ // source occurrence and physical reference to that function must be a
+ // direct call to the exact same selected instance. No retained callable,
+ // closure, receiver, recursive use or alternate instance is admitted.
+func typedIRBytesBufferDirectFrameCalls(b *typedIRInstanceBindings, frame *IRFunction) bool {
+	if b == nil || b.Program == nil || b.Graph == nil || frame == nil || frame.Decl == nil || frame.Decl.Type == nil || frame.Decl.Recv != nil ||
+		frame.Decl.Type.TypeParams != nil || frame.Symbol == 0 || int(frame.Symbol) >= len(b.Program.Symbols) || frame.Instance == 0 {
+		return false
+	}
+	p := b.Program
+	source := p.SourcePackage(frame.Package)
+	if source == nil || source.Info == nil || source.Type == nil {
+		return false
+	}
+	origin, ok := source.Info.Defs[frame.Decl.Name].(*types.Func)
+	if !ok || origin == nil || origin.Pkg() != source.Type || origin.Origin() != origin || p.Symbols[frame.Symbol].Object != origin {
+		return false
+	}
+	used := map[*ast.Ident]bool{}
+	total := 0
+	for _, caller := range p.Functions {
+		if caller == nil || len(caller.Blocks) == 0 {
+			return false
+		}
+		src := p.SourcePackage(caller.Package)
+		if src == nil || src.Info == nil {
+			return false
+		}
+		spans := map[IRSpan]int{}
+		good := true
+		if caller.Body != nil {
+			ast.Inspect(caller.Body, func(n ast.Node) bool {
+				if !good {
+					return false
+				}
+				if _, nested := n.(*ast.FuncLit); nested {
+					return false
+				}
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				var id *ast.Ident
+				switch fun := ast.Unparen(call.Fun).(type) {
+				case *ast.Ident:
+					id = fun
+				case *ast.SelectorExpr:
+					id = fun.Sel
+				}
+				if id == nil || src.Info.Uses[id] != origin {
+					return true
+				}
+				ref, ok := b.Graph.Resolve(caller.Instance, call.Fun)
+				if !ok || ref.Origin != origin || caller == frame || caller.Closure != 0 || caller.Receiver != 0 ||
+					caller.InitOwner || len(caller.Captures) != 0 || len(caller.CapturedCells) != 0 ||
+					!typedIRStaticCallableFamilyBody(b, caller) {
+					good = false
+					return false
+				}
+				spans[p.SpanNode(call)]++
+				used[id] = true
+				return true
+			})
+		}
+		if !good {
+			return false
+		}
+		actual := map[IRSpan]int{}
+		for _, block := range caller.Blocks[1:] {
+			for _, i := range block.Instrs {
+				if i.Instance != frame.Instance && i.Symbol != frame.Symbol {
+					continue
+				}
+				if i.Op != IRCall || i.Instance != frame.Instance || i.Symbol != frame.Symbol ||
+					i.Callee != 0 || i.Spread || i.Ellipsis || spans[i.Span] != 1 {
+					return false
+				}
+				actual[i.Span]++
+				total++
+			}
+		}
+		if !reflect.DeepEqual(spans, actual) {
+			return false
+		}
+	}
+	if total == 0 {
+		return false
+	}
+	for _, row := range p.Packages[1:] {
+		if row.Source == nil || row.Source.Info == nil {
+			return false
+		}
+		for id, object := range row.Source.Info.Uses {
+			if object == origin && !used[id] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 
 func (r *typedIRBytesBuffer) allows(t types.Type) bool {
 	return r != nil && t != nil && (types.Identical(t, r.value) || types.Identical(t, r.readOp))

@@ -1,0 +1,166 @@
+{
+  "base": "5d569f223e112f0fa032aa5aae5bb2b86470b145",
+  "candidate_tree": "18aaaaf4e4509c17b128dd3e29257cf26d03c8fb",
+  "go_profile": "Go 1.26.3 linux/amd64",
+  "native": {
+    "status": 0,
+    "stderr_bytes": 23,
+    "stderr_rows": 2,
+    "stderr_sha256": "ca0ae900d9ce29b2042d49821f4bff2bf21b70978b436a5fcf137eba0f26bf41",
+    "stdout_bytes": 0
+  },
+  "product": [
+    {
+      "bytes": 25186,
+      "git": "12938d0a4e5d6187967bd051f7aa658e787ee88b",
+      "path": "internal/compiler/typed_ir_stock_bytes_buffer_local.go",
+      "sha256": "9b1a634a72487d3383ed00d5191b06c26ba9b02758dd2d48f4b47feb41b52ab3"
+    },
+    {
+      "bytes": 5443,
+      "git": "f04f4c59920cbf20d6ab8aecc3a827cdb5cb73e5",
+      "path": "internal/compiler/typed_ir_stock_bytes_buffer_nonentry_source_test.go",
+      "sha256": "2fc96a1af88dcd62e676178b42dd1c3b4be2630d1f4824bda347d395226ce2a1"
+    }
+  ],
+  "retained_linked": {
+    "all_four_status_zero": true,
+    "archive_inverse": true,
+    "go_free": true,
+    "modes": [
+      {
+        "cargo_status": 0,
+        "counterparts": {
+          "src/go/main.rs": "8d5e0d981ca55691a2e57f3363226a1c90f7c147a8ffdbf69165261036a6ecba"
+        },
+        "layout": "default",
+        "linked_status": 0,
+        "profile": "debug",
+        "rust_dependency_paths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_iter_startup.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "stderr_exact_native": true
+      },
+      {
+        "cargo_status": 0,
+        "counterparts": {
+          "src/go/main.rs": "8d5e0d981ca55691a2e57f3363226a1c90f7c147a8ffdbf69165261036a6ecba"
+        },
+        "layout": "default",
+        "linked_status": 0,
+        "profile": "release",
+        "rust_dependency_paths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_iter_startup.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "stderr_exact_native": true
+      },
+      {
+        "cargo_status": 0,
+        "counterparts": {
+          "src/go/main.rs": "1bbc7c800bf557528b07add986be0ffaee8a04da14608cee5d7c90f45311864a"
+        },
+        "layout": "readable",
+        "linked_status": 0,
+        "profile": "debug",
+        "rust_dependency_paths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_iter_startup.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/main.rs",
+          "src/ordinary_nonentry_buffer.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "stderr_exact_native": true
+      },
+      {
+        "cargo_status": 0,
+        "counterparts": {
+          "src/go/main.rs": "1bbc7c800bf557528b07add986be0ffaee8a04da14608cee5d7c90f45311864a"
+        },
+        "layout": "readable",
+        "linked_status": 0,
+        "profile": "release",
+        "rust_dependency_paths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_iter_startup.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/main.rs",
+          "src/ordinary_nonentry_buffer.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "stderr_exact_native": true
+      }
+    ]
+  },
+  "rust_profile": "Rust/Cargo 1.93.1 linux/amd64",
+  "schema": "ordinary-nonentry-local-bytes-buffer-parity/v1",
+  "scope": "One exact ordinary checked direct-call owning frame (entry or non-entry) with a zero local bytes.Buffer and existing WriteString/Len/String methods only. Distinct repeated calls return independent ordinary String values; earlier returned string stays unchanged after subsequent empty/nonempty writes. No multi-owning frames, Bytes alias, capacity observation, escaping receiver or original authorityinventory qualification.",
+  "source": {
+    "go": {
+      "bytes": 283,
+      "git": "31b85698cfc824f4bf417c28a062be38d0163c19",
+      "sha256": "ba306666bcc816bfd64c840f511acb3f940c99a5382827b2089638fa943fb1ce"
+    },
+    "module": "example.invalid/ordinary-nonentry-buffer",
+    "module_bytes": 59,
+    "module_sha256": "80a3e149fd8207314ce84b4730725558d1d4327e2b4a9a5223438ece6a06a697",
+    "ordinary_default_and_readable": {
+      "generated_each": 21,
+      "last_read_each": 1,
+      "rust_each": 14,
+      "status": 0,
+      "string_each": 1,
+      "write_each": 1
+    }
+  },
+  "source_focus": {
+    "copied_direct_instance_refused": true,
+    "existing_entry_positive_and_refusals": true,
+    "go_status": 0,
+    "go_stdout_sha256": "f6d5347d6a278b8c81d5f04ba868a871c8652cd563adb600821151b213a33653",
+    "nonentry_positive_and_refusals": true,
+    "strict_roots_and_children": 15
+  }
+}

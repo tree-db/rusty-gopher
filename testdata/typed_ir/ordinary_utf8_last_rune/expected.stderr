@@ -1,0 +1,12 @@
+nil 65533 0 65533 0
+empty 65533 0 65533 0
+ascii 90 1 90 1
+two 233 2 233 2
+three 29483 3 29483 3
+four 128578 4 128578 4
+replacement 65533 3 65533 3
+offset-two 233 2 233 2
+offset-three 29483 3 29483 3
+offset-four 128578 4 128578 4
+zero-view 65533 0 65533 0
+whole-visible 90 1 90 1

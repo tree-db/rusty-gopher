@@ -150,6 +150,8 @@ type typedIRUTF8Provider struct {
 	sdk         typedIRUTF8SDKSnapshot // Recheck the same selected inputs until publication.
 	inventory   *typedIRStockInventoryReceipt
 	validBytes  bool // Set only by the complete checked canonical operation census.
+	lastRune    bool // Both canonical last-rune variants share this selected suffix asset.
+	encodeRuneUsed bool // Exact proved concrete fresh local byte slice call census.
 }
 
 func typedIRReadUTF8Profile(profile *typedIRStockProfile) (typedIRUTF8SDKSnapshot, *typedIRStockInventoryReceipt, error) {
@@ -205,14 +207,16 @@ func (u *typedIRUTF8Provider) operation(f *IRFunction, i IRInstr) (string, error
 	p := s.program
 	obj, _ := p.Symbols[i.Symbol].Object.(*types.Func)
 	fail := func() (string, error) {
-		return "", irUnsupported(i.Span, "unicode/utf8 provider only supports direct canonical ValidString, RuneCountInString, DecodeRuneInString, DecodeRune and Valid calls")
+		return "", irUnsupported(i.Span, "unicode/utf8 provider only supports direct canonical ValidString, RuneCountInString, DecodeRuneInString, DecodeRune, Valid, DecodeLastRuneInString, DecodeLastRune and proved local EncodeRune calls")
 	}
 	if obj == nil || obj.Pkg() != u.owner || !p.Symbols[i.Symbol].External || i.Op != IRCall ||
 		i.Callee != 0 || i.Closure != 0 || i.Receiver != IRReceiverNone || i.Spread || i.Ellipsis ||
-		len(i.Inputs) != 1 || len(i.Places) != 0 || len(i.FieldPath) != 0 ||
+		len(i.Places) != 0 || len(i.FieldPath) != 0 ||
 		i.Type == 0 || int(i.Type) >= len(p.Types) {
 		return fail()
 	}
+	if obj.Name()=="EncodeRune" { return u.encodeRune(f,i,obj) }
+	if len(i.Inputs)!=1 { return fail() }
 	var input types.Type = types.Typ[types.String]
 	var outputs []types.Type
 	var op string
@@ -228,6 +232,11 @@ func (u *typedIRUTF8Provider) operation(f *IRFunction, i IRInstr) (string, error
 		op, outputs = "decode_string", []types.Type{types.Typ[types.Int32], types.Typ[types.Int]}
 	case "DecodeRune":
 		op, outputs = "decode_bytes", []types.Type{types.Typ[types.Int32], types.Typ[types.Int]}
+		input = types.NewSlice(types.Typ[types.Uint8])
+	case "DecodeLastRuneInString":
+		op, outputs = "decode_last_string", []types.Type{types.Typ[types.Int32], types.Typ[types.Int]}
+	case "DecodeLastRune":
+		op, outputs = "decode_last_bytes", []types.Type{types.Typ[types.Int32], types.Typ[types.Int]}
 		input = types.NewSlice(types.Typ[types.Uint8])
 	default:
 		return fail()
@@ -306,6 +315,8 @@ func prepareTypedIRUTF8Provider(s *preparedTypedIRStock) (*typedIRUTF8Provider, 
 					return nil, opErr
 				}
 				u.validBytes = u.validBytes || op == "valid_bytes"
+				u.lastRune = u.lastRune || op == "decode_last_string" || op == "decode_last_bytes"
+				u.encodeRuneUsed = u.encodeRuneUsed || op == "encode_rune"
 				if err = s.owner.recordStandardUse(f.Package, i.Symbol); err != nil {
 					return nil, err
 				}
@@ -337,7 +348,14 @@ func (u *typedIRUTF8Provider) instruction(e irRustEmitter, i IRInstr) (string, b
 	if op == "valid_bytes" && !u.validBytes {
 		return "", true, fmt.Errorf("different prepared unicode/utf8 byte validity census")
 	}
+	if (op == "decode_last_string" || op == "decode_last_bytes") && !u.lastRune {
+		return "", true, fmt.Errorf("different prepared unicode/utf8 last-rune census")
+	}
 	call := fmt.Sprintf("crate::go_native_utf8_string::%s(&%s)", op, e.value(i.Inputs[0]))
+	if op=="encode_rune" {
+		if !u.encodeRuneUsed { return "",true,fmt.Errorf("different prepared unicode/utf8 EncodeRune census") }
+		call=fmt.Sprintf("crate::go_native_utf8_string::encode_rune(&%s, %s.clone())",e.value(i.Inputs[0]),e.value(i.Inputs[1]))
+	}
 	switch len(i.Results) {
 	case 0:
 		return call + ";\n", true, nil
@@ -365,10 +383,26 @@ func (u *typedIRUTF8Provider) asset() ([]byte, error) {
 	if now != u.sdk || !u.inventory.same(inv) {
 		return nil, fmt.Errorf("selected unicode/utf8 startup source changed")
 	}
-	if u.validBytes {
-		return []byte(typedIRUTF8Runtime + typedIRUTF8ValidBytesRuntime), nil
+	// Rejoin the actual last-rune IR census before adding the new asset.
+	last, encode := false, false
+	for _, f := range s.program.Functions {
+		for _, b := range f.Blocks[1:] {
+			for _, i := range b.Instrs {
+				if !u.matchesSymbol(i.Symbol) { continue }
+				op, err := u.operation(f, i)
+				if err != nil { return nil, err }
+				last = last || op == "decode_last_string" || op == "decode_last_bytes"
+				encode = encode || op == "encode_rune"
+			}
+		}
 	}
-	return []byte(typedIRUTF8Runtime), nil
+	if last != u.lastRune { return nil, fmt.Errorf("different final unicode/utf8 last-rune census") }
+	if encode != u.encodeRuneUsed { return nil, fmt.Errorf("different final unicode/utf8 EncodeRune census") }
+	asset := typedIRUTF8Runtime
+	if u.validBytes { asset += typedIRUTF8ValidBytesRuntime }
+	if u.lastRune { asset += typedIRUTF8LastRuneRuntime }
+	if u.encodeRuneUsed { asset += typedIRUTF8EncodeRuneRuntime }
+	return []byte(asset), nil
 }
 
 const typedIRUTF8Runtime = `// unicode/utf8 byte-carrier operations; private static decode tables represented
@@ -439,5 +473,38 @@ pub(crate) fn valid_bytes(bytes: &crate::go_memory::Slice<u8>) -> bool {
         at += width;
     }
     true
+}
+`
+
+// Both selected DecodeLastRune variants work on the final at most four
+// visible bytes. The selected SDK performs a bounded backwards RuneStart
+// search, then the same raw decoder as DecodeRune, and requires its width
+// to reach the actual end. No string conversion, backing-capacity read or
+// change to the existing first-rune decoder is needed.
+const typedIRUTF8LastRuneRuntime = `
+pub(crate) fn decode_last_string(bytes: &[u8]) -> (i32, i64) {
+    let end = bytes.len();
+    if end == 0 { return (0xfffd, 0); }
+    let last = bytes[end - 1];
+    if last < 128 { return (last as i32, 1); }
+    let lim = end.saturating_sub(4);
+    let mut start = end - 1;
+    while start > lim {
+        start -= 1;
+        if bytes[start] & 0xc0 != 0x80 { break; }
+    }
+    let (rune, width) = decode_string(&bytes[start..end]);
+    if start + width as usize != end { return (0xfffd, 1); }
+    (rune, width)
+}
+
+pub(crate) fn decode_last_bytes(bytes: &crate::go_memory::Slice<u8>) -> (i32, i64) {
+    let end = bytes.len();
+    let n = end.min(4);
+    let mut suffix = [0u8; 4];
+    for i in 0..n {
+        suffix[i as usize] = bytes.get(end - n + i);
+    }
+    decode_last_string(&suffix[..n as usize])
 }
 `

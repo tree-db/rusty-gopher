@@ -1,0 +1,3 @@
+module example.invalid/utf8-last-rune-neutral
+
+go 1.26.3

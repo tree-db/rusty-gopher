@@ -271,8 +271,8 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
                     if _,err=typedIRStockSortSliceSite(s,f,block.ID,index,s.sortInts.sliceOrigin);err!=nil{return nil,err}
                     if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                 }
-                if s.sortInts.interfaceOrigin!=nil&&s.sortInts.symbol(i.Symbol)==s.sortInts.interfaceOrigin{
-                    if _,err=typedIRStockSortInterfaceSite(s,f,block.ID,index,s.sortInts.interfaceOrigin);err!=nil{return nil,err}
+                if origin:=s.sortInts.interfaceCallOrigin(s.sortInts.symbol(i.Symbol));origin!=nil{
+                    if _,err=typedIRStockSortInterfaceSite(s,f,block.ID,index,origin);err!=nil{return nil,err}
                     if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                 }
                 if s.sortInts.searchOrigin!=nil&&s.sortInts.symbol(i.Symbol)==s.sortInts.searchOrigin{
@@ -610,9 +610,13 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         sliceSortBody=typedIRSlicesSortRuntime
     }
     if len(sliceSortBody)!=0{if err:=add("go_slices_sort",sliceSortBody);err!=nil{return err}}
-    if s.sortInts!=nil&&(len(s.sortInts.interfaceSites)!=0||len(s.sortInts.sliceSites)!=0){
+    if s.sortInts!=nil&&(s.sortInts.needsUnstableInterface()||len(s.sortInts.sliceSites)!=0){
         if s.iterStartup==nil||!bytes.Equal(out["LICENSE-Go"],typedIRSlicesEqualLicense){return fmt.Errorf("missing final Sort interface startup or shared Go license")}
         if err:=add("go_sort_interface",typedIRStockSortInterfaceRuntime);err!=nil{return err}
+    }
+    if s.sortInts!=nil&&s.sortInts.needsStableInterface(){
+        if s.iterStartup==nil||!bytes.Equal(out["LICENSE-Go"],typedIRSlicesEqualLicense){return fmt.Errorf("missing final Stable interface startup or shared Go license")}
+        if err:=add("go_sort_stable_interface",typedIRStockSortStableRuntime);err!=nil{return err}
     }
     if q.nativeNumError!=nil{
         if err:=q.nativeNumError.revalidate();err!=nil{return err}

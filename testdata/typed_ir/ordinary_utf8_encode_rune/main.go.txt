@@ -1,0 +1,10 @@
+package main
+import "unicode/utf8"
+func encode(r rune) {
+ b:=make([]byte,6)
+ alias:=b
+ alias[0]=90;alias[1]=91;alias[2]=92;alias[3]=93;alias[4]=94;alias[5]=95
+ n:=utf8.EncodeRune(b,r)
+ println(r,n,len(b),cap(b),alias[0],alias[1],alias[2],alias[3],alias[4],alias[5],b[0],b[5])
+}
+func main(){encode(0x0);encode(0x41);encode(0x7f);encode(0x80);encode(0x7ff);encode(0x800);encode(0x732b);encode(0xfffd);encode(0x10000);encode(0x1f642);encode(0x10ffff)}
