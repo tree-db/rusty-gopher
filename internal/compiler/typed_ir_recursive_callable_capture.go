@@ -143,6 +143,93 @@ func(r *typedIRRecursiveCallablePlan) directSelfRetainingCapture(f *IRFunction,i
  return false
 }
 
+// relatedSharedCallableWrites closes the newly admitted shared-cell mutation
+// surface, rather than trying to recover arbitrary closure provenance from a
+// load or a call. In this ordinary profile a captured body-local callable cell
+// starts empty and may only be written with an exactly sampled nil or a direct
+// receiverless function reference with no lexical environment. Consequently
+// these writes cannot install an edge to any shared captured cell. Copies into
+// noncaptured locals are not restricted by this proof. Unknown or even
+// potentially acyclic captured-cell rebindings remain unsupported.
+func(r *typedIRRecursiveCallablePlan) relatedSharedCallableWrites()bool{
+ p,b:=r.program,r.bindings
+ if p==nil||b==nil||b.Program!=p||b.Graph==nil{return false}
+ shared:=map[IRSymbolID]bool{}
+ for _,f:=range p.Functions{
+  if !r.relatedCaptureFrame(f){return false}
+  for _,group:=range [][]IRSymbolID{f.Captures,f.CapturedCells}{for _,id:=range group{
+   if id==0||int(id)>=len(p.Symbols){return false}
+   if !r.related[p.Symbols[id].Type]{continue}
+   if !r.signature(p.Symbols[id].Type){return false}
+   shared[id]=true
+  }}
+ }
+ if len(shared)==0{return true}
+ // An incoming captured formal has a different initialization/escape
+ // proof obligation. Do not infer that here. Ordinary noncaptured named
+ // results keep their independently checked dual-slot admission.
+ for _,f:=range p.Functions{
+  for _,group:=range [][]IRSymbolID{f.Params,f.Results}{for _,id:=range group{
+   if shared[id]{return false}
+  }}
+ }
+ type definition struct{op IRInstr;block IRBlockID;row,count int}
+ for _,f:=range p.Functions{
+  definitions:=map[IRValueID]definition{}
+  for _,blk:=range f.Blocks[1:]{for row,op:=range blk.Instrs{for _,v:=range op.Results{
+   d:=definitions[v];d.op=op;d.block=blk.ID;d.row=row;d.count++;definitions[v]=d
+  }}}
+  uniqueBefore:=func(v IRValueID,block IRBlockID,row int)(IRInstr,int,bool){
+   if v==0||int(v)>=len(f.Values)||f.Values[v].ID!=v{return IRInstr{},0,false}
+   d:=definitions[v]
+   if d.count!=1||d.block!=block||d.row>=row||len(d.op.Results)!=1||d.op.Results[0]!=v||
+      d.op.Type!=f.Values[v].Type||d.op.Span!=f.Values[v].Span{return IRInstr{},0,false}
+   return d.op,d.row,true
+  }
+  captureFree:=func(v IRValueID,block IRBlockID,row int)bool{
+   op,producerRow,ok:=uniqueBefore(v,block,row)
+   if !ok{return false}
+   // The same ordinary checked conversion receipt already required by
+   // this plan may wrap the sampled direct or empty callable once.
+   if op.Op==IRConvert{
+    if len(op.Inputs)!=1||!r.convert(f,op){return false}
+    v=op.Inputs[0];op,_,ok=uniqueBefore(v,block,producerRow)
+    if !ok{return false}
+   }
+   if op.Op==IRZero{
+    return r.signature(op.Type)&&reflect.DeepEqual(op,IRInstr{Op:IRZero,Type:op.Type,Span:op.Span,Results:[]IRValueID{v}})
+   }
+   if op.Op!=IRFuncRef{return false}
+   target,_,err:=typedIRWorkerLocalFuncRef(b,f,op)
+   // The declared target can allocate its own CapturedCells when called;
+   // a direct FuncRef itself has no captured lexical environment.
+   return err==nil&&target!=nil&&target.Decl!=nil&&target.Closure==0&&target.Receiver==0&&len(target.Captures)==0
+  }
+  for _,blk:=range f.Blocks[1:]{for row,op:=range blk.Instrs{
+   if op.Op!=IRStore{continue}
+   touches:=false
+   for _,id:=range op.Places{
+    if id==0||int(id)>=len(f.Places){return false}
+    touches=touches||shared[f.Places[id].Symbol]
+   }
+   if !touches{continue}
+   // This is the physical write census, not a reconstruction from the
+   // spelling of an assignment. Join the destination to the original
+   // checked lexical object and require the complete single-store shape.
+   if len(op.Places)!=1||len(op.Inputs)!=1{return false}
+   pl:=f.Places[op.Places[0]];v:=op.Inputs[0]
+   if pl.Symbol==0||int(pl.Symbol)>=len(p.Symbols)||!shared[pl.Symbol]||v==0||int(v)>=len(f.Values){return false}
+   obj,ok:=p.Symbols[pl.Symbol].Object.(*types.Var);if !ok{return false}
+   slot,ok:=r.localCallableSlot(f,p.SourcePackage(f.Package),obj)
+   if !ok||slot!=pl.Symbol||pl.ID!=op.Places[0]||pl.Kind!=IRPlaceSymbol||pl.Type!=p.Symbols[slot].Type||pl.Type!=f.Values[v].Type||
+      !reflect.DeepEqual(pl,IRPlace{ID:pl.ID,Kind:IRPlaceSymbol,Symbol:slot,Type:pl.Type,Span:pl.Span})||
+      !reflect.DeepEqual(op,IRInstr{Op:IRStore,Span:op.Span,Places:[]IRPlaceID{pl.ID},Inputs:[]IRValueID{v}})||
+      !captureFree(v,blk.ID,row){return false}
+  }}
+ }
+ return true
+}
+
 // Rejoin the actual checked literal frame and its entire ordered capture
 // roster. Its single physical formation is independently checked below by
 // typedIRWorkerLocalClosure, including the parent source variable cell.

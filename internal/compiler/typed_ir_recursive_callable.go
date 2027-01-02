@@ -1030,6 +1030,7 @@ func prepareTypedIRRecursiveCallables(p *IRProgram,b *typedIRInstanceBindings)(*
         }
     }
     if len(formed)!=len(needFormation){return fail()}
+    if !r.relatedSharedCallableWrites(){return nil,fmt.Errorf("recursive named callable shared capture writes require a proved capture-free source; cyclic reclamation is unsupported")}
     for id:=range needFormation{if formed[id]!=1{return fail()}}
     if (p.Compiler.typedIRReadableLocals||p.Compiler.typedIRReadableModules)&&!r.readableLayoutOwnership(){return fail()}
     return r,nil
