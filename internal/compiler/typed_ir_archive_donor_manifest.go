@@ -76,6 +76,16 @@ func typedIRArchiveCompleteParserAttempt(work *typedIRArchiveWorkBudget,started,
     if successful&&(elapsed<0||!completed.Before(deadline)){return fmt.Errorf("expanded archive aggregate donor parser time budget exceeded")}
     return nil
 }
+// The pinned Go driver reads its physical user-config mode file, not
+// the GOTELEMETRY environment string, before starting local telemetry.
+// This HOME is newly owned for one parser invocation. Set the mode before
+// any child starts, so a telemetry sidecar cannot outlive RemoveAll(work).
+func typedIRArchiveDonorParserTelemetryOff(work string) error {
+    for _,leaf:=range []string{".config",".config/go",".config/go/telemetry"}{
+        if err:=os.Mkdir(filepath.Join(work,filepath.FromSlash(leaf)),0700);err!=nil{return err}
+    }
+    return os.WriteFile(filepath.Join(work,".config","go","telemetry","mode"),[]byte("off\n"),0600)
+}
 func(p *typedIRArchiveDonorManifestParser) parse(raw []byte,want typedIRArchivedModulePin)(receipt *typedIRArchiveDonorManifestReceipt,failure error){
     if p==nil||len(raw)>int(typedIRArchiveGoModMax){return nil,fmt.Errorf("missing bounded authenticated donor manifest")}
     started:=time.Now()
@@ -94,6 +104,7 @@ func(p *typedIRArchiveDonorManifestParser) parse(raw []byte,want typedIRArchived
     work,err:=os.MkdirTemp(p.temp,"go2rust-archive-manifest-")
     if err!=nil{return nil,err}
     defer os.RemoveAll(work)
+    if err=typedIRArchiveDonorParserTelemetryOff(work);err!=nil{return nil,err}
     name:=filepath.Join(work,"go.mod")
     if err=os.WriteFile(name,raw,0400);err!=nil{return nil,err}
     timeout:=10*time.Second
