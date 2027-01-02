@@ -1,0 +1,3 @@
+module example.invalid/ordinary-sampled-byte-string
+
+go 1.26.3
