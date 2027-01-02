@@ -179,15 +179,11 @@ func TestTypedIRStockSortIntsAdjacentSourceRefusals(t *testing.T){
  cases:=[]string{
   `package main
 import "sort"
-func main(){a:=[]int{3,1}; f:=sort.Ints; f(a); println(a[0])}
-`,
-  `package main
-import "sort"
 func main(){a:=[]int{3,1};sort.Ints(a);println(sort.IntsAreSorted(a))}
 `,
   `package main
 import "sort"
-func main(){a:=[]float64{3,1};sort.Float64s(a);println(a[0])}
+func main(){a:=[]float64{3,1};println(sort.Float64sAreSorted(a))}
 `,
   `package main
 import _ "sort"
@@ -220,7 +216,7 @@ func TestTypedIRImportOnlySortIntsMustBeInactive(t *testing.T){
   }
  }
  inactive()
- s.sortInts=&typedIRStockSortIntsProvider{stock:s,owners:map[*types.Package]bool{},sites:map[*IRFunction][]*typedIRCheckedExternalFunctionSite{},operands:map[*IRFunction][]typedIRStockSortOperandReceipt{}}
+ s.sortInts=&typedIRStockSortIntsProvider{stock:s,owners:map[*types.Package]bool{},sites:map[*IRFunction][]*typedIRCheckedExternalFunctionSite{},operands:map[*IRFunction][]typedIRStockSortOperandReceipt{},references:map[*IRFunction][]*typedIRExternalCallableValueFormation{},searchSites:map[*IRFunction][]typedIRStockSearchReceipt{},interfaceSites:map[*IRFunction][]typedIRStockSortInterfaceReceipt{}}
  inactive()
  source:=types.NewPackage("example.invalid/source","source")
  for _,provider:=range []*typedIRStockSortIntsProvider{
@@ -229,6 +225,11 @@ func TestTypedIRImportOnlySortIntsMustBeInactive(t *testing.T){
   {stock:s,owners:map[*types.Package]bool{source:true}},
   {stock:s,sites:map[*IRFunction][]*typedIRCheckedExternalFunctionSite{&IRFunction{}:nil}},
   {stock:s,operands:map[*IRFunction][]typedIRStockSortOperandReceipt{&IRFunction{}:{{}}}},
+  {stock:s,references:map[*IRFunction][]*typedIRExternalCallableValueFormation{&IRFunction{}:nil}},
+  {stock:s,searchOrigin:types.NewFunc(0,types.NewPackage("sort","sort"),"Search",types.NewSignatureType(nil,nil,nil,nil,nil,false))},
+  {stock:s,searchSites:map[*IRFunction][]typedIRStockSearchReceipt{&IRFunction{}:nil}},
+  {stock:s,interfaceOrigin:types.NewFunc(0,types.NewPackage("sort","sort"),"Sort",types.NewSignatureType(nil,nil,nil,nil,nil,false))},
+  {stock:s,interfaceSites:map[*IRFunction][]typedIRStockSortInterfaceReceipt{&IRFunction{}:nil}},
   {stock:s,receipts:[]*typedIRStockInventoryReceipt{{}}},
  }{
   s.sortInts=provider

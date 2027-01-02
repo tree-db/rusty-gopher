@@ -270,7 +270,6 @@ func TestTypedIRStockSortStringsActualSourceAndPhysicalReceipt(t *testing.T){
 func TestTypedIRStockSortStringsAdjacentSourceRefusals(t *testing.T){
     typedIRSortStringsRequiredProfile(t)
     for _,source:=range []string{
-        "package main\nimport \"sort\"\nfunc main(){ f:=sort.Strings; f([]string{\"z\",\"a\"}) }\n",
         "package main\nimport \"sort\"\nfunc main(){ sort.Float64s([]float64{1,0}) }\n",
         "package main\nimport \"sort\"\nfunc main(){ println(sort.StringsAreSorted([]string{\"a\"})) }\n",
         "package main\nimport \"sort\"\nfunc main(){ sort.Strings([]string{\"z\",\"a\"}) }\n",

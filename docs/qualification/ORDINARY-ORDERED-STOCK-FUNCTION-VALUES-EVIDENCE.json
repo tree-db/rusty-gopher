@@ -1,0 +1,928 @@
+{
+  "schema": "rusty-gopher-ordinary-stock-sort-and-search/v3",
+  "scope": "Canonical sort.Ints, sort.Strings and sort.Float64s ordinary direct calls and synchronous retained function values; direct ordinary sort.Search calls with named/literal nonnil callbacks and checked evaluated integer/length arguments. Existing scalar kernel and source-faithful float equal-key ordering retained. No arbitrary retained Search function values, sort.Interface, asynchronous retained values, general source-library grant or current hosted claim.",
+  "retained_int_string": {
+    "schema": "rusty-gopher-ordinary-retained-stock-callable-parity/v1",
+    "scope": "Ordinary canonical sort.Ints and sort.Strings used as first-class function values. Direct old operation path preserved, synchronous value formation/transfer only; no goroutine/defer or additional sort kernels. Authored neutral program, not entire official ordered.go.",
+    "historical_compiler_base": "97dc4d5f4b1477848187592674d7a2818b77ca19",
+    "historical_candidate": "82064df525745919b0cfc191cd20e5ad38b29eef",
+    "protected_live_at_measurement": "ec21961ca7f9f6e035237328d6ce7b0f0cc60d25",
+    "native": {
+      "binary": [
+        1854997,
+        "bb8252ce5568cedd4905b4381357aa4a4010a056073af48664cd64943a23745f"
+      ],
+      "predicted_match": true,
+      "status": 0,
+      "stderr": [
+        42,
+        "d62a5ebabc331a504780f285e34b018f36950d7869968c5fc4e826982eafc56b"
+      ],
+      "stdout": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ]
+    },
+    "source": {
+      "default": {
+        "files": 21,
+        "roles": {
+          "neutral.go": "src/go/neutral.rs"
+        },
+        "rust": 14,
+        "typed_ir": {
+          "backend": "typed-ir",
+          "blocks": 3,
+          "closure_bodies": 0,
+          "concrete_instances": 3,
+          "declared_functions": 2,
+          "files": 1,
+          "functions": 3,
+          "legacy_fallback": false,
+          "operations": 122,
+          "original_test_roots": 0,
+          "package_initializers": 0,
+          "packages": 1,
+          "schema": "go2rust-typed-ir/v1"
+        }
+      },
+      "readable": {
+        "files": 21,
+        "roles": {
+          "neutral.go": "src/go/neutral.rs"
+        },
+        "rust": 14,
+        "typed_ir": {
+          "backend": "typed-ir",
+          "blocks": 3,
+          "closure_bodies": 0,
+          "concrete_instances": 3,
+          "declared_functions": 2,
+          "files": 1,
+          "functions": 3,
+          "legacy_fallback": false,
+          "operations": 122,
+          "original_test_roots": 0,
+          "package_initializers": 0,
+          "packages": 1,
+          "schema": "go2rust-typed-ir/v1"
+        }
+      }
+    },
+    "archive": {
+      "bytes": 130851,
+      "git": "af501f55fc6a55f1422d47db1a312068f34d349e",
+      "mode": 384,
+      "sha256": "e1f3c594774a5342b7ba9aed19208d11f0db4f95943a2001a27beeed9653d3bd"
+    },
+    "archive_regular_files": 49,
+    "archive_directories": 9,
+    "generated_files": 42,
+    "compiler": [
+      67651004,
+      "3e5772af44cfc183cc67f996e0392a0271acece95ac98b28a5d3ff0c67ddec04"
+    ],
+    "rust": {
+      "toolchain": "1.93.1",
+      "modes": [
+        {
+          "layout": "default",
+          "profile": "debug",
+          "binary_sha256": "66e417a00a22fadf55c549ac12f2969ef345d8b2ec817c0996b0130b77c0cce9",
+          "dep_info_bytes": 1509,
+          "dep_info_sha256": "b72a81b015ff52cfa93a63c84df37fd73b75fa58410dd91f87d37b06775d8912",
+          "counterpart_sha256": "01cd3e7c09128aa8eb6f54bfc9d58145be5227a807093947f3dd0571732467d2",
+          "rust_sources": 14,
+          "cargo_status": 0,
+          "status": 0,
+          "stdout": [
+            0,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ],
+          "stderr": [
+            42,
+            "d62a5ebabc331a504780f285e34b018f36950d7869968c5fc4e826982eafc56b"
+          ],
+          "go_free": true
+        },
+        {
+          "layout": "default",
+          "profile": "release",
+          "binary_sha256": "6c8e94a129613f4fa9128a6e2a4f1511b74da553d054d12733364287a6b819e8",
+          "dep_info_bytes": 1513,
+          "dep_info_sha256": "53ea2da3082aad6a25b8537850e1d2aadc35fa2ca60acea004ba94d072c65bec",
+          "counterpart_sha256": "01cd3e7c09128aa8eb6f54bfc9d58145be5227a807093947f3dd0571732467d2",
+          "rust_sources": 14,
+          "cargo_status": 0,
+          "status": 0,
+          "stdout": [
+            0,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ],
+          "stderr": [
+            42,
+            "d62a5ebabc331a504780f285e34b018f36950d7869968c5fc4e826982eafc56b"
+          ],
+          "go_free": true
+        },
+        {
+          "layout": "readable",
+          "profile": "debug",
+          "binary_sha256": "e785b460236d50efa15df3afcaff0576e9e00ce402b7b15e84b9cfe1aaf1b462",
+          "dep_info_bytes": 1530,
+          "dep_info_sha256": "665e240eb916862e47aefe9e3fec3a3f9841b33eb653e5e556e34ed0d283ca70",
+          "counterpart_sha256": "ee12bef6e4c4b46b5c39e5d9c1e98a46065db5d2348a26901dd390a6f058c7eb",
+          "rust_sources": 14,
+          "cargo_status": 0,
+          "status": 0,
+          "stdout": [
+            0,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ],
+          "stderr": [
+            42,
+            "d62a5ebabc331a504780f285e34b018f36950d7869968c5fc4e826982eafc56b"
+          ],
+          "go_free": true
+        },
+        {
+          "layout": "readable",
+          "profile": "release",
+          "binary_sha256": "85c73c1e6d02afc857be4782aa4ac9db2bedd9c79ea712099379b016dcfbb103",
+          "dep_info_bytes": 1534,
+          "dep_info_sha256": "cdd3ebf53db94506aca6d4c9a8eb4c2c4342e76ba37a431d5eb3a6b459aef955",
+          "counterpart_sha256": "ee12bef6e4c4b46b5c39e5d9c1e98a46065db5d2348a26901dd390a6f058c7eb",
+          "rust_sources": 14,
+          "cargo_status": 0,
+          "status": 0,
+          "stdout": [
+            0,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ],
+          "stderr": [
+            42,
+            "d62a5ebabc331a504780f285e34b018f36950d7869968c5fc4e826982eafc56b"
+          ],
+          "go_free": true
+        }
+      ]
+    },
+    "source_focus": {
+      "v1": "11 prior/adjacent roots passed; new two layouts refused at shared registry",
+      "v2": "targeted source root + both layouts passed; four actual retained refs per layout, 9 copied observations rejected per layout; exact restoration"
+    },
+    "inverse": {
+      "source_archive": true,
+      "retained_source": true
+    },
+    "note": "Historical private candidate measurement, not current-main hosted result. Runtime builds consumed exact retained generated files, no Go runtime linkage. Durable independently authored parity test uses same program text as main.go in its independently staged module; fresh hosted current-head gate required."
+  },
+  "float64s": {
+    "historical_compiler_base": "97dc4d5f4b1477848187592674d7a2818b77ca19",
+    "historical_candidate": "9c4115e013957690bc9f8138ed85d065b4fd88c7",
+    "protected_live_at_measurement": "9e5f25804b998d13c9e5e5b4fe8e32729f5fda7d",
+    "source": {
+      "default": {
+        "files": 22,
+        "rust": 15,
+        "roles": {
+          "neutral.go": "src/go/neutral.rs"
+        },
+        "typedIR": {
+          "backend": "typed-ir",
+          "blocks": 24,
+          "closure_bodies": 0,
+          "concrete_instances": 3,
+          "declared_functions": 3,
+          "files": 1,
+          "functions": 3,
+          "legacy_fallback": false,
+          "operations": 176,
+          "original_test_roots": 0,
+          "package_initializers": 0,
+          "packages": 1,
+          "schema": "go2rust-typed-ir/v1"
+        }
+      },
+      "readable": {
+        "files": 22,
+        "rust": 15,
+        "roles": {
+          "neutral.go": "src/go/neutral.rs"
+        },
+        "typedIR": {
+          "backend": "typed-ir",
+          "blocks": 24,
+          "closure_bodies": 0,
+          "concrete_instances": 3,
+          "declared_functions": 3,
+          "files": 1,
+          "functions": 3,
+          "legacy_fallback": false,
+          "operations": 176,
+          "original_test_roots": 0,
+          "package_initializers": 0,
+          "packages": 1,
+          "schema": "go2rust-typed-ir/v1"
+        }
+      }
+    },
+    "native": {
+      "neutral": {
+        "binary": [
+          1838498,
+          "8f75f87878fd6831d6fc5617eed2a969c13e63ae78f3a8dcfbacaf96ee02a8d6"
+        ],
+        "predicted_match": true,
+        "prediction_scope": "status0/stdout0/2185 native bit-row geometry and equal direct/retained native modes only; bit values actual",
+        "status": 0,
+        "stderr": [
+          39415,
+          "6d3c54f2962b21eeca9da2da6cfaf3d711fad47894ac21770d3fb2b51d2dd939"
+        ],
+        "stdout": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ]
+      }
+    },
+    "archive": {
+      "bytes": 138808,
+      "sha256": "fe840f9f1d227d4c0a99ab58ae6b450de8a42e26c6d46bf87933a82b2ddc1ef6",
+      "git": "ed294d794012531f1cf7d2b655b936f4a69f5f15",
+      "files": 51,
+      "dirs": 9,
+      "members": 60
+    },
+    "compiler": [
+      67654607,
+      "8c7ad2edd3f9942124121cbe45e49a61a729e6524dc5674a1c40c1438b0062d2"
+    ],
+    "rust": {
+      "toolchain": "1.93.1",
+      "modes": [
+        {
+          "layout": "default",
+          "profile": "debug",
+          "cargo": 0,
+          "linked": 0,
+          "dep": 15,
+          "counterpart": "neutral/generated/default/src/go/neutral.rs",
+          "sha256": "10a8195b3c2e85d32790dc122ba350f82d77ecf34ca15756553983feb3ebbebc",
+          "stdout": 0,
+          "stderr": 39415,
+          "bitRows": 2185
+        },
+        {
+          "layout": "default",
+          "profile": "release",
+          "cargo": 0,
+          "linked": 0,
+          "dep": 15,
+          "counterpart": "neutral/generated/default/src/go/neutral.rs",
+          "sha256": "10a8195b3c2e85d32790dc122ba350f82d77ecf34ca15756553983feb3ebbebc",
+          "stdout": 0,
+          "stderr": 39415,
+          "bitRows": 2185
+        },
+        {
+          "layout": "readable",
+          "profile": "debug",
+          "cargo": 0,
+          "linked": 0,
+          "dep": 15,
+          "counterpart": "neutral/generated/readable/src/go/neutral.rs",
+          "sha256": "2c330ae07946939b81efe53088c8ddf3e311bf92165f44fd30437d28288e9ba9",
+          "stdout": 0,
+          "stderr": 39415,
+          "bitRows": 2185
+        },
+        {
+          "layout": "readable",
+          "profile": "release",
+          "cargo": 0,
+          "linked": 0,
+          "dep": 15,
+          "counterpart": "neutral/generated/readable/src/go/neutral.rs",
+          "sha256": "2c330ae07946939b81efe53088c8ddf3e311bf92165f44fd30437d28288e9ba9",
+          "stdout": 0,
+          "stderr": 39415,
+          "bitRows": 2185
+        }
+      ],
+      "native_bit_rows": 2185,
+      "native_stderr_bytes": 39415,
+      "go_free": true
+    },
+    "actual_source_focus": {
+      "roots_and_children": 3,
+      "layouts": 2,
+      "direct_each": 2,
+      "retained_each": 3,
+      "exact_shared_asset": true
+    },
+    "source_algorithm": {
+      "go_commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+      "go_sources": [
+        {
+          "path": "src/sort/sort.go",
+          "bytes": 10503,
+          "sha256": "100e49103d23dd6b8335a50b17ae6e9db2b056cb1217d964dcf58852c3c6f8a1",
+          "git": "087e7d033dd2356beda5c38f4d42ea4029496baa"
+        },
+        {
+          "path": "src/slices/sort.go",
+          "bytes": 6103,
+          "sha256": "e6cd273b637e7dd2f547596c22e6236b92ae9b376f31ceb7b3c3269dd60a38df",
+          "git": "4f66e7bb3952f2f522a2f05c4e9146be1bd88e51"
+        },
+        {
+          "path": "src/slices/zsortordered.go",
+          "bytes": 12682,
+          "sha256": "f6d8d5df558075ca8299a89f9b5beda3ca7d1ddc7858dc2e52eee44e4dfdd7a9",
+          "git": "0822dbc6de837bd2a63fd7e7e52f09c256d316ec"
+        },
+        {
+          "path": "src/slices/zsortanyfunc.go",
+          "bytes": 13069,
+          "sha256": "50398783e085ac9cc1d7c6249ebe75a5cc4425dcdc6a4cc448ea6e7179126492",
+          "git": "06f2c7a2481b0ac3f506546c3c2591f8f05a59ef"
+        },
+        {
+          "path": "src/cmp/cmp.go",
+          "bytes": 2063,
+          "sha256": "9d8e18366a1a20d2a1981b7f6a0fe53362e801d9ca20eeee56d65536124dd91b",
+          "git": "a13834c39858924ba9f1b4b57051124b8f3dc8bb"
+        },
+        {
+          "path": "src/sort/zsortinterface.go",
+          "bytes": 11485,
+          "sha256": "8978a49cc4174b0c35a84a2ddf73175d41254eb340ebeda29f21d3e546088a3b",
+          "git": "51fa5032e9912a8d7db6005dd1d11291b422a312"
+        }
+      ],
+      "normalization": {
+        "from": "src/slices/zsortanyfunc.go",
+        "to": "src/slices/zsortordered.go",
+        "exact": true,
+        "substitutions": [
+          [
+            "CmpFunc → Ordered",
+            60
+          ],
+          [
+            "[E any] → [E cmp.Ordered]",
+            17
+          ],
+          [
+            "remove cmp formal",
+            17
+          ],
+          [
+            "remove cmp forwarding",
+            30
+          ],
+          [
+            "parenthesized cmp<0 → cmp.Less",
+            15
+          ],
+          [
+            "unparenthesized cmp<0 → cmp.Less",
+            2
+          ],
+          [
+            "add import cmp",
+            1
+          ]
+        ]
+      },
+      "rust_runtime": {
+        "path": "internal/compiler/runtime/typed_ir_slices_sort.rs",
+        "current": "ec21961ca7f9f6e035237328d6ce7b0f0cc60d25",
+        "bytes": 9993,
+        "sha256": "e2a51c3e9c6587f6485eb78a67cdeafc77418d8d7329e13f447b8ad76f0bd7b9",
+        "git": "34966e78250f2ed572ce7d93190d38d1884a7d94"
+      }
+    },
+    "original_program": "Authored neutral bit matrix, not unchanged official ordered.go or metrics.go qualification.",
+    "inverse": {
+      "source_archive": true,
+      "source_generated": true,
+      "cleanup": true
+    }
+  },
+  "maintenance": "Durable source and ordinary parity roots on current candidate must pass fresh hosted CI. Historical exact native/linked evidence retained as separate proof, no raw remote paths.",
+  "search": {
+    "scope": "Direct canonical sort.Search with exact checked original source and physical callback/evaluation order; nonnil same-package named or literal callback; lexical integer or sampled builtin len of direct slice/one field. Existing ordinary callable ABI executes actual stateful predicate at each visited index. No monotonicity/purity assumption, no detached source predicate, no retained arbitrary Search callable, no goroutine/defer.",
+    "historical_compiler_base": "9e5f25804b998d13c9e5e5b4fe8e32729f5fda7d",
+    "historical_candidate": "f5fdec3e1f077c4dfaf6e6876e1fc98845b70c78",
+    "protected_live_at_measurement": "3e0fb4abcca7050ccd1e6a60b74bfa68aec1ffc1",
+    "source": {
+      "default": {
+        "files": 21,
+        "rust": 14,
+        "roles": {
+          "neutral.go": "src/go/neutral.rs"
+        },
+        "typed_ir": {
+          "backend": "typed-ir",
+          "blocks": 6,
+          "closure_bodies": 3,
+          "concrete_instances": 3,
+          "declared_functions": 3,
+          "files": 1,
+          "functions": 6,
+          "legacy_fallback": false,
+          "operations": 170,
+          "original_test_roots": 0,
+          "package_initializers": 0,
+          "packages": 1,
+          "schema": "go2rust-typed-ir/v1"
+        }
+      },
+      "readable": {
+        "files": 21,
+        "rust": 14,
+        "roles": {
+          "neutral.go": "src/go/neutral.rs"
+        },
+        "typed_ir": {
+          "backend": "typed-ir",
+          "blocks": 6,
+          "closure_bodies": 3,
+          "concrete_instances": 3,
+          "declared_functions": 3,
+          "files": 1,
+          "functions": 6,
+          "legacy_fallback": false,
+          "operations": 170,
+          "original_test_roots": 0,
+          "package_initializers": 0,
+          "packages": 1,
+          "schema": "go2rust-typed-ir/v1"
+        }
+      }
+    },
+    "native": {
+      "binary": [
+        1822918,
+        "5424d0eed1f07db9a9b4572562ba11efc1fa0b11c2c4e69708afcec9581d774c"
+      ],
+      "predicted_match": true,
+      "prediction_scope": "status0/stdout0/seven canonical integer rows, zero/negative n no-call trace shape only; callback values/order actual",
+      "status": 0,
+      "stderr": [
+        53,
+        "677cf9890a48842e3be1457970804e4f42c121272a4131d37d028c9cd994d245"
+      ],
+      "stdout": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ]
+    },
+    "measured_callback_rows": [
+      "4 3 423",
+      "0 0 3 423",
+      "5 3 354",
+      "3 3 312",
+      "6 2 35",
+      "0 3 310",
+      "2 2"
+    ],
+    "archive": {
+      "bytes": 132524,
+      "git": "71f4e703d6b4c6ca3ac50eecfc42e46058aeacb4",
+      "mode": 384,
+      "sha256": "e766032787d79c66d63c4b754d9a80fe26d28725e3a49aa0d4440ed905c070f2",
+      "files": 49,
+      "dirs": 9,
+      "members": 58
+    },
+    "compiler": [
+      68465881,
+      "89b5553fd9948d1a6bd12fa93c95c653d02e324e78492eeb6feb37ba57963b59"
+    ],
+    "rust": {
+      "toolchain": "1.93.1",
+      "modes": [
+        {
+          "layout": "default",
+          "profile": "debug",
+          "cargo_status": 0,
+          "status": 0,
+          "binary_sha256": "ca5d43083b5882fa2de2afb904c6982b9d0170c4c37fb3822c12dbe35f2695da",
+          "dep_info_bytes": 1374,
+          "dep_info_sha256": "499f1fee2024a99557105ccae1f3e80e8e0f075c84152276bcc5c3e5c2fe08ef",
+          "counterpart_sha256": "cab7550112855a09177964a4330f2603bb67e497447504592f9b5c31379b84fb",
+          "rust_sources": 14,
+          "stdout": [
+            0,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ],
+          "stderr": [
+            53,
+            "677cf9890a48842e3be1457970804e4f42c121272a4131d37d028c9cd994d245"
+          ],
+          "go_free": true
+        },
+        {
+          "layout": "default",
+          "profile": "release",
+          "cargo_status": 0,
+          "status": 0,
+          "binary_sha256": "d415469d78b75fc23d4032b9b332c658880aa7a7cf03053075cf60ad8303110a",
+          "dep_info_bytes": 1378,
+          "dep_info_sha256": "3ed843b61bc4bd2e86e42136bdc9b2e7f29026a4a799bf7193863d33346c2980",
+          "counterpart_sha256": "cab7550112855a09177964a4330f2603bb67e497447504592f9b5c31379b84fb",
+          "rust_sources": 14,
+          "stdout": [
+            0,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ],
+          "stderr": [
+            53,
+            "677cf9890a48842e3be1457970804e4f42c121272a4131d37d028c9cd994d245"
+          ],
+          "go_free": true
+        },
+        {
+          "layout": "readable",
+          "profile": "debug",
+          "cargo_status": 0,
+          "status": 0,
+          "binary_sha256": "8848406c373091844e367948abe00924cdca29a2b1b97047e16a5a2c7f0dd9f6",
+          "dep_info_bytes": 1392,
+          "dep_info_sha256": "19a30725d7a0f1a13e383834b30f5723fcba4f35790abb64719fde96232cf740",
+          "counterpart_sha256": "1705c8ca83d0ae35320bd5fc2e043109908f9ed926b4780bcf09ac1ffd32970c",
+          "rust_sources": 14,
+          "stdout": [
+            0,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ],
+          "stderr": [
+            53,
+            "677cf9890a48842e3be1457970804e4f42c121272a4131d37d028c9cd994d245"
+          ],
+          "go_free": true
+        },
+        {
+          "layout": "readable",
+          "profile": "release",
+          "cargo_status": 0,
+          "status": 0,
+          "binary_sha256": "2274f40d915346e714a0486a1b3e1b1a6bbcbd61486bc5ee37a8a56b6ceafe7c",
+          "dep_info_bytes": 1396,
+          "dep_info_sha256": "d3a83ff9282992b9b66d73522addf57dccb49d1efe046cda2f1b30fb6406d587",
+          "counterpart_sha256": "1705c8ca83d0ae35320bd5fc2e043109908f9ed926b4780bcf09ac1ffd32970c",
+          "rust_sources": 14,
+          "stdout": [
+            0,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ],
+          "stderr": [
+            53,
+            "677cf9890a48842e3be1457970804e4f42c121272a4131d37d028c9cd994d245"
+          ],
+          "go_free": true
+        }
+      ],
+      "native_callback_rows": 7,
+      "native_stderr_bytes": 53,
+      "go_free": true
+    },
+    "actual_source_focus": {
+      "roots_and_children": 3,
+      "layouts": 2,
+      "direct_each": 6,
+      "named_each": 3,
+      "literal_each": 3,
+      "canonical_len_each": 2,
+      "copied_each": 4
+    },
+    "source_algorithm": {
+      "go_commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+      "path": "src/sort/search.go",
+      "git": "ccf76dba24f00326823540ffbdcfdd41d97f4a49",
+      "native_loop": "i,j := 0,n; while i<j, midpoint uses unsigned shift of wrapping signed sum; actual predicate false advances i=h+1, otherwise j=h. No assumed monotonicity.",
+      "sha256": "78418580ae0329bd5e5b33e91223f62c42010a3d16c17f37ff953ac094611686"
+    },
+    "original_program": {
+      "authored_neutral": "Fully qualified native + four Go-free Rust modes.",
+      "untouched_external_radix": {
+        "module": "github.com/armon/go-radix",
+        "version": "v1.0.0",
+        "commit": "1a2de0c21c94309923825da3df33a4381872c795",
+        "production_source": {
+          "bytes": 10679,
+          "sha256": "7366677681592268253003f204fa643c3c8799cf0bbf08a6dc8970ae01a28e42",
+          "git": "e2bb22eb91d3c5872c403718b4a40fe3dcc3e43f"
+        },
+        "prior_native": {
+          "binary": [
+            1895785,
+            "d98284699dfc0b17071f857e2f35d2b1a6a16f46cfe5f25b8a1b735600691333"
+          ],
+          "predicted_match": true,
+          "status": 0,
+          "stderr": [
+            0,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ],
+          "stdout": [
+            0,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ]
+        },
+        "native_replayed": false,
+        "prior_first_refusal": {
+          "path": "radix.go",
+          "line": 61,
+          "column": 9,
+          "operation": "sort.Search"
+        },
+        "new_first_refusal": {
+          "code": "typed-ir-unsupported",
+          "column": 2,
+          "detail": "stock sort use is outside the ordinary ordered sort.Ints/Strings/Float64s component",
+          "line": 97,
+          "path": "radix.go"
+        },
+        "both_layouts_status": 2,
+        "both_output_footprint_empty": true,
+        "qualified": false,
+        "rust": false,
+        "note": "Unchanged original library and exact previous independent authored driver. Actual source-only first blocker advances to canonical sort.Sort(e) interface operation; no complete library claim or special-case rewrite."
+      }
+    },
+    "inverse": {
+      "source_archive": true,
+      "source_generated": true,
+      "cleanup": true
+    }
+  },
+  "interface_sort": {
+    "scope": "Actual canonical direct sort.Sort over named slice value and pointer-to-named record receivers. Exact checked original interface box/physical adjacent call, actual canonical Len/Less/Swap generated method demand and shared interface value; arbitrary retained Sort function values not granted.",
+    "historical": {
+      "base": "9e5f25804b998d13c9e5e5b4fe8e32729f5fda7d",
+      "tree": "3cd713554fee6e184fae0b8164ccb6566d115bfc",
+      "candidate": "45f1c85ce98759fa6331ad67a3bb47275ac0c265",
+      "live": "45ab2d43dd7205c8f5993a54dc8a589084a2c44f",
+      "not_current_main_claim": true
+    },
+    "native": {
+      "binary": [
+        1845098,
+        "945b5ca78d4347676e3274eac4b1c92f2efe8986777399b1f3a7694793582994"
+      ],
+      "predicted_match": true,
+      "prediction_scope": "status0/stdout0/eight trace sections; valid indices, counters, sorted keys and ID permutation only; actual callback order retained",
+      "status": 0,
+      "stderr": [
+        12142,
+        "cc979e27b0d43e313366dfa42e9912c80f965310116dc9351fc5a73567c63327"
+      ],
+      "stdout": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ]
+    },
+    "fixture": {
+      "neutral": {
+        "bytes": 3131,
+        "git": "a2abcfb786465605dc412cc702f0cb11dbb1436b",
+        "mode": 384,
+        "sha256": "af5b34b41ab476f1a68991954b8ff69725340bf8bd282fe4c51fa5bf6a7377b6"
+      },
+      "module": {
+        "bytes": 57,
+        "git": "47e7f096d31621ac1e76ef62a8b154450f54221f",
+        "mode": 384,
+        "sha256": "f5d63c301df1adbd5bbcae57e741a915afefeb85e0d97b4753d5146e713d38e0"
+      },
+      "native_trace": {
+        "bytes": 12142,
+        "git": "0d51a23590c8dc832051a80980cfdbc48804f246",
+        "mode": 384,
+        "sha256": "cc979e27b0d43e313366dfa42e9912c80f965310116dc9351fc5a73567c63327"
+      },
+      "trace_rows": 1638,
+      "sections": [
+        [
+          "L 0",
+          "A 0 1"
+        ],
+        [
+          "L 1",
+          "A 1 2"
+        ],
+        [
+          "L 4",
+          "A 4 11"
+        ],
+        [
+          "L 13",
+          "A 13 70"
+        ],
+        [
+          "L 64",
+          "A 64 516"
+        ],
+        [
+          "L 64",
+          "A 64 624"
+        ],
+        [
+          "PL 64",
+          "P 64 1 295 65"
+        ],
+        [
+          "PL 64",
+          "P 64 1 293 77"
+        ]
+      ],
+      "note": "Actual native complete trace bytes retained; no authored exact callback order. Each four linked modes matched full stream bytewise."
+    },
+    "archive": {
+      "bytes": 163034,
+      "sha256": "c045111e450baa0c17d85ecbab1a86ae5190f8e113ece9075d1cda5e9af1d864",
+      "git": "749a3225e9971e7e47083f1b20cbab09e1868938",
+      "files": 51,
+      "dirs": 9,
+      "members": 60
+    },
+    "compiler": [
+      68532363,
+      "66ac3adf206fcd60183241baf7ba4f23e5211859f5a43fd6b903939d6b460c80"
+    ],
+    "source_focus": {
+      "roots_and_children": 3,
+      "layouts": 2,
+      "direct_each": 2,
+      "methods_each": 6,
+      "copied_controls_each": 4
+    },
+    "runtime": {
+      "asset": "internal/compiler/runtime/typed_ir_sort_interface.rs",
+      "pin": {
+        "bytes": 8983,
+        "sha256": "00af696b2ed6b34c7688d77fa3abad54ceff9f5b971b4340146186999dfb3d29",
+        "git": "04d9d23cc8b7b748a66ac35c476f4dbcc048666f"
+      },
+      "source": "Go1.26.3 sort/zsortinterface.go index PDQ algorithm; Len evaluated once and n<=1 no comparison/swap; callback order preserved, receiver one actual shared interface value",
+      "toolchain": "1.93.1",
+      "modes": [
+        {
+          "layout": "default",
+          "profile": "debug",
+          "cargo_status": 0,
+          "status": 0,
+          "binary_sha256": "8adf786e130feb04f6ef68f3b68bfc2f07356cf3aea9e1fce21dbb70a3163498",
+          "dep_info_bytes": 1503,
+          "dep_info_sha256": "0ea1064f2f87d445cc1471a5eca8f3c4d353e5aa94bf1eaac44a737948ffcf79",
+          "counterpart_sha256": "0fef80f462c2bcfce9ad6f12d414480efd8181dad9fd34dccc36eb01c148513f",
+          "rust_sources": 15,
+          "stdout": [
+            0,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ],
+          "stderr": [
+            12142,
+            "cc979e27b0d43e313366dfa42e9912c80f965310116dc9351fc5a73567c63327"
+          ],
+          "trace_rows": 1638,
+          "go_free": true
+        },
+        {
+          "layout": "default",
+          "profile": "release",
+          "cargo_status": 0,
+          "status": 0,
+          "binary_sha256": "2cf6d6c5bcf0eacfb6f5831156183a7683bd779d306267342b5cce188d5b348a",
+          "dep_info_bytes": 1507,
+          "dep_info_sha256": "659d31e0976bf6076e02e8efce6ecac8cb002c7e5e617d197e7e9b24124b8f67",
+          "counterpart_sha256": "0fef80f462c2bcfce9ad6f12d414480efd8181dad9fd34dccc36eb01c148513f",
+          "rust_sources": 15,
+          "stdout": [
+            0,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ],
+          "stderr": [
+            12142,
+            "cc979e27b0d43e313366dfa42e9912c80f965310116dc9351fc5a73567c63327"
+          ],
+          "trace_rows": 1638,
+          "go_free": true
+        },
+        {
+          "layout": "readable",
+          "profile": "debug",
+          "cargo_status": 0,
+          "status": 0,
+          "binary_sha256": "fc0bc87faadb41122153f28a0fe2c1de98d4f7b8f18f0e26071ad35d399f334f",
+          "dep_info_bytes": 1530,
+          "dep_info_sha256": "b24766401da30bf0d9df9673fc9fbe26b56956f93000a50761f69e5bc9e26c76",
+          "counterpart_sha256": "af0421db6b488d4ca2af0d9cdcb2c13f5afcbfd2fe4508ffb519eac0b0406121",
+          "rust_sources": 15,
+          "stdout": [
+            0,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ],
+          "stderr": [
+            12142,
+            "cc979e27b0d43e313366dfa42e9912c80f965310116dc9351fc5a73567c63327"
+          ],
+          "trace_rows": 1638,
+          "go_free": true
+        },
+        {
+          "layout": "readable",
+          "profile": "release",
+          "cargo_status": 0,
+          "status": 0,
+          "binary_sha256": "f50e0befca27b98890321ccb31dadb2b8ee012aca5daeac418c20ac5ff1a9984",
+          "dep_info_bytes": 1534,
+          "dep_info_sha256": "2ffe831e997ca79df87d37bb1c9dbad13a53fe92ffb1f0251dabee75f5795ac0",
+          "counterpart_sha256": "af0421db6b488d4ca2af0d9cdcb2c13f5afcbfd2fe4508ffb519eac0b0406121",
+          "rust_sources": 15,
+          "stdout": [
+            0,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ],
+          "stderr": [
+            12142,
+            "cc979e27b0d43e313366dfa42e9912c80f965310116dc9351fc5a73567c63327"
+          ],
+          "trace_rows": 1638,
+          "go_free": true
+        }
+      ]
+    },
+    "inverse": {
+      "source_archive": true,
+      "source_generated": true,
+      "cleanup": true
+    },
+    "external_radix": {
+      "module": "github.com/armon/go-radix",
+      "version": "v1.0.0",
+      "commit": "1a2de0c21c94309923825da3df33a4381872c795",
+      "production_source": {
+        "bytes": 10679,
+        "sha256": "7366677681592268253003f204fa643c3c8799cf0bbf08a6dc8970ae01a28e42",
+        "git": "e2bb22eb91d3c5872c403718b4a40fe3dcc3e43f"
+      },
+      "prior_native": {
+        "binary": [
+          1895785,
+          "d98284699dfc0b17071f857e2f35d2b1a6a16f46cfe5f25b8a1b735600691333"
+        ],
+        "predicted_match": true,
+        "status": 0,
+        "stderr": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        "stdout": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ]
+      },
+      "native_replayed": false,
+      "prior_refusals": [
+        {
+          "path": "radix.go",
+          "line": 61,
+          "column": 9,
+          "operation": "sort.Search"
+        },
+        {
+          "path": "radix.go",
+          "line": 97,
+          "column": 2,
+          "operation": "sort.Sort"
+        }
+      ],
+      "actual_source_only": {
+        "historical_candidate": "45f1c85ce98759fa6331ad67a3bb47275ac0c265",
+        "live": "2f51271f846860de57fc354d5db0db86d7bca8d9",
+        "both_layouts_status": 2,
+        "both_output_footprint_empty": true,
+        "diagnostic": {
+          "code": "typed-ir-unsupported",
+          "column": 0,
+          "detail": "stock strings.Index source: multiple local source packages require stock initialization order proof",
+          "line": 0,
+          "path": ""
+        },
+        "stderr": [
+          173,
+          "4ab693db07a472f4e1e54452852d24204086dcd44d8abe5e67902e6c2e0a92ce"
+        ],
+        "qualified": false,
+        "pair": null,
+        "rust": false
+      },
+      "note": "Actual paired first refusal advanced after the previously qualified Search and Sort.Interface semantic features. Original full library/source and separately authored driver unchanged. No full radix claim, no library-specific compiler route."
+    }
+  }
+}
