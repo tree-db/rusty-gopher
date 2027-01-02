@@ -21,7 +21,9 @@ type typedIRInitializedLibraryRoot struct {
     ByteSnapshot bool `json:",omitempty"`
     ByteInputCopy bool `json:",omitempty"`
     ByteErrorTuple bool `json:",omitempty"`
+    Int8InputCopy bool `json:",omitempty"`
     byteInputParameters []int
+    int8InputParameters []int
     origin *types.Func
     frame *IRFunction
 }
@@ -34,6 +36,7 @@ type typedIRInitializedLibraryPlan struct {
     snapshotNames []string
     inputNames []string
     errorTupleNames []string
+    int8InputNames []string
     roots []typedIRInitializedLibraryRoot
     initializedErrors *typedIRSelectedTextErrorCalls
     errorIsCalls int
@@ -62,14 +65,60 @@ func typedIRInitializedLibraryByteSlice(t types.Type)bool{
     return ok&&types.Identical(types.Unalias(slice.Elem()),types.Typ[types.Byte])
 }
 
+// The signed copy-in mode is distinct from all existing byte modes. Only
+// actual []int8 (including aliases, not named slice/element types) crosses.
+func typedIRInitializedLibraryInt8Slice(t types.Type)bool{
+    slice,ok:=types.Unalias(t).(*types.Slice)
+    return ok&&types.Identical(types.Unalias(slice.Elem()),types.Typ[types.Int8])
+}
+func typedIRInitializedLibraryInt8Positions(sig *types.Signature)([]int,bool){
+    if sig==nil||sig.Recv()!=nil||sig.Variadic()||typedIRParamLen(sig.TypeParams())!=0||
+        typedIRParamLen(sig.RecvTypeParams())!=0||sig.Results().Len()!=1||
+        sig.Results().At(0).Name()!=""||!typedIRInitializedLibraryScalar(sig.Results().At(0).Type()){return nil,false}
+    var positions []int
+    for j:=0;j<sig.Params().Len();j++{
+        formal:=sig.Params().At(j)
+        if formal.Name()==""||formal.Name()=="_"{return nil,false}
+        t:=formal.Type()
+        if typedIRInitializedLibraryInt8Slice(t){positions=append(positions,j);continue}
+        if !typedIRInitializedLibraryScalar(t){return nil,false}
+    }
+    return positions,len(positions)!=0
+}
+// The physical wrapper must preserve the checked lexical formal order, not
+// just the argument types. Distinct same-typed slices are independent copies.
+func typedIRInitializedLibraryInt8Formals(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,sig *types.Signature)bool{
+    if p==nil||b==nil||b.Program!=p||f==nil||sig==nil||
+        b.functions[f.Instance]!=f.Symbol||p.Function(f.Symbol)!=f||
+        len(f.Params)!=sig.Params().Len(){return false}
+    for j,id:=range f.Params{
+        obj:=sig.Params().At(j)
+        if id==0||int(id)>=len(p.Symbols)||obj.Name()==""||obj.Name()=="_"||
+            p.Symbols[id].Object!=obj||b.locals[f.Instance][obj]!=id{return false}
+    }
+    return true
+}
+func typedIRInitializedLibraryInt8Profile(p *IRProgram)bool{
+    if p==nil||p.StockProfile==nil{return false}
+    x:=p.StockProfile
+    return x.GoVersion=="go1.26.3"&&x.GoOS=="linux"&&x.GoArch=="amd64"&&x.GoAMD64=="v1"&&
+        x.GoExperiment==""&&(x.GoFlags==""||x.GoFlags=="-tags=purego")
+}
+
 func typedIRInitializedLibraryNames(p *IRProgram,names []string,byteExports ...[]string)(*Package,[]typedIRRoot,error){
+    return typedIRInitializedLibraryNamesWithInt8(p,names,nil,byteExports...)
+}
+func typedIRInitializedLibraryNamesWithInt8(p *IRProgram,names,int8Names []string,byteExports ...[]string)(*Package,[]typedIRRoot,error){
     fail:=func(detail string)(*Package,[]typedIRRoot,error){return nil,nil,fmt.Errorf("unproved ordinary initialized library source: %s",detail)}
     if len(byteExports)>3{return fail("explicit byte snapshot/input/error tuple export selections")}
     var snapshots,inputs,errorTuples []string
     if len(byteExports)>=1{snapshots=byteExports[0]}
     if len(byteExports)>=2{inputs=byteExports[1]}
     if len(byteExports)==3{errorTuples=byteExports[2]}
-    if !typedIRInitializedLibraryOrdinary(p)||len(names)+len(snapshots)+len(inputs)+len(errorTuples)==0{return fail("actual unique ordinary library package and explicit roots")}
+    if !typedIRInitializedLibraryOrdinary(p)||len(names)+len(snapshots)+len(inputs)+len(errorTuples)+len(int8Names)==0{return fail("actual unique ordinary library package and explicit roots")}
+    if len(int8Names)!=0&&(!typedIRInitializedLibraryInt8Profile(p)||len(names)+len(snapshots)+len(inputs)+len(errorTuples)!=0){
+        return fail("distinct pinned ordinary signed int8 input copy selection")
+    }
     var owner *Package
     for _,row:=range p.Packages[1:]{
         pkg:=row.Source
@@ -86,13 +135,14 @@ func typedIRInitializedLibraryNames(p *IRProgram,names []string,byteExports ...[
         // package-startup grant; common stock ownership still applies.
         for _,dep:=range pkg.Type.Imports(){
             if p.packageIDs[dep]!=0{continue}
+            if len(int8Names)!=0{return fail("signed int8 input copy requires stock-free actual local package graph")}
             if (dep.Path()!="bytes"&&dep.Path()!="errors")||!p.StockPaths[dep.Path()]{return fail("unproved stock or nonlocal imported package "+dep.Path())}
         }
     }
     if owner==nil{return fail("selected actual library package")}
     seen:=map[string]bool{}
     roots:=[]typedIRRoot{}
-    selected:=append(append(append(append([]string(nil),names...),snapshots...),inputs...),errorTuples...)
+    selected:=append(append(append(append(append([]string(nil),names...),snapshots...),inputs...),errorTuples...),int8Names...)
     snapshotSet,inputSet,errorTupleSet:=map[string]bool{},map[string]bool{},map[string]bool{}
     for _,name:=range snapshots{snapshotSet[name]=true}
     for _,name:=range inputs{inputSet[name]=true}
@@ -105,6 +155,11 @@ func typedIRInitializedLibraryNames(p *IRProgram,names []string,byteExports ...[
         sig,ok:=fn.Type().(*types.Signature)
         if !ok||sig.Recv()!=nil||sig.Variadic()||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{
             return fail("ordinary nongeneric receiverless fixed-arity scalar entry "+name)
+        }
+        if slices.Contains(int8Names,name){
+            if _,ok:=typedIRInitializedLibraryInt8Positions(sig);!ok{return fail("explicit signed int8 input copy requires actual []int8 parameters and one unnamed scalar result "+name)}
+            roots=append(roots,typedIRRoot{Func:fn})
+            continue
         }
         copyInputs:=0
         for i:=0;i<sig.Params().Len();i++{
@@ -133,8 +188,11 @@ func typedIRInitializedLibraryNames(p *IRProgram,names []string,byteExports ...[
 }
 
 func typedIRInitializedLibraryFor(p *IRProgram,b *typedIRInstanceBindings,q *typedIRInterfacePlanner,names []string,byteExports ...[]string)(*typedIRInitializedLibraryPlan,error){
+    return typedIRInitializedLibraryForWithInt8(p,b,q,names,nil,byteExports...)
+}
+func typedIRInitializedLibraryForWithInt8(p *IRProgram,b *typedIRInstanceBindings,q *typedIRInterfacePlanner,names,int8Names []string,byteExports ...[]string)(*typedIRInitializedLibraryPlan,error){
     fail:=func(detail string)(*typedIRInitializedLibraryPlan,error){return nil,fmt.Errorf("unproved ordinary initialized library graph: %s",detail)}
-    owner,roots,e:=typedIRInitializedLibraryNames(p,names,byteExports...)
+    owner,roots,e:=typedIRInitializedLibraryNamesWithInt8(p,names,int8Names,byteExports...)
     if e!=nil{return nil,e}
     var snapshots,inputs,errorTuples []string
     if len(byteExports)>=1{snapshots=byteExports[0]}
@@ -182,6 +240,7 @@ func typedIRInitializedLibraryFor(p *IRProgram,b *typedIRInstanceBindings,q *typ
                     sym:=p.Symbols[i.Symbol]
                     if builtin,ok:=sym.Object.(*types.Builtin);ok&&builtin.Name()=="recover"{return fail("no recovery in initialized session")}
                     if sym.External{
+                        if len(int8Names)!=0{return fail("signed int8 input copy has no additional external operation authority")}
                         fn,ok:=sym.Object.(*types.Func)
                         if !ok||fn.Pkg()==nil{return fail("actual direct stock function identity")}
                         switch fn.Pkg().Path(){
@@ -213,7 +272,7 @@ func typedIRInitializedLibraryFor(p *IRProgram,b *typedIRInstanceBindings,q *typ
             }
         }
     }
-    out:=&typedIRInitializedLibraryPlan{program:p,bindings:b,planner:q,owner:owner,names:append([]string(nil),names...),snapshotNames:append([]string(nil),snapshots...),inputNames:append([]string(nil),inputs...),errorTupleNames:append([]string(nil),errorTuples...)}
+    out:=&typedIRInitializedLibraryPlan{program:p,bindings:b,planner:q,owner:owner,names:append([]string(nil),names...),snapshotNames:append([]string(nil),snapshots...),inputNames:append([]string(nil),inputs...),errorTupleNames:append([]string(nil),errorTuples...),int8InputNames:append([]string(nil),int8Names...)}
     if errorImported{
         if newCalls==0||isCalls==0&&len(errorTuples)==0{return fail("initialized error scope requires actual source initializer and errors.Is sites")}
         graph,err:=prepareTypedIRStockDependencyGraph(q,p.StockProfile,typedIRStockErrorsSourceSpec())
@@ -249,6 +308,14 @@ func typedIRInitializedLibraryFor(p *IRProgram,b *typedIRInstanceBindings,q *typ
                 }
             }
         }
+        signedCopy:=slices.Contains(int8Names,fn.Name())
+        var int8Positions []int
+        if signedCopy{
+            var ok bool
+            int8Positions,ok=typedIRInitializedLibraryInt8Positions(sig)
+            if !ok{return fail("actual ordered signed int8 input copy positions")}
+            if !typedIRInitializedLibraryInt8Formals(p,b,f,sig){return fail("actual signed int8 input copy formal object and ordinal")}
+        }
         errorTuple:=errorTupleSet[fn.Name()]
         copyIn:=inputSet[fn.Name()]
         var inputPositions []int
@@ -263,7 +330,7 @@ func typedIRInitializedLibraryFor(p *IRProgram,b *typedIRInstanceBindings,q *typ
         }
         snapshot:=snapshotSet[fn.Name()]||copyIn&&sig.Results().Len()==1&&typedIRInitializedLibraryByteSlice(sig.Results().At(0).Type())
         out.roots=append(out.roots,typedIRInitializedLibraryRoot{Name:fn.Name(),Source:p.SpanNode(inst.Decl),Instance:f.Instance,Symbol:f.Symbol,
-            ByteSnapshot:snapshot,ByteInputCopy:copyIn,ByteErrorTuple:errorTuple,byteInputParameters:inputPositions,origin:fn,frame:f})
+            ByteSnapshot:snapshot,ByteInputCopy:copyIn,ByteErrorTuple:errorTuple,Int8InputCopy:signedCopy,byteInputParameters:inputPositions,int8InputParameters:int8Positions,origin:fn,frame:f})
     }
     if len(errorTuples)!=0{
         scope,err:=typedIRInitializedLibraryErrorTupleFor(p,b,out.roots,out.initializedErrors)
@@ -275,8 +342,11 @@ func typedIRInitializedLibraryFor(p *IRProgram,b *typedIRInstanceBindings,q *typ
 }
 func (plan *typedIRInitializedLibraryPlan)recheck(p *IRProgram,q *typedIRInterfacePlanner)error{
     if plan==nil||plan.program!=p||plan.planner!=q{return fmt.Errorf("different actual initialized library program/planner")}
-    if plan.resource!=nil{return plan.resource.recheck(p,plan.bindings,q)}
-    actual,e:=typedIRInitializedLibraryFor(p,plan.bindings,q,plan.names,plan.snapshotNames,plan.inputNames,plan.errorTupleNames)
+    if plan.resource!=nil{
+        if len(plan.int8InputNames)!=0||len(plan.roots)!=0{return fmt.Errorf("resource selection is separate from signed int8 input copy roots")}
+        return plan.resource.recheck(p,plan.bindings,q)
+    }
+    actual,e:=typedIRInitializedLibraryForWithInt8(p,plan.bindings,q,plan.names,plan.int8InputNames,plan.snapshotNames,plan.inputNames,plan.errorTupleNames)
     if e!=nil{return e}
     if actual.owner!=plan.owner||len(actual.roots)!=len(plan.roots){return fmt.Errorf("different actual explicit initialized library roots")}
     if (actual.initializedErrors==nil)!=(plan.initializedErrors==nil)||actual.errorIsCalls!=plan.errorIsCalls{
@@ -288,7 +358,7 @@ func (plan *typedIRInitializedLibraryPlan)recheck(p *IRProgram,q *typedIRInterfa
     if !typedIRInitializedLibraryErrorTupleScopeSame(actual.errorTupleScope,plan.errorTupleScope){return fmt.Errorf("changed actual initialized library byte/error result scope")}
     for j,x:=range actual.roots{
         previous:=plan.roots[j]
-        if !slices.Equal(x.byteInputParameters,previous.byteInputParameters)||!typedIRInitializedLibrarySameRoot(x,previous){
+        if !slices.Equal(x.byteInputParameters,previous.byteInputParameters)||!slices.Equal(x.int8InputParameters,previous.int8InputParameters)||!typedIRInitializedLibrarySameRoot(x,previous){
             return fmt.Errorf("changed actual initialized library root")
         }
     }
@@ -296,7 +366,7 @@ func (plan *typedIRInitializedLibraryPlan)recheck(p *IRProgram,q *typedIRInterfa
 }
 func typedIRInitializedLibrarySameRoot(a,b typedIRInitializedLibraryRoot)bool{
     return a.Name==b.Name&&a.Source==b.Source&&a.Instance==b.Instance&&a.Symbol==b.Symbol&&
-        a.ByteSnapshot==b.ByteSnapshot&&a.ByteInputCopy==b.ByteInputCopy&&a.ByteErrorTuple==b.ByteErrorTuple&&a.origin==b.origin&&a.frame==b.frame
+        a.ByteSnapshot==b.ByteSnapshot&&a.ByteInputCopy==b.ByteInputCopy&&a.ByteErrorTuple==b.ByteErrorTuple&&a.Int8InputCopy==b.Int8InputCopy&&a.origin==b.origin&&a.frame==b.frame
 }
 func (plan *typedIRInitializedLibraryPlan)write(e irRustEmitter,root *strings.Builder,out map[string][]byte)error{
     // Before publication the common emitter has rendered all actual
@@ -304,7 +374,10 @@ func (plan *typedIRInitializedLibraryPlan)write(e irRustEmitter,root *strings.Bu
     // raw generated function, package module, global or runtime value.
     if plan==nil||e.p!=plan.program||e.interfaces!=plan.planner||e.sharedPointers!=nil||e.recoverPlan!=nil||
         e.negativeShift!=nil&&e.negativeShift.enabled{return fmt.Errorf("unproved initialized library runtime/effect mode")}
-    if plan.resource!=nil{return plan.resource.write(e,root,out)}
+    if plan.resource!=nil{
+        if len(plan.int8InputNames)!=0||len(plan.roots)!=0{return fmt.Errorf("resource selection is separate from signed int8 input copy roots")}
+        return plan.resource.write(e,root,out)
+    }
     root.WriteString("\n// A single process-wide, single-thread initialized ordinary Go library.\n")
     root.WriteString("static GO_LIBRARY_CLAIMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);\n")
     if plan.errorTupleScope!=nil{
@@ -320,6 +393,21 @@ func (plan *typedIRInitializedLibraryPlan)write(e irRustEmitter,root *strings.Bu
     root.WriteString("    Some(Self { ready: true, _thread: std::marker::PhantomData })\n    }\n")
     for _,row:=range plan.roots{
         f:=row.frame;args,params,rets:=[]string{},[]string{},[]string{}
+        if row.Int8InputCopy!=slices.Contains(plan.int8InputNames,row.Name)||!row.Int8InputCopy&&len(row.int8InputParameters)!=0{
+            return fmt.Errorf("different actual signed int8 input copy owner")
+        }
+        if row.Int8InputCopy{
+            if row.origin==nil||f==nil||row.ByteInputCopy||row.ByteSnapshot||row.ByteErrorTuple||len(row.byteInputParameters)!=0{
+                return fmt.Errorf("different actual distinct signed int8 input copy root")
+            }
+            sig,ok:=row.origin.Type().(*types.Signature)
+            if !ok{return fmt.Errorf("different actual signed int8 input copy signature")}
+            positions,ok:=typedIRInitializedLibraryInt8Positions(sig)
+            if !ok||!slices.Equal(positions,row.int8InputParameters)||len(f.Params)!=sig.Params().Len()||len(f.Results)!=1{
+                return fmt.Errorf("different actual signed int8 input ordinal or result")
+            }
+            if !typedIRInitializedLibraryInt8Formals(e.p,plan.bindings,f,sig){return fmt.Errorf("different actual signed int8 input copy formal object and ordinal")}
+        }
         for j,id:=range f.Params{
             name:=fmt.Sprintf("arg_%d",j);rt,err:=e.rustType(e.p.Symbols[id].Type);if err!=nil{return err}
             if row.ByteInputCopy&&slices.Contains(row.byteInputParameters,j){
@@ -327,6 +415,12 @@ func (plan *typedIRInitializedLibraryPlan)write(e irRustEmitter,root *strings.Bu
                     return fmt.Errorf("different actual Go byte input copy carrier")
                 }
                 rt="Option<&[u8]>"
+            }
+            if row.Int8InputCopy&&slices.Contains(row.int8InputParameters,j){
+                if rt!="crate::go_memory::Slice<i8>"||!typedIRInitializedLibraryInt8Slice(e.p.Types[e.p.Symbols[id].Type].Go){
+                    return fmt.Errorf("different actual Go signed int8 input copy carrier")
+                }
+                rt="Option<&[i8]>"
             }
             args=append(args,name);params=append(params,name+": "+rt)
         }
@@ -348,6 +442,7 @@ func (plan *typedIRInitializedLibraryPlan)write(e irRustEmitter,root *strings.Bu
             fmt.Fprintf(root,"    pub fn %s%s(%s) -> Option<Vec<u8>> {\n",prefix,row.Name,strings.Join(params,", "))
         }else{
             prefix:="call_";if row.ByteInputCopy{prefix="copy_in_"}
+            if row.Int8InputCopy{prefix="copy_in_int8_"}
             fmt.Fprintf(root,"    pub fn %s%s(%s) -> %s {\n",prefix,row.Name,strings.Join(params,", "),irResultType(rets))
         }
         root.WriteString("        assert!(self.ready, \"Go library session poisoned\");\n        self.ready = false;\n")
@@ -358,6 +453,13 @@ func (plan *typedIRInitializedLibraryPlan)write(e irRustEmitter,root *strings.Bu
             // fresh slice, even if it retains or mutates that slice later.
             // None is nil; Some(empty) is a nonnil empty literal.
             fmt.Fprintf(root,"        let %s = match %s { None => crate::go_memory::Slice::<u8>::default(), Some(bytes) => crate::go_memory::Slice::<u8>::literal(bytes.to_vec()) };\n",arg,arg)
+        }
+        for _,position:=range row.int8InputParameters{
+            if position<0||position>=len(args){return fmt.Errorf("different actual Go signed int8 input position")}
+            arg:=args[position]
+            // Independently copy only the visible signed Rust values. None
+            // remains nil, whereas Some(empty) is a nonnil owned Go slice.
+            fmt.Fprintf(root,"        let %s = match %s { None => crate::go_memory::Slice::<i8>::default(), Some(values) => crate::go_memory::Slice::<i8>::literal(values.to_vec()) };\n",arg,arg)
         }
         fmt.Fprintf(root,"        let result = %s(%s);\n",e.symbol(row.Symbol),strings.Join(args,", "))
         if row.ByteErrorTuple{
@@ -424,6 +526,21 @@ func (plan *typedIRInitializedLibraryPlan)write(e irRustEmitter,root *strings.Bu
         raw,err:=json.MarshalIndent(receipt,"","  ");if err!=nil{return err}
         out["go2rust-initialized-library-byte-input-copies.json"]=append(raw,'\n')
     }
+    if len(plan.int8InputNames)!=0{
+        type inputRow struct{Name string;Parameters []int}
+        actualInputs:=[]inputRow{}
+        for _,row:=range plan.roots{
+            if !row.Int8InputCopy||len(row.int8InputParameters)==0{return fmt.Errorf("missing actual signed int8 input copy positions")}
+            actualInputs=append(actualInputs,inputRow{row.Name,append([]int(nil),row.int8InputParameters...)})
+        }
+        receipt:=struct{
+            Schema,Status,Element string
+            Exports []inputRow
+            RustInputCopied,PreservesNilEmpty,GoCallerMutationAliasPreserved,RustCapacityExposed,DistinctGoInputCopies bool
+        }{"go2rust-initialized-library-int8-input-copies/v1","actual_checked_fresh_signed_int8_input_copy_emission_not_executed","int8",actualInputs,true,true,false,false,true}
+        raw,err:=json.MarshalIndent(receipt,"","  ");if err!=nil{return err}
+        out["go2rust-initialized-library-int8-input-copies.json"]=append(raw,'\n')
+    }
     if plan.errorTupleScope!=nil{
         raw,err:=typedIRInitializedLibraryErrorTupleReceipt(plan);if err!=nil{return err}
         out["go2rust-initialized-library-byte-error-results.json"]=raw
@@ -458,11 +575,14 @@ func (plan *typedIRInitializedLibraryPlan)write(e irRustEmitter,root *strings.Bu
 // startup mode is selected. In the first direct-only session scope
 // discovering any additional local dynamic method root is a refusal.
 func prepareTypedIRInitializedLibrary(p *IRProgram,names []string,byteExports ...[]string)(*typedIRInitializedLibraryPlan,error){
-    _,roots,err:=typedIRInitializedLibraryNames(p,names,byteExports...)
+    return prepareTypedIRInitializedLibraryWithInt8(p,names,nil,byteExports...)
+}
+func prepareTypedIRInitializedLibraryWithInt8(p *IRProgram,names,int8Names []string,byteExports ...[]string)(*typedIRInitializedLibraryPlan,error){
+    _,roots,err:=typedIRInitializedLibraryNamesWithInt8(p,names,int8Names,byteExports...)
     if err!=nil{return nil,err}
     b,planner,err:=typedIRInitializedLibraryBindingsForRoots(p,roots)
     if err!=nil{return nil,err}
-    return typedIRInitializedLibraryFor(p,b,planner,names,byteExports...)
+    return typedIRInitializedLibraryForWithInt8(p,b,planner,names,int8Names,byteExports...)
 }
 
 func typedIRInitializedLibraryBindingsForRoots(p *IRProgram,roots []typedIRRoot)(*typedIRInstanceBindings,*typedIRInterfacePlanner,error){
@@ -490,7 +610,15 @@ func typedIRInitializedLibraryBindingsForRoots(p *IRProgram,roots []typedIRRoot)
 func runTypedIRInitializedLibrary(src,selector,out string,names []string,byteExports ...[]string)int{
     return runTypedIRInitializedLibraryWithFailureDiagnostics(src,selector,out,nil,names,byteExports...)
 }
+func runTypedIRInitializedLibraryInt8Inputs(src,selector,out string,names []string)int{
+    if len(names)==0{fail("typed-ir-initialized-library","explicit signed int8 input copy requires selected roots")}
+    return runTypedIRInitializedLibraryWithInt8(src,selector,out,nil,nil,names)
+}
 func runTypedIRInitializedLibraryWithFailureDiagnostics(src,selector,out string,diag *typedIRInitializedLibraryDiagnosticTxn,names []string,byteExports ...[]string)int{
+    return runTypedIRInitializedLibraryWithInt8(src,selector,out,diag,names,nil,byteExports...)
+}
+func runTypedIRInitializedLibraryWithInt8(src,selector,out string,diag *typedIRInitializedLibraryDiagnosticTxn,names,int8Names []string,byteExports ...[]string)int{
+    if diag!=nil&&len(int8Names)!=0{fail("typed-ir-initialized-library","signed int8 input copy does not admit diagnostic authority")}
     if diag!=nil{defer diag.finishFailure()}
     var p *IRProgram
     var err error
@@ -501,7 +629,7 @@ func runTypedIRInitializedLibraryWithFailureDiagnostics(src,selector,out string,
     fresh,err:=typedIRSelectedSourceOutput(p.Compiler.root,out)
     if err!=nil{fail("typed-ir-initialized-library",err.Error())}
     if diag!=nil{diag.stage="prepare"}
-    plan,err:=prepareTypedIRInitializedLibrary(p,names,byteExports...)
+    plan,err:=prepareTypedIRInitializedLibraryWithInt8(p,names,int8Names,byteExports...)
     if err!=nil{typedIRReport(p,err)}
     if diag!=nil{diag.stage="emit"}
     if err=emitTypedIRInitializedLibrary(p,plan.planner,plan);err!=nil{typedIRReport(p,err)}
