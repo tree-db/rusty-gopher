@@ -584,11 +584,12 @@ func(q *typedIRMathPureProvider) instruction(e irRustEmitter,i IRInstr)(string,b
         // |x| < 0.5; ordinary finite ties-away use native Rust round.
         expression=fmt.Sprintf("{ let __rg_bits = %s.to_bits(); let __rg_abs = __rg_bits & %s; if __rg_abs >= 0x4330000000000000u64 { f64::from_bits(__rg_bits) } else if __rg_abs < 0x3fe0000000000000u64 { f64::from_bits(__rg_bits & %s) } else { %s.round() } }",args[0],magnitude,sign,args[0])
     case "RoundToEven":
-        // Same pinned floor.go half-even rule as the authenticated stock
-        // rounding owner: preserve integral and nonfinite raw bits and
-        // signed zero through the exact half boundary. Remaining finite
-        // binary64 values use Rust's correctly rounded ties-even operation.
-        expression=fmt.Sprintf("{ let __rg_bits = %s.to_bits(); let __rg_abs = __rg_bits & %s; if __rg_abs >= 0x4330000000000000u64 { f64::from_bits(__rg_bits) } else if __rg_abs <= 0x3fe0000000000000u64 { f64::from_bits(__rg_bits & %s) } else { %s.round_ties_even() } }",args[0],magnitude,sign,args[0])
+        // Go 1.26.3 Linux amd64 v1 selects ROUNDSD on SSE4.1 and
+        // otherwise the pinned pure Go body, which preserves signaling bits.
+        // Match the default runtime feature state using bitwise quieting only
+        // for NaNs; no floating-point exception or GODEBUG override claim.
+        // Finite half-even and signed-zero behavior remains unchanged.
+        expression=fmt.Sprintf("{ let __rg_bits = %s.to_bits(); let __rg_abs = __rg_bits & %s; if __rg_abs > 0x7ff0000000000000u64 { #[cfg(all(target_arch = \"x86_64\", target_os = \"linux\"))] let __rg_sse41 = std::is_x86_feature_detected!(\"sse4.1\"); #[cfg(not(all(target_arch = \"x86_64\", target_os = \"linux\")))] let __rg_sse41 = false; f64::from_bits(if __rg_sse41 { __rg_bits | 0x0008000000000000u64 } else { __rg_bits }) } else if __rg_abs >= 0x4330000000000000u64 { f64::from_bits(__rg_bits) } else if __rg_abs <= 0x3fe0000000000000u64 { f64::from_bits(__rg_bits & %s) } else { %s.round_ties_even() } }",args[0],magnitude,sign,args[0])
     case "Nextafter":
         // Equal values return the left operand, including opposite
         // signed zeros. Go canonicalizes NaN rather than retaining it.
