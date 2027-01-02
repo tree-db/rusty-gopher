@@ -122,7 +122,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     // The ordinary sort.Ints projection has no observer role in the
     // fixed capsule. Only the exact inactive prepared descriptor is
     // permitted, never a source/operation/startup receipt.
-    if r:=s.sortInts;r!=nil&&(r.stock!=s||r.origin!=nil||len(r.owners)!=0||len(r.sites)!=0||len(r.operands)!=0||len(r.references)!=0||r.searchOrigin!=nil||len(r.searchSites)!=0||r.interfaceOrigin!=nil||len(r.interfaceSites)!=0||len(r.receipts)!=0){
+    if r:=s.sortInts;r!=nil&&(r.stock!=s||r.origin!=nil||len(r.owners)!=0||len(r.sites)!=0||len(r.operands)!=0||len(r.references)!=0||r.searchOrigin!=nil||len(r.searchSites)!=0||r.interfaceOrigin!=nil||len(r.interfaceSites)!=0||r.sliceOrigin!=nil||len(r.sliceSites)!=0||len(r.receipts)!=0){
         return nil,fmt.Errorf("actual stock sort.Ints provider is outside dependency capsule scope")
     }
     // The ordinary UTF-8 provider is not an admitted provider in this
@@ -132,6 +132,8 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     // The canonical strings.Index provider belongs only to ordinary
     // direct commands. An inactive descriptor has no capsule role.
     if s.stringIndex!=nil{return nil,fmt.Errorf("actual strings.Index provider is outside dependency capsule scope")}
+    if s.stringBuilder!=nil{return nil,fmt.Errorf("actual local strings.Builder provider is outside dependency capsule scope")}
+    if s.scanner!=nil{return nil,fmt.Errorf("actual finite local Scanner provider is outside dependency capsule scope")}
     // Global WaitGroup is ordinary worker ownership only. The new
     // registry field must be absent for every dependency capsule.
     if s.atomics!=nil&&s.atomics.int32Plan!=nil{return nil,fmt.Errorf("actual direct int32 atomic provider is outside dependency capsule scope")}
@@ -186,7 +188,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     // These are actual identity/analysis fields, not further providers.
     knownStock:=map[string]bool{"program":true,"owner":true,"bindings":true,"profile":true,
         "ioStartup":true,"runtimeTarget":true,"errorWrapping":true,"noopStartup":true,"iterStartup":true,
-        "pushIter":true,"sorts":true,"sortInts":true,"order":true,"bits":true,"mathPure":true,"bytesProvider":true,"stringIndex":true,"varints":true,
+        "pushIter":true,"sorts":true,"sortInts":true,"order":true,"bits":true,"mathPure":true,"bytesProvider":true,"stringIndex":true,"stringBuilder":true,"scanner":true,"varints":true,
         "slices":true,"endianUsed":true,"randUsed":true,"atomics":true,"utf8":true,"processExit":true,"flagBool":true,"waitGroup":true,"syncStartup":true}
     stockType:=reflect.TypeOf(*s)
     if stockType.NumField()!=len(knownStock){return nil,fmt.Errorf("unclassified prepared stock provider component")}
