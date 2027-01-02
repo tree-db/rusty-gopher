@@ -6,6 +6,7 @@ import (
     "path/filepath"
     "reflect"
     "strings"
+    "unicode/utf8"
 )
 
 // Preserve the independently qualified embedded go_memory.rs. Only the
@@ -122,7 +123,8 @@ const typedIRFreshGrowthElement = `    fn element(&self, index: usize) -> Place<
 `
 const typedIRFreshGrowthAnchor = "    pub fn append_slice(self, tail: &Self, grow: impl FnOnce(usize, usize) -> usize) -> Self {\n"
 const typedIRFreshGrowthOldToken = ".append_values("
-const typedIRFreshGrowthNewToken = ".append_values_fresh_root("
+const typedIRFreshGrowthContactName = "append_values_fresh_root"
+const typedIRFreshGrowthNewToken = "."+typedIRFreshGrowthContactName+"("
 const typedIRFreshGrowthHeapClassesSHA = "33796b53944ee595a2fc19067ef353ffe566b7d3a7e2447b1b8c96166066066d"
 const typedIRFreshGrowthRawRuntimeSHA = "495d1f2172a3cadde09df98cbc3c8a96ce2009dffa03e4ee240f02f04c53fcbf"
 
@@ -234,13 +236,40 @@ func(s *typedIRFreshGrowthPlan) row(e irRustEmitter,i IRInstr,start int,old stri
     return next,nil
 }
 
+// Locate the reserved generated method identifier only in executable Rust
+// token text. Literal and comment bytes are never emitted-method authority.
+// A standalone use (including noncanonical associated/raw-identifier forms)
+// outside a recorded exact append row must still fail the transaction.
+func typedIRFreshGrowthContacts(raw string)([]int,error){
+    if !strings.Contains(raw,typedIRFreshGrowthContactName){return nil,nil}
+    code,err:=typedIRRustCodeOnlyEmitted(raw);if err!=nil{return nil,err}
+    var contacts []int
+    for at:=0;at<len(code);{
+        n:=strings.Index(code[at:],typedIRFreshGrowthContactName);if n<0{break}
+        start:=at+n;at=start+len(typedIRFreshGrowthContactName)
+        if !typedIRRustTokenStart(code,start){continue}
+        if at<len(code){next,_:=utf8.DecodeRuneInString(code[at:]);if typedIRRustIdentifierContinue(next){continue}}
+        contacts=append(contacts,start)
+    }
+    return contacts,nil
+}
+
+// The recorded row is already the exact physical renderer inverse; this
+// offset is the identifier within that one canonical method-call spelling.
+func typedIRFreshGrowthOwnedContact(row string)(int,bool){
+    if strings.Count(row,typedIRFreshGrowthNewToken)!=1{return 0,false}
+    return strings.Index(row,typedIRFreshGrowthNewToken)+1,true
+}
+
 func typedIRFreshGrowthBodyInverse(rows []typedIRFreshGrowthRow,raw string)(string,bool){
-    if len(rows)==0||strings.Count(raw,typedIRFreshGrowthNewToken)!=len(rows){return "",false}
+    contacts,err:=typedIRFreshGrowthContacts(raw)
+    if err!=nil||len(rows)==0||len(contacts)!=len(rows){return "",false}
     last:=0
-    for _,r:=range rows{
+    for j,r:=range rows{
         expected,ok:=typedIRFreshGrowthOldRow(r.e,r.instruction)
-        if !ok||expected!=r.old||r.start<last||r.start+len(r.new)>len(raw)||raw[r.start:r.start+len(r.new)]!=r.new||
-           strings.Replace(r.new,typedIRFreshGrowthNewToken,typedIRFreshGrowthOldToken,1)!=r.old{return "",false}
+        at,hasContact:=typedIRFreshGrowthOwnedContact(r.new)
+        if !ok||!hasContact||expected!=r.old||r.start<last||r.start+len(r.new)>len(raw)||raw[r.start:r.start+len(r.new)]!=r.new||
+           contacts[j]!=r.start+at||strings.Replace(r.new,typedIRFreshGrowthNewToken,typedIRFreshGrowthOldToken,1)!=r.old{return "",false}
         last=r.start+len(r.new)
     }
     inverse:=raw
@@ -253,7 +282,11 @@ func typedIRFreshGrowthBodyInverse(rows []typedIRFreshGrowthRow,raw string)(stri
 func(s *typedIRFreshGrowthPlan) recordBody(f *IRFunction,path string,start int,raw string)error{
     if s==nil{return nil}
     rows:=s.rows[f]
-    if len(rows)==0{if strings.Contains(raw,typedIRFreshGrowthNewToken){return fmt.Errorf("unowned fresh growth method contact")};return nil}
+    if len(rows)==0{
+        contacts,err:=typedIRFreshGrowthContacts(raw)
+        if err!=nil||len(contacts)!=0{return fmt.Errorf("unowned fresh growth method contact")}
+        return nil
+    }
     if s.finished||start<0||path==""{return fmt.Errorf("different fresh growth final body")}
     if _,ok:=s.bodies[f];ok{return fmt.Errorf("duplicate fresh growth body")}
     inv,ok:=typedIRFreshGrowthBodyInverse(rows,raw);if !ok{return fmt.Errorf("different final fresh growth body inverse")}
@@ -264,17 +297,31 @@ func(s *typedIRFreshGrowthPlan) recordBody(f *IRFunction,path string,start int,r
 func(s *typedIRFreshGrowthPlan) finish(e irRustEmitter,out map[string][]byte)error{
     if s==nil{return nil}
     if s.finished||e.freshGrowth!=s||s.program!=e.p||s.planner!=e.interfaces||!typedIRFreshGrowthOrdinaryProfile(e){return fmt.Errorf("different fresh growth runtime transaction")}
-    contacts:=0
-    for path,body:=range out{if path!="src/go_memory.rs"&&strings.HasSuffix(path,".rs"){contacts+=strings.Count(string(body),typedIRFreshGrowthNewToken)}}
-    if len(s.rows)==0{if contacts!=0||len(s.bodies)!=0{return fmt.Errorf("unowned final fresh growth method")};s.finished=true;return nil}
-    expected:=0
+    // Join every executable contact to its exact source-body and recorded
+    // instruction position in the final file, not to an aggregate count.
+    expected:=map[string]map[int]bool{}
     for f,rows:=range s.rows{
         b,ok:=s.bodies[f];actual:=string(out[b.path])
         if !ok||b.start<0||b.start+len(b.raw)>len(actual)||actual[b.start:b.start+len(b.raw)]!=b.raw{return fmt.Errorf("different actual fresh growth final body placement")}
         inv,ok:=typedIRFreshGrowthBodyInverse(rows,b.raw);if !ok||inv!=b.inverse{return fmt.Errorf("changed fresh growth body inverse")}
-        expected+=len(rows)
+        if expected[b.path]==nil{expected[b.path]=map[int]bool{}}
+        for _,r:=range rows{
+            at,ok:=typedIRFreshGrowthOwnedContact(r.new)
+            pos:=b.start+r.start+at
+            if !ok||expected[b.path][pos]{return fmt.Errorf("different complete actual fresh growth contacts or source")}
+            expected[b.path][pos]=true
+        }
     }
-    if expected!=contacts||len(s.bodies)!=len(s.rows)||verifyTypedIR(e.p)!=nil||e.p.checkSourceSnapshot()!=nil{return fmt.Errorf("different complete actual fresh growth contacts or source")}
+    for path,body:=range out{
+        if path=="src/go_memory.rs"||!strings.HasSuffix(path,".rs"){continue}
+        contacts,err:=typedIRFreshGrowthContacts(string(body));want:=expected[path]
+        if err!=nil||len(contacts)!=len(want){return fmt.Errorf("unowned final fresh growth method")}
+        for _,at:=range contacts{if !want[at]{return fmt.Errorf("unowned final fresh growth method")}}
+        delete(expected,path)
+    }
+    if len(expected)!=0||len(s.bodies)!=len(s.rows){return fmt.Errorf("different complete actual fresh growth contacts or source")}
+    if len(s.rows)==0{s.finished=true;return nil}
+    if verifyTypedIR(e.p)!=nil||e.p.checkSourceSnapshot()!=nil{return fmt.Errorf("different complete actual fresh growth contacts or source")}
     before,ok:=out["src/go_memory.rs"];if !ok{return fmt.Errorf("missing fresh growth memory predecessor")}
     next,ok:=typedIRFreshGrowthRuntime(string(before));if !ok{return fmt.Errorf("unproved fresh growth runtime predecessor")}
     out["src/go_memory.rs"]=[]byte(next);s.finished=true
