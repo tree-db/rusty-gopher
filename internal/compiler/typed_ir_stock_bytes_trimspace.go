@@ -289,6 +289,59 @@ func(q *typedIRBytesTrimSpaceProvider) checked(f *IRFunction,block IRBlockID,row
  return site,nil
 }
 
+// Preserve the already supported binary comparison owner for the narrow
+// inactive-only situation: the extra canonical TrimSpace spelling belongs
+// entirely to genuinely unreferenced, private, non-method declarations with
+// no concrete graph/physical body or TrimSpace contact. A pending method,
+// closure, retained reference, referenced declaration, or actual unary
+// contact never obtains this exception. The old comparison owner must still
+// prove every actual operation in its own existing transaction.
+func typedIRBytesTrimSpaceInactiveUnrooted(q *typedIRBytesProvider,b *typedIRInstanceBindings,fn *types.Func,expected map[*ast.Ident]bool)bool{
+ if q==nil||q.program==nil||q.stock==nil||fn==nil||fn.Pkg()!=q.stock||len(expected)==0||b==nil||b.Program!=q.program||b.Graph==nil{return false}
+ p,g:=q.program,b.Graph
+ if !typedIRMathPureOrdinaryCommand(p,p.StockProfile)||g.expanded!=len(g.instances){return false}
+ referenced,physical:=map[*types.Func]bool{},map[*types.Func]bool{}
+ oldOwners:=map[*types.Package]bool{}
+ for _,pkg:=range p.Packages[1:]{
+  if pkg.Source==nil||pkg.Source.Info==nil||pkg.Source.Type==nil{return false}
+  for _,obj:=range pkg.Source.Info.Uses{if f,ok:=obj.(*types.Func);ok&&f!=nil{referenced[f.Origin()]=true}}
+ }
+ for _,f:=range p.Functions{
+  if f==nil{return false}
+  if obj,ok:=q.symbol(f.Symbol).(*types.Func);ok&&obj!=nil{physical[obj.Origin()]=true;if obj==fn{return false}}
+  for _,place:=range f.Places[1:]{if q.symbol(place.Symbol)==fn{return false}}
+  source:=p.SourcePackage(f.Package);if source==nil||source.Type==nil{return false}
+  for _,bb:=range f.Blocks[1:]{for _,i:=range bb.Instrs{
+   obj:=q.symbol(i.Symbol);if obj==fn{return false}
+   if obj==nil||obj.Pkg()!=q.stock||i.Op!=IRCall{continue}
+   // This is only an existing direct comparison census, not a new owner.
+   // The normal provider below still authenticates every actual use.
+   if op,e:=q.checkCall(f,i);e==nil&&!typedIRBytesSearchName(op.name){oldOwners[source.Type]=true}
+  }}
+ }
+ if len(oldOwners)==0{return false}
+ for _,instance:=range g.instances{
+  if instance==nil{return false};if instance.Origin==nil{if instance.InitOwner{continue};return false}
+  if instance.Origin==fn{return false};physical[instance.Origin.Origin()]=true
+ }
+ covered:=map[*ast.Ident]bool{}
+ for owner,decl:=range g.decls{
+  if owner==nil||owner.Origin()!=owner||owner.Exported()||owner.Name()=="init"||owner.Name()=="main"||referenced[owner]||physical[owner]||len(g.byOrigin[owner])!=0||decl.p==nil||decl.p.Type!=owner.Pkg()||!oldOwners[decl.p.Type]||g.packages[owner.Pkg()]!=decl.p||decl.p.Info==nil||decl.decl==nil||decl.decl.Recv!=nil||decl.decl.Body==nil||decl.p.Info.Defs[decl.decl.Name]!=owner{continue}
+  sig,ok:=owner.Type().(*types.Signature);if !ok||sig.Recv()!=nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{continue}
+  ast.Inspect(decl.decl.Body,func(n ast.Node)bool{
+   if _,ok:=n.(*ast.FuncLit);ok{return false}
+   call,ok:=n.(*ast.CallExpr);if !ok||len(call.Args)!=1||call.Ellipsis.IsValid(){return true}
+   sel,ok:=ast.Unparen(call.Fun).(*ast.SelectorExpr);if !ok||decl.p.Info.Uses[sel.Sel]!=fn{return true}
+   id,ok:=ast.Unparen(sel.X).(*ast.Ident);if !ok{return true};imp,ok:=decl.p.Info.Uses[id].(*types.PkgName)
+   if !ok||imp.Imported()!=q.stock||decl.p.Info.Selections[sel]!=nil{return true}
+   if _,exists:=expected[sel.Sel];exists{covered[sel.Sel]=true};return true
+  })
+ }
+ if len(covered)!=len(expected){return false}
+ for id:=range expected{if !covered[id]{return false}}
+ return true
+}
+
 // The new unary source-selected owner remains separate from binary
 // comparison/search and local Buffer. Do not nominate on import alone.
 func prepareTypedIRBytesTrimSpace(q *typedIRBytesProvider,b *typedIRInstanceBindings)(*typedIRBytesTrimSpaceProvider,error){
@@ -306,6 +359,7 @@ func prepareTypedIRBytesTrimSpace(q *typedIRBytesProvider,b *typedIRInstanceBind
  }
  if len(expected)==0{return nil,nil}
  if !typedIRBytesTrimSpaceSignature(fn){return nil,fmt.Errorf("different canonical bytes.TrimSpace declaration")}
+ if typedIRBytesTrimSpaceInactiveUnrooted(q,b,fn,expected){return nil,nil}
  if b==nil||b.Program!=p||b.Graph==nil{return nil,fmt.Errorf("missing checked ordinary bytes.TrimSpace bindings")}
  receipt,err:=authenticateTypedIRBytesTrimSpaceSource(p,q.stock,q.profile);if err!=nil{return nil,err}
  r:=&typedIRBytesTrimSpaceProvider{p:p,b:b,stock:q.stock,origin:fn,source:q.profile,receipt:receipt,sites:map[*IRFunction]map[typedIRFormatFloatPoint]*typedIRCheckedExternalFunctionSite{}}

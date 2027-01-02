@@ -2,6 +2,9 @@ package compiler
 
 import (
     "bytes"
+    "crypto/sha256"
+    "encoding/json"
+    "fmt"
     "os"
     "path/filepath"
     "strings"
@@ -97,9 +100,15 @@ func TestTypedIRImportOnlyUTF8FullRuneMustBeInactive(t *testing.T){
 
 func TestTypedIRStockUTF8FullRuneOrdinaryParity(t *testing.T){
  typedIRErrorsJoinRequireOrdinaryProfile(t,false)
- typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
-  layout:"readable",
-  source:map[string]string{"go.mod":"module example.org/full-rune-visible-parity\n\ngo 1.26.3\n","main.go":`package main
+ expected:=`empty false false false
+ascii true true
+two false true
+three false false true
+four false false false true
+visible 1 3 false 2 3 true
+alias 195 177 false true true
+`
+ const mainSource=`package main
 import "unicode/utf8"
 func complete(b []byte) bool { return utf8.FullRune(b) }
 func main(){
@@ -116,25 +125,39 @@ func main(){
  whole[1]=177
  println("alias",b[1],b[2],complete(short),complete(whole),complete(b))
 }
-`},
-  aliases:map[string]string{"example.org/full-rune-visible-parity":"full_rune_visible_parity"},
-  packages:map[string]string{"main.go":"example.org/full-rune-visible-parity"},
-  expectedStderr:`empty false false false
-ascii true true
-two false true
-three false false true
-four false false false true
-visible 1 3 false 2 3 true
-alias 195 177 false true true
-`,expectedExit:0,
-  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
-   t.Helper()
-   for _,dir:=range []string{plain,readable}{
-    raw:=readFile(dir,"src/go/main.rs")
-    asset:=readFile(dir,"src/go_native_utf8_string.rs")
-    if bytes.Count(raw,[]byte("crate::go_native_utf8_string::full_rune("))!=1||
-       !bytes.Equal(asset,[]byte(typedIRUTF8Runtime+typedIRUTF8FullRuneRuntime)){t.Fatal("different actual ordinary FullRune source",dir)}
-   }
-  },
- })
+`
+ const moduleSource="module example.org/full-rune-visible-parity\n\ngo 1.26.3\n"
+ if strings.Count(expected,"\n")!=7||!strings.HasSuffix(expected,"\n"){t.Fatal("different exact FullRune native oracle")}
+ factory:=func(t *testing.T)typedIRNumericParityArchiveFixture{
+  t.Helper()
+  temp,err:=filepath.EvalSymlinks(t.TempDir())
+  if err!=nil||!filepath.IsAbs(temp){t.Fatal("noncanonical FullRune fixture",err)}
+  inputs:=map[string][]byte{}
+  for name,text:=range map[string]string{"main.go":mainSource,"go.mod":moduleSource}{
+   dest:=filepath.Join(temp,name);raw:=[]byte(text)
+   if err:=os.WriteFile(dest,raw,0600);err!=nil{t.Fatal(err)}
+   inputs[dest]=raw
+  }
+  const counterpart="src/go/main.rs"
+  zero:=0
+  return typedIRNumericParityArchiveFixture{root:temp,inputs:inputs,mainRust:counterpart,linkedRust:[]string{counterpart},ordinaryProcessStatus:&zero,
+   verifyEmission:func(t *testing.T,generated string){
+    t.Helper()
+    raw,err:=os.ReadFile(filepath.Join(generated,"go2rust-manifest.json"))
+    var m struct{
+     Schema,Backend string
+     Files []Entry
+     NotSelected []json.RawMessage `json:"not_selected"`
+    }
+    if err!=nil||json.Unmarshal(raw,&m)!=nil||m.Schema!="go2rust-manifest/v1"||m.Backend!="typed-ir"||len(m.Files)!=1||len(m.NotSelected)!=0{t.Fatal("different actual FullRune source manifest",err)}
+    row:=m.Files[0]
+    if row.Go!="main.go"||row.Rust!=counterpart||row.Package!="example.org/full-rune-visible-parity"||row.Role!="production"||row.SHA256!=fmt.Sprintf("%x",sha256.Sum256([]byte(mainSource))){t.Fatal("different exact FullRune counterpart",row)}
+    raw,err=os.ReadFile(filepath.Join(generated,filepath.FromSlash(counterpart)))
+    if err!=nil||bytes.Count(raw,[]byte("crate::go_native_utf8_string::full_rune("))!=1{t.Fatal("different actual ordinary FullRune call",err)}
+    asset,err:=os.ReadFile(filepath.Join(generated,"src","go_native_utf8_string.rs"))
+    if err!=nil||!bytes.Equal(asset,[]byte(typedIRUTF8Runtime+typedIRUTF8FullRuneRuntime)){t.Fatal("different exact FullRune emitted asset",err)}
+   }}
+ }
+ t.Run("default",func(t *testing.T){typedIRNumericProductionParityCheckedFixtureMode(t,"","",nil,7,"",&expected,true,factory)})
+ t.Run("readable",func(t *testing.T){typedIRNumericProductionParityCheckedReadableFixtureMode(t,7,"",&expected,factory)})
 }

@@ -106,3 +106,43 @@ func TestTypedIRImportOnlyBytesTrimSpaceMustBeInactive(t *testing.T){
  s.bytesProvider=&typedIRBytesProvider{trimSpace:&typedIRBytesTrimSpaceProvider{}}
  if owners,e=typedIRImportOnlyKnownProviders(p,q);e==nil||owners!=nil||!strings.Contains(e.Error(),"actual stock bytes.TrimSpace provider is outside dependency capsule scope"){t.Fatal("nonnil unary bytes.TrimSpace acquired fixed capsule scope",e)}
 }
+
+// The exact benign review case previously regressed when a lexical-only
+// TrimSpace helper activated the active unary provider. Only a genuinely
+// unreferenced private direct declaration remains inactive; the existing
+// binary comparison owner must still authenticate and emit its own call.
+const typedIRBytesTrimSpaceDormantComparisonSource=`package main
+import "bytes"
+func unused(a []byte)bool {v:=bytes.TrimSpace(a[:]);return len(v)>0}
+func main(){a:=[]byte("abc");b:=[]byte("abc");println(bytes.Equal(a,b))}
+`
+func TestTypedIRStockBytesTrimSpaceDormantComparisonInactive(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,true)
+ for _,layout:=range []string{"default","readable"}{t.Run(layout,func(t *testing.T){
+  p:=typedIRBytesTrimSpaceTestProgram(t,typedIRBytesTrimSpaceDormantComparisonSource,layout=="readable")
+  q,s,e:=typedIRErrorsJoinPrepareOrdinary(p);if e!=nil||q==nil||s==nil||s.bytesProvider==nil||s.bytesProvider.trimSpace!=nil{t.Fatal("dormant lexical helper activated unary owner or lost actual old comparison",e)}
+  direct:=0;for _,f:=range p.Functions{for _,bb:=range f.Blocks[1:]{for _,op:=range bb.Instrs{obj:=s.bytesProvider.symbol(op.Symbol);if obj==nil||obj.Pkg()!=s.bytesProvider.stock{continue};checked,e:=s.bytesProvider.checkCall(f,op);if e!=nil||checked.name!="Equal"{t.Fatal("different actual old direct comparison",e)};direct++}}}
+  if direct!=1{t.Fatal("different actual physical binary-only census",direct)}
+  if e=emitTypedIR(p,q);e!=nil{t.Fatal("ordinary old comparison source refused",e)}
+  main:=p.Compiler.files["src/go/main.rs"]
+  if strings.Count(string(main),"if __rg_na != __rg_nb { false } else { let mut __rg_eq = true;")!=1||strings.Contains(string(main),"__rg_input.view(Some(__rg_begin as i64)"){t.Fatal("different old binary or dormant unary source marker")}
+  t.Logf("ACTUAL_DORMANT_BYTES_COMPARISON_INACTIVE layout=%s equal=1 trim=0 no_runtime",layout)
+ })}
+}
+func TestTypedIRStockBytesTrimSpaceInactiveNearRefusals(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,true)
+ for _,c:=range []struct{name,source string}{
+  {"reached",strings.Replace(typedIRBytesTrimSpaceDormantComparisonSource,"println(bytes.Equal(a,b))","println(bytes.Equal(a,b),unused(a))",1)},
+  {"referenced-dormant",typedIRBytesTrimSpaceDormantComparisonSource+`func wrapper(a []byte)bool{return unused(a)}`},
+  {"exported",strings.Replace(typedIRBytesTrimSpaceDormantComparisonSource,"func unused(","func Unused(",1)},
+  {"retained-dormant",strings.Replace(typedIRBytesTrimSpaceDormantComparisonSource,"v:=bytes.TrimSpace(a[:])","trim:=bytes.TrimSpace;v:=trim(a[:])",1)},
+  {"method-dormant",strings.Replace(typedIRBytesTrimSpaceDormantComparisonSource,"func unused(","type receiver struct{};func (receiver) unused(",1)},
+  {"closure-dormant",strings.Replace(typedIRBytesTrimSpaceDormantComparisonSource,"v:=bytes.TrimSpace(a[:]);return len(v)>0","f:=func()bool{v:=bytes.TrimSpace(a[:]);return len(v)>0};return f()",1)},
+ }{t.Run(c.name,func(t *testing.T){for _,layout:=range []string{"default","readable"}{t.Run(layout,func(t *testing.T){
+  p:=typedIRBytesTrimSpaceTestProgram(t,c.source,layout=="readable")
+  q,s,e:=typedIRErrorsJoinPrepareOrdinary(p);if e==nil&&q!=nil&&s!=nil{e=emitTypedIR(p,q)}
+  if e==nil||!strings.Contains(e.Error(),"bytes.TrimSpace"){t.Fatal("different actual non-exempt source refusal",e)}
+  if len(p.Compiler.files)!=0{t.Fatal("unexpected output on unproved near-inactive source")}
+  t.Logf("ACTUAL_DORMANT_BYTES_COMPARISON_NEAR_REFUSAL case=%s layout=%s no_runtime",c.name,layout)
+ })}})}
+}
