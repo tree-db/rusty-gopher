@@ -1,0 +1,23 @@
+package main
+
+import "math"
+
+func main() {
+    inputs:=[]uint64{
+        0x0000000000000001,0x0000000000000002,0x0000000000000003,
+        0x000ffffffffffffe,0x000fffffffffffff,0x0010000000000000,0x0010000000000001,
+        0x001fffffffffffff,0x0020000000000000,0x0020000000000001,
+        0x3fdfffffffffffff,0x3fe0000000000000,0x3fe0000000000001,
+        0x3fe6a09e667f3bcc,0x3fe6a09e667f3bcd,0x3fe6a09e667f3bce,
+        0x3feffffffffffffe,0x3fefffffffffffff,0x3ff0000000000000,0x3ff0000000000001,
+        0x3ff6a09e667f3bcc,0x3ff6a09e667f3bcd,0x3ff6a09e667f3bce,
+        0x3fffffffffffffff,0x4000000000000000,0x4000000000000001,
+        0x4008000000000000,0x4014000000000000,0x4024000000000000,
+        0x7fdfffffffffffff,0x7fe0000000000000,0x7feffffffffffffe,0x7fefffffffffffff,
+    }
+    for _, bits:=range inputs {
+        x:=math.Float64frombits(bits)
+        y:=math.Log2(x)
+        println(bits,math.Float64bits(y))
+    }
+}

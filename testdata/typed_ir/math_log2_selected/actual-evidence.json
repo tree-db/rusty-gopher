@@ -1,0 +1,632 @@
+{
+  "base": "855f7a19a4fa21058710975e7448284df950e673",
+  "candidate": "42d9e4ebce9572e5e1118cf098f5049676a2ee7f",
+  "linkedActual": [
+    {
+      "binarySHA": "d279e9dcc68a8efbe69c14443a1608905ea4f11a9e8bf98a559f5bde15bab2b2",
+      "cargoStatus": 0,
+      "counterpartSHA": {
+        "log2probe.go": "38b984fa79d140a4af8201a5e40c227bf39a075cfbbbabcb2449241d4b44a908"
+      },
+      "depInfo": [
+        1239,
+        "0fa439d47fc205bb0e4f9f2d7707d12ec97163a6f87f91102596d0bf314c0e87"
+      ],
+      "layout": "default",
+      "linkedStatus": 0,
+      "nativeRows": 33,
+      "nativeStderr": [
+        1245,
+        "cc02e5bd98a87e283e1d2ee236dc85fcbe7ebfbffdfdde3c872a240db714545b"
+      ],
+      "normalizedDepPaths": [
+        "src/go/log2probe.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/ir_pkg_1_g_main.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "platformLibraries": "[b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2']",
+      "profile": "debug",
+      "tag": "finite"
+    },
+    {
+      "binarySHA": "6cca3c8af618b8e23b9d4ae152a48c865be0d8f2b21c3a75749a3c616f630069",
+      "cargoStatus": 0,
+      "counterpartSHA": {
+        "log2probe.go": "38b984fa79d140a4af8201a5e40c227bf39a075cfbbbabcb2449241d4b44a908"
+      },
+      "depInfo": [
+        1243,
+        "3bd6adbb13841e427206d278c61ea41a091be08a81d08f271e8e7f650b11d066"
+      ],
+      "layout": "default",
+      "linkedStatus": 0,
+      "nativeRows": 33,
+      "nativeStderr": [
+        1245,
+        "cc02e5bd98a87e283e1d2ee236dc85fcbe7ebfbffdfdde3c872a240db714545b"
+      ],
+      "normalizedDepPaths": [
+        "src/go/log2probe.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/ir_pkg_1_g_main.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "platformLibraries": "[b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2']",
+      "profile": "release",
+      "tag": "finite"
+    },
+    {
+      "binarySHA": "541c081ee3fe1d48ab8d5a6a3bb4360e4c4e000af613471631d8129e431ce4e5",
+      "cargoStatus": 0,
+      "counterpartSHA": {
+        "log2probe.go": "3d1d7271a50f525bb04d31682b1dc28b05fb37d075188fe4d3c1db17c57a41d2"
+      },
+      "depInfo": [
+        1256,
+        "eaca1b591c74f731b938e1385b735fe8e235fccd8624aa5ace12ca2a9ad43f9f"
+      ],
+      "layout": "readable",
+      "linkedStatus": 0,
+      "nativeRows": 33,
+      "nativeStderr": [
+        1245,
+        "cc02e5bd98a87e283e1d2ee236dc85fcbe7ebfbffdfdde3c872a240db714545b"
+      ],
+      "normalizedDepPaths": [
+        "src/go/log2probe.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/main.rs",
+        "src/ordinary_math_log2.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "platformLibraries": "[b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2']",
+      "profile": "debug",
+      "tag": "finite"
+    },
+    {
+      "binarySHA": "b1778af0edd5091674740b5cb1355f8304f8bd729892d950f2ab1983c4e9ea29",
+      "cargoStatus": 0,
+      "counterpartSHA": {
+        "log2probe.go": "3d1d7271a50f525bb04d31682b1dc28b05fb37d075188fe4d3c1db17c57a41d2"
+      },
+      "depInfo": [
+        1260,
+        "86df07ee325f2cc79afa0d5aa0ceec5771ba389a0ba3bc54748b94ed42bdba76"
+      ],
+      "layout": "readable",
+      "linkedStatus": 0,
+      "nativeRows": 33,
+      "nativeStderr": [
+        1245,
+        "cc02e5bd98a87e283e1d2ee236dc85fcbe7ebfbffdfdde3c872a240db714545b"
+      ],
+      "normalizedDepPaths": [
+        "src/go/log2probe.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/main.rs",
+        "src/ordinary_math_log2.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "platformLibraries": "[b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2']",
+      "profile": "release",
+      "tag": "finite"
+    },
+    {
+      "binarySHA": "37b97f5c0505afe436c8d8a68244affd15f6ed631972df31eab06a5ab919aa30",
+      "cargoStatus": 0,
+      "counterpartSHA": {
+        "main.go": "420fa4b0c4414bab100ed3ab1e4dd1beb9fb53178b5e07071848f4e813037f8d"
+      },
+      "depInfo": [
+        1206,
+        "184bce3256d393b8b7a82ee9c0d3f8e11a75340d17fea0a671b562ff4c43eae1"
+      ],
+      "layout": "default",
+      "linkedStatus": 0,
+      "nativeRows": 15,
+      "nativeStderr": [
+        591,
+        "cbf5011db06e93f2fa3599e915d5cfff2f4130c8f8819ef953acb274c9726a44"
+      ],
+      "normalizedDepPaths": [
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/ir_pkg_1_g_main.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "platformLibraries": "[b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2']",
+      "profile": "debug",
+      "tag": "ieee"
+    },
+    {
+      "binarySHA": "ce422b4b366765882dc47126fd7e9efdc7a1663d2c9e3d1d05f26458b2aa3228",
+      "cargoStatus": 0,
+      "counterpartSHA": {
+        "main.go": "420fa4b0c4414bab100ed3ab1e4dd1beb9fb53178b5e07071848f4e813037f8d"
+      },
+      "depInfo": [
+        1210,
+        "5ec9918f05f02fa285b8c7a464e5b61b72e27ed8d4479e2ee8689ee011d12a7e"
+      ],
+      "layout": "default",
+      "linkedStatus": 0,
+      "nativeRows": 15,
+      "nativeStderr": [
+        591,
+        "cbf5011db06e93f2fa3599e915d5cfff2f4130c8f8819ef953acb274c9726a44"
+      ],
+      "normalizedDepPaths": [
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/ir_pkg_1_g_main.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "platformLibraries": "[b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2']",
+      "profile": "release",
+      "tag": "ieee"
+    },
+    {
+      "binarySHA": "2016b1f3995a7618f8cb2a14f6b547edd20f41a1012787b8f0f277fa35e8ff78",
+      "cargoStatus": 0,
+      "counterpartSHA": {
+        "main.go": "0caf92ef7e02b47aee0dd442104f0bed2522542e0ad2d32b272be35971504f19"
+      },
+      "depInfo": [
+        1216,
+        "9d8389d6255a18c8074cb39dab91cb60168206025851a264ce057b7dd3635ae8"
+      ],
+      "layout": "readable",
+      "linkedStatus": 0,
+      "nativeRows": 15,
+      "nativeStderr": [
+        591,
+        "cbf5011db06e93f2fa3599e915d5cfff2f4130c8f8819ef953acb274c9726a44"
+      ],
+      "normalizedDepPaths": [
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/log2special.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "platformLibraries": "[b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2']",
+      "profile": "debug",
+      "tag": "ieee"
+    },
+    {
+      "binarySHA": "ce422b4b366765882dc47126fd7e9efdc7a1663d2c9e3d1d05f26458b2aa3228",
+      "cargoStatus": 0,
+      "counterpartSHA": {
+        "main.go": "0caf92ef7e02b47aee0dd442104f0bed2522542e0ad2d32b272be35971504f19"
+      },
+      "depInfo": [
+        1220,
+        "597dd2325955552893be4c80b44a57a5de6fbd82b23ea2844984c97e4bebb752"
+      ],
+      "layout": "readable",
+      "linkedStatus": 0,
+      "nativeRows": 15,
+      "nativeStderr": [
+        591,
+        "cbf5011db06e93f2fa3599e915d5cfff2f4130c8f8819ef953acb274c9726a44"
+      ],
+      "normalizedDepPaths": [
+        "src/go/main.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/log2special.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "platformLibraries": "[b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2']",
+      "profile": "release",
+      "tag": "ieee"
+    }
+  ],
+  "linkedInverse": "full76 project / 91 file source archive inverse; platform only; owned scratch removed",
+  "linkedRawPrivateReceiptPin": {
+    "bytes": 11392,
+    "git": "a7a45afa6c4d4710e8286ae3228f6acdea969097",
+    "sha256": "abd29eb2136763efb4fb269d4b9e72f9a3feb889e938b734b3fd280c67285abc"
+  },
+  "nativeFinite": {
+    "inverse": {
+      "archive_exact": true,
+      "authored_source_exact": true,
+      "base_full": true,
+      "bundle_exact": true,
+      "compiler_binary_exact": true,
+      "deadline": true,
+      "final_deadline": true,
+      "fixture_exact": true,
+      "immutable_base_exact": true,
+      "native_binary_exact_log2probe": true,
+      "native_stream_exact_log2probe": true,
+      "owned_work_absent": true,
+      "retained_copy": true,
+      "retained_copy_final": true,
+      "sdk_full": true,
+      "source_log2probe-default_exact": true,
+      "source_log2probe-readable_exact": true,
+      "tool_bytes": true
+    },
+    "native": {
+      "binary": [
+        1823172,
+        "e21ee9e7e1eb4123afbfed6fb4deb67c2091633d58dcdbe5bd5ea9557c6b6520"
+      ],
+      "predicted_match": true,
+      "prediction_scope": "33 ordered positive finite input-bit rows and finite output bit representation only; actual values measured",
+      "status": 0,
+      "stderr": [
+        1245,
+        "cc02e5bd98a87e283e1d2ee236dc85fcbe7ebfbffdfdde3c872a240db714545b"
+      ],
+      "stdout": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ]
+    },
+    "priorDandRRefusal": {
+      "default": {
+        "accepted": false,
+        "classification": "ORDINARY_SOURCE_REFUSAL",
+        "diagnostic": {
+          "code": "typed-ir-unsupported",
+          "column": 12,
+          "detail": "unsupported or mismatched canonical pure math call",
+          "line": 20,
+          "path": "log2probe.go"
+        },
+        "footprint": {},
+        "status": 2,
+        "stderr": [
+          138,
+          "b22c4a260725cdc87eed001bcfb1e80c610ba757d55746a4684217f58e7a04b8"
+        ],
+        "stdout": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ]
+      },
+      "readable": {
+        "accepted": false,
+        "classification": "ORDINARY_SOURCE_REFUSAL",
+        "diagnostic": {
+          "code": "typed-ir-unsupported",
+          "column": 12,
+          "detail": "unsupported or mismatched canonical pure math call",
+          "line": 20,
+          "path": "log2probe.go"
+        },
+        "footprint": {},
+        "status": 2,
+        "stderr": [
+          138,
+          "b22c4a260725cdc87eed001bcfb1e80c610ba757d55746a4684217f58e7a04b8"
+        ],
+        "stdout": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ]
+      }
+    },
+    "rawPriorReceiptPin": {
+      "bytes": 19148,
+      "git": "046c0a851addfe55cadc5b8390eb3889eda8d664",
+      "sha256": "e08e0d1e41d8c585e08397164203a0de355f0b0e6f19fd4990cd94bde29a4dc0"
+    }
+  },
+  "nativeIEEE": {
+    "actual": {
+      "SDK": [
+        11494,
+        127449264,
+        "2e93fabfa860a95931e5d5ee5daefa9fbd0e5bfef0afb5ed288f19ae87cff440"
+      ],
+      "binary": [
+        1823084,
+        "f4a1aa62a9c4ebbc516036255224954a644530391f529db5ca33eeae8ab0b7c0"
+      ],
+      "build": {
+        "status": 0,
+        "stderr": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        "stderr_hex": "",
+        "stdout": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        "stdout_hex": ""
+      },
+      "inputs": {
+        "go.mod": {
+          "bytes": 44,
+          "git": "52dd8389337c62a75aeee5a3365ec348ff691efe",
+          "mode": 384,
+          "sha256": "71e4ce8558df763d396843cc52d23b483b5adc22ca5ad8e9ff2621139f402ee6"
+        },
+        "main.go": {
+          "bytes": 614,
+          "git": "ca9dff83f397603fbba6134845b5ea3ae8602139",
+          "mode": 384,
+          "sha256": "11a922f3a35d7bc0368c838d3c9e32227a102145978179bc663a38088a6d0f36"
+        },
+        "runner.py": {
+          "bytes": 8052,
+          "git": "2368d65cee4da68401fd794cf5e2922568b777c8",
+          "mode": 384,
+          "sha256": "a82bf6bb0693b43287fc4eba5e04e672fc1683064952abb25f68ab564282e74e"
+        }
+      },
+      "inverse": true,
+      "profile": {
+        "CGO_ENABLED": "0",
+        "GOAMD64": "v1",
+        "GOARCH": "amd64",
+        "GOOS": "linux",
+        "argv0": "ordinary-log2-special-neutral"
+      },
+      "rows": [
+        {
+          "args": [],
+          "case": "ordinary_log2_special",
+          "expected_status": 0,
+          "status": 0,
+          "stderr": [
+            591,
+            "cbf5011db06e93f2fa3599e915d5cfff2f4130c8f8819ef953acb274c9726a44"
+          ],
+          "stderr_hex": "302031383434323234303437343038323138313132300a393232333337323033363835343737353830382031383434323234303437343038323138313132300a3932323333373230333638353437373538303920393232313132303233373034313039303536310a3932323738373536333634383231343633303420393232313132303233373034313039303536310a313338323630353038353630323734323237323020393232313132303233373034313039303536310a313338333035353434353536353437393332313620393232313132303233373034313039303536310a313834343232343034373430383231383131313920393232313132303233373034313039303536310a3932313838363834333732323734303533313220393231383836383433373232373430353331320a313834343232343034373430383231383131323020393232313132303233373034313039303536310a3932323131323032333730343130393036323620393232313132303233373034313039303632360a313834343434393232373338393538363634333420393232313132303233373034313039303536310a3932313838363834333732323734303533373820393232313132303233373034313039303632360a313834343232343034373430383231383131383620393232313132303233373034313039303536310a3932323333373230333638353437373538303720393232333337323033363835343737353830370a313834343637343430373337303935353136313520393232313132303233373034313039303536310a",
+          "stdout": [
+            0,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ],
+          "stdout_hex": ""
+        }
+      ],
+      "scope": "native-only distinct selected math.Log2 IEEE special-value bit observation; exact source/assembly-derived predictions",
+      "tools": {
+        "asm": [
+          5016588,
+          "dda91b31b0d42e710d70e714a50e80fef9f0be59f68996c52cce2a079ea3b29f"
+        ],
+        "compile": [
+          25774723,
+          "3bb421d581f60b9ab48c2c73adf5c018557e89af32ad018d9c4417afa4bf90c1"
+        ],
+        "git": [
+          4547768,
+          "5516c9f362c29376ab9a499a33082f9f611941d8c75930c880e30ad109e39c9a"
+        ],
+        "go": [
+          15434598,
+          "d68b7abbc40d0844f673f6cf06ae3cded225c50437c6454fa37ef178d079fe65"
+        ],
+        "link": [
+          6680481,
+          "dac2c3179a6efe737181d79cda5e09b03c3df74df83bebd8864b5f0c61ef9cf3"
+        ],
+        "vet": [
+          8770066,
+          "cd69774e4d7559efbf3e52b105ad3f9b9806e9ada321d5a293d33941f2b33b06"
+        ]
+      }
+    },
+    "outerStatus": 0,
+    "rawPriorReceiptPin": {
+      "bytes": 5502,
+      "git": "663cc209d42ca6e150fa620bf401827f8bff8ada",
+      "sha256": "3e414875914fda65af59f6f46acc283d87ad5e85dd5c08f4c1e9952bd1a19856"
+    }
+  },
+  "noReplay": true,
+  "scope": "Actual selected Go1.26.3 Linux/amd64 v1 ordinary canonical math.Log2 finite and distinct IEEE special value witnesses. Both default/readable linked debug/release each Go-free; source proof uses selected Go source and pinned amd64 archLog arithmetic, not host log2. Separate native observations on two authorized Linux amd64 hosts; no replay in source/linked stage. Historical exact base and candidate, fresh hosted qualification required after integration.",
+  "source": {
+    "finite": {
+      "default": {
+        "files": 19,
+        "roles": {
+          "log2probe.go": "src/go/log2probe.rs"
+        },
+        "rust": 13,
+        "status": 0
+      },
+      "readable": {
+        "files": 19,
+        "roles": {
+          "log2probe.go": "src/go/log2probe.rs"
+        },
+        "rust": 13,
+        "status": 0
+      }
+    },
+    "ieee": {
+      "default": {
+        "files": 19,
+        "roles": {
+          "main.go": "src/go/main.rs"
+        },
+        "rust": 13,
+        "status": 0
+      },
+      "readable": {
+        "files": 19,
+        "roles": {
+          "main.go": "src/go/main.rs"
+        },
+        "rust": 13,
+        "status": 0
+      }
+    }
+  },
+  "sourceArchive": {
+    "bytes": 259348,
+    "git": "11ebbcfe959ac65f1a7f62e6a283190b19d0e87b",
+    "sha256": "8a8f16e278223154189c8914ca50ed8b1b78416090fa57939d71e23f91b56b80"
+  },
+  "sourceFocus": {
+    "goStatus": 0,
+    "goStdout": {
+      "bytes": 4320,
+      "git": "6f29caac1b71c5dc67c61321f9f8d62fd2a5c6da",
+      "sha256": "7cbf18021a7f106b45f8f35570fc569d9030fc7bf9d9bf41230f105423fdee95"
+    },
+    "inverse": [
+      "EXACT_UNTOUCHED_OFFICIAL_SELECTED_AND_REFUSAL_SOURCE_ROWS_INVERSE 14",
+      "EXACT_UNTOUCHED_CANONICAL_LICENSES_INVERSE",
+      "EXACT_GO_TOOL_INVERSE six",
+      "EXACT_FULL_SDK_SOURCE_INVERSE 11494 127449264 2e93fabfa860a95931e5d5ee5daefa9fbd0e5bfef0afb5ed288f19ae87cff440",
+      "STAGED_INVERSE 15937",
+      "PRISTINE_INVERSE 15936 ed6ec49d778641ef9d90fb7ddd3d1e5d9f52aa58",
+      "EXACT_UNTOUCHED_OFFICIAL_SELECTED_AND_REFUSAL_SOURCE_ROWS_INVERSE 14",
+      "EXACT_UNTOUCHED_CANONICAL_LICENSES_INVERSE",
+      "EXACT_GO_TOOL_INVERSE six",
+      "EXACT_FULL_SDK_SOURCE_INVERSE 11494 127449264 2e93fabfa860a95931e5d5ee5daefa9fbd0e5bfef0afb5ed288f19ae87cff440",
+      "INPUT_TOOL_PROTECTED_INVERSE",
+      "CLEANED"
+    ],
+    "markers": [
+      "typed_ir_stock_math_log2_ordinary_test.go:112: selected ordinary Log2 finite default source=1 ordered-polynomial markers",
+      "typed_ir_stock_math_log2_ordinary_test.go:112: selected ordinary Log2 finite readable source=1 ordered-polynomial markers",
+      "typed_ir_stock_math_log2_ordinary_test.go:112: selected ordinary Log2 ieee default source=1 ordered-polynomial markers",
+      "typed_ir_stock_math_log2_ordinary_test.go:112: selected ordinary Log2 ieee readable source=1 ordered-polynomial markers",
+      "typed_ir_stock_math_log2_ordinary_test.go:125: transitive-only Log refused",
+      "typed_ir_stock_math_log2_ordinary_test.go:125: transitive-only Frexp refused"
+    ],
+    "outerStatus": 0,
+    "rawPrivateReceiptPin": {
+      "bytes": 5552,
+      "git": "164c9981e201b28650f461c495a5a0853b41f7fb",
+      "sha256": "9edf5ac0bd3a605ca1c3d8d2c02ae30ff282fa40c4a4b64299be917962844d72"
+    },
+    "roots": [
+      "TestTypedIRMathLog2OrdinarySelectedSource",
+      "TestTypedIRMathLog2OrdinarySelectedSource/finite_default",
+      "TestTypedIRMathLog2OrdinarySelectedSource/finite_readable",
+      "TestTypedIRMathLog2OrdinarySelectedSource/ieee_default",
+      "TestTypedIRMathLog2OrdinarySelectedSource/ieee_readable",
+      "TestTypedIRMathLog2TransitiveLogRefused",
+      "TestTypedIRMathLog2TransitiveLogRefused/Log",
+      "TestTypedIRMathLog2TransitiveLogRefused/Frexp",
+      "TestTypedIRMathLog2SelectedWrapperProof",
+      "TestTypedIRMathLog2SelectedWrapperProof/selected",
+      "TestTypedIRMathLog2SelectedWrapperProof/different_log2_flag",
+      "TestTypedIRMathLog2SelectedWrapperProof/different_log_flag",
+      "TestTypedIRMathLog2SelectedWrapperProof/different_log2_target",
+      "TestTypedIRMathLog2SelectedWrapperProof/different_log_arg",
+      "TestTypedIRMathPureSelectedSourceEvidence",
+      "TestTypedIRMathPureActualDirectCallsAndSourceEmission",
+      "TestTypedIRMathPureRejectsUnknownAndImportOnlyOwnership",
+      "TestTypedIRMathPureNoSelectedStockIsInert",
+      "TestTypedIRMathPureModFrexpFalseWrapperSourceBoundaries",
+      "TestTypedIRMathPureModFrexpFalseWrapperSourceBoundaries/both_false",
+      "TestTypedIRMathPureModFrexpFalseWrapperSourceBoundaries/mod_true",
+      "TestTypedIRMathPureModFrexpFalseWrapperSourceBoundaries/frexp_true",
+      "TestTypedIRMathPureModFrexpFalseWrapperSourceBoundaries/mod_wrong_entered",
+      "TestTypedIRMathPureModFrexpFalseWrapperSourceBoundaries/frexp_wrong_arg"
+    ]
+  },
+  "sourceInverse": {
+    "all_fixture_exact": true,
+    "archive_exact": true,
+    "base_full": true,
+    "bundle_exact": true,
+    "candidate_full_inverse": true,
+    "compiler_binary_exact": true,
+    "deadline": true,
+    "final_deadline": true,
+    "fixture_exact": true,
+    "frozen_native_receipt_exact": true,
+    "immutable_base_exact": true,
+    "native_stream_exact_finite": true,
+    "native_stream_exact_ieee": true,
+    "owned_work_absent": true,
+    "pair_exact": true,
+    "retained_copy": true,
+    "retained_copy_final": true,
+    "retained_pair": true,
+    "sdk_full": true,
+    "source_finite-default_exact": true,
+    "source_finite-readable_exact": true,
+    "source_ieee-default_exact": true,
+    "source_ieee-readable_exact": true,
+    "tool_bytes": true
+  },
+  "sourceReceipt": {
+    "bytes": 25175,
+    "git": "7063bb2e3ea76fa73a6ab61f1288eed3a5157860",
+    "sha256": "fd78a5684f34caa7ca41eec4fc32aaf2d7e75eab6e25641ad963ae780a7e300b"
+  },
+  "tree": "ed6ec49d778641ef9d90fb7ddd3d1e5d9f52aa58"
+}

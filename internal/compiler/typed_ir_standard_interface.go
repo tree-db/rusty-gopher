@@ -345,6 +345,9 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
     if dep.Path()=="bufio"&&q.stock!=nil&&q.stock.scanner!=nil{
         return q.stock.matches(q.program,q)&&q.standardUses[source][dep]&&q.stock.scanner.owns(source,dep)
     }
+    if dep.Path()=="path"{
+        return q.stock!=nil&&q.stock.matches(q.program,q)&&q.standardUses[source][dep]&&q.stock.pathJoin.owns(source,dep)
+    }
     if dep.Path()=="strings"&&q.stock!=nil&&q.stock.stringIndex!=nil{
         return q.standardUses[source][dep]&&q.stock.matches(q.program,q)&&q.stock.stringIndex.owns(source,dep)
     }

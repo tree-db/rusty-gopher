@@ -1,0 +1,94 @@
+package main
+
+import (
+	"bytes"
+	"sort"
+)
+
+// SortedDocIDSet is a compact, sorted, deduplicated set of document IDs
+// produced by secondary index evaluation, supporting fast AND intersection and
+// OR union. Exported so downstream query planners (e.g. hybrid vector/text/scalar
+// planners) can reuse scalar index posting sets directly.
+type SortedDocIDSet struct {
+	IDs [][]byte
+}
+
+// Len returns the number of unique document IDs in the set.
+func (s SortedDocIDSet) Len() int {
+	return len(s.IDs)
+}
+
+// NewSortedDocIDSet sorts and deduplicates raw document IDs into a SortedDocIDSet.
+func NewSortedDocIDSet(ids [][]byte) SortedDocIDSet {
+	if len(ids) == 0 {
+		return SortedDocIDSet{}
+	}
+	out := make([][]byte, len(ids))
+	copy(out, ids)
+	sort.Slice(out, func(i, j int) bool {
+		return bytes.Compare(out[i], out[j]) < 0
+	})
+	w := 1
+	for i := 1; i < len(out); i++ {
+		if !bytes.Equal(out[i], out[w-1]) {
+			out[w] = out[i]
+			w++
+		}
+	}
+	return SortedDocIDSet{IDs: out[:w]}
+}
+
+// IntersectSortedDocIDSets returns the sorted AND intersection of sets.
+// Evaluates smallest sets first to minimize comparisons.
+func IntersectSortedDocIDSets(sets ...SortedDocIDSet) SortedDocIDSet {
+	if len(sets) == 0 {
+		return SortedDocIDSet{}
+	}
+	ordered := make([]SortedDocIDSet, len(sets))
+	copy(ordered, sets)
+	sort.Slice(ordered, func(i, j int) bool {
+		return len(ordered[i].IDs) < len(ordered[j].IDs)
+	})
+	if len(ordered[0].IDs) == 0 {
+		return SortedDocIDSet{}
+	}
+	acc := ordered[0].IDs
+	for sIdx := 1; sIdx < len(ordered); sIdx++ {
+		other := ordered[sIdx].IDs
+		if len(acc) == 0 || len(other) == 0 {
+			return SortedDocIDSet{}
+		}
+		next := make([][]byte, 0, min(len(acc), len(other)))
+		i, j := 0, 0
+		for i < len(acc) && j < len(other) {
+			cmp := bytes.Compare(acc[i], other[j])
+			if cmp == 0 {
+				next = append(next, acc[i])
+				i++
+				j++
+			} else if cmp < 0 {
+				i++
+			} else {
+				j++
+			}
+		}
+		acc = next
+	}
+	return SortedDocIDSet{IDs: acc}
+}
+
+// UnionSortedDocIDSets returns the sorted, deduplicated OR union of sets.
+func UnionSortedDocIDSets(sets ...SortedDocIDSet) SortedDocIDSet {
+	total := 0
+	for _, s := range sets {
+		total += len(s.IDs)
+	}
+	if total == 0 {
+		return SortedDocIDSet{}
+	}
+	all := make([][]byte, 0, total)
+	for _, s := range sets {
+		all = append(all, s.IDs...)
+	}
+	return NewSortedDocIDSet(all)
+}

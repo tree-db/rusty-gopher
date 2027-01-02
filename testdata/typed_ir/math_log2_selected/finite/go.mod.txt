@@ -1,0 +1,3 @@
+module example.test/ordinary-math-log2
+
+go 1.26.3

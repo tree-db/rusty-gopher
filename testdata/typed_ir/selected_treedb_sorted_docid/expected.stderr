@@ -1,0 +1,76 @@
+raw-before 8
+id 0 1 255 255
+id 1 1 97 97
+id 2 2 97 0
+id 3 1 0 0
+id 4 1 97 97
+id 5 0 -1 -1
+id 6 2 255 0
+id 7 1 255 255
+set-a 6
+id 0 0 -1 -1
+id 1 1 0 0
+id 2 1 97 97
+id 3 2 97 0
+id 4 1 255 255
+id 5 2 255 0
+raw-after 8
+id 0 1 255 255
+id 1 1 97 97
+id 2 2 97 0
+id 3 1 0 0
+id 4 1 97 97
+id 5 0 -1 -1
+id 6 2 255 0
+id 7 1 255 255
+raw-reassign 8
+id 0 1 122 122
+id 1 1 97 97
+id 2 2 97 0
+id 3 1 0 0
+id 4 1 97 97
+id 5 0 -1 -1
+id 6 2 255 0
+id 7 1 255 255
+set-a-after 6
+id 0 0 -1 -1
+id 1 1 0 0
+id 2 1 97 97
+id 3 2 97 0
+id 4 1 255 255
+id 5 2 255 0
+set-b 4
+id 0 1 0 0
+id 1 2 97 0
+id 2 1 98 98
+id 3 1 255 255
+set-c 3
+id 0 2 97 0
+id 1 1 255 255
+id 2 2 255 0
+and-2 3
+id 0 1 0 0
+id 1 2 97 0
+id 2 1 255 255
+and-3 2
+id 0 2 97 0
+id 1 1 255 255
+or-3 7
+id 0 0 -1 -1
+id 1 1 0 0
+id 2 1 97 97
+id 3 2 97 0
+id 4 1 98 98
+id 5 1 255 255
+id 6 2 255 0
+no-set-and 0
+no-set-or 0
+empty-and 0
+empty-or 6
+id 0 0 -1 -1
+id 1 1 0 0
+id 2 1 97 97
+id 3 2 97 0
+id 4 1 255 255
+id 5 2 255 0
+lengths 6 4 3 0

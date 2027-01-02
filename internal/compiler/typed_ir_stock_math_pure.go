@@ -13,7 +13,7 @@ import (
 // Exactly these stock scalar signatures are admitted. The source proof
 // independently checks and follows their pinned actual Go bodies.
 func typedIRMathPureRootNames()map[string]bool{
-    return map[string]bool{"Float64bits":true,"Float64frombits":true,"Float32bits":true,"Float32frombits":true,"Inf":true,"NaN":true,"IsInf":true,"IsNaN":true,"Abs":true,"Copysign":true,"Signbit":true,"Sqrt":true,"Round":true,"RoundToEven":true,"Nextafter":true,"Nextafter32":true,"Min":true,"Max":true,"Logb":true,"Ilogb":true,"Ldexp":true,"Mod":true}
+    return map[string]bool{"Float64bits":true,"Float64frombits":true,"Float32bits":true,"Float32frombits":true,"Inf":true,"NaN":true,"IsInf":true,"IsNaN":true,"Abs":true,"Copysign":true,"Signbit":true,"Sqrt":true,"Round":true,"RoundToEven":true,"Nextafter":true,"Nextafter32":true,"Min":true,"Max":true,"Logb":true,"Ilogb":true,"Ldexp":true,"Mod":true,"Log2":true}
 }
 func typedIRMathPureBitName(name string)bool{
     switch name{case "Float64bits","Float64frombits","Float32bits","Float32frombits":return true}
@@ -38,7 +38,7 @@ func typedIRMathPureSignature(fn *types.Func)(typedIRMathPureOperation,bool,erro
     case "NaN":i.result=types.Float64
     case "IsInf":i.params,i.result=[]types.BasicKind{types.Float64,types.Int},types.Bool
     case "IsNaN","Signbit":i.params,i.result=[]types.BasicKind{types.Float64},types.Bool
-    case "Abs","Sqrt","Round","RoundToEven","Logb":i.params,i.result=[]types.BasicKind{types.Float64},types.Float64
+    case "Abs","Sqrt","Round","RoundToEven","Logb","Log2":i.params,i.result=[]types.BasicKind{types.Float64},types.Float64
     case "Ilogb":i.params,i.result=[]types.BasicKind{types.Float64},types.Int
     case "Ldexp":i.params,i.result=[]types.BasicKind{types.Float64,types.Int},types.Float64
     case "Copysign":i.params,i.result=[]types.BasicKind{types.Float64,types.Float64},types.Float64
@@ -615,6 +615,12 @@ func(q *typedIRMathPureProvider) instruction(e irRustEmitter,i IRInstr)(string,b
         // normalization, perform signed Go int additions in source order,
         // and round a denormal only at the final floating multiply.
         expression=fmt.Sprintf("{ let mut __rg_bits = (%s).to_bits(); let mut __rg_exp = %s; let __rg_abs = __rg_bits & %s; if __rg_abs == 0 || __rg_abs >= %s { f64::from_bits(__rg_bits) } else { if __rg_abs < 0x0010000000000000u64 { __rg_bits = (f64::from_bits(__rg_bits) * 4503599627370496.0f64).to_bits(); __rg_exp = __rg_exp.wrapping_add(-52i64); } __rg_exp = __rg_exp.wrapping_add((((__rg_bits >> 52) & 0x7ffu64) as i64) - 1023i64); if __rg_exp < -1075i64 { f64::from_bits(__rg_bits & %s) } else if __rg_exp > 1023i64 { f64::from_bits((__rg_bits & %s) | %s) } else { let __rg_subnormal = __rg_exp < -1022i64; if __rg_subnormal { __rg_exp = __rg_exp.wrapping_add(53i64); } let __rg_value = f64::from_bits((__rg_bits & !0x7ff0000000000000u64) | (((__rg_exp + 1023i64) as u64) << 52)); if __rg_subnormal { (1.0f64 / 9007199254740992.0f64) * __rg_value } else { __rg_value } } } }",args[0],args[1],magnitude,inf,sign,sign,inf)
+    case "Log2":
+        // The selected Go Log2 wrapper enters log2, then Frexp and the
+        // pinned amd64 archLog for its normalized fraction. Preserve the
+        // source order of every binary64 operation (no fused multiply-add),
+        // and the assembly CMPNLT threshold including equality.
+        expression=fmt.Sprintf("{ let mut __rg_bits = (%s).to_bits(); let __rg_abs = __rg_bits & 0x7fffffffffffffffu64; if __rg_abs == 0 { f64::NEG_INFINITY } else if (__rg_bits >> 63) != 0 { f64::from_bits(0x7ff8000000000001u64) } else if __rg_bits >= 0x7ff0000000000000u64 { f64::from_bits(if __rg_bits == 0x7ff0000000000000u64 { __rg_bits } else { __rg_bits | 0x0008000000000000u64 }) } else { let mut __rg_adjust = 0i64; if __rg_bits < 0x0010000000000000u64 { __rg_bits = (f64::from_bits(__rg_bits) * 4503599627370496.0f64).to_bits(); __rg_adjust = -52i64; } let __rg_exp = ((__rg_bits >> 52) as i64) - 1022i64 + __rg_adjust; let __rg_frac = f64::from_bits((__rg_bits & 0x000fffffffffffffu64) | 0x3fe0000000000000u64); if __rg_frac == 0.5f64 { (__rg_exp - 1i64) as f64 } else { let (__rg_k, __rg_f1) = if __rg_frac <= f64::from_bits(0x3fe6a09e667f3bcdu64) { (-1.0f64, __rg_frac * 2.0f64) } else { (0.0f64, __rg_frac) }; let __rg_f = __rg_f1 - 1.0f64; let __rg_s = __rg_f / (2.0f64 + __rg_f); let __rg_s2 = __rg_s * __rg_s; let __rg_s4 = __rg_s2 * __rg_s2; let __rg_t1 = __rg_s2 * (f64::from_bits(0x3fe5555555555593u64) + __rg_s4 * (f64::from_bits(0x3fd2492494229359u64) + __rg_s4 * (f64::from_bits(0x3fc7466496cb03deu64) + __rg_s4 * f64::from_bits(0x3fc2f112df3e5244u64)))); let __rg_t2 = __rg_s4 * (f64::from_bits(0x3fd999999997fa04u64) + __rg_s4 * (f64::from_bits(0x3fcc71c51d8e78afu64) + __rg_s4 * f64::from_bits(0x3fc39a09d078c69fu64))); let __rg_r = __rg_t1 + __rg_t2; let __rg_hfsq = (0.5f64 * __rg_f) * __rg_f; let __rg_log = __rg_k * f64::from_bits(0x3fe62e42fee00000u64) - ((__rg_hfsq - (__rg_s * (__rg_hfsq + __rg_r) + __rg_k * f64::from_bits(0x3dea39ef35793c76u64))) - __rg_f); (__rg_log * f64::from_bits(0x3ff71547652b82feu64)) + (__rg_exp as f64) } } }",args[0])
     case "Logb","Ilogb":
         // The binary exponent is exact from the IEEE magnitude. A
         // nonzero subnormal with top bit k has exponent k-1074.

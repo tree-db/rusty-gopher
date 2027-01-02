@@ -75,6 +75,7 @@ type preparedTypedIRStock struct {
     mathPure *typedIRMathPureProvider
     bytesProvider *typedIRBytesProvider
     stringIndex *typedIRStringIndexProvider
+    pathJoin *typedIRPathJoinProvider
     stringBuilder *typedIRLocalStringBuilder
     scanner *typedIRLocalScanner
     varints *typedIRVarintProvider
@@ -198,6 +199,8 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     if err:=q.prepareNativeStringReader(b);err!=nil{return nil,err}
     s.stringIndex,startupErr=prepareTypedIRStringIndexProvider(q,b,discovery)
     if startupErr!=nil{return nil,startupErr}
+    s.pathJoin,startupErr=prepareTypedIRPathJoinProvider(q,b)
+    if startupErr!=nil{return nil,startupErr}
     s.stringBuilder,startupErr=prepareTypedIRLocalStringBuilder(s)
     if startupErr!=nil{return nil,startupErr}
     s.scanner,startupErr=prepareTypedIRLocalScanner(s)
@@ -320,6 +323,10 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
                     if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                 }
                 if s.scanner!=nil&&i.Symbol!=0&&int(i.Symbol)<len(p.Symbols)&&s.scanner.matches(p.Symbols[i.Symbol].Object){
+                    if err=s.checkExternalInstance(i);err!=nil{return nil,err}
+                    if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
+                }
+                if s.pathJoin!=nil&&s.pathJoin.matchesSymbol(i.Symbol){
                     if err=s.checkExternalInstance(i);err!=nil{return nil,err}
                     if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                 }
@@ -465,6 +472,9 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     }
     if s.scanner!=nil&&i.Symbol!=0&&int(i.Symbol)<len(e.p.Symbols)&&s.scanner.matches(e.p.Symbols[i.Symbol].Object){
         code,err:=s.scanner.instruction(e,i);return code,true,err
+    }
+    if s.pathJoin!=nil{
+        if code,handled,err:=s.pathJoin.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
     if s.stringIndex!=nil{
         if code,handled,err:=s.stringIndex.instruction(e,i);handled||err!=nil{return code,handled,err}
@@ -616,6 +626,7 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
     }
     if s.stringBuilder!=nil{if err:=s.stringBuilder.recheckStartup();err!=nil{return err}}
     if s.scanner!=nil{if err:=s.scanner.recheckStartup();err!=nil{return err}}
+    if s.pathJoin!=nil{if err:=s.pathJoin.revalidate();err!=nil{return err}}
     if s.stringIndex!=nil{
         if err:=s.stringIndex.revalidate();err!=nil{return err}
         if s.stringIndex.equalFold!=nil||s.stringIndex.toLower!=nil{
