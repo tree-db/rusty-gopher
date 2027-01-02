@@ -1,0 +1,32 @@
+package main
+func show(tag string, ids [][]byte) {
+ println(tag,len(ids))
+ for i,id:=range ids {
+  first,last:=-1,-1
+  if len(id)!=0 { first=int(id[0]);last=int(id[len(id)-1]) }
+  println("id",i,len(id),first,last)
+ }
+}
+func main(){
+ raw:=[][]byte{{0xff},{'a'},{'a',0},{0},{'a'},{},{0xff,0},{0xff}}
+ show("raw-before",raw)
+ a:=NewSortedDocIDSet(raw)
+ show("set-a",a.IDs)
+ show("raw-after",raw)
+ raw[0]=[]byte{'z'}
+ show("raw-reassign",raw)
+ show("set-a-after",a.IDs)
+ b:=NewSortedDocIDSet([][]byte{{'a',0},{0xff},{'b'},{0}})
+ c:=NewSortedDocIDSet([][]byte{{'a',0},{0xff},{0xff,0}})
+ show("set-b",b.IDs)
+ show("set-c",c.IDs)
+ show("and-2",IntersectSortedDocIDSets(a,b).IDs)
+ show("and-3",IntersectSortedDocIDSets(a,b,c).IDs)
+ show("or-3",UnionSortedDocIDSets(a,b,c).IDs)
+ show("no-set-and",IntersectSortedDocIDSets().IDs)
+ show("no-set-or",UnionSortedDocIDSets().IDs)
+ empty:=NewSortedDocIDSet(nil)
+ show("empty-and",IntersectSortedDocIDSets(a,empty,b).IDs)
+ show("empty-or",UnionSortedDocIDSets(empty,a).IDs)
+ println("lengths",a.Len(),b.Len(),c.Len(),empty.Len())
+}

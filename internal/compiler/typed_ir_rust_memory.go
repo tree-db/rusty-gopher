@@ -755,6 +755,7 @@ func (e irRustEmitter) memoryAppend(i IRInstr) (string, bool, error) {
 	classes:=e.p.Compiler.heapClasses
 	defaultGlobal:=classes==""
 	freshInterfaceSpread:=false
+	makeLocalScannedSpread:=false
 	var noGrowth *typedIRCheckedNoGrowthAppendProof
 	pointerFieldGrowth:=false
 	if defaultGlobal{
@@ -762,6 +763,7 @@ func (e irRustEmitter) memoryAppend(i IRInstr) (string, bool, error) {
 		if noGrowth==nil{classes=e.defaultGlobalSelfAppendClasses(i)}
 		if noGrowth==nil&&classes==""&&i.Spread{classes=e.defaultLocalSpreadAppendClasses(i)}
 		if noGrowth==nil&&classes==""&&i.Spread{classes=e.defaultFreshInterfaceSpreadClasses(i);freshInterfaceSpread=classes!=""}
+		if noGrowth==nil&&classes==""&&i.Spread{classes=e.defaultMakeLocalScannedSpreadClasses(i);makeLocalScannedSpread=classes!=""}
 		if noGrowth==nil&&classes==""&&!i.Spread{
 			classes=e.defaultPointerFieldAppendClasses(i)
 			pointerFieldGrowth=classes!=""
@@ -774,7 +776,7 @@ func (e irRustEmitter) memoryAppend(i IRInstr) (string, bool, error) {
 	if !ok {
 		return "", true, fmt.Errorf("typed memory: append element target layout is unresolved")
 	}
-	if defaultGlobal&&noGrowth==nil&&(layout.Width<=0||(layout.Scan&&!freshInterfaceSpread&&!pointerFieldGrowth)||e.p.GoSizes==nil||e.p.GoSizes.Sizeof(e.p.Types[x.Elem].Go)!=layout.Width){
+	if defaultGlobal&&noGrowth==nil&&(layout.Width<=0||(layout.Scan&&!freshInterfaceSpread&&!pointerFieldGrowth&&!makeLocalScannedSpread)||e.p.GoSizes==nil||e.p.GoSizes.Sizeof(e.p.Types[x.Elem].Go)!=layout.Width){
 		return "", true, fmt.Errorf("typed memory: append needs the authenticated Go target heap-growth profile")
 	}
 	grow := "|_, _| panic!(\"checked ordinary no-growth append proof reached growth\")"

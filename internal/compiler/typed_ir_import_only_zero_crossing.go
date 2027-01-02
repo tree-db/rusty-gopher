@@ -132,6 +132,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     // The canonical strings.Index provider belongs only to ordinary
     // direct commands. An inactive descriptor has no capsule role.
     if s.stringIndex!=nil{return nil,fmt.Errorf("actual strings.Index provider is outside dependency capsule scope")}
+    if s.pathJoin!=nil{return nil,fmt.Errorf("actual lexical path.Join provider is outside dependency capsule scope")}
     if s.stringBuilder!=nil{return nil,fmt.Errorf("actual local strings.Builder provider is outside dependency capsule scope")}
     if s.scanner!=nil{return nil,fmt.Errorf("actual finite local Scanner provider is outside dependency capsule scope")}
     // Global WaitGroup is ordinary worker ownership only. The new
@@ -188,7 +189,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     // These are actual identity/analysis fields, not further providers.
     knownStock:=map[string]bool{"program":true,"owner":true,"bindings":true,"profile":true,
         "ioStartup":true,"runtimeTarget":true,"errorWrapping":true,"noopStartup":true,"iterStartup":true,
-        "pushIter":true,"sorts":true,"sortInts":true,"order":true,"bits":true,"mathPure":true,"bytesProvider":true,"stringIndex":true,"stringBuilder":true,"scanner":true,"varints":true,
+        "pushIter":true,"sorts":true,"sortInts":true,"order":true,"bits":true,"mathPure":true,"bytesProvider":true,"stringIndex":true,"pathJoin":true,"stringBuilder":true,"scanner":true,"varints":true,
         "slices":true,"endianUsed":true,"randUsed":true,"atomics":true,"utf8":true,"processExit":true,"flagBool":true,"waitGroup":true,"syncStartup":true}
     stockType:=reflect.TypeOf(*s)
     if stockType.NumField()!=len(knownStock){return nil,fmt.Errorf("unclassified prepared stock provider component")}
