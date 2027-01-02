@@ -1,0 +1,32 @@
+package main
+
+import "github.com/tidwall/match"
+
+func main() {
+ cases := []struct{str, pat string; want bool}{
+  {"", "", true}, {"", "*", true}, {"", "?", false},
+  {"abc", "abc", true}, {"abc", "abd", false}, {"a", "a*", true},
+  {"abc", "a?c", true}, {"ac", "a?c", false}, {"abcd", "a?c", false},
+  {"hello", "*lo", true}, {"hello", "*ll", false}, {"hello", "he**o", true},
+  {"a*b", `a\*b`, true}, {"a?b", `a\?b`, true}, {"a\\b", `a\\b`, true},
+  {"世界", "?界", true}, {"世界", "?", false}, {"🙂", "?", true},
+  {"a世界", "a*界", true}, {"a世界", "a*海", false},
+  {"foo:bar:baz", "foo:*:baz", true}, {"foo:bar:bat", "foo:*:baz", false},
+  {"a界b", "a?b", true}, {"a界b", "a*b", true},
+ }
+ for i,c := range cases {
+  got := match.Match(c.str,c.pat)
+  limited, stopped := match.MatchLimit(c.str,c.pat,100)
+  println("match",i,got,limited,stopped,got==c.want && limited==c.want && !stopped)
+ }
+ ranges := []struct{pat,lo,hi string; pattern bool}{
+  {"", "", "", false}, {"*", "", "", true}, {"abc", "abc", "abc", false},
+  {"a*", "a", "b", true}, {"ab?", "ab\x00", "ab\U0010ffff", true},
+  {"世界*", "世界", "世畍", true}, {"?x", "\x00x", "\U0010ffffx", true},
+ }
+ for i,c := range ranges {
+  lo,hi := match.Allowable(c.pat)
+  pat := match.IsPattern(c.pat)
+  println("range",i,len(lo),len(hi),pat,lo==c.lo && hi==c.hi && pat==c.pattern)
+ }
+}

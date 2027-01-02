@@ -1,0 +1,255 @@
+{
+  "archive": {
+    "bytes": 152873,
+    "dirs": 15,
+    "git": "78b716ea944748cfd3a342ffea096a7ca88c66df",
+    "regular": 53,
+    "sha256": "cd82b81d11ff38f2536e47b06eab0f5bd3aca3dccf538c4a568bbc7b580f03a7"
+  },
+  "base": "1adbb3178434d6d05485ff7b0756243b71a21ae0",
+  "candidate": "d7a69dd7872df00c245c0ec02cf81af3ed96d7ad",
+  "linked": [
+    {
+      "binarySHA256": "704e1f7011d405cf5fae15a718e3cf95f5b639601415cd19b96280d90863a074",
+      "counterpartSHA": {
+        "cmd/probe/main.go": "74bec32abe85d334da569294cba2ef94d90b5cc731532b393009b07bd08f1be0",
+        "match.go": "e78d7ea83eded79736aa6fcda054804df705ff434de459aa54b6780beaf9cb70"
+      },
+      "depBytes": 1418,
+      "depPaths": [
+        "src/go/cmd/probe/main.rs",
+        "src/go/match.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_native_utf8_string.rs",
+        "src/go_string_range.rs",
+        "src/ir_pkg_1_g_match.rs",
+        "src/ir_pkg_2_g_main.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "depSHA256": "05b433bc26864f6aa84c1a9c5257c6768742d9233974e0b8ae69692011e93e08",
+      "goRuntime": false,
+      "layout": "default",
+      "profile": "debug",
+      "rows": 31,
+      "status": 0,
+      "stderr": [
+        882,
+        "d73070e396224ed51c43d888aaa1de9e13e91e3e28e5b3a4a5080a3f3de5e1f6"
+      ],
+      "stdout": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ]
+    },
+    {
+      "binarySHA256": "8623b5b38e0d7c3d8ba0e83e4f81beb6c94add9e8c5087f10f71cde2b2f32a3d",
+      "counterpartSHA": {
+        "cmd/probe/main.go": "74bec32abe85d334da569294cba2ef94d90b5cc731532b393009b07bd08f1be0",
+        "match.go": "e78d7ea83eded79736aa6fcda054804df705ff434de459aa54b6780beaf9cb70"
+      },
+      "depBytes": 1422,
+      "depPaths": [
+        "src/go/cmd/probe/main.rs",
+        "src/go/match.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_native_utf8_string.rs",
+        "src/go_string_range.rs",
+        "src/ir_pkg_1_g_match.rs",
+        "src/ir_pkg_2_g_main.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "depSHA256": "d9dc6db1732ed7b8ac707a73b5e40defa807be1991f62ed53305c67d4e3866fe",
+      "goRuntime": false,
+      "layout": "default",
+      "profile": "release",
+      "rows": 31,
+      "status": 0,
+      "stderr": [
+        882,
+        "d73070e396224ed51c43d888aaa1de9e13e91e3e28e5b3a4a5080a3f3de5e1f6"
+      ],
+      "stdout": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ]
+    },
+    {
+      "binarySHA256": "7c4109fb5126053f326ac19b1eb99adddfe3ee9528d98e7651d41c07ba1348ee",
+      "counterpartSHA": {
+        "cmd/probe/main.go": "3d23aa4e9e7fa0a77d6e61f112d641169f5fd440230fe2bc316066039b6f58c9",
+        "match.go": "6e72ac106b64c12eecafeed1898418c3129eaea2e0d2072b247bcc99af0cf6b0"
+      },
+      "depBytes": 1415,
+      "depPaths": [
+        "src/go/cmd/probe/main.rs",
+        "src/go/match.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_native_utf8_string.rs",
+        "src/go_string_range.rs",
+        "src/main.rs",
+        "src/match_.rs",
+        "src/probe.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "depSHA256": "2cb29762016fb160354e189e98f6bb4f21edd7b9b977fa83ad1e5da07c0fc74f",
+      "goRuntime": false,
+      "layout": "readable",
+      "profile": "debug",
+      "rows": 31,
+      "status": 0,
+      "stderr": [
+        882,
+        "d73070e396224ed51c43d888aaa1de9e13e91e3e28e5b3a4a5080a3f3de5e1f6"
+      ],
+      "stdout": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ]
+    },
+    {
+      "binarySHA256": "732e27563ef8dd7a77f9280200032b5e0d45fd1bdadd223fcbb11df875a98ff6",
+      "counterpartSHA": {
+        "cmd/probe/main.go": "3d23aa4e9e7fa0a77d6e61f112d641169f5fd440230fe2bc316066039b6f58c9",
+        "match.go": "6e72ac106b64c12eecafeed1898418c3129eaea2e0d2072b247bcc99af0cf6b0"
+      },
+      "depBytes": 1419,
+      "depPaths": [
+        "src/go/cmd/probe/main.rs",
+        "src/go/match.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_native_utf8_string.rs",
+        "src/go_string_range.rs",
+        "src/main.rs",
+        "src/match_.rs",
+        "src/probe.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "depSHA256": "7a47aee13a888c9ab14d2e149c86413e8a57e6619cc3cdbe9ed49d3502d2967e",
+      "goRuntime": false,
+      "layout": "readable",
+      "profile": "release",
+      "rows": 31,
+      "status": 0,
+      "stderr": [
+        882,
+        "d73070e396224ed51c43d888aaa1de9e13e91e3e28e5b3a4a5080a3f3de5e1f6"
+      ],
+      "stdout": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ]
+    }
+  ],
+  "native": {
+    "binary": [
+      1836025,
+      "3652cab29321740fcf1deba6cd9b2399760ffb16972d49c5616682659eb8dda0"
+    ],
+    "frozen": true,
+    "predicted_match": true,
+    "status": 0,
+    "stderr": [
+      882,
+      "d73070e396224ed51c43d888aaa1de9e13e91e3e28e5b3a4a5080a3f3de5e1f6"
+    ],
+    "stdout": [
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ]
+  },
+  "scope": "Whole unmodified third-party tidwall/match v1.1.1, ordinary valid finite driver only; measured historical exact native Go and four retained Go-free linked Rust modes. No general coverage or performance claim.",
+  "source": {
+    "default": {
+      "files": 22,
+      "private_local_byte_append_markers": {
+        "encode_helper": 1,
+        "encode_rune": 1,
+        "last_bytes": 1,
+        "last_bytes_helper": 1,
+        "private_growth": 6
+      },
+      "roles": {
+        "cmd/probe/main.go": "src/go/cmd/probe/main.rs",
+        "match.go": "src/go/match.rs"
+      },
+      "rust_files": 16
+    },
+    "readable": {
+      "files": 22,
+      "private_local_byte_append_markers": {
+        "encode_helper": 1,
+        "encode_rune": 1,
+        "last_bytes": 1,
+        "last_bytes_helper": 1,
+        "private_growth": 6
+      },
+      "roles": {
+        "cmd/probe/main.go": "src/go/cmd/probe/main.rs",
+        "match.go": "src/go/match.rs"
+      },
+      "rust_files": 16
+    }
+  },
+  "tree": "d9a963554307d556d820720ec6d494e67ef725da",
+  "upstream": {
+    "commit": "4c9fc61b493b7aa0a3d347e9190aa78c5bec09cf",
+    "driver": "authored cmd/probe/main.go",
+    "production": "match.go",
+    "repo": "tidwall/match",
+    "sourcePins": {
+      "LICENSE": [
+        1077,
+        "be83ad53208d03a9fe08c7fac231cabf79422989ef5706bff217bd35104ebf07",
+        "58f5819a4380fea7a84a9ebdecffc5c68b0a41eb"
+      ],
+      "cmd/probe/main.go": [
+        1366,
+        "5def9e7e5443374655cd1222953cb35cfdc52fd9e7773128085d1c08e5b6da00",
+        "c83254fefd532136a8050fe17fb9282e8bc8047f"
+      ],
+      "go.mod": [
+        41,
+        "02364e515327d9988d1f6bd37af9c584f8b98d3b4f43f9e1f18e26d76aec0f44",
+        "df19b5f773b63efff62b6a7de30901cfbb23ac10"
+      ],
+      "match.go": [
+        5500,
+        "3e3006ae4a50368befa0be55d6c738815c65de7bd96a480f10409e8575dec9e1",
+        "11da28f1b9832a7af49d75d4bc34ee5975a98c8e"
+      ]
+    },
+    "tag": "v1.1.1",
+    "tree": "61d69ffa894ad65167a93eaea97ef32d0a8613e3",
+    "treeDBDependencyCommit": "271a2df0081ca24627910726c9178ebed79cafbf"
+  }
+}
