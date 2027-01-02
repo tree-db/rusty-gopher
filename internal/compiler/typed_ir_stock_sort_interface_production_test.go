@@ -42,3 +42,15 @@ func TestTypedIRStockSortInterfaceActualSource(t *testing.T){
   })
  }
 }
+
+// Durable ordinary production parity of the already measured callback
+// trace. Native streams are the oracle; the existing harness compares
+// complete stdout/stderr and exit status for each Rust debug/release.
+func TestTypedIRStockSortInterfaceOrdinaryProductionParity(t *testing.T){
+ for _,readable:=range []bool{false,true}{
+  name:="default";if readable{name="readable"}
+  t.Run(name,func(t *testing.T){
+   typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t,"example.invalid/ordinary-stock-sort-interface",typedIRStockSortInterfaceParityProgram,nil,1638,"",nil,false,nil,"",readable)
+  })
+ }
+}
