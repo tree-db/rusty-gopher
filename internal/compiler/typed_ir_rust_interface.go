@@ -252,6 +252,7 @@ func (e *irRustEmitter) interfaceKeyValidation(t types.Type,ref string,depth int
 func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source string,directComplexFmt ...bool)(string,error){
     if len(directComplexFmt)>1{return "",fmt.Errorf("unexpected complex fmt box receipt")}
     formatComplex:=len(directComplexFmt)==1&&directComplexFmt[0]
+    if e.complexDefaultBox&&!formatComplex{return "",fmt.Errorf("missing exact ordinary complex default box receipt")}
     if plan.Nil{return "crate::go_interface::InterfaceValue::nil()",nil}
     if plan.ReuseDynamic{return "("+source+").rebox_interface()",nil}
     d:=plan.Dynamic;if d==nil{return "",fmt.Errorf("missing checked concrete dynamic type")}
@@ -344,6 +345,9 @@ func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source 
                 if !e.complexScalars||!typedIRPredeclaredComplex(d.Go){return "",fmt.Errorf("missing actual direct ordinary complex fmt scalar box")}
                 atom:="Complex64";if b.Kind()==types.Complex128{atom="Complex128"}
                 out+=".scalar_atom(|value| crate::go_interface::ScalarAtom::"+atom+"(value.re,value.im))"
+                if e.complexDefaultBox{
+                    out+=".default_format(false, |value| crate::go_fmt_scalar::aggregate_scalar(crate::go_interface::ScalarAtom::"+atom+"(value.re,value.im), crate::go_fmt_scalar::Spec::default_value()).expect(\"checked ordinary complex default scalar\"))"
+                }
             }
         }
     }
@@ -400,6 +404,7 @@ func (e *irRustEmitter) interfaceInstruction(i IRInstr)(string,bool,error){
         plan,err:=q.Box(src,e.p.Types[i.Type].Go);if err!=nil{return "",true,err}
         boxEmitter:=*e
         boxEmitter.compoundChannelBox=false
+        boxEmitter.complexDefaultBox=e.complexPlainFmtBoxes[e.fn][i.Results[0]]
         if r:=e.regionProof;r!=nil&&r.p==e.p&&e.sharedPointers==nil&&
             (r.owns(e.fn)||r.at(e.fn,e.block,e.instructionIndex,i))&&typedIRRegionCompoundChannelInterfaceEffect(e.p,e.fn,i){
             boxEmitter.compoundChannelBox=true
