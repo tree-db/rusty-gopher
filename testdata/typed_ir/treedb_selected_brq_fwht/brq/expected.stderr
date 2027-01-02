@@ -1,0 +1,30 @@
+single 0 0
+min 0 0 0
+single 1 15
+min 1 0 0
+batch 1 true 26 15 25 26
+sentinel 1 999
+single 7 205
+min 7 6 164
+batch 7 true 220 205 161 220
+sentinel 7 999
+single 8 239
+min 8 7 205
+batch 8 true 243 239 172 243
+sentinel 8 999
+single 9 268
+min 9 8 239
+batch 9 true 293 268 204 293
+sentinel 9 999
+single 16 493
+min 16 15 482
+batch 16 true 544 493 400 544
+sentinel 16 999
+single 17 515
+min 17 16 493
+batch 17 true 588 515 440 588
+sentinel 17 999
+single 33 1031
+min 33 32 1001
+batch 33 true 1201 1031 943 1201
+sentinel 33 999

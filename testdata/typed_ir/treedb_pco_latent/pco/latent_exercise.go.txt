@@ -1,0 +1,51 @@
+package pco
+
+import "math"
+
+func Exercise() {
+ i32:=[]int32{-2147483648,-123,-1,0,1,42,2147483647}
+ a32:=make([]uint32,len(i32)+1)
+ b32:=make([]int32,len(i32)+1)
+ a32[len(i32)]=99
+ b32[len(i32)]=-99
+ int32sToLatents(a32,i32)
+ latentsToInt32s(b32,a32[:len(i32)])
+ for j,v:=range i32 { println("i32",j,v,a32[j],b32[j],a32[j]==int32ToLatent(v),latentToInt32(a32[j])==v) }
+ println("i32-tail",a32[len(i32)],b32[len(i32)])
+ i64:=[]int64{-9223372036854775808,-123456789,-1,0,1,42,9223372036854775807}
+ a64:=make([]uint64,len(i64)+1)
+ b64:=make([]int64,len(i64)+1)
+ a64[len(i64)]=99
+ b64[len(i64)]=-99
+ int64sToLatents(a64,i64)
+ latentsToInt64s(b64,a64[:len(i64)])
+ for j,v:=range i64 { println("i64",j,v,a64[j],b64[j],a64[j]==int64ToLatent(v),latentToInt64(a64[j])==v) }
+ println("i64-tail",a64[len(i64)],b64[len(i64)])
+ f32:=[]float32{-12.5,-1.25,math.Float32frombits(0x80000000),0,0.125,42.5}
+ c32:=make([]uint32,len(f32)+1)
+ d32:=make([]float32,len(f32)+1)
+ c32[len(f32)]=99
+ d32[len(f32)]=1.5
+ float32sToLatents(c32,f32)
+ latentsToFloat32s(d32,c32[:len(f32)])
+ for j,v:=range f32 { println("f32",j,math.Float32bits(v),c32[j],math.Float32bits(d32[j]),c32[j]==float32ToLatent(v),math.Float32bits(latentToFloat32(c32[j]))==math.Float32bits(v)) }
+ println("f32-tail",c32[len(f32)],math.Float32bits(d32[len(f32)]))
+ f64:=[]float64{-12.5,-1.25,math.Float64frombits(0x8000000000000000),0,0.125,42.5}
+ c64:=make([]uint64,len(f64)+1)
+ d64:=make([]float64,len(f64)+1)
+ c64[len(f64)]=99
+ d64[len(f64)]=1.5
+ float64sToLatents(c64,f64)
+ latentsToFloat64s(d64,c64[:len(f64)])
+ for j,v:=range f64 { println("f64",j,math.Float64bits(v),c64[j],math.Float64bits(d64[j]),c64[j]==float64ToLatent(v),math.Float64bits(latentToFloat64(c64[j]))==math.Float64bits(v)) }
+ println("f64-tail",c64[len(f64)],math.Float64bits(d64[len(f64)]))
+ int32sToLatents(a32,i32[:0])
+ latentsToInt32s(b32,a32[:0])
+ int64sToLatents(a64,i64[:0])
+ latentsToInt64s(b64,a64[:0])
+ float32sToLatents(c32,f32[:0])
+ latentsToFloat32s(d32,c32[:0])
+ float64sToLatents(c64,f64[:0])
+ latentsToFloat64s(d64,c64[:0])
+ println("empty",a32[0],a64[0],c32[0],c64[0])
+}

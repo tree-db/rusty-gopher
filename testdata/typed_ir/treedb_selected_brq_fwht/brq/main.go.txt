@@ -1,0 +1,34 @@
+package main
+
+func main() {
+    for _, n := range []int{0, 1, 7, 8, 9, 16, 17, 33} {
+        code := make([]byte, n)
+        q1 := make([]byte, n)
+        q2 := make([]byte, n)
+        q4 := make([]byte, n)
+        q8 := make([]byte, n)
+        codes := make([]byte, 3*n)
+        for i := 0; i < n; i++ {
+            code[i] = byte(17*i + 5)
+            q1[i] = byte(31*i + 3)
+            q2[i] = byte(13*i + 11)
+            q4[i] = byte(23*i + 9)
+            q8[i] = byte(7*i + 19)
+            codes[i] = code[i]
+            codes[n+i] = byte(255 - code[i])
+            codes[2*n+i] = byte(41*i + 7)
+        }
+        println("single", n, brqBitProduct4PlaneGeneric(code, q1, q2, q4, q8))
+        shorter := n
+        if shorter > 0 { shorter-- }
+        println("min", n, brqBitProduct4PlaneMinLen(code, q1, q2, q4, q8[:shorter]), brqBitProduct4PlaneGeneric(code, q1, q2, q4, q8[:shorter]))
+        if n > 0 {
+            ids := []uint32{2, 0, 1, 2}
+            dst := []uint32{0, 0, 0, 0, 999}
+            ok := brqScoreBatch4PlaneIndexedShapeOK(codes, q1, q2, q4, q8, ids, n, len(ids))
+            brqScoreBatch4PlaneIndexedGeneric(dst, codes, q1, q2, q4, q8, ids, n)
+            println("batch", n, ok, dst[0], dst[1], dst[2], dst[3])
+            println("sentinel", n, dst[4])
+        }
+    }
+}

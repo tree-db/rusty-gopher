@@ -1,0 +1,158 @@
+package main
+
+import ("encoding/binary"; "math/bits")
+
+const (
+	// pforChunkSize is the fixed element count per Uint32PFOR chunk (except
+	// for the final tail chunk when rows % pforChunkSize != 0).
+	pforChunkSize = 1024
+
+	uint32PFORVersion   = 1
+	uint32PFORVersionV2 = 2
+	// uint32PFORHeaderBytes is version (1B) + cardinality (4B LE).
+	uint32PFORHeaderBytes = 5
+	// uint32PFORChunkBaseHeaderBytes is b (1B) + maxBW (1B).
+	uint32PFORChunkBaseHeaderBytes = 2
+	// uint32PFORPatchHeaderBytes is patchCount (2B LE), present only when b < maxBW.
+	uint32PFORPatchHeaderBytes = 2
+	// uint32PFORPatchIndexBytes is idx (2B LE), sufficient for pforChunkSize <= 65536.
+	uint32PFORPatchIndexBytes = 2
+	// uint32PFORMaxBytesPerElem strictly bounds packed+patch bytes per element
+	// for any valid 0 <= b <= maxBW <= 32:
+	//   for k = ceil((maxBW-b)/8) in {1..4}, b <= 39-8k, so
+	//   ceil(n*b/8) + n*(2+k) <= n*4 + n*3 = 7*n (worst case b=31, maxBW=32).
+	uint32PFORMaxBytesPerElem = 7
+
+	// Uint32PFOR v2 per-chunk modes:
+	//   0 = Const:      [0x00][val: uvarint]
+	//   1 = FOR-PFOR:   [0x01][b: 1B][maxBW: 1B][base: uvarint][if b<maxBW: patchCount 2B LE][packedLowBits][patches]
+	//   2 = RLE:        [0x02][base: uvarint][runCount: uvarint][deltas: uvarint*runCount][lengths: uvarint*runCount]
+	//   3 = RLE-Packed: [0x03][runCount: uvarint][lenBW: 1B][runVals FOR-PFOR body][packed (runLen-1) in lenBW bits]
+	uint32PFORv2ModeConst     byte = 0
+	uint32PFORv2ModeFORPFOR   byte = 1
+	uint32PFORv2ModeRLE       byte = 2
+	uint32PFORv2ModeRLEPacked byte = 3
+)
+
+func uvarintLen(u uint64) int {
+	switch {
+	case u < 1<<7:
+		return 1
+	case u < 1<<14:
+		return 2
+	case u < 1<<21:
+		return 3
+	case u < 1<<28:
+		return 4
+	case u < 1<<35:
+		return 5
+	case u < 1<<42:
+		return 6
+	case u < 1<<49:
+		return 7
+	case u < 1<<56:
+		return 8
+	case u < 1<<63:
+		return 9
+	default:
+		return 10
+	}
+}
+
+func selectPFORParamsForBase(chunk []uint32, base uint32) (bestB, maxBW, bestPatchCount, payloadCost int) {
+	chunkLen := len(chunk)
+	var hist [33]int
+	for _, v := range chunk {
+		d := v - base
+		bw := bits.Len32(d)
+		hist[bw]++
+		if bw > maxBW {
+			maxBW = bw
+		}
+	}
+	bestB = maxBW
+	bestPatchCount = 0
+	payloadCost = (chunkLen*maxBW + 7) >> 3
+	patchCount := 0
+	for b := maxBW - 1; b >= 0; b-- {
+		patchCount += hist[b+1]
+		packedLen := (chunkLen*b + 7) >> 3
+		resBytes := (maxBW - b + 7) >> 3
+		cost := uint32PFORPatchHeaderBytes + packedLen + patchCount*(uint32PFORPatchIndexBytes+resBytes)
+		if cost < payloadCost {
+			payloadCost = cost
+			bestB = b
+			bestPatchCount = patchCount
+		}
+	}
+	return bestB, maxBW, bestPatchCount, payloadCost
+}
+
+func fillConstantUint32(dst []uint32, val uint32) {
+	n := len(dst)
+	if n == 0 {
+		return
+	}
+	_ = dst[n-1]
+	i := 0
+	for ; i+3 < n; i += 4 {
+		dst[i] = val
+		dst[i+1] = val
+		dst[i+2] = val
+		dst[i+3] = val
+	}
+	for ; i < n; i++ {
+		dst[i] = val
+	}
+}
+
+func packUint32Bits(dst []byte, values []uint32, b int) []byte {
+	if b == 0 || len(values) == 0 {
+		return dst
+	}
+	packedLen := (len(values)*b + 7) >> 3
+	start := len(dst)
+	if cap(dst)-start < packedLen {
+		grown := make([]byte, start+packedLen, max(start+packedLen, cap(dst)*2))
+		copy(grown, dst)
+		dst = grown
+	} else {
+		dst = dst[:start+packedLen]
+	}
+	out := dst[start : start+packedLen]
+	switch b {
+	case 8:
+		for i, v := range values {
+			out[i] = byte(v)
+		}
+		return dst
+	case 16:
+		for i, v := range values {
+			binary.LittleEndian.PutUint16(out[i*2:], uint16(v))
+		}
+		return dst
+	case 32:
+		for i, v := range values {
+			binary.LittleEndian.PutUint32(out[i*4:], v)
+		}
+		return dst
+	}
+	mask := uint32((uint64(1) << b) - 1)
+	var acc uint64
+	var accBits int
+	pos := 0
+	for _, v := range values {
+		acc |= uint64(v&mask) << accBits
+		accBits += b
+		for accBits >= 8 {
+			out[pos] = byte(acc)
+			pos++
+			acc >>= 8
+			accBits -= 8
+		}
+	}
+	if accBits > 0 {
+		out[pos] = byte(acc)
+	}
+	return dst
+}

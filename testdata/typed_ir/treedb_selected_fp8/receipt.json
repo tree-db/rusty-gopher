@@ -1,0 +1,371 @@
+{
+  "base": "0d31e47eaf9541fb59f0f944faf450c8da1cff15",
+  "candidate": "ba78bfc68a0017573423749f8e7b08518f2b9c78",
+  "compiler_binary": [
+    70218920,
+    "08027c1951c4f8d722ee871fa1f6b6b15667113afef892610063709eae2cd524"
+  ],
+  "golden": [
+    5333,
+    "9bcca7eb987d878d9f174d9b0e5021bbdf0718040fc53a409cde44d5f86e47e1",
+    "6e3dcfa80dc31a7f4e016675413d0bfda0c054a0"
+  ],
+  "golden_provenance": "actual single native execution, not authored bounded bitpacking prediction",
+  "golden_stream": "stderr",
+  "native": {
+    "neutral": {
+      "binary": [
+        1823131,
+        "784f66d42911a4cb4e123c037c0e9b159799c0a83658fa25eadbb250f56e96cc"
+      ],
+      "predicted_match": true,
+      "prediction_scope": "status0/stdout0/286 rows/5333 bytes predicted; actual native bytes retained",
+      "status": 0,
+      "stderr": [
+        5333,
+        "9bcca7eb987d878d9f174d9b0e5021bbdf0718040fc53a409cde44d5f86e47e1"
+      ],
+      "stdout": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ]
+    }
+  },
+  "no_rust": true,
+  "no_sdk_adoption": true,
+  "source": {
+    "neutral": {
+      "default": {
+        "accepted": true,
+        "files": {
+          "Cargo.lock": {
+            "bytes": 91,
+            "git": "b77d76b009489689cd24b0ec342a7a57e4b88507",
+            "mode": 384,
+            "sha256": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771"
+          },
+          "Cargo.toml": {
+            "bytes": 85,
+            "git": "0ea5578467a1b8b6ed110fc2a18e9f0b209389d6",
+            "mode": 384,
+            "sha256": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7"
+          },
+          "LICENSE-Go": {
+            "bytes": 1453,
+            "git": "2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4",
+            "mode": 384,
+            "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
+          },
+          "PATENTS-Go": {
+            "bytes": 1303,
+            "git": "733099041f84fa1e58611ab2e11af51c1f26d1d2",
+            "mode": 384,
+            "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"
+          },
+          "go2rust-manifest.json": {
+            "bytes": 580,
+            "git": "dec5b5f4edd3796ba2284f147aaa99a8b3fa64dc",
+            "mode": 384,
+            "sha256": "53159698f804afd9f49e76738b927fcd8f90eac39762123b4c561a1ebfd8e4ab"
+          },
+          "go2rust-typed-ir.json": {
+            "bytes": 311,
+            "git": "3690e20fc26eb5e69f5918ab1f6b8e9f869f2064",
+            "mode": 384,
+            "sha256": "12b971fde88ebd815356a0b60b81e2070ab616c759589c2e4b445e39a78d7345"
+          },
+          "src/go/fp8_selected.rs": {
+            "bytes": 17529,
+            "git": "7986cf28cab7a7af3f5e0177ce4e177dfad2615e",
+            "mode": 384,
+            "sha256": "043bf6fdd5183d657564bdda049a20635c149bc09f36c0f6ae6258aab1ae89e7"
+          },
+          "src/go/main.rs": {
+            "bytes": 7495,
+            "git": "fdee21c8eab9ed8441aa8d5af1b95121c9ae408a",
+            "mode": 384,
+            "sha256": "3439deb1baa1ef9e1f3c0d4ca8d980d8e7255b4b8130079d67867fb035d04bba"
+          },
+          "src/go_callable.rs": {
+            "bytes": 4908,
+            "git": "eb70fa53d8757686ca6398009ed34cc52bdaedf8",
+            "mode": 384,
+            "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+          },
+          "src/go_exit.rs": {
+            "bytes": 5911,
+            "git": "89a66a6f2fbcab61d2dfe6db320be3f104744859",
+            "mode": 384,
+            "sha256": "807e0c1ece03dd8958a986ba7c8cbb2e0d3b3364ce08e59ffe90a35b35eba732"
+          },
+          "src/go_fmt_scalar.rs": {
+            "bytes": 83176,
+            "git": "c2081c63530a7750d77a5c76e11ac79c1100521b",
+            "mode": 384,
+            "sha256": "e18b8c128ad26abee0445f8388e76dc1acfb46d1a7fa671bb0b295c7e297dac5"
+          },
+          "src/go_interface.rs": {
+            "bytes": 25422,
+            "git": "acbddaf1071fdac4e003f103633031d9da4d4b09",
+            "mode": 384,
+            "sha256": "15c13a4267c3d1f5dfc2bcc5165a677566f132cf6050636cbc1af17a9d1184bc"
+          },
+          "src/go_interface_std.rs": {
+            "bytes": 28270,
+            "git": "daa255b35b7371337b644ce74992dba8f9b913a4",
+            "mode": 384,
+            "sha256": "4425d6ab936b070649395f37d3c0030ee034cec922f222c3ec7e6a165c16ea65"
+          },
+          "src/go_map.rs": {
+            "bytes": 6971,
+            "git": "594a520969a018c4d260cc7a6aff79ee7e2028d9",
+            "mode": 384,
+            "sha256": "1db3049c45580454fc6a5c727bccb1caca6af397428fd1b0c3e5946087be1116"
+          },
+          "src/go_memory.rs": {
+            "bytes": 29410,
+            "git": "9a2453b43cde07f10468294e8a01f75e20b13665",
+            "mode": 384,
+            "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+          },
+          "src/go_memory_types.rs": {
+            "bytes": 0,
+            "git": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+            "mode": 384,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "src/go_string_range.rs": {
+            "bytes": 2044,
+            "git": "83380f1c1cc6dca0a6821cc46171db8ff1691b8a",
+            "mode": 384,
+            "sha256": "b2a6ac01924729dc83eebbc3070b9c4e4d4096f5c60ebd26fe445ebd1bfa86ee"
+          },
+          "src/ir_pkg_1_g_main.rs": {
+            "bytes": 220,
+            "git": "a5bec98b7557e014bd3f11bd28772ac3e8ad74aa",
+            "mode": 384,
+            "sha256": "2f218bbcb9c78e1a2d40efd76ac650e168483332ab894da00d765aeb4d37b583"
+          },
+          "src/main.rs": {
+            "bytes": 421,
+            "git": "8b21cb7f61f0832b5d5ff13651f4567280ad7f7a",
+            "mode": 384,
+            "sha256": "46d604aef4f2d509bbb95956022cba3015c26c0286761cc003751e5560d23639"
+          },
+          "src/typed_ir_runtime.rs": {
+            "bytes": 279,
+            "git": "7ccd6e253adce59533a183473031a220a9bb4129",
+            "mode": 384,
+            "sha256": "0071dc0b22ce381a10a3cba36bc162c88f9ed3b4289132f225e32d5c5c8aa6a1"
+          }
+        },
+        "roles": {
+          "fp8_selected.go": "src/go/fp8_selected.rs",
+          "main.go": "src/go/main.rs"
+        },
+        "rust_files": 14,
+        "status": 0,
+        "stderr": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        "stdout": [
+          45,
+          "5e1e3446c00131c179d006d630d3fdb6ac53e780aadddd6111cee70cc452444a"
+        ],
+        "typed_ir": {
+          "backend": "typed-ir",
+          "blocks": 83,
+          "closure_bodies": 0,
+          "concrete_instances": 3,
+          "declared_functions": 3,
+          "files": 2,
+          "functions": 3,
+          "legacy_fallback": false,
+          "operations": 391,
+          "original_test_roots": 0,
+          "package_initializers": 0,
+          "packages": 1,
+          "schema": "go2rust-typed-ir/v1"
+        }
+      },
+      "readable": {
+        "accepted": true,
+        "files": {
+          "Cargo.lock": {
+            "bytes": 91,
+            "git": "b77d76b009489689cd24b0ec342a7a57e4b88507",
+            "mode": 384,
+            "sha256": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771"
+          },
+          "Cargo.toml": {
+            "bytes": 85,
+            "git": "0ea5578467a1b8b6ed110fc2a18e9f0b209389d6",
+            "mode": 384,
+            "sha256": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7"
+          },
+          "LICENSE-Go": {
+            "bytes": 1453,
+            "git": "2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4",
+            "mode": 384,
+            "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
+          },
+          "PATENTS-Go": {
+            "bytes": 1303,
+            "git": "733099041f84fa1e58611ab2e11af51c1f26d1d2",
+            "mode": 384,
+            "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"
+          },
+          "go2rust-manifest.json": {
+            "bytes": 580,
+            "git": "dec5b5f4edd3796ba2284f147aaa99a8b3fa64dc",
+            "mode": 384,
+            "sha256": "53159698f804afd9f49e76738b927fcd8f90eac39762123b4c561a1ebfd8e4ab"
+          },
+          "go2rust-typed-ir.json": {
+            "bytes": 311,
+            "git": "3690e20fc26eb5e69f5918ab1f6b8e9f869f2064",
+            "mode": 384,
+            "sha256": "12b971fde88ebd815356a0b60b81e2070ab616c759589c2e4b445e39a78d7345"
+          },
+          "src/go/fp8_selected.rs": {
+            "bytes": 16707,
+            "git": "2f66d3ae8ab325367a8bd9a7e06d0d03ca6bd292",
+            "mode": 384,
+            "sha256": "74e1fdfab4d0b56b40edf908b42972071c9050911eddc9e0aa169eca966b06af"
+          },
+          "src/go/main.rs": {
+            "bytes": 7320,
+            "git": "b1d30b25974ef6a6f433bd989a17fec8c1ad37e6",
+            "mode": 384,
+            "sha256": "bc20a5b7679caf8835397ef129f8d93c8ffc84a2f9a8541a36813ef138d46deb"
+          },
+          "src/go_callable.rs": {
+            "bytes": 4908,
+            "git": "eb70fa53d8757686ca6398009ed34cc52bdaedf8",
+            "mode": 384,
+            "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+          },
+          "src/go_exit.rs": {
+            "bytes": 5911,
+            "git": "89a66a6f2fbcab61d2dfe6db320be3f104744859",
+            "mode": 384,
+            "sha256": "807e0c1ece03dd8958a986ba7c8cbb2e0d3b3364ce08e59ffe90a35b35eba732"
+          },
+          "src/go_fmt_scalar.rs": {
+            "bytes": 83176,
+            "git": "c2081c63530a7750d77a5c76e11ac79c1100521b",
+            "mode": 384,
+            "sha256": "e18b8c128ad26abee0445f8388e76dc1acfb46d1a7fa671bb0b295c7e297dac5"
+          },
+          "src/go_interface.rs": {
+            "bytes": 25422,
+            "git": "acbddaf1071fdac4e003f103633031d9da4d4b09",
+            "mode": 384,
+            "sha256": "15c13a4267c3d1f5dfc2bcc5165a677566f132cf6050636cbc1af17a9d1184bc"
+          },
+          "src/go_interface_std.rs": {
+            "bytes": 28270,
+            "git": "daa255b35b7371337b644ce74992dba8f9b913a4",
+            "mode": 384,
+            "sha256": "4425d6ab936b070649395f37d3c0030ee034cec922f222c3ec7e6a165c16ea65"
+          },
+          "src/go_map.rs": {
+            "bytes": 6971,
+            "git": "594a520969a018c4d260cc7a6aff79ee7e2028d9",
+            "mode": 384,
+            "sha256": "1db3049c45580454fc6a5c727bccb1caca6af397428fd1b0c3e5946087be1116"
+          },
+          "src/go_memory.rs": {
+            "bytes": 29410,
+            "git": "9a2453b43cde07f10468294e8a01f75e20b13665",
+            "mode": 384,
+            "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+          },
+          "src/go_memory_types.rs": {
+            "bytes": 0,
+            "git": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+            "mode": 384,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "src/go_string_range.rs": {
+            "bytes": 2044,
+            "git": "83380f1c1cc6dca0a6821cc46171db8ff1691b8a",
+            "mode": 384,
+            "sha256": "b2a6ac01924729dc83eebbc3070b9c4e4d4096f5c60ebd26fe445ebd1bfa86ee"
+          },
+          "src/main.rs": {
+            "bytes": 429,
+            "git": "c522ce32663feb9d9ddbc18a8d0075d57e7bf00b",
+            "mode": 384,
+            "sha256": "29d89122dc58c11599cd024e16d20a60405e1d7467bc7e8ec3f5f27659c79a38"
+          },
+          "src/treedb_fp8_selected.rs": {
+            "bytes": 224,
+            "git": "45dfde388722c0c18257ba66907a152fc5a64b8f",
+            "mode": 384,
+            "sha256": "a68f2a260e9d96c227eefff9cc9b2ad7e1c0a7d23beed7a41ed9d8d206d8e5c2"
+          },
+          "src/typed_ir_runtime.rs": {
+            "bytes": 279,
+            "git": "7ccd6e253adce59533a183473031a220a9bb4129",
+            "mode": 384,
+            "sha256": "0071dc0b22ce381a10a3cba36bc162c88f9ed3b4289132f225e32d5c5c8aa6a1"
+          }
+        },
+        "roles": {
+          "fp8_selected.go": "src/go/fp8_selected.rs",
+          "main.go": "src/go/main.rs"
+        },
+        "rust_files": 14,
+        "status": 0,
+        "stderr": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        "stdout": [
+          45,
+          "5e1e3446c00131c179d006d630d3fdb6ac53e780aadddd6111cee70cc452444a"
+        ],
+        "typed_ir": {
+          "backend": "typed-ir",
+          "blocks": 83,
+          "closure_bodies": 0,
+          "concrete_instances": 3,
+          "declared_functions": 3,
+          "files": 2,
+          "functions": 3,
+          "legacy_fallback": false,
+          "operations": 391,
+          "original_test_roots": 0,
+          "package_initializers": 0,
+          "packages": 1,
+          "schema": "go2rust-typed-ir/v1"
+        }
+      }
+    }
+  },
+  "source_pins": {
+    "LICENSE": [
+      1071,
+      "6e9e9b2eba48804d5cc3835ad63993a5a7298c0efc89d30654332195737e92cb",
+      "07cffb13c363a57d469614df63f9550342380416"
+    ],
+    "fp8_selected.go": [
+      2278,
+      "7cbfd38efdf0b2ec86cc90d04ad7ef604d494aae7034d18336882f541ea0b036",
+      "1ddc6afe1b9cf485e0aa15591e4c30cc2fa0baa1"
+    ],
+    "go.mod": [
+      50,
+      "f35a265bdc9f303b77665168c29531ab4cc1f57ab97ea12263b31fb9d177feec",
+      "0f8434a1291d30bd4a3a04f79d3d88b48b18e685"
+    ],
+    "main.go": [
+      1104,
+      "7233061efdc9048e5f4879962715db65e055fb047509e7408a9dff7c5ef74b2e",
+      "2e063d47a15559d2d878d2502f9eb8be610aba0e"
+    ]
+  },
+  "tree": "ba78bfc68a0017573423749f8e7b08518f2b9c78"
+}

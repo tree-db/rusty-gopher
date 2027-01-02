@@ -1,0 +1,3 @@
+module example.org/brq-selected
+
+go 1.26.3

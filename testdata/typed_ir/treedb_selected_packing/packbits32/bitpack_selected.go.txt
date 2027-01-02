@@ -1,0 +1,35 @@
+package main
+
+func packBits32(dst []byte, vals []uint32, bitWidth int) {
+	var acc uint64
+	accBits := 0
+	byteIdx := 0
+	for _, v := range vals {
+		acc |= uint64(v) << accBits
+		accBits += bitWidth
+		for accBits >= 8 {
+			dst[byteIdx] = byte(acc)
+			byteIdx++
+			acc >>= 8
+			accBits -= 8
+		}
+	}
+	if accBits > 0 {
+		dst[byteIdx] = byte(acc)
+	}
+}
+
+func uvarintLen32(v uint32) int {
+	switch {
+	case v < 1<<7:
+		return 1
+	case v < 1<<14:
+		return 2
+	case v < 1<<21:
+		return 3
+	case v < 1<<28:
+		return 4
+	default:
+		return 5
+	}
+}

@@ -1,0 +1,22 @@
+package main
+
+func scalarU8CenteredQuerySum(values []ScalarU8CenteredCode) int64 {
+	var sum int64
+	for _, v := range values {
+		sum += int64(v)
+	}
+	return sum
+}
+
+func dotScalarU8CenteredIndexedScalar(dst []int64, codes []byte, query ScalarU8CenteredQuery, rowIDs []uint32, dims, rows int) {
+	queryValues := query.values[:dims]
+	for i := 0; i < rows; i++ {
+		start := int(rowIDs[i]) * dims
+		row := codes[start : start+dims]
+		var dot int64
+		for j, q := range queryValues {
+			dot += int64(q) * int64(ScalarU8CenteredValue(row[j]))
+		}
+		dst[i] = dot
+	}
+}

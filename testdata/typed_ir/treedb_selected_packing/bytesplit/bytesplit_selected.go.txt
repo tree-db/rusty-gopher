@@ -1,0 +1,63 @@
+package main
+
+// byteSplit2 transposes N little-endian 2-byte elements (2*N bytes) into 2
+// contiguous byte planes [b0_0..b0_(N-1) | b1_0..b1_(N-1)].
+// Caller must ensure len(src) is even.
+func byteSplit2(dst []byte, src []byte) []byte {
+	out := ensureByteLen(dst[:0], len(src))
+	n := len(src) / 2
+	if n == 0 {
+		return out
+	}
+	p0 := out[0:n]
+	p1 := out[n : 2*n]
+	_ = src[2*n-1]
+	_ = p0[n-1]
+	_ = p1[n-1]
+
+	i := 0
+	for ; i+3 < n; i += 4 {
+		j := i * 2
+		p0[i], p1[i] = src[j], src[j+1]
+		p0[i+1], p1[i+1] = src[j+2], src[j+3]
+		p0[i+2], p1[i+2] = src[j+4], src[j+5]
+		p0[i+3], p1[i+3] = src[j+6], src[j+7]
+	}
+	for ; i < n; i++ {
+		j := i * 2
+		p0[i] = src[j]
+		p1[i] = src[j+1]
+	}
+	return out
+}
+
+// byteUnsplit2 reconstructs row-major 2-byte little-endian elements from a
+// 2-plane byte-split payload [b0_0..b0_(N-1) | b1_0..b1_(N-1)].
+// Caller must ensure len(raw) is even.
+func byteUnsplit2(dst []byte, raw []byte) []byte {
+	out := ensureByteLen(dst[:0], len(raw))
+	n := len(raw) / 2
+	if n == 0 {
+		return out
+	}
+	p0 := raw[0:n]
+	p1 := raw[n : 2*n]
+	_ = out[2*n-1]
+	_ = p0[n-1]
+	_ = p1[n-1]
+
+	i := 0
+	for ; i+3 < n; i += 4 {
+		j := i * 2
+		out[j], out[j+1] = p0[i], p1[i]
+		out[j+2], out[j+3] = p0[i+1], p1[i+1]
+		out[j+4], out[j+5] = p0[i+2], p1[i+2]
+		out[j+6], out[j+7] = p0[i+3], p1[i+3]
+	}
+	for ; i < n; i++ {
+		j := i * 2
+		out[j] = p0[i]
+		out[j+1] = p1[i]
+	}
+	return out
+}

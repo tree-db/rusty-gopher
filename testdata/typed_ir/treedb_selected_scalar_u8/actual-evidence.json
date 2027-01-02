@@ -1,0 +1,263 @@
+{
+  "cases": [
+    {
+      "authoredDriver": "main.go",
+      "compilerCommit": "0e1c6627da8a56832bf06d0108e95292b0aad4d2",
+      "compilerTree": "2852776a60c4cc466f5cfd29515df4e5ead61c6d",
+      "donors": {
+        "internal/vectorops/scalar_u8.go": {
+          "git": "fd80b1f6b507435bb8ba41b57df95763232de555",
+          "selected": [
+            [
+              3,
+              89
+            ],
+            [
+              113,
+              120
+            ]
+          ],
+          "shell": "package main and exact original scalar query and dot declarations excluding dispatch"
+        },
+        "internal/vectorops/scalar_u8_dot_batch.go": {
+          "git": "12d7f002a0f0918611d4031d4c4480626d858833",
+          "selected": [
+            108,
+            127
+          ],
+          "shell": "package main and exact original sum and direct indexed scalar declarations"
+        }
+      },
+      "goFree": true,
+      "linked": [
+        {
+          "binarySHA256": "1242899effb10379ef7b30768725c510adfb315d5a8bc02df594d25284f6ce12",
+          "counterparts": {
+            "main.go": "1c04175cbeefb58dd4f354ca7d192e80061e4ae751785153a9f81e8402c32000",
+            "scalar_u8_batch_selected.go": "020e239d1b4076edc34dcbe2fde2685f4b8624379508c7ae34d6c3b9dd26afae",
+            "scalar_u8_selected.go": "3a602a66f100160fae9db2515fa38a92574b0ac46cda850004cc70e7b13f2ed7"
+          },
+          "depInfoSHA256": "ed7a6d42d7b477258a9a79abdd205e608151e14df723a984071c6eca427a36a5",
+          "layout": "default",
+          "prerequisiteCount": 15,
+          "prerequisites": [
+            "neutral/generated/default/src/go/main.rs",
+            "neutral/generated/default/src/go/scalar_u8_batch_selected.rs",
+            "neutral/generated/default/src/go/scalar_u8_selected.rs",
+            "neutral/generated/default/src/go_callable.rs",
+            "neutral/generated/default/src/go_exit.rs",
+            "neutral/generated/default/src/go_fmt_scalar.rs",
+            "neutral/generated/default/src/go_interface.rs",
+            "neutral/generated/default/src/go_interface_std.rs",
+            "neutral/generated/default/src/go_map.rs",
+            "neutral/generated/default/src/go_memory.rs",
+            "neutral/generated/default/src/go_memory_types.rs",
+            "neutral/generated/default/src/go_string_range.rs",
+            "neutral/generated/default/src/ir_pkg_1_g_main.rs",
+            "neutral/generated/default/src/main.rs",
+            "neutral/generated/default/src/typed_ir_runtime.rs"
+          ],
+          "profile": "debug",
+          "status": 0
+        },
+        {
+          "binarySHA256": "98a228fa7ce3c8a6cb1cd9862997f4e7ac0a27b6f6872d3b0cfa4105ba58e691",
+          "counterparts": {
+            "main.go": "1c04175cbeefb58dd4f354ca7d192e80061e4ae751785153a9f81e8402c32000",
+            "scalar_u8_batch_selected.go": "020e239d1b4076edc34dcbe2fde2685f4b8624379508c7ae34d6c3b9dd26afae",
+            "scalar_u8_selected.go": "3a602a66f100160fae9db2515fa38a92574b0ac46cda850004cc70e7b13f2ed7"
+          },
+          "depInfoSHA256": "9f303080d378f5e5fc68144531c6c99598587d6d953bd6098e88904f860a2d69",
+          "layout": "default",
+          "prerequisiteCount": 15,
+          "prerequisites": [
+            "neutral/generated/default/src/go/main.rs",
+            "neutral/generated/default/src/go/scalar_u8_batch_selected.rs",
+            "neutral/generated/default/src/go/scalar_u8_selected.rs",
+            "neutral/generated/default/src/go_callable.rs",
+            "neutral/generated/default/src/go_exit.rs",
+            "neutral/generated/default/src/go_fmt_scalar.rs",
+            "neutral/generated/default/src/go_interface.rs",
+            "neutral/generated/default/src/go_interface_std.rs",
+            "neutral/generated/default/src/go_map.rs",
+            "neutral/generated/default/src/go_memory.rs",
+            "neutral/generated/default/src/go_memory_types.rs",
+            "neutral/generated/default/src/go_string_range.rs",
+            "neutral/generated/default/src/ir_pkg_1_g_main.rs",
+            "neutral/generated/default/src/main.rs",
+            "neutral/generated/default/src/typed_ir_runtime.rs"
+          ],
+          "profile": "release",
+          "status": 0
+        },
+        {
+          "binarySHA256": "2c1465ba92f52ac59546306013fc02c8beb573420269ad4ec1a427e627e5acc6",
+          "counterparts": {
+            "main.go": "6ac734c7e7c5bfaae0163c9a2949f003848730fb9a650461aafd7915198cb001",
+            "scalar_u8_batch_selected.go": "7de09178ced964025cb84f02e8cf7ed7a7eac2bbe91f3e4b40e46bc5c6b07864",
+            "scalar_u8_selected.go": "894f6e1b81666cefe87b83729a0656e017c17dda42677f9714c2d2e5ebb586cc"
+          },
+          "depInfoSHA256": "ec4b692e093ddce1c078b44c1f5810050577dfcafafa77a6c9fe883215ed29bb",
+          "layout": "readable",
+          "prerequisiteCount": 15,
+          "prerequisites": [
+            "neutral/generated/readable/src/go/main.rs",
+            "neutral/generated/readable/src/go/scalar_u8_batch_selected.rs",
+            "neutral/generated/readable/src/go/scalar_u8_selected.rs",
+            "neutral/generated/readable/src/go_callable.rs",
+            "neutral/generated/readable/src/go_exit.rs",
+            "neutral/generated/readable/src/go_fmt_scalar.rs",
+            "neutral/generated/readable/src/go_interface.rs",
+            "neutral/generated/readable/src/go_interface_std.rs",
+            "neutral/generated/readable/src/go_map.rs",
+            "neutral/generated/readable/src/go_memory.rs",
+            "neutral/generated/readable/src/go_memory_types.rs",
+            "neutral/generated/readable/src/go_string_range.rs",
+            "neutral/generated/readable/src/main.rs",
+            "neutral/generated/readable/src/scalar_u8_selected.rs",
+            "neutral/generated/readable/src/typed_ir_runtime.rs"
+          ],
+          "profile": "debug",
+          "status": 0
+        },
+        {
+          "binarySHA256": "8048e351b7f56c7c483956e8cdc6d152efa04ce3da50ab03af6cb9a2dddbdfa3",
+          "counterparts": {
+            "main.go": "6ac734c7e7c5bfaae0163c9a2949f003848730fb9a650461aafd7915198cb001",
+            "scalar_u8_batch_selected.go": "7de09178ced964025cb84f02e8cf7ed7a7eac2bbe91f3e4b40e46bc5c6b07864",
+            "scalar_u8_selected.go": "894f6e1b81666cefe87b83729a0656e017c17dda42677f9714c2d2e5ebb586cc"
+          },
+          "depInfoSHA256": "d99b8f3a19340dd55927c1bef3b565a4ef2caf5c23a688f74d7db1d59c268571",
+          "layout": "readable",
+          "prerequisiteCount": 15,
+          "prerequisites": [
+            "neutral/generated/readable/src/go/main.rs",
+            "neutral/generated/readable/src/go/scalar_u8_batch_selected.rs",
+            "neutral/generated/readable/src/go/scalar_u8_selected.rs",
+            "neutral/generated/readable/src/go_callable.rs",
+            "neutral/generated/readable/src/go_exit.rs",
+            "neutral/generated/readable/src/go_fmt_scalar.rs",
+            "neutral/generated/readable/src/go_interface.rs",
+            "neutral/generated/readable/src/go_interface_std.rs",
+            "neutral/generated/readable/src/go_map.rs",
+            "neutral/generated/readable/src/go_memory.rs",
+            "neutral/generated/readable/src/go_memory_types.rs",
+            "neutral/generated/readable/src/go_string_range.rs",
+            "neutral/generated/readable/src/main.rs",
+            "neutral/generated/readable/src/scalar_u8_selected.rs",
+            "neutral/generated/readable/src/typed_ir_runtime.rs"
+          ],
+          "profile": "release",
+          "status": 0
+        }
+      ],
+      "name": "scalar_u8",
+      "native": {
+        "rows": 97,
+        "status": 0,
+        "stderr": {
+          "bytes": 2755,
+          "git": "751221ef6b888291b907b89915a7fd7dc7f0aa9e",
+          "sha256": "e69ceaada29fe3a6489994970e42dc17979b39f7fe01866d01d9373ba9163037"
+        },
+        "stdout": {
+          "bytes": 0,
+          "git": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "noLocalReplay": true,
+      "source": {
+        "default": {
+          "files": 21,
+          "roles": {
+            "main.go": "src/go/main.rs",
+            "scalar_u8_batch_selected.go": "src/go/scalar_u8_batch_selected.rs",
+            "scalar_u8_selected.go": "src/go/scalar_u8_selected.rs"
+          },
+          "rust": 15,
+          "status": 0,
+          "typedIR": {
+            "backend": "typed-ir",
+            "blocks": 78,
+            "closure_bodies": 0,
+            "concrete_instances": 12,
+            "declared_functions": 12,
+            "files": 3,
+            "functions": 12,
+            "legacy_fallback": false,
+            "operations": 573,
+            "original_test_roots": 0,
+            "package_initializers": 0,
+            "packages": 1,
+            "schema": "go2rust-typed-ir/v1"
+          }
+        },
+        "readable": {
+          "files": 21,
+          "roles": {
+            "main.go": "src/go/main.rs",
+            "scalar_u8_batch_selected.go": "src/go/scalar_u8_batch_selected.rs",
+            "scalar_u8_selected.go": "src/go/scalar_u8_selected.rs"
+          },
+          "rust": 15,
+          "status": 0,
+          "typedIR": {
+            "backend": "typed-ir",
+            "blocks": 78,
+            "closure_bodies": 0,
+            "concrete_instances": 12,
+            "declared_functions": 12,
+            "files": 3,
+            "functions": 12,
+            "legacy_fallback": false,
+            "operations": 573,
+            "original_test_roots": 0,
+            "package_initializers": 0,
+            "packages": 1,
+            "schema": "go2rust-typed-ir/v1"
+          }
+        }
+      },
+      "sourceArchive": {
+        "bytes": 146522,
+        "git": "230b8b190c912913cb1d80f0e176b03e1cc74089",
+        "sha256": "a1a8877b9e0abd4616f9c25a7d68f2d8b4ac8c51a7d69d6eb371936bbfa45f2b"
+      },
+      "sourceArchiveFiles": 52,
+      "sourcePins": {
+        "LICENSE": {
+          "bytes": 1071,
+          "git": "07cffb13c363a57d469614df63f9550342380416",
+          "sha256": "6e9e9b2eba48804d5cc3835ad63993a5a7298c0efc89d30654332195737e92cb"
+        },
+        "go.mod": {
+          "bytes": 49,
+          "git": "2f3a421c409d0f1789e80ca022cbe415a0ab5ec0",
+          "sha256": "3bec09e36c707d09ba5fed0a4ad7a5d958001a6c0390436955ebafe03b022aca"
+        },
+        "main.go": {
+          "bytes": 1443,
+          "git": "19b30c5b5b60c20e90759f69ae47bffb20b8420f",
+          "sha256": "fc9d8f10ff57d03a65ebd6a7ebbffe1326f93e0dcf2fa6d005cb2c4120168c5d"
+        },
+        "scalar_u8_batch_selected.go": {
+          "bytes": 556,
+          "git": "d2feb0bc1c28099c8f73319dce7d7064d73eeb56",
+          "sha256": "c84320b896f7a6fb0903f5f80e0bf424206064f1c30c0ddbf65ff71c96eac244"
+        },
+        "scalar_u8_selected.go": {
+          "bytes": 3955,
+          "git": "f9fa934825205d437f7608be8116c9640950eaad",
+          "sha256": "4a8253966fb828cc47f0f2f7b82ef70e5e15ae1de1fbe271371578f99ca06140"
+        }
+      }
+    }
+  ],
+  "scope": "Historical selected original scalar_u8 query preparation, direct scalar and indexed scoring on valid bounded immutable scratch. Prior native measured once, stale first default success envelope discarded, exact frozen-native source pair and retained4 once separately. No dispatch/SIMD or error/stress coverage. These receipts were independently physically checked; fresh hosted source-first parity is separate.",
+  "upstream": {
+    "commit": "900642776762c15633e8fbfec301172999061b26",
+    "repo": "tree-db/treedb",
+    "tree": "c093981fe834265f48f50aaaf6013a4df6d82d39"
+  }
+}

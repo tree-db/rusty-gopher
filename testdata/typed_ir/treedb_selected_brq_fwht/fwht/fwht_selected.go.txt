@@ -1,0 +1,92 @@
+package main
+
+func fwhtInPlaceFloat64(v []float64) {
+	n := len(v)
+	if n <= 1 {
+		return
+	}
+	for width := 1; width < n; width <<= 1 {
+		step := width << 1
+		for start := 0; start < n; start += step {
+			lo := v[start : start+width]
+			hi := v[start+width : start+step]
+			_ = lo[width-1]
+			_ = hi[width-1]
+			for i := 0; i < width; i++ {
+				a := lo[i]
+				b := hi[i]
+				lo[i] = a + b
+				hi[i] = a - b
+			}
+		}
+	}
+}
+
+// fwhtInPlaceFloat32 computes the unnormalized in-place Walsh-Hadamard
+// transform on a power-of-2 length float32 slice.
+func fwhtInPlaceFloat32(v []float32) {
+	n := len(v)
+	if n <= 1 {
+		return
+	}
+	if n == 2 {
+		a, b := v[0], v[1]
+		v[0] = a + b
+		v[1] = a - b
+		return
+	}
+
+	// Combined radix-4 stage for width=1 and width=2 (halves memory traffic).
+	for i := 0; i < n; i += 4 {
+		x0, x1, x2, x3 := v[i], v[i+1], v[i+2], v[i+3]
+		a0, a1 := x0+x1, x0-x1
+		a2, a3 := x2+x3, x2-x3
+		v[i] = a0 + a2
+		v[i+1] = a1 + a3
+		v[i+2] = a0 - a2
+		v[i+3] = a1 - a3
+	}
+
+	// Combined radix-4 stages for (width, 2*width) while 4*width <= n.
+	// Cuts memory loads/stores and loop overhead in half vs radix-2.
+	width := 4
+	for ; width<<2 <= n; width <<= 2 {
+		step := width << 2
+		for start := 0; start < n; start += step {
+			s0 := v[start : start+width]
+			s1 := v[start+width : start+2*width]
+			s2 := v[start+2*width : start+3*width]
+			s3 := v[start+3*width : start+step]
+			_ = s0[width-1]
+			_ = s1[width-1]
+			_ = s2[width-1]
+			_ = s3[width-1]
+			for i := 0; i < width; i++ {
+				x0, x1, x2, x3 := s0[i], s1[i], s2[i], s3[i]
+				a0, a1 := x0+x1, x0-x1
+				a2, a3 := x2+x3, x2-x3
+				s0[i] = a0 + a2
+				s1[i] = a1 + a3
+				s2[i] = a0 - a2
+				s3[i] = a1 - a3
+			}
+		}
+	}
+
+	// Optional final radix-2 stage when log2(n) is odd (e.g., n=8, 32, 128, 512).
+	if width < n {
+		step := width << 1
+		for start := 0; start < n; start += step {
+			lo := v[start : start+width]
+			hi := v[start+width : start+step]
+			_ = lo[width-1]
+			_ = hi[width-1]
+			for i := 0; i < width; i++ {
+				a := lo[i]
+				b := hi[i]
+				lo[i] = a + b
+				hi[i] = a - b
+			}
+		}
+	}
+}

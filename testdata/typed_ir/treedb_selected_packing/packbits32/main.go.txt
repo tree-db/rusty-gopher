@@ -1,0 +1,17 @@
+package main
+
+func exercise(w int) {
+    mask := (uint32(1) << uint(w)) - 1
+    values := []uint32{0,mask,mask&0xaaaaaaaa,mask&0x55555555,mask>>1,mask&17,mask&255}
+    n := (len(values)*w+7)/8
+    buf := make([]byte,n+2)
+    buf[0],buf[n+1]=201,202
+    dst:=buf[1:n+1]
+    packBits32(dst,values,w)
+    println(w,len(values),len(dst),buf[0],buf[n+1])
+    for _,x:=range dst {println(x)}
+}
+func main(){
+    for _,w:=range []int{0,1,7,8,13,16,31,32}{exercise(w)}
+    for _,v:=range []uint32{0,1,127,128,16383,16384,2097151,2097152,268435455,268435456,4294967295}{println(v,uvarintLen32(v))}
+}
