@@ -1,0 +1,194 @@
+{
+  "scope": "Exact historical ordinary source and linked Go-free proof for direct canonical unicode.IsLetter, IsDigit, IsSpace. Valid scalar inputs; no general Unicode mutable table, nonlocal stock contact or startup authority. Current hosted qualification must be fresh.",
+  "base": "4b9f0f080c68bab5552a762681f1168d61e51537",
+  "candidate": "a38d6844b23505695ca1043b272812467e2f2f99",
+  "liveAtEvidence": "cfd1e585fee6f7c8a14f394fba8a983667c52fa2",
+  "selectedSDK": "Go 1.26.3 linux/amd64 v1",
+  "source": {
+    "sha256": "0ec94d953e0e0d7db54d24ce938f59dbd4377495d4b39e792606f36c84e98ecd",
+    "bytes": 235,
+    "goModSHA256": "65a736b34ddb0e460ae730c973c601fb1de44307283f301998982e774ceddab0",
+    "sourcePath": "unicodeprobe.go"
+  },
+  "native": {
+    "status": 0,
+    "stdoutBytes": 0,
+    "stderrBytes": 235,
+    "stderrSHA256": "0153967ae0951ac5b06752b5798f62c8819bf96bfb4722ba314eb08a44ab1670",
+    "reusedExactly": true
+  },
+  "sourceFocus": {
+    "status": 0,
+    "strict7": true,
+    "positiveBothLayouts": true,
+    "oneClassifierBothLayouts": true,
+    "mixedVersionRefusedBothLayouts": true,
+    "result": "2be5ba39ac0f00182ecc2b930986c68bd407212633b5976882f89af01f42e32d"
+  },
+  "sourceCLI": {
+    "default": {
+      "status": 0,
+      "files": 20,
+      "rust": 14,
+      "roles": {
+        "unicodeprobe.go": "src/go/unicodeprobe.rs"
+      }
+    },
+    "readable": {
+      "status": 0,
+      "files": 20,
+      "rust": 14,
+      "roles": {
+        "unicodeprobe.go": "src/go/unicodeprobe.rs"
+      }
+    },
+    "pair": {
+      "bytes": 134852,
+      "sha256": "93d4721c3ca6b27b69b8f43bfd1016ceeb2118cff7bbae2231e4e99ac255722c",
+      "git": "f973c8db28d7315bce792cf7f7f18d85a2d33fdd",
+      "mode": 384
+    },
+    "physical": {
+      "regular": 76,
+      "dirs": 1,
+      "logs": 74,
+      "allExact": true,
+      "archiveRegular": 47,
+      "archiveDirs": 9
+    },
+    "result": "fae23085cef073e58f7f70f9fa67dd621057b58db679bca9b6c84baafd3b8eee"
+  },
+  "linked": {
+    "nativeParity": {
+      "cargo": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "linked": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "nativeStderr": 235,
+      "nativeSHA": "0153967ae0951ac5b06752b5798f62c8819bf96bfb4722ba314eb08a44ab1670",
+      "stdout": 0,
+      "depEach": 14,
+      "counterpartEach": 1,
+      "platformOnly": true,
+      "inverse40of47": true,
+      "outer": 0
+    },
+    "terminal": "d7baa645d5816396e4d8658393391b3458e5d0180a8efcb4b0df5794116318da",
+    "projections": [
+      {
+        "layout": "default",
+        "profile": "debug",
+        "depInfo": [
+          "src/go/unicodeprobe.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/go_unicode_classify.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "counterpartSha": "288918eb909f515425aff8c8a9e0fb4bfed49b4e6c52ec7fbc686a6bdbf4f1d9",
+        "cargo": 0,
+        "linked": 0,
+        "nativeStderr235": true,
+        "platformOnly": true
+      },
+      {
+        "layout": "default",
+        "profile": "release",
+        "depInfo": [
+          "src/go/unicodeprobe.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/go_unicode_classify.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "counterpartSha": "288918eb909f515425aff8c8a9e0fb4bfed49b4e6c52ec7fbc686a6bdbf4f1d9",
+        "cargo": 0,
+        "linked": 0,
+        "nativeStderr235": true,
+        "platformOnly": true
+      },
+      {
+        "layout": "readable",
+        "profile": "debug",
+        "depInfo": [
+          "src/go/unicodeprobe.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/go_unicode_classify.rs",
+          "src/main.rs",
+          "src/ordinary_unicode_classification.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "counterpartSha": "7adc6fb0d648fd106179d6fba34b953fe1538b074049460ea5906430d2e97ff7",
+        "cargo": 0,
+        "linked": 0,
+        "nativeStderr235": true,
+        "platformOnly": true
+      },
+      {
+        "layout": "readable",
+        "profile": "release",
+        "depInfo": [
+          "src/go/unicodeprobe.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/go_unicode_classify.rs",
+          "src/main.rs",
+          "src/ordinary_unicode_classification.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "counterpartSha": "7adc6fb0d648fd106179d6fba34b953fe1538b074049460ea5906430d2e97ff7",
+        "cargo": 0,
+        "linked": 0,
+        "nativeStderr235": true,
+        "platformOnly": true
+      }
+    ]
+  },
+  "selectedGeneratedAsset": {
+    "path": "src/go_unicode_classify.rs",
+    "bytes": 14725,
+    "sha256": "6a0c49311af997af9dd0e37c68e83f4e5b6198ebf4cb27405b23400f2cd259e3",
+    "bothLayouts": true
+  }
+}

@@ -62,20 +62,20 @@ type typedIRBitsIntrinsic struct {
 // return Go int; bit permutations, rotations and wide arithmetic preserve the input type.
 func (i typedIRBitsIntrinsic) resultKind() types.BasicKind {
     switch i.method {
-    case "reverse_bits","swap_bytes","rotate_left","wide_add","wide_sub","wide_mul":return i.kind
+    case "reverse_bits","swap_bytes","rotate_left","wide_add","wide_sub","wide_mul","wide_div":return i.kind
     }
     return types.Int
 }
 func (i typedIRBitsIntrinsic) paramCount() int {
     switch i.method{
     case "rotate_left","wide_mul":return 2
-    case "wide_add","wide_sub":return 3
+    case "wide_add","wide_sub","wide_div":return 3
     }
     return 1
 }
 func (i typedIRBitsIntrinsic) resultCount() int {
     switch i.method{
-    case "wide_add","wide_sub","wide_mul":return 2
+    case "wide_add","wide_sub","wide_mul","wide_div":return 2
     }
     return 1
 }
@@ -133,6 +133,7 @@ func typedIRBitsSignature(fn *types.Func)(typedIRBitsIntrinsic,bool,error){
     case "Mul":intrinsic=typedIRBitsIntrinsic{"wide_mul",types.Uint}
     case "Mul32":intrinsic=typedIRBitsIntrinsic{"wide_mul",types.Uint32}
     case "Mul64":intrinsic=typedIRBitsIntrinsic{"wide_mul",types.Uint64}
+    case "Div64":intrinsic=typedIRBitsIntrinsic{"wide_div",types.Uint64}
     default:return typedIRBitsIntrinsic{},false,nil
     }
     sig,ok:=fn.Type().(*types.Signature)
@@ -191,6 +192,9 @@ func(q *typedIRBitsProvider) checkCall(f *IRFunction,i IRInstr)(typedIRBitsIntri
             return intrinsic,irUnsupported(i.Span,"canonical math/bits result differs from checked signature")
         }
         seen[v]=true
+    }
+    if intrinsic.method=="wide_div"&&!q.provesWideDiv64Domain(f,i){
+        return intrinsic,irUnsupported(i.Span,"canonical math/bits Div64 requires a checked high dividend below its divisor")
     }
     return intrinsic,nil
 }
@@ -290,7 +294,7 @@ func(q *typedIRBitsProvider) instruction(e irRustEmitter,i IRInstr)(string,bool,
         // counts. All selected widths (8,16,32,64) divide 2^32, so
         // truncation to Rust's u32 rotate count preserves that residue.
         expression=fmt.Sprintf("%s.rotate_left(%s as u32)",e.value(i.Inputs[0]),e.value(i.Inputs[1]))
-    case "wide_add","wide_sub","wide_mul":
+    case "wide_add","wide_sub","wide_mul","wide_div":
         if width!=32&&width!=64{return "",true,irUnsupported(i.Span,"math/bits wide arithmetic requires a concrete 32/64-bit unsigned width")}
         for _,id:=range i.Inputs[1:]{
             actual,err:=e.valueType(id);if err!=nil{return "",true,err}
@@ -298,7 +302,13 @@ func(q *typedIRBitsProvider) instruction(e irRustEmitter,i IRInstr)(string,bool,
             if rust!=inputRust{return "",true,irUnsupported(i.Span,"math/bits wide input Rust type differs from checked Go width")}
         }
         x,y:=e.value(i.Inputs[0]),e.value(i.Inputs[1])
-        if intrinsic.method=="wide_mul"{
+        if intrinsic.method=="wide_div"{
+            // The checked high<divisor domain guarantees a nonzero divisor
+            // and a quotient fitting uint64. The exact u128 dividend is
+            // formed once, then quotient and remainder are staged together.
+            if width!=64{return "",true,irUnsupported(i.Span,"canonical Div64 requires uint64 width")}
+            expression=fmt.Sprintf("{ let __rg_dividend = ((%s as u128) << 64) | (%s as u128); let __rg_divisor = %s as u128; ((__rg_dividend / __rg_divisor) as u64, (__rg_dividend %% __rg_divisor) as u64) }",x,y,e.value(i.Inputs[2]))
+        }else if intrinsic.method=="wide_mul"{
             // The full product of two w-bit integers fits 2w bits.
             // Wrapping at the widened type is therefore exact and avoids
             // an unnecessary debug overflow check on this operation.

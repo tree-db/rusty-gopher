@@ -1,0 +1,11 @@
+package main
+
+func main(){
+    for _, raw := range []string{
+        "auto", "  on  ", "'off'", "  \"default\"  ",
+        "\u2003'β'\u00a0", "\t\"猫\"\n", " ' auto ' ",
+    }{
+        result:=unquoteSQLSettingValue(raw)
+        println(len(result),result)
+    }
+}

@@ -73,6 +73,7 @@ type preparedTypedIRStock struct {
     order *preparedTypedIRStockOrder
     bits *typedIRBitsProvider
     mathPure *typedIRMathPureProvider
+    unicodePure *typedIRUnicodeProvider
     bytesProvider *typedIRBytesProvider
     stringIndex *typedIRStringIndexProvider
     pathJoin *typedIRPathJoinProvider
@@ -230,6 +231,7 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     s.syncStartup,err=prepareTypedIRSyncStartup(s);if err!=nil{return nil,err}
     s.bits,err=prepareTypedIRBitsProvider(p,bitsProfile);if err!=nil{return nil,err}
     s.mathPure,err=prepareTypedIRMathPureProvider(p,profile);if err!=nil{return nil,err}
+    s.unicodePure,err=prepareTypedIRUnicodeProvider(s);if err!=nil{return nil,err}
     if directBytes{
         bytesProfile,err=authenticateTypedIRBytesSource(profile);if err!=nil{return nil,err}
     }
@@ -359,6 +361,14 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
                         if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                     }
                 }
+                if s.unicodePure!=nil{
+                    obj:=s.unicodePure.symbol(p,i.Symbol)
+                    if obj!=nil&&obj.Pkg()==s.unicodePure.stock{
+                        source:=p.SourcePackage(f.Package)
+                        if source==nil||!s.unicodePure.owns(source.Type,obj.Pkg()){return nil,irUnsupported(i.Span,"missing prepared canonical Unicode scalar owner")}
+                        if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
+                    }
+                }
                 if s.mathPure!=nil&&s.mathPure.stock!=nil{
                     obj:=s.mathPure.symbol(i.Symbol)
                     if obj!=nil&&obj.Pkg()==s.mathPure.stock{
@@ -462,6 +472,9 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     }
     if s.mathPure!=nil{
         if code,handled,err:=s.mathPure.instruction(e,i);handled||err!=nil{return code,handled,err}
+    }
+    if s.unicodePure!=nil{
+        if code,handled,err:=s.unicodePure.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
     if s.bytesProvider!=nil{
         if code,handled,err:=s.bytesProvider.instruction(e,i);handled||err!=nil{return code,handled,err}
@@ -615,6 +628,10 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
     }
     if s.mathPure!=nil{
         if err:=s.mathPure.revalidate();err!=nil{return err}
+    }
+    if s.unicodePure!=nil{
+        if err:=s.unicodePure.revalidate(s);err!=nil{return err}
+        if err:=add("go_unicode_classify",s.unicodePure.receipt.asset());err!=nil{return err}
     }
     if s.bytesProvider!=nil&&len(s.bytesProvider.owners)!=0{
         current,err:=authenticateTypedIRBytesSource(s.profile)

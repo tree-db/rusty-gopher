@@ -1,0 +1,220 @@
+{
+  "scope": "Historical private exact selected original TreeDB SQL setting helper and ordinary authored driver. Native once before candidate; private source-only both layouts then four linked Go-free modes from archived exact source. Fresh hosted evidence distinct. No arbitrary strings or Unicode startup grant.",
+  "donor": {
+    "commit": "5538c2fe09d2ff644d281eccce54fc912dd2b540",
+    "path": "sql/query_ready_dispatch.go",
+    "lines": [
+      1074,
+      1080
+    ],
+    "pin": {
+      "bytes": 84002,
+      "sha256": "33ce0620f6813861d4017928801544b452b2c600af3e21ddce9b3503f85b581d",
+      "git": "65d3d0e28129752fe3fae4dd770f1bf4f62b3bce"
+    }
+  },
+  "base": "0e1c6627da8a56832bf06d0108e95292b0aad4d2",
+  "baseTree": "2852776a60c4cc466f5cfd29515df4e5ead61c6d",
+  "candidate": "0ac04b45a7978b0ce81bb255736ee17533402f78",
+  "liveAtSource": "f07a9d7949e3eaa9ea752695af91fe494c7a4450",
+  "archive": {
+    "bytes": 131948,
+    "sha256": "33934a144d46c3557d0432e3c97e43d5498701c9d560a60089ef8b7996bf4825",
+    "git": "4506d5d169abc92f14897ba58a933d322844b0a6"
+  },
+  "native": {
+    "neutral": {
+      "binary": [
+        1843164,
+        "b26fe8f821837a9aa5c50e6f8ea95dc95b92e06085f24a9ea6d755850706980a"
+      ],
+      "predicted_match": true,
+      "prediction_scope": "status0/stdout0/7 selected SQL setting rows exact prediction only; actual separately retained",
+      "status": 0,
+      "stderr": [
+        48,
+        "6a531ee525f8912709a93cc3190b0c9fdcc33edee7774ec8897cf31267d68841"
+      ],
+      "stdout": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ]
+    }
+  },
+  "source": {
+    "default": {
+      "status": 0,
+      "roles": {
+        "main.go": "src/go/main.rs",
+        "sql_setting_selected.go": "src/go/sql_setting_selected.rs"
+      },
+      "rustFiles": 15,
+      "counterpartSHA256": {
+        "main.go": "6ae2b945ce602d8a3a4fcac26f1730f7da0fb994f396210c54d900ae735afe6e",
+        "sql_setting_selected.go": "c7ef40724bff677e7a3b570c577469151b71dd52278af3105ab26cc332832bc5"
+      }
+    },
+    "readable": {
+      "status": 0,
+      "roles": {
+        "main.go": "src/go/main.rs",
+        "sql_setting_selected.go": "src/go/sql_setting_selected.rs"
+      },
+      "rustFiles": 15,
+      "counterpartSHA256": {
+        "main.go": "30fc2561b6bdb3035ce02ece0ec2d51fbe9bb95e8232c368db37ad353497c734",
+        "sql_setting_selected.go": "2f770c0f4b3ec75eb1f204a8887171db2d94cfbc11cfca31b9117079e8753ff9"
+      }
+    }
+  },
+  "fourLinked": {
+    "default/debug": {
+      "paths": [
+        "src/go/main.rs",
+        "src/go/sql_setting_selected.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_iter_startup.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/ir_pkg_1_g_main.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "counterparts": {
+        "main.go": "6ae2b945ce602d8a3a4fcac26f1730f7da0fb994f396210c54d900ae735afe6e",
+        "sql_setting_selected.go": "c7ef40724bff677e7a3b570c577469151b71dd52278af3105ab26cc332832bc5"
+      },
+      "cargo": "cargo neutral default debug 0 54816 84c576eaefd829477fdc476c6e8beb221b63dae0f6eff5d197b9f09651e4d8d8 182 edc9039b7089cedecf1cb3a24818b84d98fc9fa51abb7a98e1dfed5077d93aff",
+      "linked": "linked neutral default debug binary 4f4d7947a924cd0b045075e93ad729bbd984091fbe6a470023d189ccb1ae0744 dep-info 1490 d7d2a0b7f8264c431282f69c4a90d23483dbb5e501a40864c322135107d9dc92 actual two Go counterpart SHAs {\"main.go\": \"6ae2b945ce602d8a3a4fcac26f1730f7da0fb994f396210c54d900ae735afe6e\", \"sql_setting_selected.go\": \"c7ef40724bff677e7a3b570c577469151b71dd52278af3105ab26cc332832bc5\"} rust paths 15 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 48 6a531ee525f8912709a93cc3190b0c9fdcc33edee7774ec8897cf31267d68841 actual trace/result rows 7"
+    },
+    "default/release": {
+      "paths": [
+        "src/go/main.rs",
+        "src/go/sql_setting_selected.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_iter_startup.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/ir_pkg_1_g_main.rs",
+        "src/main.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "counterparts": {
+        "main.go": "6ae2b945ce602d8a3a4fcac26f1730f7da0fb994f396210c54d900ae735afe6e",
+        "sql_setting_selected.go": "c7ef40724bff677e7a3b570c577469151b71dd52278af3105ab26cc332832bc5"
+      },
+      "cargo": "cargo neutral default release 0 54826 81618ab45edbd9f30ca7715d9c8e5c0d8360336cd4816882617689dda3bc8a24 172 74da0ab9e557ae9a81858956f500733bb4781eafbf5e58da653386897578af05",
+      "linked": "linked neutral default release binary 86b076cf972956155c0ff2bed7f0b3f5d6f8f981e945372a6c990fdf936f1e24 dep-info 1494 febd094c6ae39621123a1e4997e48040fd8ea0e21ae4a8dc6af7dd7feef302ab actual two Go counterpart SHAs {\"main.go\": \"6ae2b945ce602d8a3a4fcac26f1730f7da0fb994f396210c54d900ae735afe6e\", \"sql_setting_selected.go\": \"c7ef40724bff677e7a3b570c577469151b71dd52278af3105ab26cc332832bc5\"} rust paths 15 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 48 6a531ee525f8912709a93cc3190b0c9fdcc33edee7774ec8897cf31267d68841 actual trace/result rows 7"
+    },
+    "readable/debug": {
+      "paths": [
+        "src/go/main.rs",
+        "src/go/sql_setting_selected.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_iter_startup.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/main.rs",
+        "src/ordinary_sql_setting_selected.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "counterparts": {
+        "main.go": "30fc2561b6bdb3035ce02ece0ec2d51fbe9bb95e8232c368db37ad353497c734",
+        "sql_setting_selected.go": "2f770c0f4b3ec75eb1f204a8887171db2d94cfbc11cfca31b9117079e8753ff9"
+      },
+      "cargo": "cargo neutral readable debug 0 54887 32fe695caaeffa667d957f35b515f175e87d69817d5f8d3010c1448956a7db6f 183 d39be3f08b9438c4272cf2175737acea93efc93fd51ff45237b7862a51464b20",
+      "linked": "linked neutral readable debug binary c5daf0600d629f2edaf6d57d3f68be358209356b43dae79c4e0a9486316e6c51 dep-info 1520 203b600ec52f351d911858485a15d80733793f4a2d121f827e06e5fffb5075ce actual two Go counterpart SHAs {\"main.go\": \"30fc2561b6bdb3035ce02ece0ec2d51fbe9bb95e8232c368db37ad353497c734\", \"sql_setting_selected.go\": \"2f770c0f4b3ec75eb1f204a8887171db2d94cfbc11cfca31b9117079e8753ff9\"} rust paths 15 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 48 6a531ee525f8912709a93cc3190b0c9fdcc33edee7774ec8897cf31267d68841 actual trace/result rows 7"
+    },
+    "readable/release": {
+      "paths": [
+        "src/go/main.rs",
+        "src/go/sql_setting_selected.rs",
+        "src/go_callable.rs",
+        "src/go_exit.rs",
+        "src/go_fmt_scalar.rs",
+        "src/go_interface.rs",
+        "src/go_interface_std.rs",
+        "src/go_iter_startup.rs",
+        "src/go_map.rs",
+        "src/go_memory.rs",
+        "src/go_memory_types.rs",
+        "src/go_string_range.rs",
+        "src/main.rs",
+        "src/ordinary_sql_setting_selected.rs",
+        "src/typed_ir_runtime.rs"
+      ],
+      "counterparts": {
+        "main.go": "30fc2561b6bdb3035ce02ece0ec2d51fbe9bb95e8232c368db37ad353497c734",
+        "sql_setting_selected.go": "2f770c0f4b3ec75eb1f204a8887171db2d94cfbc11cfca31b9117079e8753ff9"
+      },
+      "cargo": "cargo neutral readable release 0 54897 f8d1414000e9f4b87688ede78e1451cce04852367bc45e3efdcd846151733f71 173 f0da70240c32c774305805034352e92e6988e229df91bbc42aa259d823c00e26",
+      "linked": "linked neutral readable release binary 122e5b68e8a70e14eb3072fa1812e2b64351e75016bf5197d0a694ea7d3d478a dep-info 1524 d05953c58b0232e232c84bebb02d7cd051e49f2059b899d2db9942ef7791269b actual two Go counterpart SHAs {\"main.go\": \"30fc2561b6bdb3035ce02ece0ec2d51fbe9bb95e8232c368db37ad353497c734\", \"sql_setting_selected.go\": \"2f770c0f4b3ec75eb1f204a8887171db2d94cfbc11cfca31b9117079e8753ff9\"} rust paths 15 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 48 6a531ee525f8912709a93cc3190b0c9fdcc33edee7774ec8897cf31267d68841 actual trace/result rows 7"
+    }
+  },
+  "sourceFocus": {
+    "strict": 13,
+    "positive": 4,
+    "refusal": 8
+  },
+  "noReplay": true,
+  "fixture": {
+    "LICENSE-TreeDB": {
+      "bytes": 1071,
+      "sha256": "6e9e9b2eba48804d5cc3835ad63993a5a7298c0efc89d30654332195737e92cb",
+      "git": "07cffb13c363a57d469614df63f9550342380416"
+    },
+    "expected.stderr": {
+      "bytes": 48,
+      "sha256": "6a531ee525f8912709a93cc3190b0c9fdcc33edee7774ec8897cf31267d68841",
+      "git": "5cf8a9127a859acde3989f41cd55e4e756ece309"
+    },
+    "go.mod.txt": {
+      "bytes": 60,
+      "sha256": "ad14a209adfa5a5575e784aaf98ee7cd24930e5528f0eff63ae5b852b9562df9",
+      "git": "1547a5d5f25cdc01023084b5904b6648325edf8f"
+    },
+    "main.go.txt": {
+      "bytes": 267,
+      "sha256": "31a6b5e1ccefd582257b87e0e3152e5c9fbf903b3cdac2d0044d5f6aec70b4fd",
+      "git": "1ed5fcf09d270acf58d9bf10a4797d05193a215d"
+    },
+    "native.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "git": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56"
+    },
+    "native.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "git": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+    },
+    "receipt.json": {
+      "bytes": 14864,
+      "sha256": "b1a64b4a8da7238894440cb987be92b75ec184ad21331d489cfd84827d0e57e1",
+      "git": "87596f34c397285a427ef70b43a5ccf73cb915fa"
+    },
+    "sql_setting_selected.go.txt": {
+      "bytes": 245,
+      "sha256": "81c9a761b4a07c1f20ca39c569b78ce332ab2a584ae94d036107c7285f0b7e96",
+      "git": "2604930782d7e550eb1ec8ea5534f6f036fa5553"
+    }
+  }
+}

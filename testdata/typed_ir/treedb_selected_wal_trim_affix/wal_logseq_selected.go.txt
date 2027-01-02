@@ -1,0 +1,75 @@
+package main
+
+import ("strings"; "strconv")
+
+func parseLogSeq(name string) (int, uint64, bool, bool) {
+	const (
+		commitPrefix = "commit-"
+		valuePrefix  = "value-"
+		walPrefix    = "wal-"
+		vlogPrefix   = "vlog-"
+		suffix       = ".log"
+	)
+	if !strings.HasSuffix(name, suffix) {
+		return 0, 0, false, false
+	}
+	base := strings.TrimSuffix(name, suffix)
+
+	parseLaneSeq := func(rest string) (int, uint64, bool) {
+		parts := strings.SplitN(rest, "-", 2)
+		if len(parts) != 2 {
+			return 0, 0, false
+		}
+		lane, err := strconv.Atoi(parts[0])
+		if err != nil || lane < 0 {
+			return 0, 0, false
+		}
+		seq, err := strconv.ParseUint(parts[1], 10, 64)
+		if err != nil {
+			return 0, 0, false
+		}
+		return lane, seq, true
+	}
+
+	if strings.HasPrefix(base, "commit-l") {
+		lane, seq, ok := parseLaneSeq(strings.TrimPrefix(base, "commit-l"))
+		return lane, seq, false, ok
+	}
+	if strings.HasPrefix(base, "value-l") {
+		lane, seq, ok := parseLaneSeq(strings.TrimPrefix(base, "value-l"))
+		return lane, seq, true, ok
+	}
+	if strings.HasPrefix(base, commitPrefix) {
+		num := strings.TrimPrefix(base, commitPrefix)
+		seq, err := strconv.ParseUint(num, 10, 64)
+		if err != nil {
+			return 0, 0, false, false
+		}
+		return 0, seq, false, true
+	}
+	if strings.HasPrefix(base, valuePrefix) {
+		num := strings.TrimPrefix(base, valuePrefix)
+		seq, err := strconv.ParseUint(num, 10, 64)
+		if err != nil {
+			return 0, 0, false, false
+		}
+		return 0, seq, true, true
+	}
+	if strings.HasPrefix(base, walPrefix) {
+		num := strings.TrimPrefix(base, walPrefix)
+		seq, err := strconv.ParseUint(num, 10, 64)
+		if err != nil {
+			return 0, 0, false, false
+		}
+		return 0, seq, false, true
+	}
+	if strings.HasPrefix(base, vlogPrefix) {
+		num := strings.TrimPrefix(base, vlogPrefix)
+		seq, err := strconv.ParseUint(num, 10, 64)
+		if err != nil {
+			return 0, 0, false, false
+		}
+		return 0, seq, true, true
+	}
+	return 0, 0, false, false
+}

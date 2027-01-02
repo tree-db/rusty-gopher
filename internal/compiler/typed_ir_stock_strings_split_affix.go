@@ -21,6 +21,7 @@ func typedIRStringSplitAffixSignature(fn *types.Func,name string)bool{
     switch name{
     case "Split":result=types.NewSlice(types.Typ[types.String])
     case "HasPrefix","HasSuffix":result=types.Typ[types.Bool]
+    case "TrimPrefix","TrimSuffix":result=types.Typ[types.String]
     default:return false
     }
     return irStdSignature(sig,false,[]types.Type{types.Typ[types.String],types.Typ[types.String]},[]types.Type{result})
@@ -67,7 +68,7 @@ func typedIRStringAffixPublicSource(d *ast.FuncDecl,info *types.Info,public,targ
     owner,ok:=info.Uses[q].(*types.PkgName)
     sig:=public.Type().(*types.Signature)
     return ok&&owner.Imported()==target.Pkg()&&typedIRStringSplitAffixID(info,call.Args[0],sig.Params().At(0))&&
-        typedIRStringSplitAffixID(info,call.Args[1],sig.Params().At(1))&&types.Identical(info.TypeOf(call),types.Typ[types.Bool])
+        typedIRStringSplitAffixID(info,call.Args[1],sig.Params().At(1))&&types.Identical(info.TypeOf(call),sig.Results().At(0).Type())
 }
 func typedIRStringAffixInternalSource(d *ast.FuncDecl,info *types.Info,fn *types.Func,name string)bool{
     if !typedIRStringSplitAffixSignature(fn,name)||fn.Pkg().Path()!="internal/stringslite"{return false}
@@ -98,9 +99,66 @@ func typedIRStringAffixInternalSource(d *ast.FuncDecl,info *types.Info,fn *types
     }
 }
 
+// The exact selected guard proves raw bytes and bounds before either
+// checked string slice. The unchanged branch returns the original value.
+func typedIRStringTrimAffixInternalSource(d *ast.FuncDecl,info *types.Info,fn,guard *types.Func,name string)bool{
+    if d==nil||d.Body==nil||d.Recv!=nil||info==nil||info.Defs[d.Name]!=fn||len(d.Body.List)!=2||
+        !typedIRStringSplitAffixSignature(fn,name)||fn.Pkg().Path()!="internal/stringslite"||
+        guard==nil||guard.Pkg()!=fn.Pkg(){return false}
+    guardName:="HasPrefix"
+    if name=="TrimSuffix"{guardName="HasSuffix"}else if name!="TrimPrefix"{return false}
+    if !typedIRStringSplitAffixSignature(guard,guardName){return false}
+    sig:=fn.Type().(*types.Signature)
+    value,affix:=sig.Params().At(0),sig.Params().At(1)
+    id:=func(e ast.Expr,obj types.Object)bool{return typedIRStringSplitAffixID(info,e,obj)}
+    length:=func(e ast.Expr,obj types.Object)bool{
+        if e==nil{return false}
+        c,ok:=ast.Unparen(e).(*ast.CallExpr)
+        return ok&&!c.Ellipsis.IsValid()&&len(c.Args)==1&&id(c.Fun,types.Universe.Lookup("len"))&&
+            id(c.Args[0],obj)&&types.Identical(info.TypeOf(c),types.Typ[types.Int])
+    }
+    iff,ok:=d.Body.List[0].(*ast.IfStmt)
+    if !ok||iff.Init!=nil||iff.Else!=nil||iff.Body==nil||len(iff.Body.List)!=1{return false}
+    call,ok:=ast.Unparen(iff.Cond).(*ast.CallExpr)
+    if !ok||call.Ellipsis.IsValid()||len(call.Args)!=2||!id(call.Fun,guard)||!id(call.Args[0],value)||!id(call.Args[1],affix)||
+        !types.Identical(info.TypeOf(call),types.Typ[types.Bool]){return false}
+    ret,ok:=iff.Body.List[0].(*ast.ReturnStmt)
+    if !ok||len(ret.Results)!=1{return false}
+    view,ok:=ast.Unparen(ret.Results[0]).(*ast.SliceExpr)
+    if !ok||view.Slice3||view.Max!=nil||!id(view.X,value)||!types.Identical(info.TypeOf(view),types.Typ[types.String]){return false}
+    if name=="TrimPrefix"{if view.High!=nil||!length(view.Low,affix){return false}}else{
+        if view.Low!=nil||view.High==nil{return false}
+        high,ok:=ast.Unparen(view.High).(*ast.BinaryExpr)
+        if !ok||high.Op!=token.SUB||!length(high.X,value)||!length(high.Y,affix){return false}
+    }
+    unchanged,ok:=d.Body.List[1].(*ast.ReturnStmt)
+    return ok&&len(unchanged.Results)==1&&id(unchanged.Results[0],value)
+}
+// A new trim receipt is only for one ordinary checked local package.
+// Strings remain immutable and raw-byte value operations; no unsafe or
+// other external import can observe storage identity in this route.
+// strconv may independently reach its existing checked provider; this
+// does not supply a single numeric operation or startup receipt.
+func typedIRStringTrimAffixCallerScope(p *IRProgram,actual *types.Package)bool{
+    if p==nil||len(p.Packages)!=2||p.Compiler==nil||p.Compiler.ext==nil||actual==nil{return false}
+    owner:=p.Packages[1].Source
+    if owner==nil||owner.Type==nil||owner.Info==nil{return false}
+    seen:=map[*types.Package]bool{}
+    for _,dep:=range owner.Type.Imports(){
+        if dep==nil||seen[dep]||p.packageIDs[dep]!=0||!p.StockPaths[dep.Path()]{return false}
+        seen[dep]=true
+        if dep==actual{continue}
+        if dep.Path()!="strconv"{return false}
+        canonical,err:=p.Compiler.ext.Import("strconv")
+        if err!=nil||canonical!=dep||!dep.Complete(){return false}
+    }
+    return seen[actual]
+}
+func(s *typedIRStringIndexProvider) trimAffixActive()bool{return s!=nil&&(s.trimPrefix!=nil||s.trimSuffix!=nil)}
+
 // These operations have no retained or dormant source-only authority.
 func(s *typedIRStringIndexProvider) splitAffixOrigin(fn *types.Func)bool{
-    return s!=nil&&fn!=nil&&(fn==s.split||fn==s.hasPrefix||fn==s.hasSuffix)
+    return s!=nil&&fn!=nil&&(fn==s.split||fn==s.hasPrefix||fn==s.hasSuffix||fn==s.trimPrefix||fn==s.trimSuffix)
 }
 func(s *typedIRStringIndexProvider) checkSplitAffixArguments(site *typedIRCheckedExternalFunctionSite)error{
     if s==nil||site==nil||site.expression==nil||site.caller==nil{return fmt.Errorf("missing actual strings Split/affix site")}
@@ -137,6 +195,7 @@ func typedIRStringSplitAffixInstruction(e irRustEmitter,i IRInstr,origin *types.
     }
     want:="bool"
     if origin.Name()=="Split"{want="crate::go_memory::Slice<Vec<u8>>"}
+    if origin.Name()=="TrimPrefix"||origin.Name()=="TrimSuffix"{want="Vec<u8>"}
     if len(i.Results)==1{
         t,err:=e.valueType(i.Results[0]);if err!=nil{return "",true,err}
         raw,err:=e.rustType(t);if err!=nil{return "",true,err}
@@ -150,6 +209,10 @@ func typedIRStringSplitAffixInstruction(e irRustEmitter,i IRInstr,origin *types.
         expr=fmt.Sprintf("(%s).starts_with(&(%s))",e.value(i.Inputs[0]),e.value(i.Inputs[1]))
     case "HasSuffix":
         expr=fmt.Sprintf("(%s).ends_with(&(%s))",e.value(i.Inputs[0]),e.value(i.Inputs[1]))
+    case "TrimPrefix":
+        expr=fmt.Sprintf("{ let __rg_input = &(%s); let __rg_affix = &(%s); if __rg_input.starts_with(__rg_affix) { __rg_input[__rg_affix.len()..].to_vec() } else { __rg_input.to_vec() } }",e.value(i.Inputs[0]),e.value(i.Inputs[1]))
+    case "TrimSuffix":
+        expr=fmt.Sprintf("{ let __rg_input = &(%s); let __rg_affix = &(%s); if __rg_input.ends_with(__rg_affix) { __rg_input[..__rg_input.len()-__rg_affix.len()].to_vec() } else { __rg_input.to_vec() } }",e.value(i.Inputs[0]),e.value(i.Inputs[1]))
     default:return "",true,irUnsupported(i.Span,"different actual selected strings Split/affix origin")
     }
     if len(i.Results)==0{return "let _ = "+expr+";\n",true,nil}

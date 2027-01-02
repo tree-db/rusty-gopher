@@ -139,4 +139,9 @@ func TestTypedIRImportOnlyPathJoinMustBeInactive(t *testing.T) {
 	if owners, e = typedIRImportOnlyKnownProviders(p, q); e == nil || owners != nil || !strings.Contains(e.Error(), "actual lexical path.Join provider is outside dependency capsule scope") {
 		t.Fatal("active lexical path acquired capsule scope", e)
 	}
+	s.pathJoin = nil
+	s.unicodePure = &typedIRUnicodeProvider{}
+	if owners, e = typedIRImportOnlyKnownProviders(p, q); e == nil || owners != nil || !strings.Contains(e.Error(), "actual stock Unicode provider is outside dependency capsule scope") {
+		t.Fatal("nonnil Unicode provider acquired fixed capsule scope", e)
+	}
 }

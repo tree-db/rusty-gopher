@@ -1,0 +1,159 @@
+{
+  "base": "08a2f035d658f1436282dce4ba8e497a1f625c52",
+  "candidate_tree": "e65746ea071ffd5a0924234eff1f4778ed2e0010",
+  "go_profile": "Go 1.26.3 linux/amd64",
+  "native": {
+    "status": 0,
+    "stderr_bytes": 87,
+    "stderr_rows": 12,
+    "stderr_sha256": "ee07ef61e0592a7b6d1dfd3c00753ef89448932ee13343dcb4f6ee5373531a89",
+    "stdout_bytes": 0
+  },
+  "product": [
+    {
+      "bytes": 15453,
+      "git": "ee6e8ffbb8eec7ee580f931a8e706a7e98157db3",
+      "path": "internal/compiler/typed_ir_stock_utf8.go",
+      "sha256": "98e6d611d553b5ab4ced67cb8033be1264f03bc6bb7053d0f9e1d216d93b4bac"
+    },
+    {
+      "bytes": 2459,
+      "git": "9a0047a690f6a66a854342b890a55a1d74352527",
+      "path": "internal/compiler/typed_ir_stock_utf8_valid_bytes_source_test.go",
+      "sha256": "ce7cb23f7f311fe212ad3493a7e7a9e55f5fac5b99fed81493f3e89078bc4b61"
+    }
+  ],
+  "retained_linked": {
+    "all_four_status_zero": true,
+    "archive_inverse": true,
+    "go_free": true,
+    "modes": [
+      {
+        "cargo_status": 0,
+        "counterparts": {
+          "src/go/main.rs": "29406d0777400322ae09a0b50cb4c7cc0a248acafdd9e565f87dfbff29a43f00"
+        },
+        "layout": "default",
+        "linked_status": 0,
+        "profile": "debug",
+        "rust_dependency_paths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_native_utf8_string.rs",
+          "src/go_string_range.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "stderr_exact_native": true
+      },
+      {
+        "cargo_status": 0,
+        "counterparts": {
+          "src/go/main.rs": "29406d0777400322ae09a0b50cb4c7cc0a248acafdd9e565f87dfbff29a43f00"
+        },
+        "layout": "default",
+        "linked_status": 0,
+        "profile": "release",
+        "rust_dependency_paths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_native_utf8_string.rs",
+          "src/go_string_range.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "stderr_exact_native": true
+      },
+      {
+        "cargo_status": 0,
+        "counterparts": {
+          "src/go/main.rs": "cae5879befb054e7b3896dafdbef7b48e1e09a2f8e6bde20520312124a6d832b"
+        },
+        "layout": "readable",
+        "linked_status": 0,
+        "profile": "debug",
+        "rust_dependency_paths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_native_utf8_string.rs",
+          "src/go_string_range.rs",
+          "src/main.rs",
+          "src/ordinary_utf8_valid_bytes.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "stderr_exact_native": true
+      },
+      {
+        "cargo_status": 0,
+        "counterparts": {
+          "src/go/main.rs": "cae5879befb054e7b3896dafdbef7b48e1e09a2f8e6bde20520312124a6d832b"
+        },
+        "layout": "readable",
+        "linked_status": 0,
+        "profile": "release",
+        "rust_dependency_paths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_native_utf8_string.rs",
+          "src/go_string_range.rs",
+          "src/main.rs",
+          "src/ordinary_utf8_valid_bytes.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "stderr_exact_native": true
+      }
+    ],
+    "source_native_replayed": false
+  },
+  "rust_profile": "Rust/Cargo 1.93.1 linux/amd64",
+  "schema": "ordinary-valid-utf8-bytes-parity/v1",
+  "scope": "Exact canonical unicode/utf8.Valid([]byte), valid ordinary independent nil/empty/ASCII/NUL/multibyte/replacement/view/alias observations. Existing ValidString retained. Total semantic implementation reuses existing raw decoder over visible length. No malformed-input measurement, no JSON qualification.",
+  "source": {
+    "go": {
+      "bytes": 601,
+      "git": "8924dbc4583bdbd3171dc46ea1cc6f49d55dbdb0",
+      "sha256": "d18b8c251af740df58072c9e2c10e35392a07dbfaf88b9563abc2ce2d10bf4ce"
+    },
+    "module": "example.invalid/ordinary-utf8-valid-bytes",
+    "module_bytes": 60,
+    "module_sha256": "3c3a41eeda0813ac2e6d344ef91e06f9a2d4d006479837d3e1cbb25803dcdbb9",
+    "ordinary_default_and_readable": {
+      "conditional_helper_each": 1,
+      "generated_each": 20,
+      "rust_each": 14,
+      "status": 0,
+      "valid_byte_sites_each": 2,
+      "valid_string_sites_each": 1
+    }
+  }
+}

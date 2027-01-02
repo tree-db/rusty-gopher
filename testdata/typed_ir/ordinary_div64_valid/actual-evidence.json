@@ -1,0 +1,159 @@
+{
+  "base": "08a2f035d658f1436282dce4ba8e497a1f625c52",
+  "candidate_tree": "a026207fd59a5d3f8d3ca748e9af4f63c4b5ccf0",
+  "go_profile": "Go 1.26.3 linux/amd64",
+  "native": {
+    "status": 0,
+    "stderr_bytes": 211,
+    "stderr_rows": 9,
+    "stderr_sha256": "9b61f9f24472d6395a02eb49152cb302b9a8904747102f5ea32c7b947dea57be",
+    "stdout_bytes": 0
+  },
+  "product": [
+    {
+      "bytes": 18686,
+      "git": "5878177264aaa3cea85b67dde20f0eace161a789",
+      "path": "internal/compiler/typed_ir_bits.go",
+      "sha256": "efcec0c4e2985185b7dbc7584981daa8479c1a05cd193a21b00a0693675f0f98"
+    },
+    {
+      "bytes": 12121,
+      "git": "b60aaba19d0981dfd5557c24c00f5a3465dfc257",
+      "path": "internal/compiler/typed_ir_bits_div_valid.go",
+      "sha256": "b5134f5960fd37435424febc16fcdc568020281010d584ec6c38a27c6efb31ff"
+    },
+    {
+      "bytes": 6822,
+      "git": "23101f41f64cc5b49e8acd87176cbf6589288d0c",
+      "path": "internal/compiler/typed_ir_bits_div_valid_source_test.go",
+      "sha256": "d8b54667ed3d762984854d9deee75beb6e4d2152116b1c0036631afd9ae8bbe3"
+    }
+  ],
+  "retained_linked": {
+    "all_four_status_zero": true,
+    "archive_inverse": true,
+    "go_free": true,
+    "modes": [
+      {
+        "cargo_status": 0,
+        "counterparts": {
+          "src/go/main.rs": "a850a39631bb3fe2d2c277f3b25b58a9c311cf75503e7f6a942c35384c869053"
+        },
+        "layout": "default",
+        "linked_status": 0,
+        "profile": "debug",
+        "rust_dependency_paths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "stderr_exact_native": true
+      },
+      {
+        "cargo_status": 0,
+        "counterparts": {
+          "src/go/main.rs": "a850a39631bb3fe2d2c277f3b25b58a9c311cf75503e7f6a942c35384c869053"
+        },
+        "layout": "default",
+        "linked_status": 0,
+        "profile": "release",
+        "rust_dependency_paths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "stderr_exact_native": true
+      },
+      {
+        "cargo_status": 0,
+        "counterparts": {
+          "src/go/main.rs": "fbd999ea4e276ec88d42978cdd4a09a11227978c5929ad23067297ead86d1735"
+        },
+        "layout": "readable",
+        "linked_status": 0,
+        "profile": "debug",
+        "rust_dependency_paths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/main.rs",
+          "src/ordinary_div64_valid.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "stderr_exact_native": true
+      },
+      {
+        "cargo_status": 0,
+        "counterparts": {
+          "src/go/main.rs": "fbd999ea4e276ec88d42978cdd4a09a11227978c5929ad23067297ead86d1735"
+        },
+        "layout": "readable",
+        "linked_status": 0,
+        "profile": "release",
+        "rust_dependency_paths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_string_range.rs",
+          "src/main.rs",
+          "src/ordinary_div64_valid.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "stderr_exact_native": true
+      }
+    ],
+    "source_native_replayed": false
+  },
+  "rust_profile": "Rust/Cargo 1.93.1 linux/amd64",
+  "schema": "ordinary-valid-div64-parity/v1",
+  "scope": "Canonical math/bits.Div64 direct typed constants and checked immutable ordinary formal hi<d true successor; distinct authored valid program, no zero divisor or overflow. Unproved valid-caller source refusal remains a separate test. Original TreeDB FastDiv not qualified.",
+  "source": {
+    "go": {
+      "bytes": 627,
+      "git": "1a1a392b67b1980ef9ab7b3292c415a2b2912de5",
+      "sha256": "08686bc9a333aefefc786b91efd50a8de31aa4844a58f44fe1bbae1be682cc00"
+    },
+    "module": "example.invalid/ordinary-div64-valid",
+    "module_bytes": 55,
+    "module_sha256": "a6a77705e9c9c9a2afb2eaa667155c4e3c68be8b963b7d1a04eeec887c7615a2",
+    "ordinary_default_and_readable": {
+      "dividend_divisor_quotient_remainder_markers_each": 4,
+      "generated_each": 19,
+      "rust_each": 13,
+      "status": 0
+    }
+  }
+}

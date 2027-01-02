@@ -1,0 +1,3 @@
+module example.org/ordinary-wal-logseq-selected
+
+go 1.26.3
