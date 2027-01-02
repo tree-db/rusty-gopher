@@ -163,6 +163,7 @@ func(i *typedIRInterfaceInventory) finishWithDiagnostics(diagnostics *typedIRDia
         if q.guardedResourceWrap==nil{return nil,fmt.Errorf("missing actual explicit guarded resource wrap proof")}
     }
     if err:=q.processStreams.prepareFormats();err!=nil{return nil,err}
+    if err:=q.inheritedFile.prepareUses(i);err!=nil{return nil,err}
     sprintPhase:=newTypedIRDirectSprintPhase(q)
     for pendingIndex,pending:=range i.pending{
         f:=pending.function
@@ -222,8 +223,13 @@ func collectTypedIRInterfaceInventory(p *IRProgram,bindings ...*typedIRInstanceB
         q.familyBindings=b
     }
     q.inventoryPending=true
-    streams,err:=observeTypedIRProcessStreams(q);if err!=nil{return nil,err}
-    q.processStreams=streams
+    streams,err:=observeTypedIRProcessStreams(q)
+    if err!=nil{
+        retained,proofErr:=prepareTypedIRInheritedFileNeutral(q)
+        if proofErr!=nil{return nil,proofErr}
+        if retained==nil{return nil,err}
+        q.inheritedFile=retained
+    }else{q.processStreams=streams}
     inventory:=&typedIRInterfaceInventory{q:q,bindings:q.familyBindings,
         directKeys:map[typedIRMethodID]bool{}}
     for _,f:=range p.Functions{

@@ -1,4 +1,4 @@
-// Detached, unembedded phase-A representation experiment only.
+// Private prospective generic finite ordinary command representation. Source/IR startup ownership and linkage are separate.
 // Source model: Go 1.26.3 flag/flag.go (Go BSD license).
 use crate::go_memory::{Ptr, Slice};
 
@@ -9,18 +9,25 @@ pub(crate) enum ParseStop {
     Help,
     BadSyntax(Raw),
     Unknown(Raw),
+    MissingValue(Raw),
     InvalidBool { name: Raw, raw: Raw },
+}
+enum EntryValue {
+    Bool { default: bool, slot: Ptr<bool> },
+    String { default: Raw, slot: Ptr<Raw> },
 }
 struct Entry {
     name: Raw,
     usage: Raw,
-    default: bool,
-    slot: Ptr<bool>,
+    value: EntryValue,
     actual: bool,
 }
+#[derive(Clone)]
+enum UsageDefault { Bool(bool), String(Raw) }
+struct UsageRow { name: Raw, usage: Raw, default: UsageDefault }
 pub(crate) struct BoolCommandLine {
     initial_name: Raw,
-    entry: Option<Entry>,
+    entries: Vec<Entry>,
     args: Slice<Raw>,
     parsed: bool,
 }
@@ -31,7 +38,7 @@ impl BoolCommandLine {
     pub(crate) fn initialize(argv: &Slice<Raw>) -> Self {
         Self {
             initial_name: if argv.len() == 0 { Vec::new() } else { argv.get(0) },
-            entry: None,
+            entries: Vec::new(),
             args: Slice::default(),
             parsed: false,
         }
@@ -40,12 +47,23 @@ impl BoolCommandLine {
     // Usage is the canonical default global closure, not defaultUsage.
     // It samples the current os.Args[0] at use, not the initial name.
     pub(crate) fn usage_name(&self, argv: &Slice<Raw>) -> Raw { argv.get(0) }
-    // Scope: one source-proved fresh valid, nonempty literal registration;
-    // no redefinition, external Set, BoolVar or CommandLine/Usage rebinding.
+    // Finite checked canonical registrations; duplicate/invalid names
+    // are excluded by the source owner. No borrowed argv/host IO or
+    // arbitrary Flag.Value/Set/Usage rebinding is represented here.
+    fn valid_name(&self, name: &[u8]) -> bool {
+        !name.is_empty() && name[0] != b'-' && !name.contains(&b'=') &&
+            !self.entries.iter().any(|entry| entry.name.as_slice() == name)
+    }
     pub(crate) fn bool(&mut self, name: Raw, default: bool, usage: Raw) -> Ptr<bool> {
-        assert!(self.entry.is_none() && !name.is_empty() && name[0] != b'-' && !name.contains(&b'='));
+        assert!(self.valid_name(&name));
         let slot = Ptr::new(default);
-        self.entry = Some(Entry { name, usage, default, slot: slot.clone(), actual: false });
+        self.entries.push(Entry { name, usage, value: EntryValue::Bool { default, slot: slot.clone() }, actual: false });
+        slot
+    }
+    pub(crate) fn string(&mut self, name: Raw, default: Raw, usage: Raw) -> Ptr<Raw> {
+        assert!(self.valid_name(&name));
+        let slot = Ptr::new(default.clone());
+        self.entries.push(Entry { name, usage, value: EntryValue::String { default, slot: slot.clone() }, actual: false });
         slot
     }
     // The effect layer owns printing/help/exit/panic and allocation policy;
@@ -72,26 +90,44 @@ impl BoolCommandLine {
             self.args = self.args.view(Some(1), None, None);
             let eq = content.iter().position(|&b| b == b'=');
             let name = &content[..eq.unwrap_or(content.len())];
-            let slot = match self.entry.as_mut() {
-                Some(slot) if slot.name.as_slice() == name => slot,
-                _ => return if name == b"help" || name == b"h" {
+            let entry = match self.entries.iter_mut().find(|entry| entry.name.as_slice() == name) {
+                Some(entry) => entry,
+                None => return if name == b"help" || name == b"h" {
                     ParseStop::Help
                 } else {
                     ParseStop::Unknown(name.to_vec())
                 },
             };
-            let raw = eq.map(|i| &content[i+1..]).unwrap_or(b"true");
-            let result = match raw {
-                b"1"|b"t"|b"T"|b"true"|b"TRUE"|b"True" => Some(true),
-                b"0"|b"f"|b"F"|b"false"|b"FALSE"|b"False" => Some(false),
-                _ => None,
-            };
-            // Go boolValue.Set writes false even when ParseBool fails.
-            slot.slot.deref_place().store(result.unwrap_or(false));
-            if result.is_none() {
-                return ParseStop::InvalidBool { name: name.to_vec(), raw: raw.to_vec() };
+            match &entry.value {
+                EntryValue::Bool { slot, .. } => {
+                    let raw = eq.map(|i| &content[i+1..]).unwrap_or(b"true");
+                    let result = match raw {
+                        b"1"|b"t"|b"T"|b"true"|b"TRUE"|b"True" => Some(true),
+                        b"0"|b"f"|b"F"|b"false"|b"FALSE"|b"False" => Some(false),
+                        _ => None,
+                    };
+                    // Go boolValue.Set writes false even on ParseBool failure.
+                    slot.deref_place().store(result.unwrap_or(false));
+                    if result.is_none() {
+                        return ParseStop::InvalidBool { name: name.to_vec(), raw: raw.to_vec() };
+                    }
+                }
+                EntryValue::String { slot, .. } => {
+                    // The same actual residual header is consumed for a
+                    // separate argument, even when the next token starts '-'.
+                    let value = if let Some(i) = eq {
+                        content[i+1..].to_vec()
+                    } else if self.args.len() > 0 {
+                        let value = self.args.get(0);
+                        self.args = self.args.view(Some(1), None, None);
+                        value
+                    } else {
+                        return ParseStop::MissingValue(name.to_vec());
+                    };
+                    slot.deref_place().store(value);
+                }
             }
-            slot.actual = true;
+            entry.actual = true;
         }
     }
     pub(crate) fn tail(&self) -> Slice<Raw> { self.args.clone() }
@@ -127,11 +163,16 @@ mod tests {
         alias.set(2,b"changed".to_vec());
         assert_eq!(command.tail().get(0).as_slice(),b"changed");
         local.deref_place().store(false);
-        let entry=command.entry.as_ref().unwrap();
-        assert!(entry.slot.same(&retained));
-        assert!(!entry.slot.deref_place().load());
+        let entry=&command.entries[0];
+        match &entry.value {
+            EntryValue::Bool { slot, default } => {
+                assert!(slot.same(&retained));
+                assert!(!slot.deref_place().load());
+                assert!(!*default);
+            }
+            _ => panic!("different actual bool entry"),
+        }
         assert!(entry.actual);
-        assert!(!entry.default);
         assert_eq!(entry.usage.as_slice(),b"toggle");
     }
     #[test]
@@ -190,9 +231,7 @@ struct FlagProcess {
 }
 struct FlagStop {
     stop: ParseStop,
-    name: Raw,
-    usage: Raw,
-    default: bool,
+    usage_rows: Vec<UsageRow>,
     err_help: Ptr<FlagError>,
     err_parse: Ptr<FlagError>,
 }
@@ -211,18 +250,42 @@ impl FlagProcess {
         Self { command, err_help, err_parse, err_range }
     }
     fn bool(&mut self, name: Raw, value: bool, usage: Raw) -> Ptr<bool> {
-        // Same source-proved profile; this is a defensive assertion,
-        // not a replacement for checked ordinary source nomination.
         assert!(name.iter().all(|b| (32..=126).contains(b)) &&
-                usage.iter().all(|b| (32..=126).contains(b) && *b != b'`'));
+                usage.iter().all(|b| (32..=126).contains(b) || *b == b'\n'));
         self.command.bool(name,value,usage)
+    }
+    fn string(&mut self, name: Raw, value: Raw, usage: Raw) -> Ptr<Raw> {
+        assert!(name.iter().all(|b| (32..=126).contains(b)) &&
+                usage.iter().all(|b| (32..=126).contains(b) || *b == b'\n'));
+        self.command.string(name,value,usage)
     }
     fn begin_parse(&mut self, argv: &Slice<Raw>) -> FlagStop {
         let stop = self.command.parse(argv);
-        let entry = self.command.entry.as_ref().expect("missing checked single bool flag");
-        FlagStop { stop, name: entry.name.clone(), usage: entry.usage.clone(), default: entry.default,
-            err_help: self.err_help.clone(), err_parse: self.err_parse.clone() }
+        assert!(!self.command.entries.is_empty(),"missing checked flag registrations");
+        let mut usage_rows: Vec<UsageRow> = self.command.entries.iter().map(|entry| {
+            let default=match &entry.value {
+                EntryValue::Bool { default, .. } => UsageDefault::Bool(*default),
+                EntryValue::String { default, .. } => UsageDefault::String(default.clone()),
+            };
+            UsageRow{name:entry.name.clone(),usage:entry.usage.clone(),default}
+        }).collect();
+        usage_rows.sort_by(|a,b|a.name.cmp(&b.name));
+        FlagStop { stop, usage_rows, err_help: self.err_help.clone(), err_parse: self.err_parse.clone() }
     }
+}
+
+// Canonical UnquoteUsage for the two admitted stock Value kinds. The
+// first matching backquote pair supplies the printed name; a lone
+// backquote leaves raw usage unchanged and falls back to the type name.
+fn unquote_usage(row: &UsageRow) -> (Raw, Raw) {
+    if let Some(i)=row.usage.iter().position(|&b|b==b'\x60') {
+        if let Some(delta)=row.usage[i+1..].iter().position(|&b|b==b'\x60') {
+            let j=i+1+delta;
+            return (row.usage[i+1..j].to_vec(),[&row.usage[..i],&row.usage[i+1..j],&row.usage[j+1..]].concat());
+        }
+    }
+    let kind=match &row.default { UsageDefault::Bool(_) => Vec::new(), UsageDefault::String(_) => b"string".to_vec() };
+    (kind,row.usage.clone())
 }
 
 impl FlagStop {
@@ -231,6 +294,7 @@ impl FlagStop {
             ParseStop::Done | ParseStop::Help => None,
             ParseStop::BadSyntax(token) => Some([&b"bad flag syntax: "[..], token].concat()),
             ParseStop::Unknown(name) => Some([&b"flag provided but not defined: -"[..], name].concat()),
+            ParseStop::MissingValue(name) => Some([&b"flag needs an argument: -"[..], name].concat()),
             ParseStop::InvalidBool { name, raw } => {
                 // Reuse the authentic typed Go raw-string quote semantics,
                 // not Rust Debug or a second bespoke UTF-8 decoder.
@@ -246,15 +310,31 @@ impl FlagStop {
         // Sample at this logical write, after an earlier failf message.
         let name=argv.get(0);
         write(&[&b"Usage of "[..],&name,&b":\n"[..]].concat());
-        // Pinned source PrintDefaults for one checked bool, literal
-        // printable ASCII name and one-line usage (no ` placeholders).
-        let mut row=b"  -".to_vec();
-        row.extend_from_slice(&self.name);
-        row.extend_from_slice(if row.len()<=4 {b"\t"} else {b"\n    \t"});
-        row.extend_from_slice(&self.usage);
-        if self.default { row.extend_from_slice(b" (default true)"); }
-        row.push(b'\n');
-        write(&row);
+        for entry in &self.usage_rows {
+            let (kind,usage)=unquote_usage(entry);
+            let mut row=b"  -".to_vec();
+            row.extend_from_slice(&entry.name);
+            if !kind.is_empty() { row.push(b' '); row.extend_from_slice(&kind); }
+            row.extend_from_slice(if row.len()<=4 {b"\t"} else {b"\n    \t"});
+            for byte in usage {
+                row.push(byte);
+                if byte==b'\n' { row.extend_from_slice(b"    \t"); }
+            }
+            match &entry.default {
+                UsageDefault::Bool(true) => row.extend_from_slice(b" (default true)"),
+                UsageDefault::Bool(false) => {},
+                UsageDefault::String(default) if !default.is_empty() => {
+                    let quoted=aggregate_quoted_string(default.as_slice(),Spec{verb:b'q',flags:0,width:None,precision:None})
+                        .expect("checked flag raw default quote");
+                    row.extend_from_slice(b" (default ");
+                    row.extend_from_slice(&quoted);
+                    row.push(b')');
+                },
+                UsageDefault::String(_) => {},
+            }
+            row.push(b'\n');
+            write(&row);
+        }
     }
     fn finish(self, argv: &Slice<Raw>, mut write: impl FnMut(&[u8])) -> Option<i32> {
         // The emission boundary must pass only the owned host writer.
@@ -297,6 +377,18 @@ pub(crate) fn initialize_flag_command(argv: &Slice<Raw>) {
 pub(crate) fn flag_bool(name: Raw, value: bool, usage: Raw) -> Ptr<bool> {
     COMMAND_LINE.with(|cell|{
         cell.borrow_mut().as_mut().expect("missing checked flag startup").bool(name,value,usage)
+    })
+}
+pub(crate) fn flag_string(name: Raw, value: Raw, usage: Raw) -> Ptr<Raw> {
+    COMMAND_LINE.with(|cell|{
+        cell.borrow_mut().as_mut().expect("missing checked flag startup").string(name,value,usage)
+    })
+}
+// Return the exact sampled residual slice descriptor; no new argv,
+// allocation, host read or private mutable state borrow survives.
+pub(crate) fn flag_args() -> Slice<Raw> {
+    COMMAND_LINE.with(|cell|{
+        cell.borrow().as_ref().expect("missing checked flag startup").command.tail()
     })
 }
 // Returns only an internal requested process exit; the exact checked
@@ -348,5 +440,59 @@ mod failure_tests {
             assert_eq!(&proc.begin_parse(&args).finish(&args,|row|writes.push(row.to_vec())),status);
             assert_eq!(writes,want.iter().map(|r|r.to_vec()).collect::<Vec<_>>());
         }
+    }
+}
+
+#[cfg(test)]
+mod generic_command_tests {
+    use super::*;
+    fn argv(parts: &[&[u8]]) -> Slice<Raw> {
+        Slice::literal(parts.iter().map(|s|s.to_vec()).collect())
+    }
+    #[test]
+    fn string_bool_distinct_slots_and_actual_residual_alias() {
+        let a=argv(&[b"app",b"-g",b"-dash",b"-r",b"--",b"tail"]);
+        let mut cmd=BoolCommandLine::initialize(&a);
+        let reverse=cmd.bool(b"r".to_vec(),false,b"reverse".to_vec());
+        let greeting=cmd.string(b"g".to_vec(),b"Hello".to_vec(),b"Greet with `greeting`".to_vec());
+        assert_eq!(cmd.parse(&a),ParseStop::Done);
+        assert!(reverse.deref_place().load());
+        assert_eq!(greeting.deref_place().load(),b"-dash".to_vec());
+        let rest=cmd.tail();
+        assert_eq!(rest.to_vec(),vec![b"tail".to_vec()]);
+        rest.set(0,b"new".to_vec());
+        assert_eq!(a.get(5),b"new".to_vec());
+        assert_eq!(cmd.tail().get(0),b"new".to_vec());
+    }
+    #[test]
+    fn multiple_flags_inline_repeat_and_missing_string_value() {
+        let rows: &[(&[&[u8]],&[u8],bool,&[&[u8]],ParseStop)]=&[
+            (&[b"app"],b"Hello",false,&[],ParseStop::Done),
+            (&[b"app",b"--g=one",b"-r=TRUE",b"-g=",b"-r=false",b"rest",b"-g=ignored"],b"",false,&[b"rest",b"-g=ignored"],ParseStop::Done),
+            (&[b"app",b"-g"],b"Hello",false,&[],ParseStop::MissingValue(b"g".to_vec())),
+            (&[b"app",b"-g",b"-r"],b"-r",false,&[],ParseStop::Done),
+            (&[b"app",b"-r",b"-g=two",b"-r=wrong"],b"two",false,&[],ParseStop::InvalidBool{name:b"r".to_vec(),raw:b"wrong".to_vec()}),
+        ];
+        for (parts,word,flag,tail,stop) in rows {
+            let a=argv(parts);let mut cmd=BoolCommandLine::initialize(&a);
+            let r=cmd.bool(b"r".to_vec(),false,b"reverse".to_vec());
+            let g=cmd.string(b"g".to_vec(),b"Hello".to_vec(),b"greeting".to_vec());
+            assert_eq!(&cmd.parse(&a),stop);
+            assert_eq!(r.deref_place().load(),*flag);
+            assert_eq!(g.deref_place().load(),word.to_vec());
+            assert_eq!(cmd.tail().to_vec(),tail.iter().map(|s|s.to_vec()).collect::<Vec<_>>());
+        }
+    }
+    #[test]
+    fn exact_sorted_default_usage_and_string_missing_effect() {
+        let a=argv(&[b"app",b"-g"]);
+        let mut proc=FlagProcess::initialize(&a);
+        let _=proc.bool(b"r".to_vec(),true,b"reverse".to_vec());
+        let _=proc.string(b"g".to_vec(),b"Hello".to_vec(),b"Greet with `greeting`".to_vec());
+        let mut rows=Vec::<Raw>::new();
+        assert_eq!(proc.begin_parse(&a).finish(&a,|row|rows.push(row.to_vec())),Some(2));
+        assert_eq!(rows,vec![b"flag needs an argument: -g\n".to_vec(),b"Usage of app:\n".to_vec(),
+            b"  -g greeting\n    \tGreet with greeting (default \"Hello\")\n".to_vec(),
+            b"  -r\treverse (default true)\n".to_vec()]);
     }
 }

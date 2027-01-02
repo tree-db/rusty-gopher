@@ -103,6 +103,7 @@ func(s *preparedTypedIRStock) initializationActions()[]typedIRStockStartupAction
     if s==nil{return nil}
     var actions []typedIRStockStartupAction
     if s.iterStartup!=nil{actions=append(actions,s.iterStartup)}
+    if s.owner!=nil&&s.owner.inheritedFile!=nil&&s.owner.inheritedFile.stock==s{actions=append(actions,s.owner.inheritedFile)}
     if s.flagBool!=nil&&s.flagBool.ready{actions=append(actions,s.flagBool)}
     if s.syncStartup!=nil{actions=append(actions,s.syncStartup)}
     return actions
@@ -348,6 +349,7 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     if err=s.checkIndependentSyncFlagStartup();err!=nil{return nil,err}
     s.processExit,err=prepareTypedIRProcessExit(s)
     if err!=nil{return nil,err}
+    if err=q.inheritedFile.sealStartup(s);err!=nil{return nil,err}
     if err=q.nativeReturned.revalidate(s);err!=nil{return nil,err}
     q.stock=s
     if s.flagBool!=nil{if err=s.flagBool.finalize(s);err!=nil{q.stock=nil;return nil,err}}
@@ -384,6 +386,7 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     if e.interfaces==nil||e.interfaces.stock==nil{return "",false,nil}
     s:=e.interfaces.stock
     if !s.matches(e.p,e.interfaces){return "",true,fmt.Errorf("different prepared stock provider graph")}
+    if code,handled,err:=s.owner.inheritedFile.instruction(e,i);handled||err!=nil{return code,handled,err}
     if s.runtimeTarget!=nil{
         if code,handled,err:=s.runtimeTarget.schedulerInstruction(e,i);handled||err!=nil{return code,handled,err}
     }
@@ -451,6 +454,7 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
 func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlanner,root *strings.Builder,out map[string][]byte)error{
     if !s.matches(p,q){return fmt.Errorf("stock runtime assets have different prepared owner")}
     if err:=s.checkIndependentSyncFlagStartup();err!=nil{return err}
+    if err:=q.inheritedFile.appendAssets(irRustEmitter{p:p,interfaces:q},root,out);err!=nil{return err}
     // Recheck any indexed PutUvarint frames once at the final actual
     // stock emission boundary, not by scanning once per call site.
     if s.varints!=nil{if err:=s.varints.recheckPutIndexes();err!=nil{return err}}

@@ -18,6 +18,28 @@ explicit original declaration root to an independent scratch graph;
 it does not claim that the declaration was reached in the original
 program. Nothing is added to the ordinary build's graph.
 
+For an existing selected failure report on an ordinary command, optionally
+add `--diagnostic-startup-obligations` (with explicit `--package`,
+`--tests omit --postprocess none --diagnostic-scope selected`, and no
+alternate source, manual, resource, capsule, append or expanded archive
+profile). This adds an optional `startup_obligations` field with its own
+`go2rust-typed-ir-selected-startup-obligations/v1` schema. Without the
+flag, existing report keys, limits and v1 schema are unchanged.
+The table records actual selected metadata, checked physical source
+import edges, bounded current physical symbol contacts when available,
+and only already observed emitted startup spans. Metadata-only or
+provisional observations do not prove absence of dynamic demand, own
+an import, authorize a startup action, or change original failure.
+Checked inherited `os.Stdin`, `os.Stdout` and `os.Stderr` identifiers
+are separate source observations, including unentered declarations;
+they are not reader/writer flow or startup/provider admission.
+On the exact inherited-stream refusal at the first actual archived command
+interface inventory attempt, the optional table may also contain a bounded
+initial lowered graph observation with physical frames, type/symbol tables,
+places and instruction contacts. It is not a completed dynamic graph, stock
+preparation, startup action or emitter receipt. No source contact or absence
+in that graph admits a stream or proves final dormancy.
+
 On a normal translation refusal, the command retains its original
 structured stderr error and exit status. It prints grouped diagnostic
 rows to stdout and writes the JSON report exclusively to the requested

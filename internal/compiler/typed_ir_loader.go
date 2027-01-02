@@ -103,6 +103,7 @@ func(l *typedIRLoader) check(path string)(*types.Package,error){
 	// its parser child slots and lexical function ancestry before publication.
 	p.typedIRLocalGenericRHS=typedIRCaptureLocalGenericSources(p.Files,p.Info)
 	p.typedIRProcessOriginal=typedIRCaptureProcessOriginalSources(p,checked)
+	if original,ok:=typedIRCaptureStockOriginalCalls(p,checked,typedIRStockOriginalSelectors());ok{p.typedIRStockOriginalCalls=original}
 	// The shared lexical-storage plan uses each actual checked file version:
 	// old loop declarations share their cell, modern ones refresh it.
 	for _,source:=range p.Files{
@@ -555,6 +556,9 @@ func loadTypedIRWithPrivateSDKSourceSpecDiagnostic(src,selector,tests,externalMa
 			externalCompiled=append([]string(nil),listedSource.CompiledGoFiles...)
 		}
 		list=append(list,q)
+	}
+	if len(archiveDiagnostics)==1&&archiveDiagnostics[0]!=nil&&archiveDiagnostics[0].opts.StartupObligations&&tests=="omit"&&externalManifest==""&&capsuleManifest==""&&nativeManifest==""&&sourceManifest==""&&ordinaryManifest==""&&!localV3Pending&&maintenanceModules==nil&&owned==nil&&!author&&libraryDiagnostic==nil&&!pureSDK{
+		archiveDiagnostics[0].captureStartupSelection(raw,environment)
 	}
 	var selectedSourceDispositions *typedIRSelectedSourceDispositions
 	var privateInitializerPartition *typedIRSelectedPrivateInitializerPartition
@@ -1111,6 +1115,7 @@ func runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appen
 		// inventory is not a prepared stock or emission transaction.
 		progress.phase("graph.interface_inventory")
 		inventory,err:=collectTypedIRInterfaceInventory(program,bindings)
+		if diagnosticTxn!=nil&&diagnosticTxn.opts.StartupObligations{diagnosticTxn.observeStartupPreInventoryResult(bindings,err)}
 		if err!=nil{typedIRReport(program,err)}
 		localRoots,err:=inventory.localRoots()
 		if err!=nil{typedIRReport(program,err)}
@@ -1143,6 +1148,7 @@ func runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appen
 		if len(program.TestRoots)!=0{
 			if err=bindTypedIRTestRoots(program,bindings);err!=nil{typedIRReport(program,err)}
 		}
+		if diagnosticTxn!=nil&&diagnosticTxn.opts.StartupObligations{diagnosticTxn.observeStartupPlanner(interfaces,bindings,false)}
 		if _,err=prepareTypedIRStockWithStringIndexDiscovery(interfaces,bindings,true);err!=nil{typedIRReport(program,err)}
 		if len(program.TestRoots)!=0{
 			// The actual opaque testing provider shares D's typed scalar
@@ -1162,6 +1168,7 @@ func runTypedIRWithOrdinaryResourcesLayoutAndSDKSpec(src,selector,out,mode,appen
 		if diagnosticTxn!=nil{diagnosticTxn.graphReady(bindings);diagnosticTxn.stage="interface"}
 		if len(bindings.Graph.Instances())==beforeInstances&&len(bindings.Graph.Closures())==beforeClosures{
 			if err=interfaces.bindDynamicMethods(bindings);err!=nil{typedIRReport(program,err)}
+			if diagnosticTxn!=nil&&diagnosticTxn.opts.StartupObligations{diagnosticTxn.observeStartupPlanner(interfaces,bindings,true)}
 			break
 		}
 	}

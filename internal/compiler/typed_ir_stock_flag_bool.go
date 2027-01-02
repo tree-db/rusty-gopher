@@ -12,11 +12,12 @@ import (
 
 //go:embed runtime/go_typed_flag_bool.rs
 var typedIRFlagBoolRuntime []byte
-const typedIRFlagBoolRuntimeSHA="4fa979fb6fdb63dfb691d3b796fb0cc0a5c08734197a4fb42d22e510f70b1298"
+const typedIRFlagBoolRuntimeSHA="d178609d11db9cac747a1d40dd9ec4a25836f1f4931f761948fb1eef4319d674"
 
 type typedIRFlagBoolProvider struct{
  transaction *preparedTypedIRStock
  plan *typedIRFlagBoolSourcePlan
+ generic *flagCommandSourcePlan // mutually exclusive exact private generic flag nomination
  boundary *typedIRFlagStartupBoundary
  effects *typedIRFlagWritableEffects
  ready bool
@@ -25,6 +26,12 @@ type typedIRFlagBoolProvider struct{
 func prepareTypedIRFlagBoolProvider(s *preparedTypedIRStock)(*typedIRFlagBoolProvider,error){
  if s==nil||s.program==nil||s.bindings==nil{return nil,nil}
  p:=s.program
+ // The actual common eager original source receipt supplies only
+ // provenance. Select the generic no-direct-user-os path using its
+ // exact caller/profile/source owner, not a package or fixture key.
+ original,expected,genericCandidate,err:=typedIRFlagGenericOriginalFor(s)
+ if err!=nil{return nil,err}
+ if genericCandidate{return prepareTypedIRGenericFlagProvider(s,original,expected)}
  // This is never a package-wide flag import grant. Unrelated profiles
  // or dormant/indirect flag imports retain the preexisting refusal.
  if !typedIRFlagBoolProfile(p,s.bindings){return nil,nil}
@@ -44,6 +51,7 @@ func prepareTypedIRFlagBoolProvider(s *preparedTypedIRStock)(*typedIRFlagBoolPro
  return &typedIRFlagBoolProvider{transaction:s,plan:plan,boundary:boundary,effects:effects},nil
 }
 func(r *typedIRFlagBoolProvider) candidate(s *preparedTypedIRStock)bool{
+ if r!=nil&&r.generic!=nil{return r.genericCandidate(s)}
  return r!=nil&&s!=nil&&s.flagBool==r&&r.transaction==s&&r.plan!=nil&&r.plan.p==s.program&&
   r.plan.b==s.bindings&&s.profile==s.program.StockProfile&&r.boundary!=nil&&r.boundary.nomination==r.plan&&r.effects!=nil
 }
@@ -54,6 +62,7 @@ func(r *typedIRFlagBoolProvider) candidate(s *preparedTypedIRStock)bool{
 // candidate, not to a package-name carveout. The later final transaction
 // must contain exactly the same provider/action before emission.
 func(r *typedIRFlagBoolProvider) observer(s *preparedTypedIRStock,path,name string,raw []byte)([4][2]int,bool,error){
+ if r!=nil&&r.generic!=nil{return r.genericObserver(s,path,name,raw)}
  var none [4][2]int
  if path!="flag"||name!="flag.go"||r==nil{return none,false,nil}
  if !r.candidate(s)||len(raw)!=40845||fmt.Sprintf("%x",sha256.Sum256(raw))!=typedIRFlagBoolStockDigest||
@@ -66,6 +75,7 @@ func(r *typedIRFlagBoolProvider) observer(s *preparedTypedIRStock,path,name stri
 }
 
 func(r *typedIRFlagBoolProvider) finalize(s *preparedTypedIRStock)error{
+ if r!=nil&&r.generic!=nil{return r.finalizeGeneric(s)}
  if !r.candidate(s)||r.ready||!s.matches(s.program,s.owner)||
   s.processExit==nil||s.processExit.args==nil||s.processExit.args.flagObserver!=r||
   s.processExit.args.variable!=r.plan.stock.osArgs{return fmt.Errorf("missing actual shared Args/flag transaction")}
@@ -86,15 +96,18 @@ func(r *typedIRFlagBoolProvider) finalize(s *preparedTypedIRStock)error{
 }
 
 func(r *typedIRFlagBoolProvider) finalOwner(s *preparedTypedIRStock)bool{
+ if r!=nil&&r.generic!=nil{return r.genericFinalOwner(s)}
  return r.candidate(s)&&r.ready&&s.matches(s.program,s.owner)&&s.processExit!=nil&&
   s.processExit.args!=nil&&s.processExit.args.transaction==s&&s.processExit.args.flagObserver==r&&
   s.processExit.args.variable==r.plan.stock.osArgs&&s.processExit.args.classes!=""&&
   s.owner.standardUses[r.plan.registration.source.Type][r.plan.canonical]
 }
 func(r *typedIRFlagBoolProvider) owns(source,dep *types.Package)bool{
+ if r!=nil&&r.generic!=nil{return r.genericOwns(source,dep)}
  return r!=nil&&r.finalOwner(r.transaction)&&source==r.plan.registration.source.Type&&dep==r.plan.canonical
 }
 func(r *typedIRFlagBoolProvider) revalidate()error{
+ if r!=nil&&r.generic!=nil{return r.revalidateGeneric()}
  if r==nil||!r.finalOwner(r.transaction){return fmt.Errorf("different final ordinary flag startup owner")}
  s:=r.transaction
  if err:=r.plan.revalidate();err!=nil{return err}
@@ -109,6 +122,7 @@ func(r *typedIRFlagBoolProvider) startupOwner(p *IRProgram,q *typedIRInterfacePl
  if r==nil||!r.finalOwner(r.transaction)||r.transaction.program!=p||r.transaction.owner!=q{
   return nil,fmt.Errorf("different actual ordinary flag startup owner")
  }
+ if r.generic!=nil{return r.generic.canonical,nil}
  return r.plan.canonical,nil
 }
 func(r *typedIRFlagBoolProvider) dueFor(id IRPackageID)bool{
@@ -126,6 +140,7 @@ func(r *typedIRFlagBoolProvider) startupCode(e irRustEmitter)(string,error){
 }
 
 func(r *typedIRFlagBoolProvider) instruction(e irRustEmitter,i IRInstr)(string,bool,error){
+ if r!=nil&&r.generic!=nil{return r.genericInstruction(e,i)}
  if r==nil||r.plan==nil||e.p==nil||i.Symbol==0||int(i.Symbol)>=len(e.p.Symbols){return "",false,nil}
  obj:=e.p.Symbols[i.Symbol].Object
  if obj==nil||obj.Pkg()!=r.plan.canonical{return "",false,nil}
@@ -143,11 +158,11 @@ func(r *typedIRFlagBoolProvider) instruction(e irRustEmitter,i IRInstr)(string,b
  // Writer/callback/returned count, no closed pipe signal claim.
  // ExitOnError uses the existing independently authenticated direct
  // process exit boundary (flush then terminate, no user defers).
- return fmt.Sprintf("{ if let Some(__rg_flag_exit_status) = crate::go_typed_flag_bool::flag_parse(&crate::go_process_args::process_args(&[%s]), |row| { use ::std::io::Write as _; let mut actual = ::std::io::stderr().lock(); let _ = actual.write_all(row); let _ = actual.flush(); }) { let _ = ::std::io::Write::flush(&mut ::std::io::stdout()); let _ = ::std::io::Write::flush(&mut ::std::io::stderr()); ::std::process::exit(__rg_flag_exit_status); } }\n",
-  r.transaction.processExit.args.classes),true,nil
+ return typedIRFlagParseCode(r.transaction.processExit.args.classes),true,nil
 }
 
 func(r *typedIRFlagBoolProvider) appendAssets(s *preparedTypedIRStock,root *strings.Builder,out map[string][]byte)error{
+ if r!=nil&&r.generic!=nil{return r.appendGenericAssets(s,root,out)}
  if !r.finalOwner(s)||root==nil||out==nil{return fmt.Errorf("different actual ordinary flag asset owner")}
  if err:=r.revalidate();err!=nil{return err}
  if fmt.Sprintf("%x",sha256.Sum256(typedIRFlagBoolRuntime))!=typedIRFlagBoolRuntimeSHA{return fmt.Errorf("different actual typed flag runtime asset")}

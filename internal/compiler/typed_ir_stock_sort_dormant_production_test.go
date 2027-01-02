@@ -425,6 +425,77 @@ func TestTypedIRDormantSortArchiveNativeParity(t *testing.T) {
 	}
 }
 
+// Rejoin a genuinely entered donor method before asking whether the
+// dormant proof could be borrowed. Keep the ordinary full refusal
+// below as a separate gate. This does not demand a stock sort body.
+func typedIRDormantSortAssertEnteredGraph(t *testing.T, middle string, dynamic bool) {
+	t.Helper()
+	p, s, dep, imported := typedIRDormantSortSourceFixture(t, archiveTestVariation{base: dormantSortReceiverBase, middle: middle, main: dormantSortMain})
+	var method *types.Func
+	for pkg := range imported {
+		record, ok := pkg.Scope().Lookup("Record").(*types.TypeName)
+		if !ok {
+			t.Fatal("missing actual checked donor Record")
+		}
+		sel := types.NewMethodSet(types.NewPointer(record.Type())).Lookup(pkg, "Reorder")
+		if sel == nil || method != nil {
+			t.Fatal("different selected donor receiver method")
+		}
+		method, _ = sel.Obj().(*types.Func)
+	}
+	if method == nil || method.Origin() != method {
+		t.Fatal("missing actual canonical donor Reorder")
+	}
+	instances := s.bindings.Graph.byOrigin[method]
+	if len(instances) != 1 || p.symbolIDs[method] == 0 {
+		t.Fatal("actual selected donor method is not concretely entered")
+	}
+	id := instances[0]
+	symbol := s.bindings.functions[id]
+	frame := p.Function(symbol)
+	if frame == nil || frame.Instance != id || frame.Symbol != symbol || symbol != p.symbolIDs[method] {
+		t.Fatal("different actual entered donor method frame")
+	}
+	origin, _ := dep.Scope().Lookup("Sort").(*types.Func)
+	count := 0
+	for _, block := range frame.Blocks[1:] {
+		for j, op := range block.Instrs {
+			if op.Symbol != 0 && int(op.Symbol) < len(p.Symbols) && p.Symbols[op.Symbol].Object == origin {
+				if op.Op != IRCall || op.Instance == 0 || checkTypedIRStockExternalInstance(p, s.bindings, op) != nil {
+					t.Fatal("different actual direct canonical sort.Sort in entered donor", j)
+				}
+				count++
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatal("missing one actual entered stock Sort operation")
+	}
+	if dynamic {
+		witnessed := false
+		for _, d := range s.owner.dynamic {
+			if d == nil || !s.owner.boxed[d.ID] {
+				continue
+			}
+			for _, m := range d.Methods {
+				if m.Method != nil && m.Method.Origin() == method && s.owner.demanded[m.ID] {
+					witnessed = true
+				}
+			}
+		}
+		if !witnessed {
+			t.Fatal("missing actual boxed and demanded donor method after local graph growth")
+		}
+	}
+	if got, e := prepareTypedIRDormantSortSource(s, dep, imported); e == nil || got != nil ||
+		!strings.Contains(e.Error(), "sort contact not in an actual undemanded callable") {
+		t.Fatal("actual entered donor method did not hit exact dormant source refusal", e)
+	}
+	if len(p.Compiler.files) != 0 || s.owner.stock != nil {
+		t.Fatal("entered source-only negative emitted or acquired a stock provider")
+	}
+}
+
 func TestTypedIRDormantSortArchiveActuallyEnteredRefusals(t *testing.T) {
 	typedIRErrorsJoinRequireOrdinaryProfile(t, false)
 	archiveTestProfile(t)
@@ -435,6 +506,9 @@ func TestTypedIRDormantSortArchiveActuallyEnteredRefusals(t *testing.T) {
 		{"dynamic-interface", "package middle\nimport \"example.test/base\"\nfunc Value()int{var x interface{Reorder()}=base.New();x.Reorder();return 1}\n"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
+			if row.name == "direct" || row.name == "dynamic-interface" {
+				typedIRDormantSortAssertEnteredGraph(t, row.middle, row.name == "dynamic-interface")
+			}
 			app := archiveTestMakeFixture(t, archiveTestVariation{base: dormantSortReceiverBase, middle: row.middle, main: dormantSortMain})
 			p, e := loadTypedIRWithOrdinaryArchiveIntent(app, ".", "omit", "", "", "", false, nil, "", "", true)
 			if e != nil || p == nil || p.archiveSource == nil {
