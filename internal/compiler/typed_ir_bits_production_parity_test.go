@@ -163,6 +163,7 @@ type typedIRNumericParityArgvMatrix struct{
 
 type typedIRNumericParityLinkedFixture struct{
     root string
+    packageSelector string // explicit relative command inside the exact fixture, default .
     inputs map[string][]byte
     mainRust string
     linkedRust []string
@@ -318,6 +319,7 @@ func typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t *testing.T,
     mod:=[]byte("module "+module+"\n\ngo 1.23\n")
     mainSource:=[]byte(source)
     var archive typedIRNumericParityArchiveFixture
+    selector := "."
     if archiveFactory==nil{
         for name,data:=range map[string][]byte{"go.mod":mod,"main.go":mainSource}{
             if err:=os.WriteFile(filepath.Join(fixture,name),data,0600);err!=nil{t.Fatal(err)}
@@ -350,6 +352,19 @@ func typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t *testing.T,
             }
         }
         fixture=archive.root
+        if archive.packageSelector!=""{
+            // Explicit package selection is only for the exact ordinary
+            // retained fixture. Preserve the module root and all inputs.
+            rel:=strings.TrimPrefix(archive.packageSelector,"./")
+            if archive.sdkSourceSelection!=""||archive.ordinaryFileMatrix!=nil||archive.ordinaryArgvMatrix!=nil||rel==archive.packageSelector||rel==""||rel=="."||rel==".."||strings.HasPrefix(rel,"../")||filepath.IsAbs(rel)||filepath.ToSlash(filepath.Clean(rel))!=rel{
+                t.Fatal("different exact ordinary command package selector",archive.packageSelector)
+            }
+            selectedDir:=filepath.Join(fixture,filepath.FromSlash(rel))
+            selectedInput:=false
+            for path:=range archive.inputs{if filepath.Dir(path)==selectedDir&&strings.HasSuffix(path,".go")&&!strings.HasSuffix(path,"_test.go"){selectedInput=true}}
+            if !selectedInput{t.Fatal("missing exact selected command source",archive.packageSelector)}
+            selector=archive.packageSelector
+        }
         for path,want:=range archive.inputs{
             got,err:=os.ReadFile(path);if err!=nil||!bytes.Equal(got,want){t.Fatal("different exact archive input",path,err)}
         }
@@ -376,12 +391,12 @@ func typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t *testing.T,
             }()
         }
         if archive.sdkSourceSelection!=""{
-            if status:=runTypedIRWithSDKSourceSpec(fixture,".",generated,archive.sdkSourceSelection,readable);status!=0{t.Fatalf("actual production SDK source spec returned %d",status)}
+            if status:=runTypedIRWithSDKSourceSpec(fixture,selector,generated,archive.sdkSourceSelection,readable);status!=0{t.Fatalf("actual production SDK source spec returned %d",status)}
         }else if readable{
-            if status:=runTypedIRWithOrdinaryResourcesLayout(fixture,".",generated,"none",appendProfile,"omit","","","",typedIRMaintenanceOptions{},typedIRDiagnosticOptions{},false,"","",true,true);status!=0{
+            if status:=runTypedIRWithOrdinaryResourcesLayout(fixture,selector,generated,"none",appendProfile,"omit","","","",typedIRMaintenanceOptions{},typedIRDiagnosticOptions{},false,"","",true,true);status!=0{
                 t.Fatalf("actual production readable typed-ir route returned %d",status)
             }
-        }else if status:=runTypedIR(fixture,".",generated,"none",appendProfile,"omit");status!=0{t.Fatalf("actual production typed-ir route returned %d",status)}
+        }else if status:=runTypedIR(fixture,selector,generated,"none",appendProfile,"omit");status!=0{t.Fatalf("actual production typed-ir route returned %d",status)}
     }
     if fatal||sourceFirst&&archive.ordinaryFileMatrix==nil{translate()}
     if archiveFactory!=nil&&archive.ordinaryFileMatrix==nil{archive.verifyEmission(t,generated)}
@@ -406,7 +421,7 @@ func typedIRNumericProductionParityCheckedFixtureProfileLayoutMode(t *testing.T,
     native:=filepath.Join(root,"native")
     goArgs:=[]string{"build","-p=2","-mod=readonly","-trimpath","-buildvcs=false"}
     if appendProfile!=""{goArgs=append(goArgs,heapBuildFlag)}
-    goArgs=append(goArgs,"-o",native,".")
+    goArgs=append(goArgs,"-o",native,selector)
     goBuild:=exec.Command(goTool,goArgs...)
     goBuild.Dir=fixture
     if out,err:=goBuild.CombinedOutput();err!=nil{t.Fatalf("actual fresh native build: %v: %s",err,out)}

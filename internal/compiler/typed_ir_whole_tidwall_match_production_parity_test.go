@@ -95,7 +95,7 @@ func TestTypedIRWholeTidwallMatchOrdinarySourceFirst(t *testing.T) {
 						t.Fatal("different exact physical selected source roster")
 					}
 					zero := 0
-					return typedIRNumericParityArchiveFixture{root: temp, inputs: inputs, mainRust: "src/go/cmd/probe/main.rs", linkedRust: linked, ordinaryProcessStatus: &zero, verifyEmission: func(t *testing.T, generated string) {
+					return typedIRNumericParityArchiveFixture{root: temp, packageSelector: "./cmd/probe", inputs: inputs, mainRust: "src/go/cmd/probe/main.rs", linkedRust: linked, ordinaryProcessStatus: &zero, verifyEmission: func(t *testing.T, generated string) {
 						t.Helper()
 						raw, err := os.ReadFile(filepath.Join(generated, "go2rust-manifest.json"))
 						var m struct {
