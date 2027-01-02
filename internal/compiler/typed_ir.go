@@ -328,6 +328,7 @@ type IRProgram struct {
 	InitPackages []IRPackageID // dependency-first source initialization order
 	StockPaths map[string]bool // authoritative go list Standard/Goroot export identities
 	StockProfile *typedIRStockProfile // same frozen loader environment and stock metadata
+	selectedStartupArchiveTasks *typedIRSelectedStartupArchiveTasks // one actual ordinary export-task census, no provider authority
 	TestingPackage *types.Package // actual selected canonical stock testing package, tests route only
 	TestingType *types.Named // exact canonical testing.T
 	TestRoots []IRTestRoot // actual original typed Test roots, not compiler admission names

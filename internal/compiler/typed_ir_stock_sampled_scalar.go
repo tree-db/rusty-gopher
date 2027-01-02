@@ -143,6 +143,9 @@ func typedIRStockSampledScalarDynamicArgument(p *IRProgram,b *typedIRInstanceBin
         return place.ID==id&&place.Kind==IRPlaceSymbol&&place.Symbol==slot&&place.Type==symbol.Type&&
             place.Parent==0&&place.Base==0&&place.Index==0&&len(place.Field)==0&&place.Span==p.SpanNode(x)&&commit(point.row,point.row)
     case *ast.SelectorExpr:
+        if sel:=source.Info.Selections[x];sel!=nil&&sel.Indirect(){
+            return typedIRStockSampledScalarPointerField(p,b,f,frame,point,op,x,v,want,commit)
+        }
         // Initial projected scalar sample: an ordinary single field
         // of an addressable value struct local/formal/receiver. The
         // parent is a checked whole variable Place, not a sampled
@@ -244,3 +247,81 @@ func typedIRStockSampledScalarDynamicArgument(p *IRProgram,b *typedIRInstanceBin
     return false // no unrelated dynamic expression grant
 }
 
+
+// This proof only consumes an already lowered ordinary pointer-field read.
+// It does not create a dereference, change its nil behavior, or authorize
+// a stock owner. The pointer sample and selected scalar load are separate
+// physical operations: commit their full ordered range as one argument.
+func typedIRStockSampledScalarPointerField(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,frame *typedIRFormatFloatFrame,point typedIRFormatFloatPoint,op IRInstr,x *ast.SelectorExpr,v IRValueID,want types.Type,commit func(int,int)bool)bool{
+    source:=p.SourcePackage(f.Package)
+    if source==nil||source.Info==nil||x==nil||commit==nil||b==nil||f.File==0||int(f.File)>=len(p.Files){return false}
+    base,ok:=ast.Unparen(x.X).(*ast.Ident)
+    if !ok||op.Op!=IRLoad||len(op.Inputs)!=0||len(op.Results)!=1||op.Results[0]!=v||len(op.Places)!=1||op.Symbol!=0||
+        op.Type!=f.Values[v].Type||op.Callee!=0||op.Instance!=0||op.Closure!=0||op.Receiver!=IRReceiverNone||
+        op.DeclaringReceiver!=0||len(op.FieldPath)!=0||op.Spread||op.Ellipsis||op.Token!=token.ILLEGAL||
+        op.Constant!=nil||op.Index!=0||op.BoundMask!=0||len(op.CompositeKeys)!=0||len(op.SelectCases)!=0||op.SelectDefault{return false}
+    obj,ok:=source.Info.Uses[base].(*types.Var)
+    bt,typed:=source.Info.Types[base]
+    tv:=source.Info.Types[x]
+    if !ok||obj.Pkg()!=source.Type||obj.Parent()==obj.Pkg().Scope()||!typed||!bt.Addressable()||
+        bt.Type==nil||!types.Identical(obj.Type(),bt.Type)||tv.Type==nil||!types.Identical(tv.Type,want){return false}
+    fs:=source.Info.Scopes[p.Files[f.File].AST]
+    if fs==nil{return false}
+    scope:=fs.Innermost(base.Pos())
+    if scope==nil{return false}
+    _,lexical:=scope.LookupParent(base.Name,base.Pos())
+    if lexical!=obj{return false}
+    ptr,ok:=types.Unalias(bt.Type).(*types.Pointer)
+    if !ok{return false}
+    record,ok:=types.Unalias(ptr.Elem()).Underlying().(*types.Struct)
+    sel:=source.Info.Selections[x]
+    if !ok||sel==nil||sel.Kind()!=types.FieldVal||!sel.Indirect()||
+        !types.Identical(sel.Recv(),bt.Type)||!types.Identical(sel.Type(),want)||len(sel.Index())!=1{return false}
+    ordinal:=sel.Index()[0]
+    fieldObj,ok:=sel.Obj().(*types.Var)
+    if !ok||!fieldObj.IsField()||source.Info.Uses[x.Sel]!=fieldObj||ordinal<0||ordinal>=record.NumFields(){return false}
+    concrete:=record.Field(ordinal)
+    if concrete==nil||concrete.Embedded()||concrete.Name()=="_"||
+        (concrete!=fieldObj&&concrete.Origin()!=fieldObj.Origin())||
+        !types.Identical(concrete.Type(),fieldObj.Type())||!types.Identical(concrete.Type(),want){return false}
+    slot:=b.locals[f.Instance][obj]
+    if slot==0||int(slot)>=len(p.Symbols){return false}
+    owned:=f.Receiver==slot
+    for _,candidate:=range f.Params{if candidate==slot{owned=true}}
+    for _,candidate:=range f.Locals{if candidate==slot{owned=true}}
+    if !owned{return false}
+    for _,group:=range [][]IRSymbolID{f.Captures,f.CapturedCells,f.Results}{
+        for _,candidate:=range group{if candidate==slot{return false}}
+    }
+    sameType:=func(id IRTypeID,want types.Type)bool{
+        return id!=0&&int(id)<len(p.Types)&&p.Types[id].ID==id&&p.Types[id].Go!=nil&&types.Identical(p.Types[id].Go,want)
+    }
+    sym:=p.Symbols[slot]
+    if sym.ID!=slot||sym.Object!=obj||sym.Kind!=IRSymbolVar||sym.Package!=f.Package||sym.External||sym.Global||
+        !sameType(sym.Type,bt.Type){return false}
+    fieldID:=op.Places[0]
+    if fieldID==0||int(fieldID)>=len(f.Places){return false}
+    field:=f.Places[fieldID]
+    selectorSpan,baseSpan:=p.SpanNode(x),p.SpanNode(base)
+    if selectorSpan.File!=f.File||baseSpan.File!=f.File||selectorSpan.End<=selectorSpan.Start||
+        baseSpan.End<=baseSpan.Start||baseSpan.Start<selectorSpan.Start||baseSpan.End>selectorSpan.End||
+        op.Span!=selectorSpan||field.ID!=fieldID||field.Kind!=IRPlaceField||field.Type!=f.Values[v].Type||
+        field.Symbol!=0||field.Base!=0||field.Index!=0||len(field.Field)!=1||field.Field[0]!=ordinal||
+        field.Parent==0||int(field.Parent)>=len(f.Places)||field.Span!=selectorSpan{return false}
+    deref:=f.Places[field.Parent]
+    if deref.ID!=field.Parent||deref.Kind!=IRPlaceDeref||deref.Span!=selectorSpan||deref.Parent!=0||deref.Symbol!=0||
+        deref.Index!=0||len(deref.Field)!=0||deref.Base==0||int(deref.Base)>=len(f.Values)||f.Values[deref.Base].ID!=deref.Base||
+        !sameType(deref.Type,ptr.Elem())||f.Values[deref.Base].Type!=sym.Type{return false}
+    load,first,ok:=frame.producer(f,deref.Base,point)
+    if !ok||first.block!=point.block||first.row>=point.row||load.Op!=IRLoad||load.Span!=baseSpan||
+        len(load.Results)!=1||load.Results[0]!=deref.Base||len(load.Inputs)!=0||len(load.Places)!=1||
+        load.Type!=sym.Type||load.Symbol!=0||load.Callee!=0||load.Instance!=0||load.Closure!=0||
+        load.Receiver!=IRReceiverNone||load.DeclaringReceiver!=0||len(load.FieldPath)!=0||load.Spread||load.Ellipsis||
+        load.Token!=token.ILLEGAL||load.Constant!=nil||load.Index!=0||load.BoundMask!=0||
+        len(load.CompositeKeys)!=0||len(load.SelectCases)!=0||load.SelectDefault{return false}
+    rootID:=load.Places[0]
+    if rootID==0||int(rootID)>=len(f.Places){return false}
+    root:=f.Places[rootID]
+    return root.ID==rootID&&root.Kind==IRPlaceSymbol&&root.Symbol==slot&&root.Type==sym.Type&&root.Parent==0&&
+        root.Base==0&&root.Index==0&&len(root.Field)==0&&root.Span==baseSpan&&commit(first.row,point.row)
+}

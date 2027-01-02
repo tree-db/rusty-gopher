@@ -238,7 +238,21 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
             for index,i:=range block.Instrs{
                 if err=s.bindDeferredFmt(f,i);err!=nil{return nil,err}
                 if origin,_:=s.sortInts.operation(s.sortInts.symbol(i.Symbol));origin!=nil{
-                    if _,err=s.sortInts.checkSite(f,block.ID,index);err!=nil{return nil,err}
+                    switch i.Op{
+                    case IRCall:
+                        if _,err=s.sortInts.checkSite(f,block.ID,index);err!=nil{return nil,err}
+                    case IRFuncRef:
+                        if _,err=s.sortInts.checkReference(f,block.ID,index);err!=nil{return nil,err}
+                    default:return nil,irUnsupported(i.Span,"different actual stock ordered sort operation kind")
+                    }
+                    if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
+                }
+                if s.sortInts.interfaceOrigin!=nil&&s.sortInts.symbol(i.Symbol)==s.sortInts.interfaceOrigin{
+                    if _,err=typedIRStockSortInterfaceSite(s,f,block.ID,index,s.sortInts.interfaceOrigin);err!=nil{return nil,err}
+                    if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
+                }
+                if s.sortInts.searchOrigin!=nil&&s.sortInts.symbol(i.Symbol)==s.sortInts.searchOrigin{
+                    if _,err=typedIRStockSearchSite(s.bindings,f,block.ID,index,s.sortInts.searchOrigin);err!=nil{return nil,err}
                     if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                 }
                 if s.runtimeTarget!=nil&&s.runtimeTarget.schedulerSymbol(i.Symbol){
@@ -514,10 +528,23 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         body,err:=s.pushIter.runtimeAsset(s);if err!=nil{return err}
         if err:=add("go_push_iter",body);err!=nil{return err}
     }
+    var sliceSortBody []byte
     if s.sorts!=nil&&s.sorts.used(){
         if s.iterStartup==nil{return fmt.Errorf("missing final SortFunc startup action")}
         body,err:=s.sorts.assets(s,out["LICENSE-Go"]);if err!=nil{return err}
-        if len(body)!=0{if err:=add("go_slices_sort",body);err!=nil{return err}}
+        sliceSortBody=body
+    }
+    if s.sortInts.needsFloat64Kernel(){
+        if s.iterStartup==nil||!bytes.Equal(out["LICENSE-Go"],typedIRSlicesEqualLicense){
+            return fmt.Errorf("missing final Float64s startup or shared Go license")
+        }
+        if len(sliceSortBody)!=0&&!bytes.Equal(sliceSortBody,typedIRSlicesSortRuntime){return fmt.Errorf("different shared ordered sort runtime")}
+        sliceSortBody=typedIRSlicesSortRuntime
+    }
+    if len(sliceSortBody)!=0{if err:=add("go_slices_sort",sliceSortBody);err!=nil{return err}}
+    if s.sortInts!=nil&&len(s.sortInts.interfaceSites)!=0{
+        if s.iterStartup==nil||!bytes.Equal(out["LICENSE-Go"],typedIRSlicesEqualLicense){return fmt.Errorf("missing final Sort interface startup or shared Go license")}
+        if err:=add("go_sort_interface",typedIRStockSortInterfaceRuntime);err!=nil{return err}
     }
     if q.nativeNumError!=nil{
         if err:=q.nativeNumError.revalidate();err!=nil{return err}

@@ -27,6 +27,7 @@ type typedIRStringIndexSource struct {
     splitUTF8 typedIRUTF8SDKSnapshot
     splitUTF8Inventory typedIRStockInventoryReceipt
     caseSource typedIRStringCaseSource
+    localStartupProjection [32]byte // exact whole selected DAG equality, zero for old singleton scope
 }
 
 func typedIRStringIndexPins()map[string]string{
@@ -84,16 +85,20 @@ func authenticateTypedIRStringAllOperationSourceWithUnit(p *IRProgram,actual *ty
         if cut||equalFold||toLower{return bad("unproved selected strings unit operation")}
         if err:=unit.revalidate();err!=nil{return nil,err}
     }
-    // The local-only startup plan omits stock ordering tasks, including
-    // strings' dependency on sync. Removing those tasks can reorder
-    // observable sibling source initializers even when Index does not
-    // access their state. Until this provider has a stock order proof,
-    // permit only the one selected source package (and its stock imports).
-    if len(p.Packages)!=2{return bad("multiple local source packages require stock initialization order proof")}
+    // Retain the old one-source route and all other operation/unit
+    // limitations. For ordinary Index and HasPrefix, the exact complete selected
+    // DAG must project to the existing local initializer schedule.
+    var localStartupProjection [32]byte
+    if len(p.Packages)!=2{
+        if unit!=nil||cut||splitN||equalFold||toLower||split||hasSuffix{return bad("multiple local source packages require stock initialization order proof")}
+        var equal bool
+        localStartupProjection,equal=typedIRWholeSelectedLocalStartupProjection(p)
+        if !equal{return bad("multiple local source packages require stock initialization order proof")}
+    }
     // Keep separately proved Cut and Unicode case/retained domains
     // unchanged, including their existing callback-free panic scope.
     if (split||hasPrefix||hasSuffix)&&(cut||equalFold||toLower){return bad("unproved mixed selected strings Split/affix and other operation profile")}
-    result:=&typedIRStringIndexSource{program:p,stock:actual,profile:profile,cut:cut,splitN:splitN,split:split,hasPrefix:hasPrefix,hasSuffix:hasSuffix,unit:unit!=nil}
+    result:=&typedIRStringIndexSource{program:p,stock:actual,profile:profile,cut:cut,splitN:splitN,split:split,hasPrefix:hasPrefix,hasSuffix:hasSuffix,unit:unit!=nil,localStartupProjection:localStartupProjection}
     fs:=token.NewFileSet()
     paths:=[]string{"internal/stringslite","strings"}
     pinMaps:=[]map[string]string{
