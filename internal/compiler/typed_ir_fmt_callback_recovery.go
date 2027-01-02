@@ -21,6 +21,7 @@ type typedIRFmtRecoveryCandidate struct{
     method *typedIRMethodBinding
     decl *ast.FuncDecl
     total bool // exact local total effect closure, never catcher authority
+    genericRecord bool // independent scalar generic value record receipt
 }
 type typedIRFmtRecoveryPlan struct{
     program *IRProgram
@@ -152,16 +153,23 @@ func(d *typedIRFmtDomain) recordFormatterCandidate(actual *typedIRDynamicType,se
     if d==nil||d.q==nil||!typedIRFmtRecoveryKind(d.plan)||
         !typedIRFmtRecoveryOrdinaryCommand(d.q.program){return false}
     decl,pkg,ok:=typedIRFmtRecoveryDecl(d.q.program,actual,selected,total)
+    genericRecord:=false
+    if !ok&&total{
+        if source:=typedIRFmtGenericRecordNomination(d.q.program,actual,selected);source!=nil{
+            decl,pkg,ok=source.decl,source.pkg,true
+            genericRecord=true
+        }
+    }
     if !ok{return false}
-    if total{if typedIRFmtTotalSource(decl,pkg)==nil{return false}}else if !typedIRFmtRecoverySource(decl,pkg){return false}
+    if total{if !genericRecord&&typedIRFmtTotalSource(decl,pkg)==nil{return false}}else if !typedIRFmtRecoverySource(decl,pkg){return false}
     key:=typedIRFmtRecoveryKey{actual.ID,selected.ID}
     if old,exists:=d.q.fmtRecoveryCandidates[key];exists{
-        return old.dynamic==actual&&old.method==selected&&old.decl==decl&&old.total==total
+        return old.dynamic==actual&&old.method==selected&&old.decl==decl&&old.total==total&&old.genericRecord==genericRecord
     }
     if d.q.fmtRecoverySealed{return false}
     if d.q.fmtRecoveryCandidates==nil{d.q.fmtRecoveryCandidates=map[typedIRFmtRecoveryKey]typedIRFmtRecoveryCandidate{}}
     if len(d.q.fmtRecoveryCandidates)>=32{return false}
-    d.q.fmtRecoveryCandidates[key]=typedIRFmtRecoveryCandidate{dynamic:actual,method:selected,decl:decl,total:total}
+    d.q.fmtRecoveryCandidates[key]=typedIRFmtRecoveryCandidate{dynamic:actual,method:selected,decl:decl,total:total,genericRecord:genericRecord}
     return true
 }
 func(s *typedIRFmtRecoveryPlan) sealBody(f *IRFunction,c typedIRFmtRecoveryCandidate)bool{
@@ -295,6 +303,12 @@ func prepareTypedIRFmtRecovery(p *IRProgram,q *typedIRInterfacePlanner)(*typedIR
         f:=p.Function(sym)
         if sym==0||f==nil||f.Instance==0{return bad()}
         if candidate.total{
+            if candidate.genericRecord{
+                source:=typedIRFmtGenericRecordNomination(p,candidate.dynamic,candidate.method)
+                if source==nil||source.decl!=candidate.decl||!typedIRFmtGenericRecordPhysical(p,q,f,source)||!typedIRFmtGenericRecordCallers(p,q,source){return bad()}
+                s.totals[key]=sym
+                continue
+            }
             decl,pkg,ok:=typedIRFmtRecoveryDecl(p,candidate.dynamic,candidate.method,true)
             if !ok||decl!=candidate.decl{return bad()}
             source:=typedIRFmtTotalSource(decl,pkg)

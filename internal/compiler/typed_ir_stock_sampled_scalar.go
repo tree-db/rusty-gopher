@@ -216,6 +216,11 @@ func typedIRStockSampledScalarDynamicArgument(p *IRProgram,b *typedIRInstanceBin
         }
         return commit(point.row,point.row)
     case *ast.CallExpr:
+        // A checked Go conversion is not a generated callable. Admit only
+        // the observed direct []byte identifier -> ordinary string copy.
+        if fn,ok:=source.Info.Types[ast.Unparen(x.Fun)];ok&&fn.IsType(){
+            return typedIRStockSampledByteStringConversion(p,b,f,frame,point,op,x,v,want,depth,budget,last)
+        }
         if x.Ellipsis.IsValid()||op.Op!=IRCall||op.Symbol==0||op.Instance==0||
             op.Callee!=0||op.Closure!=0||op.Receiver!=IRReceiverNone||op.DeclaringReceiver!=0||
             len(op.Places)!=0||len(op.FieldPath)!=0||op.Spread||op.Ellipsis{return false}

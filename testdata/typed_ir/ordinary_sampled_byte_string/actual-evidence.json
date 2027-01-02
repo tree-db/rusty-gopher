@@ -1,0 +1,248 @@
+{
+  "actualSource": {
+    "inverse": {
+      "all_fixture_exact": true,
+      "archive_exact": true,
+      "base_full": true,
+      "bundle_exact": true,
+      "candidate_full_inverse": true,
+      "compiler_binary_exact": true,
+      "deadline": true,
+      "final_deadline": true,
+      "fixture_exact": true,
+      "frozen_prior_result_exact": true,
+      "immutable_base_exact": true,
+      "native_stream_exact_neutral": true,
+      "owned_work_absent": true,
+      "pair_exact": true,
+      "retained_copy": true,
+      "retained_copy_final": true,
+      "retained_pair": true,
+      "sdk_full": true,
+      "source_neutral-default_exact": true,
+      "source_neutral-readable_exact": true,
+      "tool_bytes": true
+    },
+    "source": {
+      "neutral": {
+        "default": {
+          "accepted": true,
+          "roles": {
+            "main.go": "src/go/main.rs"
+          },
+          "rust_files": 15,
+          "status": 0,
+          "stderr": [
+            0,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ],
+          "stdout": [
+            45,
+            "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+          ],
+          "typed_ir": {
+            "backend": "typed-ir",
+            "blocks": 2,
+            "closure_bodies": 0,
+            "concrete_instances": 2,
+            "declared_functions": 2,
+            "files": 1,
+            "functions": 2,
+            "legacy_fallback": false,
+            "operations": 61,
+            "original_test_roots": 0,
+            "package_initializers": 0,
+            "packages": 1,
+            "schema": "go2rust-typed-ir/v1"
+          }
+        },
+        "readable": {
+          "accepted": true,
+          "roles": {
+            "main.go": "src/go/main.rs"
+          },
+          "rust_files": 15,
+          "status": 0,
+          "stderr": [
+            0,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ],
+          "stdout": [
+            45,
+            "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+          ],
+          "typed_ir": {
+            "backend": "typed-ir",
+            "blocks": 2,
+            "closure_bodies": 0,
+            "concrete_instances": 2,
+            "declared_functions": 2,
+            "files": 1,
+            "functions": 2,
+            "legacy_fallback": false,
+            "operations": 61,
+            "original_test_roots": 0,
+            "package_initializers": 0,
+            "packages": 1,
+            "schema": "go2rust-typed-ir/v1"
+          }
+        }
+      }
+    }
+  },
+  "archive": {
+    "bytes": 178184,
+    "git": "33f085d8624bf980d657d5ba79b718800909dcc7",
+    "mode": 384,
+    "sha256": "08a53f13ee009a3f60b55eb630cdcd30b67399975e7dda18947e3887d5961ad7"
+  },
+  "base": "70d2c166995e4bf74b8b0e17081df8539fe23dc8",
+  "candidate": "61c26c00db381bdfc0daedd47dfb431fae66ebae",
+  "native": {
+    "neutral": {
+      "binary": [
+        1871448,
+        "4dd181d13c5d8ae290d1d9e0cb8fe8dea7f3e0c66115258e15c96b70b7206d73"
+      ],
+      "frozen": true,
+      "native_replay": false,
+      "prior_prediction_match": false,
+      "prior_result": [
+        11843,
+        "e977e875a84552e2bf9316730eacb4c93305bf56c2bc62c3c8606571ac21359f"
+      ],
+      "status": 0,
+      "stderr": [
+        100,
+        "c720da742832149c51d2f1834a2c431a4850cd5462980dcc45e9977b028d3fc4"
+      ],
+      "stdout": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ]
+    }
+  },
+  "noReplay": true,
+  "retained": {
+    "archiveDirs": 9,
+    "archiveFiles": 49,
+    "fullInverse": true,
+    "modes": [
+      {
+        "cargo": 0,
+        "cargoRaw": "cargo neutral default debug 0 38930 66d4b0041feb7be24e128a8d8295929128e1b32afe193bb0b6d0a1f3e6fd30c0 188 6e2565b58be555c7898d2eb293cbf4a7e8ef56096822d90f450355cc958ec3f6",
+        "counterparts": {
+          "main.go": "4aa7de51bfdb192ad5eab52eea2f737a549120569231c6cd68aed7dc564377ec"
+        },
+        "depInfoPaths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_parse_float_core.rs",
+          "src/go_parse_uint_core.rs",
+          "src/go_string_range.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "layout": "default",
+        "linked": 0,
+        "linkedRaw": "linked neutral default debug binary ae1d1a27e7c98053f504082fe18737105dcfdda6632783bc09eaddace3b29031 dep-info 1585 d12c3ad74a9feddd000112e108afa124c4bf5a59ad67de83c309c8a327389a4f actual Go counterpart SHA {\"main.go\": \"4aa7de51bfdb192ad5eab52eea2f737a549120569231c6cd68aed7dc564377ec\"} rust paths 15 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 100 c720da742832149c51d2f1834a2c431a4850cd5462980dcc45e9977b028d3fc4 actual trace/result rows 6",
+        "profile": "debug"
+      },
+      {
+        "cargo": 0,
+        "cargoRaw": "cargo neutral default release 0 38940 d8dcb54128f44bf65ba8cffec82d153eb9e34e0db6ef212f72c4873ae2edc878 178 dbc4c4993b14222503a9e217a65fb80d022ad5ede397ebaec7f8df55b7a28b8f",
+        "counterparts": {
+          "main.go": "4aa7de51bfdb192ad5eab52eea2f737a549120569231c6cd68aed7dc564377ec"
+        },
+        "depInfoPaths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_parse_float_core.rs",
+          "src/go_parse_uint_core.rs",
+          "src/go_string_range.rs",
+          "src/ir_pkg_1_g_main.rs",
+          "src/main.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "layout": "default",
+        "linked": 0,
+        "linkedRaw": "linked neutral default release binary ee7d3664317c48246ae1620da4e8c91a2644a9c67e68703a73f9f2d5ed5e92ba dep-info 1589 95964aeea78b800d98a6ad881ae3ee0467b61063f1a3d31e971f4e569b09941d actual Go counterpart SHA {\"main.go\": \"4aa7de51bfdb192ad5eab52eea2f737a549120569231c6cd68aed7dc564377ec\"} rust paths 15 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 100 c720da742832149c51d2f1834a2c431a4850cd5462980dcc45e9977b028d3fc4 actual trace/result rows 6",
+        "profile": "release"
+      },
+      {
+        "cargo": 0,
+        "cargoRaw": "cargo neutral readable debug 0 38983 b6a3f69b11fafb64b12f7345cfa7c065aa03fda0f8243d36b91d8dad9aa1620c 189 bf47dd7e6956019a91bf4e7530b227f4fb454c770ce135b4ad1abea66bfda0c7",
+        "counterparts": {
+          "main.go": "cc1a6ac09f447225b5fd41d673b383fc4b868a75e9a60f4e360c37b6035c3e22"
+        },
+        "depInfoPaths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_parse_float_core.rs",
+          "src/go_parse_uint_core.rs",
+          "src/go_string_range.rs",
+          "src/main.rs",
+          "src/ordinary_sampled_byte_string.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "layout": "readable",
+        "linked": 0,
+        "linkedRaw": "linked neutral readable debug binary c8639fb022d06e2180bf1bc2f16b2b1e57aa020d942a8196eb7d18b182fd0574 dep-info 1614 5e599e795ac1aed3972ac08f4fd618ec2ebb53a286b6b08f9519f2cda85b3762 actual Go counterpart SHA {\"main.go\": \"cc1a6ac09f447225b5fd41d673b383fc4b868a75e9a60f4e360c37b6035c3e22\"} rust paths 15 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 100 c720da742832149c51d2f1834a2c431a4850cd5462980dcc45e9977b028d3fc4 actual trace/result rows 6",
+        "profile": "debug"
+      },
+      {
+        "cargo": 0,
+        "cargoRaw": "cargo neutral readable release 0 38993 0b7fda819fdbebc169dfd19cfabfc119f1a09607aead0064de6b140c4dcb13da 179 b4fbd444f2e7be6701ddb94926ca44abe069dc63999ded4251d13432cbc23dc9",
+        "counterparts": {
+          "main.go": "cc1a6ac09f447225b5fd41d673b383fc4b868a75e9a60f4e360c37b6035c3e22"
+        },
+        "depInfoPaths": [
+          "src/go/main.rs",
+          "src/go_callable.rs",
+          "src/go_exit.rs",
+          "src/go_fmt_scalar.rs",
+          "src/go_interface.rs",
+          "src/go_interface_std.rs",
+          "src/go_map.rs",
+          "src/go_memory.rs",
+          "src/go_memory_types.rs",
+          "src/go_parse_float_core.rs",
+          "src/go_parse_uint_core.rs",
+          "src/go_string_range.rs",
+          "src/main.rs",
+          "src/ordinary_sampled_byte_string.rs",
+          "src/typed_ir_runtime.rs"
+        ],
+        "layout": "readable",
+        "linked": 0,
+        "linkedRaw": "linked neutral readable release binary 4cea6c89aa3fcfbe6ba07cf7def63e0f619dc69cf01c957c10cd86e8a483e7f7 dep-info 1618 f998e514fc1cf3c868fd23a3ec3a0fccaf9116b5e3f6dbe69a24d0c02c2cc3a5 actual Go counterpart SHA {\"main.go\": \"cc1a6ac09f447225b5fd41d673b383fc4b868a75e9a60f4e360c37b6035c3e22\"} rust paths 15 needed [b'libgcc_s.so.1', b'libc.so.6', b'ld-linux-x86-64.so.2'] status 0 stdout 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 b'' stderr 100 c720da742832149c51d2f1834a2c431a4850cd5462980dcc45e9977b028d3fc4 actual trace/result rows 6",
+        "profile": "release"
+      }
+    ],
+    "outer": 0,
+    "projectFiles": 42
+  },
+  "scope": "Historical sampled direct lexical []byte-to-string conversion before checked scalar ParseFloat. Ordinary valid decimal/hex and shared slice mutation only, no broad provider/error/native replay or current hosted claim."
+}

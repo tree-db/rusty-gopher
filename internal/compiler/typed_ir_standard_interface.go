@@ -1494,7 +1494,10 @@ func (d *typedIRFmtDomain) value(v IRValueID)error{
         id:=op.Places[0]
         if id==0||int(id)>=len(d.fn.Places){return fmt.Errorf("native fmt load place is invalid")}
         place:=d.fn.Places[id]
-        if place.Kind==IRPlaceField{return d.immutableRangeInterfaceField(v,op)}
+        if place.Kind==IRPlaceField{
+            if found,err:=d.genericRecordErrorField(v,op);found{return err}
+            return d.immutableRangeInterfaceField(v,op)
+        }
         if place.Kind==IRPlaceIndex{if family,ok:=d.q.closedIndexedInterfaceFormalFamily(d.fn,v,op);ok{return d.checkReturnedFamily(op,0,family)}}
         if place.Kind!=IRPlaceSymbol{return fmt.Errorf("native fmt dynamic nonlocal storage is not yet proved")}
         variant,_,err:=d.q.standardIOError(place.Symbol);if err!=nil{return err}
