@@ -192,6 +192,7 @@ func typedIRStockSortOrderedSignature(t types.Type,kind types.BasicKind)bool{
 }
 type typedIRStockSortIntsProvider struct{
     stock *preparedTypedIRStock
+    dormant *typedIRDormantSortEffects // startup-only: never a callable origin
     origin *types.Func
     owners map[*types.Package]bool
     receipts []*typedIRStockInventoryReceipt
@@ -407,6 +408,16 @@ func prepareTypedIRStockSortInts(s *preparedTypedIRStock)(*typedIRStockSortIntsP
         }
     }
     if dep==nil{return q,nil}
+    // A separate authenticated archived dormant import startup tier.
+    // No ordinary sort operation is admitted through this branch.
+    if p.archiveSource!=nil{
+        if !typedIRDormantSortArchiveProfile(s){return nil,fmt.Errorf("stock sort.Ints requires ordinary checked 64-bit command")}
+        var err error
+        q.dormant,err=prepareTypedIRDormantSortEffects(s,dep,imported)
+        if err!=nil{return nil,err}
+        if q.dormant==nil{return nil,fmt.Errorf("missing retained archived dormant sort startup proof")}
+        return q,nil
+    }
     if !typedIRMathPureOrdinaryCommand(p,s.profile)||p.IntBits!=64||p.GoSizes==nil||p.GoSizes.Sizeof(types.Typ[types.Int])!=8||
         !dep.Complete(){return nil,fmt.Errorf("stock sort.Ints requires ordinary checked 64-bit command")}
     canonical,err:=s.owner.actualStockPackage("sort");if err!=nil{return nil,err}
@@ -462,6 +473,13 @@ func(q *typedIRStockSortIntsProvider) owns(source,dep *types.Package)bool{
 func(q *typedIRStockSortIntsProvider) revalidate(s *preparedTypedIRStock)error{
     if q==nil||q.stock!=s||!s.matches(s.program,s.owner){return fmt.Errorf("different prepared stock sort transaction")}
     now,err:=prepareTypedIRStockSortInts(s);if err!=nil{return err}
+    if !q.dormant.same(now.dormant){return fmt.Errorf("different final actual archived dormant sort startup proof")}
+    if q.dormant!=nil{
+        if q.origin!=nil||len(q.owners)!=0||len(q.receipts)!=0||len(q.sites)!=0||len(q.operands)!=0{
+            return fmt.Errorf("archived dormant sort startup cannot own an operation")
+        }
+        if err:=q.dormant.finalProjection();err!=nil{return err}
+    }
     if now.origin!=q.origin||len(now.owners)!=len(q.owners)||len(now.receipts)!=len(q.receipts)||len(now.sites)!=len(q.sites)||len(now.operands)!=len(q.operands){
         return fmt.Errorf("different final actual sort.Ints source and use receipt")
     }
