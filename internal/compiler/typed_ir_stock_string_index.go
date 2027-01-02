@@ -26,6 +26,9 @@ type typedIRStringIndexSource struct {
     joinStrings bool // independently checked canonical direct Join source
     trimSpace bool // independently checked canonical direct TrimSpace source
     trimSpaceProof typedIRTrimSpaceReceipt
+    replace,replaceAll bool // direct checked ordinary Replace/ReplaceAll only
+    replaceUTF8 typedIRUTF8SDKSnapshot
+    replaceUTF8Inventory typedIRStockInventoryReceipt
     split,hasPrefix,hasSuffix bool // independently checked direct wrapper/source operations
     trimPrefix,trimSuffix bool // canonical checked direct ordinary raw-byte slice projection
     unit bool // independent actual original-unit source/use receipt required
@@ -94,6 +97,12 @@ func authenticateTypedIRStringAllOperationSourceWithTrimSpaceAndDirectExtras(p *
     return authenticateTypedIRStringAllOperationSourceWithTrimSpaceAndTrims(p,actual,cut,splitN,equalFold,toLower,split,hasPrefix,hasSuffix,unit,fieldsFunc,joinStrings,false,false,trimSpace)
 }
 func authenticateTypedIRStringAllOperationSourceWithTrimSpaceAndTrims(p *IRProgram,actual *types.Package,cut,splitN,equalFold,toLower,split,hasPrefix,hasSuffix bool,unit *typedIRStringDirectUnitReceipt,fieldsFunc,joinStrings,trimPrefix,trimSuffix,trimSpace bool)(*typedIRStringIndexSource,error){
+    return authenticateTypedIRStringAllOperationSourceWithReplacementAndDirectExtras(p,actual,cut,splitN,equalFold,toLower,split,hasPrefix,hasSuffix,unit,fieldsFunc,joinStrings,trimPrefix,trimSuffix,trimSpace,false,false)
+}
+func authenticateTypedIRStringAllOperationSourceWithReplace(p *IRProgram,actual *types.Package,cut,splitN,equalFold,toLower,split,hasPrefix,hasSuffix bool,unit *typedIRStringDirectUnitReceipt,replace,replaceAll bool)(*typedIRStringIndexSource,error){
+    return authenticateTypedIRStringAllOperationSourceWithReplacementAndDirectExtras(p,actual,cut,splitN,equalFold,toLower,split,hasPrefix,hasSuffix,unit,false,false,false,false,false,replace,replaceAll)
+}
+func authenticateTypedIRStringAllOperationSourceWithReplacementAndDirectExtras(p *IRProgram,actual *types.Package,cut,splitN,equalFold,toLower,split,hasPrefix,hasSuffix bool,unit *typedIRStringDirectUnitReceipt,fieldsFunc,joinStrings,trimPrefix,trimSuffix,trimSpace,replace,replaceAll bool)(*typedIRStringIndexSource,error){
     bad:=func(reason string)(*typedIRStringIndexSource,error){return nil,fmt.Errorf("stock strings.Index source: %s",reason)}
     if p==nil||p.StockProfile==nil||p.Compiler==nil||p.Compiler.ext==nil||p.GoSizes==nil||
         actual==nil||actual.Path()!="strings"||actual.Name()!="strings"||!actual.Complete()||
@@ -105,6 +114,7 @@ func authenticateTypedIRStringAllOperationSourceWithTrimSpaceAndTrims(p *IRProgr
         profile.GoAMD64!="v1"||profile.GoFlags!=""||profile.GoExperiment!=""||os.Getenv("GOCOMPILEDEBUG")!=""||os.Getenv("GOEXPERIMENT")!=""{
         return bad("different actual selected ordinary stock profile")
     }
+    if (replace||replaceAll)&&(unit!=nil||cut||splitN||equalFold||toLower||split||hasPrefix||hasSuffix||fieldsFunc||joinStrings||trimPrefix||trimSuffix||trimSpace||len(p.Packages)!=2){return bad("unproved mixed selected strings replacement profile")}
     if trimSpace&&(unit!=nil||cut||splitN||equalFold||toLower||split||hasPrefix||hasSuffix||fieldsFunc||joinStrings||trimPrefix||trimSuffix){return bad("unproved mixed TrimSpace source profile")}
     if (trimPrefix||trimSuffix)&&(unit!=nil||cut||equalFold||toLower||fieldsFunc||joinStrings||trimSpace||!typedIRStringTrimAffixCallerScope(p,actual)){return bad("unproved mixed selected strings TrimPrefix/TrimSuffix source profile")}
     if fieldsFunc&&(unit!=nil||cut||splitN||equalFold||toLower||split||hasPrefix||hasSuffix||joinStrings){return bad("unproved mixed FieldsFunc source profile")}
@@ -120,7 +130,7 @@ func authenticateTypedIRStringAllOperationSourceWithTrimSpaceAndTrims(p *IRProgr
     // DAG must project to the existing local initializer schedule.
     var localStartupProjection [32]byte
     if len(p.Packages)!=2{
-        if unit!=nil||cut||splitN||equalFold||toLower||split||hasSuffix||fieldsFunc||joinStrings||trimSpace{return bad("multiple local source packages require stock initialization order proof")}
+        if unit!=nil||cut||splitN||equalFold||toLower||split||hasSuffix||fieldsFunc||joinStrings||trimSpace||replace||replaceAll{return bad("multiple local source packages require stock initialization order proof")}
         var equal bool
         localStartupProjection,equal=typedIRWholeSelectedLocalStartupProjection(p)
         if !equal{return bad("multiple local source packages require stock initialization order proof")}
@@ -128,7 +138,7 @@ func authenticateTypedIRStringAllOperationSourceWithTrimSpaceAndTrims(p *IRProgr
     // Keep separately proved Cut and Unicode case/retained domains
     // unchanged, including their existing callback-free panic scope.
     if (split||hasPrefix||hasSuffix)&&(cut||equalFold||toLower){return bad("unproved mixed selected strings Split/affix and other operation profile")}
-    result:=&typedIRStringIndexSource{program:p,stock:actual,profile:profile,cut:cut,splitN:splitN,fieldsFunc:fieldsFunc,joinStrings:joinStrings,trimSpace:trimSpace,trimPrefix:trimPrefix,trimSuffix:trimSuffix,split:split,hasPrefix:hasPrefix,hasSuffix:hasSuffix,unit:unit!=nil,localStartupProjection:localStartupProjection}
+    result:=&typedIRStringIndexSource{program:p,stock:actual,profile:profile,cut:cut,splitN:splitN,fieldsFunc:fieldsFunc,joinStrings:joinStrings,replace:replace,replaceAll:replaceAll,trimSpace:trimSpace,trimPrefix:trimPrefix,trimSuffix:trimSuffix,split:split,hasPrefix:hasPrefix,hasSuffix:hasSuffix,unit:unit!=nil,localStartupProjection:localStartupProjection}
     fs:=token.NewFileSet()
     paths:=[]string{"internal/stringslite","strings"}
     pinMaps:=[]map[string]string{
@@ -258,6 +268,26 @@ func authenticateTypedIRStringAllOperationSourceWithTrimSpaceAndTrims(p *IRProgr
         seen[obj.Name()]=true;return true
     })
     if !valid||!seen["IndexByte"]||len(seen)!=len(permitted)+1{return bad("different checked internal raw-byte dependency roster")}
+    if replace||replaceAll{
+        publicReplace,_:=stockSource.Scope().Lookup("Replace").(*types.Func)
+        publicAll,_:=stockSource.Scope().Lookup("ReplaceAll").(*types.Func)
+        actualReplace,_:=actual.Scope().Lookup("Replace").(*types.Func)
+        actualAll,_:=actual.Scope().Lookup("ReplaceAll").(*types.Func)
+        count,_:=stockSource.Scope().Lookup("Count").(*types.Func)
+        if !typedIRStringReplaceSignature(publicReplace,"Replace")||!typedIRStringReplaceSignature(publicAll,"ReplaceAll")||
+            !typedIRStringReplaceSignature(actualReplace,"Replace")||!typedIRStringReplaceSignature(actualAll,"ReplaceAll")||
+            !types.Identical(publicReplace.Type(),actualReplace.Type())||!types.Identical(publicAll.Type(),actualAll.Type()){
+            return bad("different checked source/actual strings replacement signatures")
+        }
+        var bodies [3]*ast.FuncDecl
+        for j,fn:=range []*types.Func{publicReplace,publicAll,count}{if fn==nil{return bad("missing exact selected strings replacement dependency")};bodies[j]=exactDecl("strings",fn,si)}
+        if !typedIRStringReplaceSourceBodies(stockSource,si,publicReplace,publicAll,count,public,bodies,exports["unicode/utf8"],alg){
+            return bad("different checked selected strings replacement source dependencies")
+        }
+        utf8SDK,inventory,err:=typedIRReadUTF8Profile(profile)
+        if err!=nil||inventory==nil||inventory.profile!=profile||inventory.root!=root{return bad("different checked strings replacement UTF8 source inventory")}
+        result.replaceUTF8=utf8SDK;result.replaceUTF8Inventory=*inventory
+    }
     if trimSpace{
         if proof,err:=authenticateTypedIRTrimSpaceSource(p,actual,stockSource,si,selected["strings"],exports["unicode"],exports["unicode/utf8"],root);err!=nil{return nil,err}else{result.trimSpaceProof=proof}
     }
@@ -359,6 +389,7 @@ type typedIRStringIndexProvider struct{
     joinStrings *types.Func // exact physically selected ordinary direct sampled slice route
     equalFold,toLower *types.Func // exact physically selected Unicode case operations
     trimSpace *types.Func // exact physically selected ordinary direct sampled scalar route
+    replace,replaceAll *types.Func // checked direct ordinary command only
     split,hasPrefix,hasSuffix *types.Func // direct-only checked wrappers
     trimPrefix,trimSuffix *types.Func // canonical checked direct ordinary raw-byte slice projection
     unit *typedIRStringDirectUnitReceipt // nil for original command owner
@@ -379,7 +410,7 @@ func(s *typedIRStringIndexProvider) symbol(id IRSymbolID)types.Object{
     return s.program.Symbols[id].Object
 }
 func(s *typedIRStringIndexProvider) allowedOrigin(fn *types.Func)bool{
-    return s!=nil&&fn!=nil&&(s.indexActive&&fn==s.origin||s.cut!=nil&&fn==s.cut||s.splitN!=nil&&fn==s.splitN||s.equalFold!=nil&&fn==s.equalFold||s.toLower!=nil&&fn==s.toLower||s.splitAffixOrigin(fn)||s.fieldsFunc!=nil&&fn==s.fieldsFunc||s.joinStrings!=nil&&fn==s.joinStrings||s.trimSpace!=nil&&fn==s.trimSpace||s.repeat!=nil&&fn==s.repeat&&s.unit!=nil)
+    return s!=nil&&fn!=nil&&(s.indexActive&&fn==s.origin||s.cut!=nil&&fn==s.cut||s.splitN!=nil&&fn==s.splitN||s.equalFold!=nil&&fn==s.equalFold||s.toLower!=nil&&fn==s.toLower||s.splitAffixOrigin(fn)||s.fieldsFunc!=nil&&fn==s.fieldsFunc||s.joinStrings!=nil&&fn==s.joinStrings||s.trimSpace!=nil&&fn==s.trimSpace||s.replaceOrigin(fn)||s.repeat!=nil&&fn==s.repeat&&s.unit!=nil)
 }
 func(s *typedIRStringIndexProvider) matchesSymbol(id IRSymbolID)bool{
     fn,_:=s.symbol(id).(*types.Func)
@@ -387,11 +418,17 @@ func(s *typedIRStringIndexProvider) matchesSymbol(id IRSymbolID)bool{
 }
 func(s *typedIRStringIndexProvider) owns(source,dep *types.Package)bool{
     if s==nil||!s.sealed||s.source==nil||s.source.program!=s.program||s.source.profile!=s.program.StockProfile||
-        s.origin==nil||dep!=s.origin.Pkg()||s.source.stock!=dep||s.source.cut!=(s.cut!=nil)||s.source.splitN!=(s.splitN!=nil)||s.source.fieldsFunc!=(s.fieldsFunc!=nil)||s.source.joinStrings!=(s.joinStrings!=nil)||s.source.trimSpace!=(s.trimSpace!=nil)||
+        s.origin==nil||dep!=s.origin.Pkg()||s.source.stock!=dep||s.source.cut!=(s.cut!=nil)||s.source.splitN!=(s.splitN!=nil)||s.source.fieldsFunc!=(s.fieldsFunc!=nil)||s.source.joinStrings!=(s.joinStrings!=nil)||s.source.trimSpace!=(s.trimSpace!=nil)||s.source.replace!=(s.replace!=nil)||s.source.replaceAll!=(s.replaceAll!=nil)||
         s.source.split!=(s.split!=nil)||s.source.hasPrefix!=(s.hasPrefix!=nil)||s.source.hasSuffix!=(s.hasSuffix!=nil)||s.source.trimPrefix!=(s.trimPrefix!=nil)||s.source.trimSuffix!=(s.trimSuffix!=nil)||s.source.unit!=(s.unit!=nil)||
         s.trimAffixActive()&&(s.trimSpace!=nil||s.unit!=nil||len(s.program.Packages)!=2||s.cut!=nil||s.equalFold!=nil||s.toLower!=nil||s.fieldsFunc!=nil||s.joinStrings!=nil||len(s.references)!=0||len(s.unrooted)!=0)||
         s.unit!=nil&&(!s.unit.matches(s.program,dep)||s.unit.source!=source||s.cut!=nil||s.equalFold!=nil||s.toLower!=nil||len(s.references)!=0||len(s.unrooted)!=0)||
         (s.split!=nil||s.hasPrefix!=nil||s.hasSuffix!=nil)&&(s.cut!=nil||s.equalFold!=nil||s.toLower!=nil)||s.source.caseSource.equalFold!=(s.equalFold!=nil)||s.source.caseSource.toLower!=(s.toLower!=nil)||!s.owners[source]{return false}
+    if s.replace!=nil||s.replaceAll!=nil{
+        if s.indexActive||s.cut!=nil||s.splitN!=nil||s.equalFold!=nil||s.toLower!=nil||s.split!=nil||s.hasPrefix!=nil||s.hasSuffix!=nil||
+            s.repeat!=nil||s.unit!=nil||s.fieldsFunc!=nil||s.joinStrings!=nil||s.trimSpace!=nil||s.trimPrefix!=nil||s.trimSuffix!=nil||len(s.program.Packages)!=2||len(s.references)!=0||len(s.unrooted)!=0||
+            s.source.replaceUTF8==(typedIRUTF8SDKSnapshot{})||s.source.replaceUTF8Inventory.profile!=s.program.StockProfile||
+            s.source.replaceUTF8Inventory.root!=s.source.selections[0].root{return false}
+    }
     if s.repeat!=nil{
         if s.unitRepeat==nil||!s.unitRepeat.matches(s)||len(s.unitRepeat.sites)==0{return false}
     }else if s.unitRepeat!=nil{return false}
@@ -427,6 +464,10 @@ func(s *typedIRStringIndexProvider) checkedSite(f *IRFunction,block IRBlockID,in
     }
     if s.joinStrings!=nil&&origin==s.joinStrings{
         if err:=s.checkedJoinArguments(site);err!=nil{return nil,err}
+        return site,nil
+    }
+    if s.replaceOrigin(origin){
+        if err:=s.checkReplaceArguments(site);err!=nil{return nil,err}
         return site,nil
     }
     if s.trimSpace!=nil&&origin==s.trimSpace{
@@ -553,7 +594,7 @@ func(s *typedIRStringIndexProvider) directDeclUsesFor(decl typedIRDeclaration,pe
         origin,_:=info.Uses[use].(*types.Func)
         if !s.allowedOrigin(origin)&&(pendingCut==nil||origin!=pendingCut){return true}
         // Case operations require a live physical call or reference.
-        if s.caseOrigin(origin)||s.splitAffixOrigin(origin)||origin==s.fieldsFunc||origin==s.joinStrings||origin==s.trimSpace{return true}
+        if s.caseOrigin(origin)||s.splitAffixOrigin(origin)||origin==s.fieldsFunc||origin==s.joinStrings||origin==s.trimSpace||s.replaceOrigin(origin){return true}
         var result types.Type=types.Typ[types.Int]
         if origin==s.cut||origin==pendingCut{result=origin.Type().(*types.Signature).Results()}
         arity:=2
@@ -674,7 +715,7 @@ func(s *typedIRStringIndexProvider) sealSourceUses()error{
 
 func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInstanceBindings,discovery bool)(*typedIRStringIndexProvider,error){
     p:=q.program
-    var indexOrigin,cutOrigin,splitNOrigin,equalFoldOrigin,toLowerOrigin,splitOrigin,prefixOrigin,suffixOrigin,repeatOrigin,fieldsOrigin,joinOrigin,trimPrefixOrigin,trimSuffixOrigin,trimOrigin *types.Func
+    var indexOrigin,cutOrigin,splitNOrigin,equalFoldOrigin,toLowerOrigin,splitOrigin,prefixOrigin,suffixOrigin,repeatOrigin,fieldsOrigin,joinOrigin,trimPrefixOrigin,trimSuffixOrigin,trimOrigin,replaceOrigin,replaceAllOrigin *types.Func
     unitProfile:=typedIRMathPureOrdinaryUnit(p,p.StockProfile)
     // Only the new direct operations belong to the checked ordinary routes.
     // Explicit capsule byte lexical owners must see their original calls.
@@ -713,6 +754,14 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
             if !directSplitAffixProfile{continue}
             if suffixOrigin!=nil&&suffixOrigin!=fn{return nil,fmt.Errorf("different actual stock HasSuffix origin")}
             suffixOrigin=fn
+        case "Replace":
+            if !typedIRMathPureOrdinaryCommand(p,p.StockProfile){continue}
+            if replaceOrigin!=nil&&replaceOrigin!=fn{return nil,fmt.Errorf("different actual stock Replace origin")}
+            replaceOrigin=fn
+        case "ReplaceAll":
+            if !typedIRMathPureOrdinaryCommand(p,p.StockProfile){continue}
+            if replaceAllOrigin!=nil&&replaceAllOrigin!=fn{return nil,fmt.Errorf("different actual stock ReplaceAll origin")}
+            replaceAllOrigin=fn
         case "TrimSpace":
             if !typedIRMathPureOrdinaryCommand(p,p.StockProfile){continue}
             if trimOrigin!=nil&&trimOrigin!=fn{return nil,fmt.Errorf("different actual stock TrimSpace origin")}
@@ -739,7 +788,8 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
             repeatOrigin=fn
         }
     }}}
-    if indexOrigin==nil&&cutOrigin==nil&&splitNOrigin==nil&&equalFoldOrigin==nil&&toLowerOrigin==nil&&splitOrigin==nil&&prefixOrigin==nil&&suffixOrigin==nil&&repeatOrigin==nil&&fieldsOrigin==nil&&joinOrigin==nil&&trimPrefixOrigin==nil&&trimSuffixOrigin==nil&&trimOrigin==nil{return nil,nil}
+    if indexOrigin==nil&&cutOrigin==nil&&splitNOrigin==nil&&equalFoldOrigin==nil&&toLowerOrigin==nil&&splitOrigin==nil&&prefixOrigin==nil&&suffixOrigin==nil&&repeatOrigin==nil&&fieldsOrigin==nil&&joinOrigin==nil&&trimPrefixOrigin==nil&&trimSuffixOrigin==nil&&trimOrigin==nil&&replaceOrigin==nil&&replaceAllOrigin==nil{return nil,nil}
+    if (replaceOrigin!=nil||replaceAllOrigin!=nil)&&(indexOrigin!=nil||cutOrigin!=nil||splitNOrigin!=nil||equalFoldOrigin!=nil||toLowerOrigin!=nil||splitOrigin!=nil||prefixOrigin!=nil||suffixOrigin!=nil||repeatOrigin!=nil||fieldsOrigin!=nil||joinOrigin!=nil||trimOrigin!=nil||trimPrefixOrigin!=nil||trimSuffixOrigin!=nil){return nil,fmt.Errorf("unproved mixed selected strings replacement profile")}
     actual,err:=q.actualStockPackage("strings")
     if err!=nil{return nil,err}
     origin,_:=actual.Scope().Lookup("Index").(*types.Func)
@@ -752,6 +802,9 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
     for _,row:=range []struct{fn *types.Func;name string}{{splitOrigin,"Split"},{prefixOrigin,"HasPrefix"},{suffixOrigin,"HasSuffix"},{trimPrefixOrigin,"TrimPrefix"},{trimSuffixOrigin,"TrimSuffix"}}{
         if row.fn!=nil&&(!typedIRStringSplitAffixSignature(row.fn,row.name)||row.fn.Pkg()!=actual){return nil,fmt.Errorf("different canonical stock "+row.name)}
     }
+    for _,row:=range []struct{fn *types.Func;name string}{{replaceOrigin,"Replace"},{replaceAllOrigin,"ReplaceAll"}}{
+        if row.fn!=nil&&(!typedIRStringReplaceSignature(row.fn,row.name)||row.fn.Pkg()!=actual){return nil,fmt.Errorf("different canonical stock "+row.name)}
+    }
     if fieldsOrigin!=nil&&(!typedIRFieldsFuncSignature(fieldsOrigin)||fieldsOrigin.Pkg()!=actual||indexOrigin!=nil||cutOrigin!=nil||splitNOrigin!=nil||equalFoldOrigin!=nil||toLowerOrigin!=nil||splitOrigin!=nil||prefixOrigin!=nil||suffixOrigin!=nil||repeatOrigin!=nil||joinOrigin!=nil){return nil,fmt.Errorf("unproved mixed or different canonical direct stock FieldsFunc")}
     if joinOrigin!=nil&&(!typedIRJoinSignature(joinOrigin)||joinOrigin.Pkg()!=actual||indexOrigin!=nil||cutOrigin!=nil||splitNOrigin!=nil||equalFoldOrigin!=nil||toLowerOrigin!=nil||splitOrigin!=nil||prefixOrigin!=nil||suffixOrigin!=nil||repeatOrigin!=nil||fieldsOrigin!=nil){return nil,fmt.Errorf("unproved mixed or different canonical direct stock Join")}
     if trimOrigin!=nil&&(!typedIRTrimSpaceSignature(trimOrigin)||trimOrigin.Pkg()!=actual||indexOrigin!=nil||cutOrigin!=nil||splitNOrigin!=nil||equalFoldOrigin!=nil||toLowerOrigin!=nil||splitOrigin!=nil||prefixOrigin!=nil||suffixOrigin!=nil||repeatOrigin!=nil||fieldsOrigin!=nil||joinOrigin!=nil||trimPrefixOrigin!=nil||trimSuffixOrigin!=nil){return nil,fmt.Errorf("unproved mixed or different canonical direct stock TrimSpace")}
@@ -762,9 +815,9 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
         unit,err=prepareTypedIRStringDirectUnitReceipt(p,actual)
         if err!=nil{return nil,err}
     }
-    source,err:=authenticateTypedIRStringAllOperationSourceWithTrimSpaceAndTrims(p,actual,cutOrigin!=nil,splitNOrigin!=nil,equalFoldOrigin!=nil,toLowerOrigin!=nil,splitOrigin!=nil,prefixOrigin!=nil,suffixOrigin!=nil,unit,fieldsOrigin!=nil,joinOrigin!=nil,trimPrefixOrigin!=nil,trimSuffixOrigin!=nil,trimOrigin!=nil)
+    source,err:=authenticateTypedIRStringAllOperationSourceWithReplacementAndDirectExtras(p,actual,cutOrigin!=nil,splitNOrigin!=nil,equalFoldOrigin!=nil,toLowerOrigin!=nil,splitOrigin!=nil,prefixOrigin!=nil,suffixOrigin!=nil,unit,fieldsOrigin!=nil,joinOrigin!=nil,trimPrefixOrigin!=nil,trimSuffixOrigin!=nil,trimOrigin!=nil,replaceOrigin!=nil,replaceAllOrigin!=nil)
     if err!=nil{return nil,err}
-    s:=&typedIRStringIndexProvider{program:p,bindings:b,origin:origin,indexActive:indexOrigin!=nil,cut:cutOrigin,splitN:splitNOrigin,fieldsFunc:fieldsOrigin,joinStrings:joinOrigin,trimSpace:trimOrigin,equalFold:equalFoldOrigin,toLower:toLowerOrigin,split:splitOrigin,hasPrefix:prefixOrigin,hasSuffix:suffixOrigin,trimPrefix:trimPrefixOrigin,trimSuffix:trimSuffixOrigin,unit:unit,repeat:repeatOrigin,source:source,owners:map[*types.Package]bool{}}
+    s:=&typedIRStringIndexProvider{program:p,bindings:b,origin:origin,indexActive:indexOrigin!=nil,cut:cutOrigin,splitN:splitNOrigin,fieldsFunc:fieldsOrigin,joinStrings:joinOrigin,trimSpace:trimOrigin,replace:replaceOrigin,replaceAll:replaceAllOrigin,equalFold:equalFoldOrigin,toLower:toLowerOrigin,split:splitOrigin,hasPrefix:prefixOrigin,hasSuffix:suffixOrigin,trimPrefix:trimPrefixOrigin,trimSuffix:trimSuffixOrigin,unit:unit,repeat:repeatOrigin,source:source,owners:map[*types.Package]bool{}}
     if repeatOrigin!=nil{
         s.unitRepeat,err=prepareTypedIRStringUnitRepeatReceipt(q,unit,repeatOrigin)
         if err!=nil{return nil,err}
@@ -817,7 +870,7 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
     var deferred map[*ast.Ident]*ast.CallExpr
     var pendingCut *types.Func
     if discovery{
-        if s.cut==nil&&s.unit==nil&&s.fieldsFunc==nil&&s.joinStrings==nil&&!s.trimAffixActive()&&s.trimSpace==nil{
+        if s.cut==nil&&s.unit==nil&&s.fieldsFunc==nil&&s.joinStrings==nil&&!s.trimAffixActive()&&s.trimSpace==nil&&s.replace==nil&&s.replaceAll==nil{
             candidate,_:=actual.Scope().Lookup("Cut").(*types.Func)
             if typedIRStringCutSignature(candidate)&&candidate.Pkg()==actual{pendingCut=candidate}
         }
@@ -860,7 +913,7 @@ func(s *typedIRStringIndexProvider) revalidate()error{
     if s==nil{return nil}
     if !s.sealed{return fmt.Errorf("pending actual strings.Index source census")}
     if err:=s.sealSourceUses();err!=nil{return err}
-    current,err:=authenticateTypedIRStringAllOperationSourceWithTrimSpaceAndTrims(s.program,s.source.stock,s.cut!=nil,s.splitN!=nil,s.equalFold!=nil,s.toLower!=nil,s.split!=nil,s.hasPrefix!=nil,s.hasSuffix!=nil,s.unit,s.fieldsFunc!=nil,s.joinStrings!=nil,s.trimPrefix!=nil,s.trimSuffix!=nil,s.trimSpace!=nil)
+    current,err:=authenticateTypedIRStringAllOperationSourceWithReplacementAndDirectExtras(s.program,s.source.stock,s.cut!=nil,s.splitN!=nil,s.equalFold!=nil,s.toLower!=nil,s.split!=nil,s.hasPrefix!=nil,s.hasSuffix!=nil,s.unit,s.fieldsFunc!=nil,s.joinStrings!=nil,s.trimPrefix!=nil,s.trimSuffix!=nil,s.trimSpace!=nil,s.replace!=nil,s.replaceAll!=nil)
     if err!=nil{return err}
     if *current!=*s.source{return fmt.Errorf("changed actual prepared strings.Index source")}
     if s.repeat!=nil{
@@ -936,6 +989,7 @@ func(s *typedIRStringIndexProvider) instruction(e irRustEmitter,i IRInstr)(strin
     }
     if s.fieldsFunc!=nil&&found.origin==s.fieldsFunc{return typedIRFieldsFuncInstruction(e,i)}
     if s.joinStrings!=nil&&found.origin==s.joinStrings{return typedIRJoinInstruction(e,i)}
+    if s.replaceOrigin(found.origin){return typedIRStringReplaceInstruction(e,i,found.origin)}
     if s.trimSpace!=nil&&found.origin==s.trimSpace{return typedIRTrimSpaceInstruction(e,i)}
     if s.splitAffixOrigin(found.origin){return typedIRStringSplitAffixInstruction(e,i,found.origin)}
     if found.origin==s.splitN{return typedIRStringSplitNInstruction(e,i)}

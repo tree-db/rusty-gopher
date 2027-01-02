@@ -413,6 +413,7 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     if err=q.inheritedFile.sealStartup(s);err!=nil{return nil,err}
     if err=q.nativeReturned.revalidate(s);err!=nil{return nil,err}
     q.stock=s
+    if err=s.errorWrapping.sealOrdinaryImmutableErrorWraps(s);err!=nil{q.stock=nil;return nil,err}
     if q.ordinaryLog!=nil&&q.ordinaryLog.plan!=nil&&q.ordinaryLog.plan.mixed!=nil{
         if err=finalizeTypedIRFlagLogPair(s);err!=nil{q.stock=nil;return nil,err}
     }else{

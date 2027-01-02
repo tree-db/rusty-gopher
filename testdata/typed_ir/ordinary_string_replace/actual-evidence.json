@@ -1,0 +1,157 @@
+{
+  "schema": "rusty-gopher-ordinary-source-parity-evidence/v1",
+  "scope": "Ordinary valid, direct canonical strings.Replace and strings.ReplaceAll calls; non-overlapping raw-byte replacement, finite and unlimited counts, empty old at UTF-8 rune boundaries, unchanged no-match. This receipt does not claim retained or dormant function values, arbitrary mixed stock operations, other startup ownership, resource failure parity, or invalid-input behavior.",
+  "compiler": {
+    "historical_base": "02884d0f217ae6b0d5c64504d5b63ba1f086db5c",
+    "historical_base_tree": "eacb627a0fdd2e277aa6d1a80cd259d1f507afaa",
+    "candidate_tree": "9fd278684446a9c2e0d6a387d2d085475886fd5f",
+    "standalone_binary_bytes": 69653659,
+    "standalone_binary_sha256": "8c7415e41b4750d863bcc934c662712d3de2c5c28410f7c961db2b6ec11b8bb4",
+    "live_main_during_source": "d3d0ee12fa96d3d29408205f9ef55f3ccc78e84f"
+  },
+  "fixture": {
+    "source": "internal/compiler/typed_ir_stock_strings_replace_source_test.go:ordinaryStringReplaceProductionSource",
+    "go_name": "replaceprobe.go",
+    "module": "example.test/ordinary-string-replace",
+    "source_bytes": 560,
+    "source_sha256": "d4b4dd9145670f9e2e69fa52228e0faad6096d8590f642c37b627690447ed28d",
+    "module_sha256": "091dc2946aa444fdab8aa89c04e5dfab591de9460da578aec6c7340f29c432cb"
+  },
+  "native": {
+    "go": "go1.26.3 linux/amd64",
+    "status": 0,
+    "stdout_bytes": 0,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_bytes": 49,
+    "stderr_sha256": "35179e5ca5c88841dfae19e55e564c4d135b34f0c9893e501fab061cfda07a7b",
+    "stderr_utf8": "bXana\nbXXa\nbanana\nbXXa\nxba\n|é|猫|\n|é|猫\npear\n",
+    "binary_sha256": "eaa0414b4855280d5bba9e473bd5c581f75f1b22681438ae642c77529825379e"
+  },
+  "source_focus": {
+    "actual_outcomes": 7,
+    "combined_both_layouts": true,
+    "isolated_replace_both_layouts": true,
+    "isolated_replace_all_both_layouts": true,
+    "scope": "in-process source only; no linked or native replay"
+  },
+  "source_cli": {
+    "default": {
+      "status": 0,
+      "generated_files": 21,
+      "rust_sources": 14,
+      "typed_ir": {
+        "backend": "typed-ir",
+        "blocks": 3,
+        "closure_bodies": 0,
+        "concrete_instances": 3,
+        "declared_functions": 3,
+        "files": 1,
+        "functions": 3,
+        "legacy_fallback": false,
+        "operations": 54,
+        "original_test_roots": 0,
+        "package_initializers": 0,
+        "packages": 1,
+        "schema": "go2rust-typed-ir/v1"
+      },
+      "counterpart_sha256": "91f3b2c9d07edbccc5f784677ae87fd9291aaf61df874f04398c942bc0d787d6"
+    },
+    "readable": {
+      "status": 0,
+      "generated_files": 21,
+      "rust_sources": 14,
+      "typed_ir": {
+        "backend": "typed-ir",
+        "blocks": 3,
+        "closure_bodies": 0,
+        "concrete_instances": 3,
+        "declared_functions": 3,
+        "files": 1,
+        "functions": 3,
+        "legacy_fallback": false,
+        "operations": 54,
+        "original_test_roots": 0,
+        "package_initializers": 0,
+        "packages": 1,
+        "schema": "go2rust-typed-ir/v1"
+      },
+      "counterpart_sha256": "f73d01ef9ef1cf10279ab69f1dc9c6b8e0a629d47f2254c8c35d17bac61950e4"
+    }
+  },
+  "source_archive": {
+    "bytes": 127610,
+    "sha256": "ccff45f438ea2ee44552014a7861b4d7812d40c24f157d45db89bdfd9807c17e",
+    "regular_files": 49,
+    "directories": 9
+  },
+  "linked": {
+    "rust": "rustc 1.93.1 x86_64-unknown-linux-gnu",
+    "cargo": "cargo 1.93.1",
+    "offline": true,
+    "go_free": true,
+    "platform_libraries": [
+      "libgcc_s.so.1",
+      "libc.so.6",
+      "ld-linux-x86-64.so.2"
+    ],
+    "modes": [
+      {
+        "layout": "default",
+        "profile": "debug",
+        "binary_sha256": "ee31a60d34f4e8e0323b67f7fb9e0dcab0352c1bebfb8c98f292a7b7c6b875a1",
+        "dep_info_bytes": 1619,
+        "dep_info_sha256": "72781431eef7aa56074ca9fd1ea7d52f29f2c20cfdeb6d314c6915277fbf5ece",
+        "counterpart_sha256": "91f3b2c9d07edbccc5f784677ae87fd9291aaf61df874f04398c942bc0d787d6",
+        "rust_sources": 14,
+        "status": 0,
+        "stdout_bytes": 0,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_bytes": 49,
+        "stderr_sha256": "35179e5ca5c88841dfae19e55e564c4d135b34f0c9893e501fab061cfda07a7b"
+      },
+      {
+        "layout": "default",
+        "profile": "release",
+        "binary_sha256": "430078fe5b9ef9dca965739e72be0b58b1efa56ef0503f002bb589dd5846f21d",
+        "dep_info_bytes": 1623,
+        "dep_info_sha256": "04beb554a758220d4224f7f5674e1f00ad87983a2af4089b05d3f490af779c50",
+        "counterpart_sha256": "91f3b2c9d07edbccc5f784677ae87fd9291aaf61df874f04398c942bc0d787d6",
+        "rust_sources": 14,
+        "status": 0,
+        "stdout_bytes": 0,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_bytes": 49,
+        "stderr_sha256": "35179e5ca5c88841dfae19e55e564c4d135b34f0c9893e501fab061cfda07a7b"
+      },
+      {
+        "layout": "readable",
+        "profile": "debug",
+        "binary_sha256": "63dca7ae3f54d0aab7703424ce0a0fbc286c290647e9c0cfcefa563cb20470fd",
+        "dep_info_bytes": 1642,
+        "dep_info_sha256": "8d67cd4c744d9d620dd50bb9646b0c3763d18bfd47fc9656038b4d578ff99308",
+        "counterpart_sha256": "f73d01ef9ef1cf10279ab69f1dc9c6b8e0a629d47f2254c8c35d17bac61950e4",
+        "rust_sources": 14,
+        "status": 0,
+        "stdout_bytes": 0,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_bytes": 49,
+        "stderr_sha256": "35179e5ca5c88841dfae19e55e564c4d135b34f0c9893e501fab061cfda07a7b"
+      },
+      {
+        "layout": "readable",
+        "profile": "release",
+        "binary_sha256": "9e8e341c0deac603c9e7fd00784ab3301fa5a83e95fddccaa027e1fa9f482b64",
+        "dep_info_bytes": 1646,
+        "dep_info_sha256": "e7d0d2754aade4cc962c0fec22f266c95be8cffe65adc7b583c4f7d85165858f",
+        "counterpart_sha256": "f73d01ef9ef1cf10279ab69f1dc9c6b8e0a629d47f2254c8c35d17bac61950e4",
+        "rust_sources": 14,
+        "status": 0,
+        "stdout_bytes": 0,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_bytes": 49,
+        "stderr_sha256": "35179e5ca5c88841dfae19e55e564c4d135b34f0c9893e501fab061cfda07a7b"
+      }
+    ]
+  },
+  "qualification": "Historical exact private compiler, future hosted current-candidate parity required; no performance or broader operation claim."
+}

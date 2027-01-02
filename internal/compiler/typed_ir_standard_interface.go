@@ -593,6 +593,7 @@ type typedIRFmtDomain struct {
     definite map[IRValueID]bool
     spec *typedIRFmtSpec
     localErrorPrintlnLoad IRValueID
+    ordinaryErrorWrap *typedIROrdinaryImmutableErrorWrap
 }
 // Sprint is a distinct direct ordinary operation, not a permission
 // to forward a []any header or invoke arbitrary formatting callbacks.
@@ -1405,6 +1406,7 @@ func(q *typedIRInterfacePlanner) proveNativeFmtDomainWithSprintPhase(fn *IRFunct
                 }
             }
             if !guardedResource{
+                if err:=proof.prepareOrdinaryImmutableErrorWrap(args[piece.index],piece.index);err!=nil{return err}
                 if err:=proof.wrapErrorOperand(args[piece.index],map[IRValueID]bool{});err!=nil{return err}
             }
             wrapped=piece.index
@@ -1425,6 +1427,11 @@ func(q *typedIRInterfacePlanner) proveNativeFmtDomainWithSprintPhase(fn *IRFunct
     if errorf{
         if q.errorfWraps==nil{q.errorfWraps=make(map[typedIRFmtSite]int)}
         q.errorfWraps[key]=wrapped
+        if proof.ordinaryErrorWrap!=nil{
+            if wrapped!=proof.ordinaryErrorWrap.wrapped{return fmt.Errorf("different actual provisional ordinary immutable error wrap index")}
+            if q.ordinaryErrorWraps==nil{q.ordinaryErrorWraps=make(map[typedIRFmtSite]*typedIROrdinaryImmutableErrorWrap)}
+            q.ordinaryErrorWraps[key]=proof.ordinaryErrorWrap
+        }else{delete(q.ordinaryErrorWraps,key)}
     }
     return nil
 }

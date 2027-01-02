@@ -141,6 +141,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     // Global WaitGroup is ordinary worker ownership only. The new
     // registry field must be absent for every dependency capsule.
     if s.atomics!=nil&&s.atomics.int32Plan!=nil{return nil,fmt.Errorf("actual direct int32 atomic provider is outside dependency capsule scope")}
+    if s.atomics!=nil&&s.atomics.namedInt32Owner!=nil{return nil,fmt.Errorf("actual ordinary named Int32 atomic provider is outside dependency capsule scope")}
     if s.waitGroup!=nil{return nil,fmt.Errorf("actual sync.WaitGroup provider is outside dependency capsule scope")}
     if s.syncStartup!=nil{return nil,fmt.Errorf("actual represented sync startup action is outside dependency capsule scope")}
     // Direct process termination belongs only to the ordinary command
@@ -165,6 +166,16 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     // must not be admitted as an inactive observer.
     if q.processStreams!=nil||q.inheritedFile!=nil{return nil,fmt.Errorf("actual ordinary inherited stream provider is outside dependency capsule scope")}
     if q.ordinaryLog!=nil{return nil,fmt.Errorf("actual ordinary canonical logger provider is outside dependency capsule scope")}
+    // Ordinary immutable-error wrapping is a separate ordinary source
+    // receipt, not an additional fixed-capsule observer. Even provisional
+    // allocated-empty or copied nested receipts must remain absent.
+    if q.ordinaryErrorWraps!=nil{return nil,fmt.Errorf("actual ordinary immutable error wrap proof is outside dependency capsule scope")}
+    if w:=s.errorWrapping;w!=nil{
+        if w.ordinaryConstructors!=nil{return nil,fmt.Errorf("actual ordinary immutable error wrap proof is outside dependency capsule scope")}
+        for _,site:=range w.sites{
+            if site.ordinaryWrap!=nil{return nil,fmt.Errorf("actual ordinary immutable error wrap proof is outside dependency capsule scope")}
+        }
+    }
     // Ordinary pointer formatting is explicitly outside the capsule.
     // Recognize its three planner fields only when all remain inert.
     if q.fmtPlainPointerScanned||q.fmtPlainPointerOrdinary||len(q.fmtPlainPointerRoots)!=0{
@@ -229,7 +240,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
         "standardUses":true,"boxed":true,"demanded":true,"methodSymbols":true,"nativeStringReader":true,
         "nativeStringReaderError":true,"nativeStringReaderMethods":true,"nativeNumError":true,
         "nativeNumErrorMethods":true,"stock":true,"processStreams":true,"inheritedFile":true,"ordinaryLog":true,"nativeReturned":true,"nativeReturnBuilding":true,"directFamilies":true,"familyBindings":true,"fmtPieces":true,
-        "errorfWraps":true,"fmtRecoveryCandidates":true,"fmtRecoverySealed":true,"fmtNestedMethods":true,"fmtNestedRoots":true,"fmtPlainPointerScanned":true,"fmtPlainPointerOrdinary":true,"fmtPlainPointerRoots":true,"deferredFmt":true,
+        "errorfWraps":true,"ordinaryErrorWraps":true,"fmtRecoveryCandidates":true,"fmtRecoverySealed":true,"fmtNestedMethods":true,"fmtNestedRoots":true,"fmtPlainPointerScanned":true,"fmtPlainPointerOrdinary":true,"fmtPlainPointerRoots":true,"deferredFmt":true,
         "testingShort":true,"deferredTesting":true,"guardedResourceWrap":true}
     interfaceType:=reflect.TypeOf(*q)
     if interfaceType.NumField()!=len(knownInterface){return nil,fmt.Errorf("unclassified completed interface provider component")}
