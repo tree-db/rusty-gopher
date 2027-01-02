@@ -46,3 +46,28 @@ func TestTypedIRStockUTF8ValidBytesOrdinaryProductionParity(t *testing.T) {
         return typedIRUTF8ValidBytesOrdinaryProductionProgram
     }, "", typedIRUTF8ValidBytesOrdinaryExpectedStderr)
 }
+
+// A tiny standalone validity boundary: the continuation byte in spare
+// capacity does not make a truncated visible slice valid. This is not a
+// JSON, parser or whole-package malformed-input qualification.
+const typedIRUTF8ValidBytesVisibleBoundaryProductionProgram = `package main
+import "unicode/utf8"
+func main(){
+    bad:=[]byte{0xff}
+    println(utf8.Valid(bad),len(bad),cap(bad))
+    backing:=[]byte{0xe7,0x8c,0xab}
+    cut:=backing[:2]
+    println(utf8.Valid(cut),len(cut),cap(cut))
+    println(utf8.Valid(backing),len(backing),cap(backing))
+}
+`
+const typedIRUTF8ValidBytesVisibleBoundaryExpectedStderr = `false 1 1
+false 2 3
+true 3 3
+`
+
+func TestTypedIRStockUTF8ValidBytesVisibleBoundaryProductionParity(t *testing.T) {
+    typedIRNumericProductionParityExactSourceFirst(t, "example.invalid/ordinary-utf8-valid-byte-boundary", func(*testing.T) string {
+        return typedIRUTF8ValidBytesVisibleBoundaryProductionProgram
+    }, "", typedIRUTF8ValidBytesVisibleBoundaryExpectedStderr)
+}

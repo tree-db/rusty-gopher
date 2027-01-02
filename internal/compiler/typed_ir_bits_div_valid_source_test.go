@@ -136,4 +136,37 @@ func main(){
     if _,err:=prepareTypedIRBitsProvider(p,profile);err==nil||!strings.Contains(err.Error(),"canonical math/bits Div64 requires a checked high dividend below its divisor"){
         t.Fatal("different exact unproved direct operand source disposition",err)
     }
+
+    // Two ordinary valid-caller source witnesses distinguish the checked high
+    // sample from a nearby low-limb comparison and from a later formal write.
+    // Only source admission is observed; neither call executes.
+    cases:=[]struct{name,source string}{
+        {"wrong_low_limb",`package main
+import "math/bits"
+func wide(hi,lo,d uint64)(uint64,uint64){
+    if lo<d{return bits.Div64(hi,lo,d)}
+    return 0,0
+}
+func main(){q,r:=wide(1,2,4);println(q,r)}
+`},
+        {"overwritten_high_limb",`package main
+import "math/bits"
+func wide(hi,lo,d uint64)(uint64,uint64){
+    if hi<d{
+        hi=1
+        return bits.Div64(hi,lo,d)
+    }
+    return 0,0
+}
+func main(){q,r:=wide(1,7,4);println(q,r)}
+`},
+    }
+    for _,c:=range cases{
+        t.Run(c.name,func(t *testing.T){
+            p,_,profile,_:=typedIRBitsDiv64CheckedProgram(t,c.source)
+            if _,err:=prepareTypedIRBitsProvider(p,profile);err==nil||!strings.Contains(err.Error(),"canonical math/bits Div64 requires a checked high dividend below its divisor"){
+                t.Fatal("different exact nonmatching guard source disposition",err)
+            }
+        })
+    }
 }
