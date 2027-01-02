@@ -34,6 +34,38 @@ func work(v int) error {
 func main(){println(work(7)==nil)}
 `
 
+const typedIRGuardedLocalErrorWrongGuardSource = `package main
+import ("errors"; "fmt")
+func checked(v int) error {
+ if v==0 {return errors.New("empty")}
+ return nil
+}
+func work(v int) error {
+ guard:=checked(v)
+ issue:=checked(v+1)
+ if guard!=nil {return fmt.Errorf("context: %w",issue)}
+ return nil
+}
+func main(){println(work(7)==nil)}
+`
+
+const typedIRGuardedLocalErrorOverwrittenSource = `package main
+import ("errors"; "fmt")
+func checked(v int) error {
+ if v==0 {return errors.New("empty")}
+ return nil
+}
+func work(v int) error {
+ issue:=checked(v)
+ if issue!=nil {
+  issue=nil
+  return fmt.Errorf("context: %w",issue)
+ }
+ return nil
+}
+func main(){println(work(7)==nil)}
+`
+
 // Checked ordinary source-only observations. No target program or dormant
 // error branch is executed by this test.
 func TestTypedIRGuardedLocalErrorWrapSource(t *testing.T) {
@@ -41,9 +73,13 @@ func TestTypedIRGuardedLocalErrorWrapSource(t *testing.T) {
 		name   string
 		source string
 		count  int
+		wantGuard bool
+		wantDefinite bool
 	}{
-		{"tuple-reassignment", typedIRGuardedLocalErrorTupleSource, 2},
-		{"short-declaration", typedIRGuardedLocalErrorShortSource, 1},
+		{"tuple-reassignment", typedIRGuardedLocalErrorTupleSource, 2, true, false},
+		{"short-declaration", typedIRGuardedLocalErrorShortSource, 1, true, false},
+		{"wrong-local-guard", typedIRGuardedLocalErrorWrongGuardSource, 1, false, false},
+		{"overwritten-nil", typedIRGuardedLocalErrorOverwrittenSource, 1, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := readableStraightActualSource(t, tc.source)
@@ -106,11 +142,15 @@ func TestTypedIRGuardedLocalErrorWrapSource(t *testing.T) {
 							}
 							value = op.Inputs[0]
 						}
-						if d.definite[value] || !d.provedGuardedLocalErrorOperand(value, slot) {
-							t.Fatal("actual guarded lexical sample not proved", f.Symbol, value, slot)
+						// Definite means a same-block assignment, not a nonnil value.
+						if d.definite[value] != tc.wantDefinite {
+							t.Fatal("different actual local assignment fact", f.Symbol, value, slot, tc.wantDefinite)
 						}
-						if err := d.wrapErrorOperand(wrapped, map[IRValueID]bool{}); err != nil {
-							t.Fatal("actual ordinary wrap nonnil domain", err)
+						if d.provedGuardedLocalErrorOperand(value, slot) != tc.wantGuard {
+							t.Fatal("different actual guarded lexical sample proof", f.Symbol, value, slot, tc.wantGuard)
+						}
+						if err := d.wrapErrorOperand(wrapped, map[IRValueID]bool{}); (err == nil) != tc.wantGuard {
+							t.Fatal("different actual ordinary wrap nonnil domain", tc.wantGuard, err)
 						}
 						count++
 					}

@@ -1019,6 +1019,7 @@ func prepareTypedIRRecursiveCallables(p *IRProgram,b *typedIRInstanceBindings)(*
                 case IRMakeClosure:
                     target,_,err:=typedIRWorkerLocalClosure(b,f,i)
                     if err!=nil||target==nil||!r.literalFrame(target)||!r.signature(i.Type)||!typedIRWorkerLocalCells(b,f){return fail()}
+                    if r.directSelfRetainingCapture(f,i,target){return nil,fmt.Errorf("recursive named callable directly retains its own shared capture cell; cyclic reclamation is unsupported")}
                     formed[i.Closure]++
                 case IRFuncRef:if _,_,err:=typedIRWorkerLocalFuncRef(b,f,i);err!=nil{return fail()}
                 case IRConvert:if !r.convert(f,i){return fail()}

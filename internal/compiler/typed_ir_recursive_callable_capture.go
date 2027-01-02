@@ -26,13 +26,18 @@ func(r *typedIRRecursiveCallablePlan)localCallableSlot(f *IRFunction,source *Pac
  inst:=b.Graph.Instance(f.Instance)
  if inst==nil||inst.External||inst.InitOwner||inst.Package!=source{return 0,false}
  count:=0
- for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals}{
+ var membership [3]int
+ for j,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals}{
   n:=0;for _,id:=range group{if id==slot{n++}}
-  if n>1{return 0,false};count+=n
+  if n>1{return 0,false};membership[j]=n;count+=n
  }
  borrowed:=0
  for _,id:=range f.Captures{if id==slot{borrowed++}}
- if borrowed==0&&count==1{
+ // A named result is registered once as the original result formal and
+ // once as the live body-local slot. Authenticate that exact dual role;
+ // no other double registration or borrowed slot is an owned local.
+ namedResult,resultExact:=r.namedResultCallableSlot(f,source,obj,slot)
+ if borrowed==0&&(!namedResult&&count==1||namedResult&&resultExact&&membership==[3]int{0,1,1}){
   if f.Closure==0{
    if f.Decl==nil||inst.Decl!=f.Decl||f.Body!=inst.Decl.Body||b.functions[f.Instance]!=f.Symbol{return 0,false}
   }else if !r.literalFrame(f){return 0,false}
@@ -48,6 +53,94 @@ func(r *typedIRRecursiveCallablePlan)localCallableSlot(f *IRFunction,source *Pac
     types.Identical(capture.Type,actual)
  }
  return 0,false
+}
+
+// Rejoin the signature used by fillParams, not a synthetic or specialized
+// result of equal type. The complete original result order and its exact
+// physical slot map distinguish a named result's deliberate dual registration.
+func(r *typedIRRecursiveCallablePlan) namedResultCallableSlot(f *IRFunction,source *Package,obj *types.Var,slot IRSymbolID)(bool,bool){
+ p,b:=r.program,r.bindings
+ if p==nil||b==nil||b.Graph==nil||f==nil||source==nil||source.Info==nil||obj==nil||obj.Name()==""||obj.Name()=="_"||slot==0{return false,false}
+ var sig *types.Signature
+ if f.Closure==0{
+  inst:=b.Graph.Instance(f.Instance)
+  if inst==nil||inst.Origin==nil||f.Decl==nil||f.Decl.Name==nil||inst.Decl!=f.Decl||inst.Decl.Body!=f.Body||source.Info.Defs[f.Decl.Name]!=inst.Origin{return false,false}
+  sig,_=inst.Origin.Type().(*types.Signature)
+ }else{
+  if !r.literalFrame(f){return false,false}
+  c:=b.Graph.Closure(f.Closure)
+  sig,_=source.Info.TypeOf(c.Literal).(*types.Signature)
+ }
+ if sig==nil{return false,false}
+ named:=false
+ for j:=0;j<sig.Results().Len();j++{if sig.Results().At(j)==obj{named=true}}
+ if !named||sig.Results().Len()!=len(f.Results){return named,false}
+ found:=0;seen:=map[IRSymbolID]bool{}
+ for j,id:=range f.Results{
+  v:=sig.Results().At(j)
+  if id==0||int(id)>=len(p.Symbols)||seen[id]||b.locals[f.Instance][v]!=id||p.Symbols[id].Object!=v{return true,false}
+  seen[id]=true
+  if v==obj&&id==slot{found++}
+ }
+ return true,found==1
+}
+
+// A proven direct closure -> optional checked conversion -> store back
+// into that same captured shared lexical cell creates a strong cycle in
+// the existing Rc runtime. Refuse this concrete known edge; this is not
+// a general graph cycle detector, weak ownership conversion or GC proof.
+func(r *typedIRRecursiveCallablePlan) directSelfRetainingCapture(f *IRFunction,i IRInstr,target *IRFunction)bool{
+ p,b:=r.program,r.bindings
+ if p==nil||b==nil||b.Graph==nil||f==nil||target==nil||i.Op!=IRMakeClosure||len(i.Results)!=1||!r.literalFrame(target){return false}
+ actual,_,err:=typedIRWorkerLocalClosure(b,f,i)
+ if err!=nil||actual!=target{return false}
+ closure:=b.Graph.Closure(target.Closure)
+ if closure==nil||len(closure.Captures)!=len(target.Captures){return false}
+ captured:=map[IRSymbolID]bool{}
+ for j,c:=range closure.Captures{
+  id:=target.Captures[j]
+  if !c.SharedCell||c.Var==nil||id==0||int(id)>=len(p.Symbols)||!r.related[p.Symbols[id].Type]{continue}
+  slot,ok:=r.localCallableSlot(f,p.SourcePackage(f.Package),c.Var)
+  if ok&&slot==id{captured[id]=true}
+ }
+ if len(captured)==0{return false}
+ from:=i.Results[0];if from==0||int(from)>=len(f.Values){return false}
+ uniqueProducer:=func(value IRValueID,expected IRInstr)bool{
+  if value==0||int(value)>=len(f.Values)||f.Values[value].ID!=value{return false}
+  n:=0
+  for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{for _,v:=range op.Results{if v==value{
+   if !reflect.DeepEqual(op,expected){return false};n++
+  }}}}
+  return n==1
+ }
+ if !uniqueProducer(from,i){return false}
+ // Store and optional exact checked conversion consume already sampled
+ // physical values. A direct edge alone proves the known cycle can form.
+ // We do not infer an unobserved clearing operation or conditional reset.
+ for _,block:=range f.Blocks[1:]{
+  for j,op:=range block.Instrs{
+   if !reflect.DeepEqual(op,i){continue}
+   value:=from
+   for k:=j+1;k<len(block.Instrs);k++{
+    x:=block.Instrs[k]
+    if x.Op==IRConvert&&len(x.Inputs)==1&&x.Inputs[0]==value&&value==from&&len(x.Results)==1&&uniqueProducer(x.Results[0],x)&&r.convert(f,x){
+     value=x.Results[0];continue
+    }
+    if x.Op!=IRStore||len(x.Inputs)!=1||x.Inputs[0]!=value||len(x.Places)!=1||x.Places[0]==0||int(x.Places[0])>=len(f.Places){continue}
+    pl:=f.Places[x.Places[0]]
+    if captured[pl.Symbol]&&pl.Kind==IRPlaceSymbol&&pl.ID==x.Places[0]&&value!=0&&int(value)<len(f.Values)&&pl.Type==f.Values[value].Type&&
+       reflect.DeepEqual(pl,IRPlace{ID:pl.ID,Kind:IRPlaceSymbol,Symbol:pl.Symbol,Type:pl.Type,Span:pl.Span})&&
+       reflect.DeepEqual(x,IRInstr{Op:IRStore,Span:x.Span,Places:[]IRPlaceID{pl.ID},Inputs:[]IRValueID{value}}){
+     expr,source,_,ok:=typedIRWorkerLocalSource(b,f,pl.Span,func(e ast.Expr)bool{_,yes:=ast.Unparen(e).(*ast.Ident);return yes})
+     if !ok||source!=p.SourcePackage(f.Package){continue}
+     ident,ok:=ast.Unparen(expr).(*ast.Ident)
+     if !ok||source.Info==nil||source.Info.Uses[ident]!=p.Symbols[pl.Symbol].Object{continue}
+     return true
+    }
+   }
+  }
+ }
+ return false
 }
 
 // Rejoin the actual checked literal frame and its entire ordered capture

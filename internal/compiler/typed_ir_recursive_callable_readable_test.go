@@ -25,6 +25,13 @@ func TestTypedIRRecursiveCallableCaptureReadableSource(t *testing.T) {
         if err!=nil||owner==nil||owner.plan==nil{t.Fatal("actual readable module owner",err)}
         p.readableModulePlan=owner.plan
         r,err:=prepareTypedIRRecursiveCallables(p,b)
+        if c.name!="ordinary-captured-callable"{
+            if err==nil||r!=nil||!strings.Contains(err.Error(),"directly retains its own shared capture cell"){t.Fatal("actual known direct self-retaining readable closure must be refused",err)}
+            p.readableModulePlan=nil
+            if len(p.Compiler.files)!=0{t.Fatal("source-only refusal emitted files")}
+            t.Logf("ACTUAL_RECURSIVE_DIRECT_SELF_CAPTURE_REFUSAL case=%s layout=readable",c.name)
+            return
+        }
         if err!=nil||r==nil||len(r.members)!=1||!r.readableLayoutOwnership(){t.Fatal("actual checked readable recursive family",err)}
         p.readableModulePlan=nil
         if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual ordinary readable recursive source emission",err)}
