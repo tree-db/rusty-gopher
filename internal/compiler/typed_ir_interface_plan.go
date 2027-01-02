@@ -92,6 +92,7 @@ type typedIRInterfacePlanner struct {
     nativeNumErrorMethods map[*types.Selection]typedIRNumErrorMethod
     stock *preparedTypedIRStock
     processStreams *typedIRProcessStreams // exact nonescaping inherited stream physical owner
+    inheritedFile *typedIRInheritedFileProvider // distinct checked retained File neutral owner
     nativeReturned *typedIRNativeReturnProof // exact provisional native return producers, rejoined to final stock
     nativeReturnBuilding bool // private complete final interface proof only
     directFamilies *typedIRDirectFamilies
@@ -380,6 +381,7 @@ func (q *typedIRInterfacePlanner) dynamicMethodRoots() ([]typedIRRoot,error){
                 continue
             }
             if root.Func==nil||root.Func.Pkg()==nil||q.program.packageIDs[root.Func.Pkg()]==0{
+                file,err:=q.inheritedFile.method(d,*m,declaring);if err!=nil{return nil,err};if file!=0{continue}
                 num,err:=q.numErrorDynamicMethod(*m,declaring)
                 if err!=nil{return nil,err}
                 if num!=0{continue}
@@ -409,6 +411,7 @@ func (q *typedIRInterfacePlanner) bindDynamicMethods(b *typedIRInstanceBindings)
     q.methodSymbols=make(map[*types.Selection]IRSymbolID)
     q.nativeStringReaderMethods=make(map[*types.Selection]*typedIRStringReaderMethod)
     q.nativeNumErrorMethods=make(map[*types.Selection]typedIRNumErrorMethod)
+    if q.inheritedFile!=nil{q.inheritedFile.native=make(map[*types.Selection]typedIRInheritedFileNativeMethod)}
     for _,d:=range q.dynamic{
         if !q.boxed[d.ID]&&q.fmtNestedMethods[d.ID]==0{continue}
         for _,m:=range d.Methods{
@@ -416,6 +419,7 @@ func (q *typedIRInterfacePlanner) bindDynamicMethods(b *typedIRInstanceBindings)
             root,declaring,_,dynamic,err:=typedIRRootForSelection(m.Selection)
             if err!=nil{return err}
             if dynamic{continue}
+            if file,err:=q.inheritedFile.method(d,m,declaring);err!=nil{return err}else if file!=0{q.inheritedFile.native[m.Selection]=file;continue}
             if num,err:=q.numErrorDynamicMethod(m,declaring);err!=nil{return err}else if num!=0{
                 q.nativeNumErrorMethods[m.Selection]=num
                 continue

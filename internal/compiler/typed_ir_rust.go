@@ -29,6 +29,7 @@ type irRustEmitter struct {
 	projectedArrayReads *typedIRProjectedArrayEmission // one actual terminal array-field value transaction
 	byteRegion *typedIRByteRegionEmission // one optional checked ordinary source/IR region transaction
 	byteSkip *typedIRByteSkipEmission // one optional checked ordinary natural-loop transaction
+	byteCapture *typedIRByteCaptureEmission // bounded later checked immutable capture regions
 	readableLocals bool
 	readableStatics *typedIRReadableStaticNames // one immutable actual package census per emission
 	localTemplate *typedIRReadableLocalTemplate // one actual ordinary function only
@@ -78,6 +79,7 @@ type irRustEmitter struct {
 	focusedClosureNilPredicate *typedIRFocusedClosureNilPredicate // exact private root canonical error nil site only
 	focusedRootCutFragment *typedIRFocusedRootCutFragment // explicit disposable root and independently typed cut trait only
 	ownedStringLastUseEnabled bool // exact ordinary native returned-string move transaction only
+	callerStringRelayStage typedIRCallerStringRelayStage // private ordinary owned string source-call row transaction
 	directUnsignedPrintf *typedIRDirectUnsignedPrintfEmission // actual private scalar formatting row and asset transaction
 	plainScalarEnabled bool // actual serial ordinary whole-command scope
 	plainScalarSlots *typedIRPlainScalarSlots // one checked function frame only
@@ -112,6 +114,7 @@ func(e irRustEmitter) valueType(id IRValueID)(IRTypeID,error){
 	return e.fn.Values[id].Type,nil
 }
 func (e irRustEmitter) rustType(id IRTypeID)(string,error){
+	if e.interfaces!=nil&&e.interfaces.inheritedFile!=nil{if err:=e.interfaces.inheritedFile.checkEmitter(&e);err!=nil{return "",err}}
 	if e.focusedRootCutFragment!=nil&&e.focusedRootCutFragment.errorType(e,id){
 		if e.focusedRootCutFragment.selectedMap!=nil{
 			if !e.focusedRootCutFragment.selectedMap.matches(e){return "",fmt.Errorf("different selected map canonical error frame")}
@@ -133,6 +136,10 @@ func (e irRustEmitter) rustType(id IRTypeID)(string,error){
 	if code,handled,err:=e.interfaceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.callableType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.seededRandType(id);handled||err!=nil{return code,err}
+	if e.interfaces!=nil&&e.interfaces.inheritedFile.ownsFileRecord(e.p,id){
+		if e.sharedPointers!=nil{return "",fmt.Errorf("unowned shared inherited File representation")}
+		return "crate::go_inherited_file::InheritedFile",nil
+	}
 	if code,handled,err:=e.memoryType(id);handled||err!=nil{return code,err}
 	if code,ok:=e.complexRustType(id);ok{return code,nil}
 	t,err:=e.base(id);if err!=nil{return "",err}
@@ -770,6 +777,10 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	if capture==nil&&external==nil&&capsule==nil{ownedString=prepareTypedIRLastUseStringEmission(e)}
 	var scalarPrintf *typedIRDirectUnsignedPrintfFrame
 	if capture==nil&&external==nil&&capsule==nil{scalarPrintf,err=e.directUnsignedPrintf.prepareFrame(e,ownedString);if err!=nil{return "",err}}
+	var callerRelay *typedIRCallerStringRelayEmission
+	if capture==nil&&external==nil&&capsule==nil{callerRelay=prepareTypedIRCallerStringRelayEmission(e,ownedString);if !callerRelay.disjointPrintf(scalarPrintf){callerRelay=nil}}
+	var nativeIndexedString *typedIRNativeIndexedStringEmission
+	if capture==nil&&external==nil&&capsule==nil{nativeIndexedString=prepareTypedIRNativeIndexedStringEmission(e,ownedString,callerRelay,scalarPrintf)}
 	var b strings.Builder
 	params,seen,err:=e.callableCaptureParams(fn)
 	if err!=nil{return "",err}
@@ -930,7 +941,9 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 			if e.readableSSA!=nil{x=e.readableSSA.finish(fn,block.ID,index,i,x)}
 			if e.readableSlots!=nil{x=e.readableSlots.finish(fn,block.ID,index,i,x)}
 			if err:=ownedString.record(local,i,start,x);err!=nil{return "",err}
+			if err:=callerRelay.record(local,i,start,x);err!=nil{return "",err}
 			if err:=scalarPrintf.record(local,i,start,x);err!=nil{return "",err}
+			if err:=nativeIndexedString.record(local,i,start,x);err!=nil{return "",err}
 			if err:=e.projectedArrayReads.record(local,block.ID,index,i,start,x);err!=nil{return "",err}
 			if err:=e.identityPaths.record(local,block.ID,index,i,start,x);err!=nil{return "",err}
 			b.WriteString(x)
@@ -959,6 +972,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		if dispatch&&regions==nil&&capture==nil&&external==nil&&capsule==nil{
 			local:=e;local.block,local.instructionIndex=block.ID,len(block.Instrs)
 			x,err=e.byteSkip.term(local,fn,block.ID,block.Term,x);if err!=nil{return "",err}
+			x,err=e.byteCapture.term(local,fn,block.ID,block.Term,x);if err!=nil{return "",err}
 		}
 		b.WriteString(x)
 		if capsule!=nil&&capsule.program.carrierPhysical!=nil{
@@ -988,7 +1002,8 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		if err!=nil{return "",err}
 	}
 	raw,err=ownedString.finish(e,raw);if err!=nil{return "",err}
-	raw,err=scalarPrintf.finish(e,raw);if err!=nil{return "",err}
+	raw,err=callerRelay.finishWithPrintf(e,scalarPrintf,raw);if err!=nil{return "",err}
+	raw,err=nativeIndexedString.finish(e,raw);if err!=nil{return "",err}
 	return e.finishOrdinaryFunctionEmission(fn,raw)
 }
 
@@ -1126,6 +1141,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	}
 	e:=irRustEmitter{p:p,interfaces:interfaces,sprintPhase:newTypedIRDirectSprintPhase(interfaces),readableLocals:p.Compiler.typedIRReadableLocals,readableStatics:readableStatics,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,complexFmtBoxes:complexFmtBoxes,frozenArrays:frozenArrays,sharedScalarArrays:sharedScalarArrays,recursiveSlices:recursiveSlices,recursiveCallables:recursiveCallables,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,fmtRecovery:fmtRecovery,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
 	e.ownedStringLastUseEnabled=library==nil&&diagnostics==nil
+	if library==nil&&diagnostics==nil{e.callerStringRelayStage=typedIRCallerStringRelayBoth}
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
 	if err!=nil{return err}
 	e.ordinaryResource=ordinaryResource
@@ -1170,6 +1186,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		if diagnostics==nil&&e.byteRegion==nil{e.identityPaths=newTypedIRIdentityPathPlan(e)}
 		if diagnostics==nil&&e.byteRegion==nil{e.projectedArrayReads=prepareTypedIRProjectedArrayEmission(e)}
 		if diagnostics==nil&&e.byteRegion==nil{e.byteSkip=prepareTypedIRByteSkipEmission(e)}
+		if diagnostics==nil&&e.byteRegion==nil{e.byteCapture=prepareTypedIRByteCaptureEmission(e)}
 	}
 	if e.recoverPlan!=nil||e.fmtRecovery!=nil{root.WriteString("mod go_recover;\n");out["src/go_recover.rs"]=[]byte(typedIRRecoverRuntime)}
 	testMode:=len(p.TestRoots)!=0
@@ -1186,6 +1203,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	// error. Include its exact checked ordinary record layout, even if no
 	// explicit source assertion/composite otherwise names it in the IR.
 	if n:=interfaces.nativeNumError;n!=nil&&n.box!=nil{roots=append(roots,n.recordID,n.pointerID)}
+	if r:=interfaces.inheritedFile;r!=nil{roots=append(roots,r.pathID,r.pathPointerID,r.errnoID)}
 	for _,fn:=range p.Functions{
 		roots=append(roots,fn.Signature)
 		groups:=[][]IRSymbolID{fn.Params,fn.Results,fn.Locals,fn.Captures,fn.CapturedCells}
@@ -1305,6 +1323,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 				if err:=e.directUnsignedPrintf.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}
 				if err:=e.identityPaths.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}
 				if err:=e.byteSkip.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}
+				if err:=e.byteCapture.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}
 				code.WriteString(x)
 				fmt.Fprintf(&module,"pub use self::%s::%s;\n",moduleName,e.unqualified(fn.Symbol))
 			}
@@ -1452,6 +1471,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if err:=e.identityPaths.finish(e,out);err!=nil{return err}
 	if err:=e.projectedArrayReads.finish(e,out);err!=nil{return err}
 	if err:=e.byteSkip.finish(e,out);err!=nil{return err}
+	if err:=e.byteCapture.finish(e,out);err!=nil{return err}
 	if err:=e.directUnsignedPrintf.finish(e,out);err!=nil{return err}
 	if sourceMap!=nil{
 		// Maintenance and authenticated archive source append their
